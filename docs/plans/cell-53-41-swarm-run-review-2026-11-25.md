@@ -240,7 +240,8 @@ From `.agents/skills/cell-orchestrator/SKILL.md`:
   (it skipped footprints) and borne out by the redo's dry run, but I said it before the dry run.
 - Designer models: I passed `model: opus, effort: low` to subagents under a Sonnet parent. Memory
   `child-session-model-cap` warns child sessions cannot exceed the parent's model and says to confirm
-  with `get_session`. I did not confirm; the designers' actual model is **unverified**.
+  with `get_session`. I did not confirm; the designers' actual model was unverified at the time; it is now verified from a subagent transcript
+  (`message.model` is `claude-opus-5-5`, see the cost-audit handoff, section 5).
 
 ### 3.12 Latency and the owner having to prod me
 
