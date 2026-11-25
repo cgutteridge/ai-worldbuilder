@@ -17,7 +17,8 @@ Later: "load all the data you need".
 Outcome by the registry (`cell_registry.py --world southampton-build status --cell 53,-41`):
 `ground=generated trees=True decor=True marker=none done=True journal_done=True`, nothing left.
 All 3381 footprint cells built, 0 unbuilt. Every apply read back 0 mismatches per its own
-report and apply log.
+report and apply log. The final patrol sweep then found 4 doors opening onto solid blocks, all from
+the decor layer (3.13).
 
 What that does **not** mean: no one (agent or me) ever looked at the built result. See 3.4.
 
@@ -46,8 +47,8 @@ Durable (in the world repo, uncommitted; see section 6):
   trees and decor ran through other runners; their output is `run-2026-11-25-cell-53-41/trees.log`
   and `decor.log`, and the redo's output was never copied (I did not capture it).
 - Run logs I kept: `worlds/southampton-build/verification/site/run-2026-11-25-cell-53-41/`
-  (`raise.log`, `clear.log`, `neighbours.log`, `pages.log`, `trees.log`, `decor.log`;
-  `patrol.log` and `patrol-final.log` are **empty**, copied while the sweeps were unfinished).
+  (`raise.log`, `clear.log`, `neighbours.log`, `pages.log`, `trees.log`, `decor.log`,
+  `patrol-final.log`; `patrol.log` is **empty**, copied while that sweep was unfinished).
 - Specs (hand-offs): `worlds/southampton-build/site/builds/` for `kindergarten_w175427579`,
   `w176491783`, `w176492029`, `houses_grosvenor_road_w175875550`, `houses_grosvenor_road_w176208517`,
   `houses_somerset_road_w176491784`, `houses_upper_grosvenor_road_w176492529`,
@@ -57,7 +58,8 @@ Durable (in the world repo, uncommitted; see section 6):
   `.../highfield_53_m41_decor-dry-report.json`.
 - Patrol reports: `.../verification/site/patrol/2026-11-25-0439/report.json` (kindergarten builder,
   after the kindergarten only) and `.../2026-11-25-0726/report.json` (mine, after the first
-  7 features and the first ground).
+  7 features and the first ground) and `.../2026-11-25-1401/report.json` (the final sweep, after
+  everything; the only one that covers the finished state, see 3.13).
 - Aerial I fetched: `worlds/southampton-build/reference/aerial/cell-53-41-z19`, `cell-52-41-z19`,
   `cell-53-40-z19`, appended to `reference/manifest.jsonl`.
 - Run log entry: `worlds/southampton-build/site/RUN-LOG.md` (cell 53,-41 block).
@@ -189,13 +191,31 @@ still incomplete. Nothing else of 46,-46 was touched. Whether the owner wants it
   final report arrived.
 - `scripts/site_patrol.py --world <w> sweep` is world-wide, writes no output until it finishes, and
   can take very long. The decor builder's sweep was running 36+ minutes with 55 s of CPU; I killed it
-  (PID 13508) and started another (`patrol-final.log`, still running with 0 bytes after more than an
-  hour when I last looked). The one sweep that finished was mine at 07:26.
-- Coverage gap: neither finished sweep covers the final state. The 04:39 sweep follows only the
+  (PID 13508) and started another (`patrol-final.log`, 0 bytes for over an hour). That one did
+  finish, at 14:01 (report `patrol/2026-11-25-1401`). Sweeps that finished: 04:39, 07:26 and 14:01.
+- Coverage gap: neither of the first two finished sweeps covers the final state (the third, see 3.13,
+  did). The 04:39 sweep follows only the
   kindergarten; the 07:26 sweep follows the first seven features and the first ground but not the
   Welbeck houses, the ground redo, trees or decor. World-wide counts were unchanged (15
   door_to_wall, 2 broken_bed_or_door); none owned by this cell's builds. One finding sat just over the
   cell's north edge (owner `highfield_53_m42_decor`, a neighbouring cell's own decor).
+
+### 3.13 The final patrol found 4 new problems in this cell, all from the decor layer
+
+The sweep that finished last (`verification/site/patrol/2026-11-25-1401/report.json`, also
+`run-2026-11-25-cell-53-41/patrol-final.log`) is the first to cover the finished cell. World-wide
+`door_to_wall` went from 15 to 19 and all four new findings sit inside cell 53,-41, owner
+`highfield_53_m41_decor`: one iron door and three spruce doors, each "door opens onto a solid block"
+(garden outbuildings from the decor layer, spread across the east and middle of the cell).
+`floating` 0, `post_on_half_block` 0, `broken_bed_or_door` 2 (both old, other owners).
+
+So my earlier statements that patrol showed nothing in this cell were true only of sweeps that predate
+the decor layer. I told the owner the decor "applied cleanly" on the strength of readback; readback
+cannot see a door facing a wall. Decor was applied despite the designer's "watch" note, with no
+visual review (3.4), and the patrol that would have caught this ran hours later.
+
+Not fixed: I did not undo or redo decor or edit the doors. Open question for the owner: redo decor,
+a patrol-driven repair, or a snag.
 
 ### 3.10 Skill steps not done
 
@@ -285,8 +305,7 @@ For the owner to triage in the review; I did not file these individually.
   `registry/issues.json` (not by me, though modified), `site/RUN-LOG.md`, `reference/manifest.jsonl`,
   `reference/aerial/cell-5{2,3}-4{0,1}-z19`, `registry/blobs/*.zst`, the apply logs, and this run's
   copied logs. I did not commit the world repo; separating mine from the rest needs the owner's call.
-- A patrol sweep started by me (`site_patrol.py ... sweep > .../patrol-final.log`) may still be
-  running. Stop it with `pkill -f "site_patrol.py --world southampton-build sweep"` if it is.
+- The patrol sweep I started last (`patrol-final.log`) has finished (see 3.13); no patrol process of mine is left running.
 
 ## 7. Questions for the grill session
 
