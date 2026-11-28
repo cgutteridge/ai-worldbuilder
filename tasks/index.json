@@ -169,18 +169,7 @@
       "builderTask": false,
       "notes": "Audit log level: per-turn detail and image references. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (decisions settled in the 2026-11-25 grill session, section 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nWhat: an audit level, set before a build, that adds a sibling file next to each log (for example steplog/feature/<id>.llm.jsonl) with one row per model turn: turn number, tool, command or file read, token counts, result size and stop reason. For each image an agent saw, keep a reference (source path or the command that made it, size, hash), never the image bytes. In the reference run 8 of 27 agents have image records embedded in the transcript. The detail is copied out when the agent ends, because transcript retention is unknown.\nBrief level stays the default; both levels use the same row layout.\nBlocked by the wrapper task and the agent-end task.\n"
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/488-step-log-audit"},
-    {
-      "id": 489,
-      "title": "Step log: convert remaining scripts and write the audit report",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "l",
-      "blockedBy": [
-        
-      ],
-      "builderTask": false,
-      "notes": "Convert the remaining scripts to the step log and write the audit report. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (decisions settled in the 2026-11-25 grill session, section 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nWhat: convert cell_registry.py, cell_marker.py, site_patrol.py, aerial_mosaic.py, roof_lint.py and other scripts one at a time (not covered until converted). Then write the report over the logs: ledger rows, roll-ups by actor and by outcome (rolled files read as before reset), top ten steps by tokens, active clock and disk growth, the list of mechanical steps done by an LLM, and the machine clock, active clock and stall (machine minus active, with a cause where known). Value flag: no value if a script would give the same output from the same inputs, or no later step read the output. The quality flag is set by the owner by looking at the built result, only for steps the report marks cheaper or removable.\nBlocked by the wrapper task.\n"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/489-step-log-report"},
+    
     {
       "id": 490,
       "title": "Cost audit run: logged build of cell 48,-47, run B and designer comparison",

@@ -4617,5 +4617,18 @@
       "builderTask": false,
       "notes": "Write llm rows and tag script rows when an agent ends. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (decisions settled in the 2026-11-25 grill session, section 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nWhat: a SubagentStop hook script (the hook receives the agent id, agent type and the agent transcript path). It reads that agent's transcript, keeps one record per message id, and appends one llm row to the right step log: actor and model, API calls, fresh input, cache creation, cache read and output tokens. It also tags that agent's earlier script rows with its actor by matching command and time (no environment variable; fallback is a variable set by hand in the brief if matching proves unreliable). The orchestrating session's own turns get the same row as actor orchestrator.\nCheck first: the hook docs say async is not clearly allowed for SubagentStop, and sub-agent transcripts are deleted after about 30 days by default. Test with saved transcripts and compare totals with the reference table.\nBlocked by the wrapper task.\n\n\nClosed at 344b7c1d291323f3f378826a7961750abbd18813: Synchronous Stop/SubagentStop ingestion, global native-message-ID checkpoints, append-only actor tags and explicit-world routing. Synthetic focused/full checks and exact reference aggregates passed; Sonnet approved final replay fix. Local gated merge.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/487-step-log-agent"}
+  ,
+    {
+      "id": 489,
+      "title": "Step log: convert remaining scripts and write the audit report",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "l",
+      "blockedBy": [
+        
+      ],
+      "builderTask": false,
+      "notes": "Convert the remaining scripts to the step log and write the audit report. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (decisions settled in the 2026-11-25 grill session, section 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nWhat: convert cell_registry.py, cell_marker.py, site_patrol.py, aerial_mosaic.py, roof_lint.py and other scripts one at a time (not covered until converted). Then write the report over the logs: ledger rows, roll-ups by actor and by outcome (rolled files read as before reset), top ten steps by tokens, active clock and disk growth, the list of mechanical steps done by an LLM, and the machine clock, active clock and stall (machine minus active, with a cause where known). Value flag: no value if a script would give the same output from the same inputs, or no later step read the output. The quality flag is set by the owner by looking at the built result, only for steps the report marks cheaper or removable.\nBlocked by the wrapper task.\n\n\nClosed at a2aabe33b8fe99241e7fd553c65104f21f2a0909: Thirteen workflow CLIs covered; JSON/Markdown cost ledger/report with resets, actor joins, resource/token rollups, clock/stall and owner quality evidence. Global-message-ID replay correction and fixture cleanup passed focused/full suites; final Sonnet APPROVE. Local merge; nonblocking edge cases #495.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/489-step-log-report"}
   ]
 }
