@@ -102,6 +102,23 @@ def append_row(root, row, *, feature=None, layer=None, cell=None):
     return path
 
 
+@contextmanager
+def transaction(root):
+    """Serialize a read-and-append operation with other writers and log rolls.
+
+    The yielded callable has ``append_row``'s row and routing arguments, with
+    the root already bound. Use it only inside this context; calling a locking
+    writer inside the context would acquire the same lock twice.
+    """
+    def append(row, **route):
+        path = log_path(root, **route)
+        _append(path, row)
+        return path
+
+    with _locked(root):
+        yield append
+
+
 def roll_log(root, action, journal_seq, *, feature=None, layer=None, cell=None):
     """Roll a purged/redone log and start it with a reset row; retries are safe.
 
