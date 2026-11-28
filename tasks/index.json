@@ -156,19 +156,7 @@
     },
     
     
-    {
-      "id": 488,
-      "title": "Step log: audit level with per-turn detail and image references",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [
-        
-        
-      ],
-      "builderTask": false,
-      "notes": "Audit log level: per-turn detail and image references. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (decisions settled in the 2026-11-25 grill session, section 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nWhat: an audit level, set before a build, that adds a sibling file next to each log (for example steplog/feature/<id>.llm.jsonl) with one row per model turn: turn number, tool, command or file read, token counts, result size and stop reason. For each image an agent saw, keep a reference (source path or the command that made it, size, hash), never the image bytes. In the reference run 8 of 27 agents have image records embedded in the transcript. The detail is copied out when the agent ends, because transcript retention is unknown.\nBrief level stays the default; both levels use the same row layout.\nBlocked by the wrapper task and the agent-end task.\n"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/488-step-log-audit"},
+    
     
     {
       "id": 490,
@@ -179,7 +167,7 @@
       "blockedBy": [
         
         
-        488
+        
       ],
       "builderTask": true,
       "notes": "Audit run: first logged cell build, run B and designer comparison. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (sections 5 and 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nCell chosen by the owner: 48,-47 (ground ghost only, nothing registered yet; Highfield campus buildings plus small houses on Burgess Road). Subject: one small house feature and one small non-house feature from this cell, chosen at prepare time with the owner. Do not use 53,-41 or 46,-46.\nWhat: (1) Set the audit log level, then build the two features and the cell layers (ground, trees, decor, label) with the normal swarm roles, attended start, up to a day. (2) Run B: a second build of a throwaway cell with scripted builders (no model as builder) to separate model cost from script cost. (3) Designer comparison: run the same feature's designer step once with Sonnet and once with Opus and diff the two specs; no extra build. (4) Owner views the built result only for steps the logs flag as cheaper or removable, and sets the quality flag.\nOutput: step logs under worlds/<world>/steplog/ (committed with the world repo). The report over those logs is task 489.\nBuilder task: true. Follow the dispatch gate in docs/agents/model-and-effort.md#task-model-requirement. Blocked by the wrapper, agent-end and audit-level tasks.\n"
