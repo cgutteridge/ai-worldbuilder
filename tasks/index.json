@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 502,
+  "nextTaskId": 504,
   "tasks": [
     {
       "id": 384,
@@ -281,13 +281,33 @@
     },
     {
       "id": 501,
-      "title": "Tool gaps from the cell 53,-41 run: missing-door and dropped-window warnings, roof_read slicing, typology spec naming, dry-run plan label, spec path",
+      "title": "Small tool cleanups from the cell 53,-41 run: spec naming, dry-run plan label, spec path, Drummond Arms sign check",
       "status": "todo",
       "priority": "low",
-      "complexity": "l",
+      "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "Leftover tool gaps from section 5 of docs/plans/cell-53-41-swarm-run-review-2026-11-25.md (not covered by #492, #493, #494, #496, #497, #498, #500). Split into separate tickets at dispatch; each is small except item 4. (1) No door when there is no portal-register entry or photo, and the dry run passes without warning (kindergarten, brick hall, one Welbeck house): dry run must warn. Overlaps #496 reporting; here the fix is the dry-run warning itself. (2) house_build and typology tools drop many windows (corner pier or tread too short, jamb outside wall) while the dry run still says ready: warn with counts per face. (3) house_build builds one mass per way: no rear extensions, outriggers, dormers, bays or porches (design question first; may be several tasks, and may be a builder task). (4) roof_read slices across building depth and calls every slice 'gable across'; roof zoning broke simple pitched roofs into many flat decks (kindergarten, brick hall): reproduce on those two buildings with fixtures. (5) typology_spec --write names the spec typology_commercial_<id> instead of the registry id (renamed by hand); the Drummond Arms sign is asked for but not planned (signs: 0). (6) Layer scripts' dry-run readiness uses a '-dry' plan label and reports 'plan ... absent from cell plan' as a gap that misled two designers; the real apply passed. (7) house_build.py takes the spec path relative to the world dir; accept a repo-relative or absolute path or print a clear message. Owner verdict 2026-11-28: file as one task, split at dispatch. Set builderTask per ticket when split; any ticket that judges built results in game is a builder task.\n\nOwner decision (2026-11-28, review walk): items 1 (missing-door dry-run warning) and 2 (dropped-window warning) moved to #496, which owns all door and window warnings and summary lines. They are no longer part of this task."
+      "notes": "Leftover tool gaps from section 5 of docs/plans/cell-53-41-swarm-run-review-2026-11-25.md (not covered by #492, #493, #494, #496, #497, #498, #500). Re-scoped 2026-11-28 in the review walk: this task is now the small cleanups only. The door and window dry-run warnings (old items 1 and 2) moved to #496; roof_read slicing and house_build mass shapes moved to their own tasks.\n\n(1) typology_spec --write names the spec typology_commercial_<id> instead of the registry id (renamed by hand): name it by the registry id. Generic, with a test.\n(2) Layer scripts' dry-run readiness uses a '-dry' plan label and reports 'plan ... absent from cell plan' as a gap that misled two designers; the real apply passed. Make the dry-run readiness match the real apply's (no false gap), with a test.\n(3) house_build.py takes the spec path relative to the world dir: accept a repo-relative or absolute path, or print a clear message saying which path form it wants.\n(4) Drummond Arms sign: the sign was asked for but not planned (signs: 0). First check against #470, which stopped shop fronts placing trapdoor awnings and wall signs: if #470 made this expected, record that and drop the item; if it is a pub hanging sign or another sign kind that should still be planned, fix the planner and add a test.\n\nNon-builder: fixtures and dry runs only; no live apply.\n"
+    },
+    {
+      "id": 502,
+      "title": "roof_read: stop slicing simple pitched roofs across the building depth into flat decks (kindergarten, brick hall)",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Split from #501 item 4 (owner decision 2026-11-28, review walk). Source: section 5 of docs/plans/cell-53-41-swarm-run-review-2026-11-25.md.\n\nProblem: roof_read slices across the building depth and calls every slice 'gable across'; roof zoning then broke simple pitched roofs into many flat decks (kindergarten and brick hall in cell 53,-41).\n\nNeeded: reproduce on those two buildings with synthetic fixtures (footprint, lidar heights or a recorded zone input as the tests already do; no live world), find why slicing across depth wins over the ridge direction, and fix it so a simple pitched roof gets one ridge and two slopes. Generic, no building-specific code. Show before/after zone counts on both buildings (dry run only, no live apply).\n\nRelated, separate: #465 and #462 change pitched_roof_states and roof_geometry (stairs and edge rules); this task is upstream of them in roof_read/zoning, so check whether their numbers move and say so in the findings. Non-builder: fixtures and dry runs.\n"
+    },
+    {
+      "id": 503,
+      "title": "house_build mass shapes: decide which rear extensions, outriggers, dormers, bays and porches to build (design first)",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Split from #501 item 3 (owner decision 2026-11-28, review walk). Source: section 5 of docs/plans/cell-53-41-swarm-run-review-2026-11-25.md.\n\nProblem: house_build builds one mass per way: no rear extensions, outriggers, dormers, bays or porches, so real houses with those parts come out as plain boxes.\n\nThis is a design question first, not a code ticket. Step 1: with the owner, look at what the aerial and lidar can reliably show for those parts (which are evidence-backed and which would be guesses), and decide which, if any, are worth building and in what order. Output: a short plan in docs/plans/ and follow-up tasks, one per part (each sized to one branch); file them, do not build here. Any follow-up that has a model interpret evidence into a design, or judges the built result in game, is a builder task (set the flag per ticket). Generic, UK-wide, not Southampton or one cell. Non-builder for this design step if it uses existing evidence only; set the flag before any model reads place evidence.\n"
     }
   ]
 }
