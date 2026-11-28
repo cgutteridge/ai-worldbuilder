@@ -157,13 +157,13 @@
     {
       "id": 486,
       "title": "Step log: shared wrapper and steplog folder",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Build the step-log wrapper and the steplog/ layout. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (decisions settled in the 2026-11-25 grill session, section 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nWhat: one shared entry point that scripts call in their first lines. It records one short JSON row per script run: time, script and subcommand, actor, active wall, user and system CPU, peak memory, exit status, download bytes, disk change for a short per-log folder list (never the Minecraft save; apply backup size instead), and a load figure (count of other heavy processes). Logs live in worlds/<world>/steplog/ (cell/, feature/, ground/, trees/, decor/, label/, plus world.jsonl), append-only, one file per cell or feature, committed with the world repo.\nRouting: a command naming a feature id writes to that feature's log; one naming a layer script writes to that layer's log; any other command with a cell writes to the cell log; no cell writes to world.jsonl.\nRoll: purge and redo roll the log (current file renamed <id>.reset-<journal seq>.jsonl, a new file starts with a first row naming action, time, journal seq and the rolled file). Refine adds to the current log. A renamed feature id adds an alias row. A dismissed feature keeps its log and gets a dismissed row.\nConvert first: site_apply and the ground, trees and decor layer scripts (they already use lib/site/stage_timing.py). An unconverted script logs nothing; the report lists it as not covered.\nDone when: synthetic-fixture tests cover routing, roll, concurrent appends and disk delta; no AI model is needed.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/486-step-log-wrapper"},
     {
       "id": 487,
       "title": "Step log: agent-end script writes llm rows and tags script rows",
