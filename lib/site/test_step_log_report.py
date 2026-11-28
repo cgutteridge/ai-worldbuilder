@@ -11,7 +11,7 @@ from unittest import mock
 
 from script_env import TOOL_ROOT
 import step_log
-from step_log_report import build_report, markdown_report
+from step_log_report import TOKENS, build_report, markdown_report
 
 
 class ReportTests(unittest.TestCase):
@@ -155,6 +155,67 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(total['active_wall_seconds'], 14)
         self.assertTrue(all(r['outcome'] == 'observed' for r in report['ledger']))
 
+    def test_missing_measurement_kinds_are_unknown_in_totals_and_groups(self):
+        self.assertIsNone(build_report(self.root)['history']['current']['totals']['api_calls'])
+        self.append(self.script('script-only', 0, 1))
+        report = build_report(self.root)
+        group = report['history']['current']
+        for totals in (group['totals'], group['by_actor']['human-or-unknown'],
+                       group['by_outcome']['observed']):
+            for key in ('api_calls', *TOKENS):
+                self.assertIsNone(totals[key], key)
+        self.append(self.llm())
+        group = build_report(self.root)['history']['current']
+        for totals in (group['by_actor']['builder'], group['by_outcome']['unknown']):
+            for key in ('cpu_seconds', 'disk_growth_bytes', 'observed_disk_delta_sum',
+                        'download_bytes', 'backup_bytes', 'active_wall_seconds'):
+                self.assertIsNone(totals[key], key)
+        self.assertEqual(group['totals']['download_bytes'], 0)
+        self.assertEqual(group['totals']['api_calls'], 1)
+
+    def test_llm_only_totals_and_unmeasured_disk_are_unknown(self):
+        self.append(self.llm())
+        total = build_report(self.root)['history']['current']['totals']
+        self.assertIsNone(total['cpu_seconds'])
+        self.assertIsNone(total['disk_growth_bytes'])
+        row = self.script('unknown-disk', 0, 1)
+        row['disk_bytes'] = {'registry': None}
+        self.append(row)
+        total = build_report(self.root)['history']['current']['totals']
+        self.assertEqual(total['cpu_seconds'], 2)
+        self.assertIsNone(total['disk_growth_bytes'])
+        self.assertIsNone(total['observed_disk_delta_sum'])
+
+    def test_invalid_utf8_is_warned_and_valid_rows_survive(self):
+        path = self.root / 'steplog/world.jsonl'
+        path.parent.mkdir()
+        path.write_bytes(b'\xff\n' + json.dumps(self.script('valid', 0, 1)).encode() + b'\n')
+        report = build_report(self.root)
+        self.assertEqual([r['run_id'] for r in report['ledger']], ['valid'])
+        self.assertEqual(len(report['warnings']), 1)
+        self.assertLess(len(report['warnings'][0]), 300)
+
+    def test_non_string_timestamps_warn_without_breaking_annotation_order(self):
+        self.append(self.script('normal', 0, 1))
+        for i, value in enumerate((None, 12, [], {})):
+            row = self.script(f'invalid-{i}', 0, 1)
+            row.update(time=value, finished=value)
+            self.append(row)
+        report = build_report(self.root)
+        self.assertEqual(len(report['ledger']), 5)
+        self.assertEqual(len(report['warnings']), 4)
+        self.assertTrue(all(len(warning) < 300 for warning in report['warnings']))
+        self.assertEqual(report['history']['current']['totals']['active_intervals_missing'], 4)
+
+    def test_current_and_rolled_audit_detail_files_are_excluded(self):
+        self.append(self.script('brief', 0, 1))
+        for suffix in ('.llm.jsonl', '.llm.reset-1.jsonl', '.llm.reset-27.jsonl', '.reset-9.llm.jsonl'):
+            detail = self.root / 'steplog' / ('world' + suffix)
+            detail.write_text(json.dumps(self.llm()) + '\n')
+        report = build_report(self.root)
+        self.assertEqual([r['run_id'] for r in report['ledger']], ['brief'])
+        self.assertEqual(report['warnings'], [])
+
     def test_returning_cli_logs_nonzero_and_preserves_output(self):
         out, err = io.StringIO(), io.StringIO()
         def fail():
@@ -243,6 +304,27 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(step_log.route_args('road_labels.py', [*argv, '--feature', 'house'])['feature'], 'house')
         same = step_log.route_args('road_labels.py', ['--cell', '1,2', '--cell=1,2'])
         self.assertEqual(same['cell'], '1,2')
+
+    def test_route_distinguishes_targets_from_exclusions_and_multiple_cells(self):
+        cases = [
+            ('cell_registry.py', ['next', '--exclude-cell', '5,5'], None),
+            ('cell_registry.py', ['reconcile', '1,2', '3,4'], None),
+            ('cell_registry.py', ['reconcile', '1,2', '1,2'], '1,2'),
+            ('cell_registry.py', ['reconcile', '--world', 'fixture', '1,-2'], '1,-2'),
+            ('cell_registry.py', ['next', '--exclude-cell=5,5'], None),
+            ('cell_registry.py', ['next', '--cell', '1,2', '--exclude-cell', '5,5'], '1,2'),
+            ('cell_registry.py', ['reconcile'], None),
+            ('cell_registry.py', ['reconcile', '--fix', '-1,-2'], '-1,-2'),
+            ('cell_registry.py', ['note', '1,2', '--body', '5,5'], '1,2'),
+            ('cell_registry.py', ['hold', 'set', '1,2', '--reason', '5,5'], '1,2'),
+            ('cell_registry.py', ['status', '--cell', '1,2', '--cell=3,4'], None),
+            ('road_labels.py', ['--cell', '01,-02', '--cell=1,-2'], '1,-2'),
+            ('cell_marker.py', ['--clear', '-1,-2'], '-1,-2'),
+            ('fixture.py', ['--bounds', '5,5'], None),
+        ]
+        for script, argv, cell in cases:
+            with self.subTest(script=script, argv=argv):
+                self.assertEqual(step_log.route_args(script, argv)['cell'], cell)
 
     def test_report_cli_requires_world_and_writes_nothing(self):
         spec = importlib.util.spec_from_file_location('report_cli_fixture', TOOL_ROOT / 'scripts/step_log_report.py')
