@@ -610,7 +610,14 @@ def main() -> int:
                    help='skip lidar ghost frontier ensure on raise/adopt')
     add_world_arg(p)
     args = p.parse_args()
-    activate_world_from_args(args)
+    root = activate_world_from_args(args)
+    from step_log import run_cli
+
+    return run_cli(__file__, lambda: _dispatch(args), sys.argv[1:], root=root)
+
+
+def _dispatch(args):
+    """Execute parsed arguments; keep returned failures inside the log boundary."""
     if args.status:
         return cmd_status()
     if args.adopt_cell:

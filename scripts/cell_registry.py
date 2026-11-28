@@ -898,7 +898,14 @@ def main(argv: list[str] | None = None) -> int:
                    help='re-commit recorded plans over MCP (needs the lock and the region gate); block cells only')
 
     args = ap.parse_args(argv)
-    activate_world_from_args(args)
+    root = activate_world_from_args(args)
+    from step_log import run_cli
+
+    return run_cli(__file__, lambda: _dispatch(args), argv, root=root)
+
+
+def _dispatch(args):
+    """Execute parsed arguments; keep returned failures inside the log boundary."""
     if args.cmd == 'reconcile':
         try:
             return run_reconcile(args.root, args.cells, args.fix)

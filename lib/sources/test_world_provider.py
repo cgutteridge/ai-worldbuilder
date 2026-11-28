@@ -48,7 +48,7 @@ class TestProviderRoles(unittest.TestCase):
                 self.row['role'] = role
                 (self.package / f'{name}.py').write_text(f'print({role!r})\n')
                 out = io.StringIO()
-                with mock.patch.object(script_env, 'prepend_world_activation'), \
+                with mock.patch.object(script_env, 'prepend_world_activation', return_value=self.root), \
                         mock.patch.object(sys, 'argv', [name]), contextlib.redirect_stdout(out):
                     runpy.run_path(str(shims / f'{name}.py'), run_name='__main__')
                 self.assertEqual(out.getvalue().strip(), role)
@@ -122,7 +122,7 @@ with unit_test_world() as root:
     import evidence_sheet
     assert evidence_sheet._portals_for_build('absent', (0, 0, 1, 1)) == []
     import cell_registry
-    with mock.patch.object(cell_registry, 'activate_world_from_args'):
+    with mock.patch.object(cell_registry, 'activate_world_from_args', return_value=root):
         assert cell_registry.main(['--world', root.name, 'next']) == 0
 """
         scripts = Path(cell_sources.__file__).resolve().parents[2] / 'scripts'

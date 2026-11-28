@@ -237,6 +237,8 @@ for i in range(30):
     def test_each_converted_wrapper_logs_once_and_preserves_argv(self):
         import script_env
         for script in log.COVERED_SCRIPTS:
+            if script in ('cell_registry.py', 'cell_marker.py', 'site_patrol.py', 'aerial_mosaic.py'):
+                continue  # Other entry-point shapes are covered by test_step_log_report.
             path = TOOL_ROOT / 'scripts' / script
             spec = importlib.util.spec_from_file_location('converted_' + path.stem, path)
             module = importlib.util.module_from_spec(spec)

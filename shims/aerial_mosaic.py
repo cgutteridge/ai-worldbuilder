@@ -20,8 +20,12 @@ if __name__ == "__main__":
         sys.path.insert(0, str(tool))
     import script_env
 
-    script_env.prepend_world_activation()
-    run_world_provider(_ROLE, _FILE)
+    argv = list(sys.argv[1:])
+    root = script_env.prepend_world_activation()
+    from step_log import script_run
+
+    with script_run(__file__, argv, root=root):
+        run_world_provider(_ROLE, _FILE)
 else:
     _mod = load_world_provider(_ROLE, _FILE, "aerial_mosaic")
     globals().update({k: v for k, v in vars(_mod).items() if not k.startswith("__")})

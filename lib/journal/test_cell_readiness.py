@@ -1383,7 +1383,7 @@ class ClearingCommandPreflightTest(unittest.TestCase):
         self.assertEqual(argv[:2], ['python3', 'scripts/cell_registry.py'])
         self.assertNotIn('--apply', argv)
         out = io.StringIO()
-        with mock.patch.object(cell_registry, 'activate_world_from_args'), \
+        with mock.patch.object(cell_registry, 'activate_world_from_args', return_value=self.world.root), \
                 mock.patch.object(cell_registry, 'view_registry', return_value=self.world.reg), \
                 mock.patch('readiness_evidence.policy_for', return_value=self.policy), \
                 mock.patch('cell_features.clip_coverage', return_value=self.evidence.fraction), \
@@ -2037,7 +2037,7 @@ class RailwayEvidenceTest(unittest.TestCase):
         from unittest import mock
         import cell_registry
         out = io.StringIO()
-        with mock.patch.object(cell_registry, 'activate_world_from_args'), \
+        with mock.patch.object(cell_registry, 'activate_world_from_args', return_value=self.world.root), \
                 mock.patch.object(cell_registry, 'view_registry', return_value=self.world.reg), \
                 contextlib.redirect_stderr(out):
             code = cell_registry.main(['--world', 'unit-test', 'prepare', '--cell', '1,0', '--evidence-only', '--feature', 'house'])
