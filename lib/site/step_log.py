@@ -1,0 +1,401 @@
+"""Append-only per-element script costs; importing this module performs no I/O.
+
+Converted CLIs enter ``script_run`` after explicit world activation. Other
+writers (including transcript hooks) use ``append_row`` with the same routing.
+All append/roll operations share one advisory lock, including across processes.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import datetime, timezone
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import subprocess
+import sys
+import time
+from urllib.parse import quote
+import uuid
+
+SCHEMA = 1
+COVERED_SCRIPTS = ('site_apply.py', 'ground_layer.py', 'trees_layer.py', 'decor_layer.py')
+LAYERS = ('ground', 'trees', 'decor', 'label')
+# These are world-owned artifacts, never the world root or the Minecraft save.
+DISK_FOLDERS = {
+    'feature': ('site/builds', 'verification/site', 'registry'),
+    'ground': ('verification/site', 'registry'),
+    'trees': ('verification/site', 'registry'),
+    'decor': ('verification/site', 'registry'),
+    'label': ('verification/site', 'registry'),
+    'cell': ('site/cells', 'verification/site', 'registry'),
+    'world': ('site/builds', 'site/cells', 'verification/site', 'registry'),
+}
+_CURRENT = ContextVar('step_log_run', default=None)
+_PARENT_ENV = 'WORLDBUILDER_STEP_PARENT'
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat(timespec='microseconds').replace('+00:00', 'Z')
+
+
+def _identifier(value):
+    raw = str(value)
+    if not raw or raw in ('.', '..'):
+        raise ValueError('step log id must be nonempty and not . or ..')
+    return quote(raw, safe=',_-')
+
+
+def _cell_id(cell):
+    parts = cell.split(',') if isinstance(cell, str) else cell
+    if len(parts) != 2:
+        raise ValueError('step log cell needs tx,tz')
+    return ','.join(str(int(x)) for x in parts)
+
+
+def log_path(root, *, feature=None, layer=None, cell=None):
+    """Return the destination, prioritising feature, layer, cell, then world.
+
+    A layer without a cell is world-scoped: there is no per-cell id to name.
+    Feature ids are percent-encoded so arbitrary ids cannot escape steplog/.
+    """
+    base = Path(root) / 'steplog'
+    if feature is not None:
+        return base / 'feature' / f'{_identifier(feature)}.jsonl'
+    if cell is None:
+        return base / 'world.jsonl'
+    cid = _cell_id(cell)
+    if layer is not None and layer not in LAYERS:
+        raise ValueError(f'unknown step log layer {layer!r}')
+    return base / (layer or 'cell') / f'{cid}.jsonl'
+
+
+@contextmanager
+def _locked(root):
+    base = Path(root) / 'steplog'
+    base.mkdir(parents=True, exist_ok=True)
+    with (base / '.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def _append(path, row):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps({'schema': SCHEMA, **row}, separators=(',', ':'), allow_nan=False) + '\n'
+    with path.open('a', encoding='utf-8') as stream:
+        stream.write(payload)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def append_row(root, row, *, feature=None, layer=None, cell=None):
+    """Append one JSON object durably and return its path; never rewrite rows."""
+    path = log_path(root, feature=feature, layer=layer, cell=cell)
+    with _locked(root):
+        _append(path, row)
+    return path
+
+
+def roll_log(root, action, journal_seq, *, feature=None, layer=None, cell=None):
+    """Roll a purged/redone log and start it with a reset row; retries are safe.
+
+    The journal sequence must identify the actual destructive operation, not a
+    guessed next sequence. World-wide logs are never rolled automatically.
+    """
+    if action not in ('purge', 'redo') or int(journal_seq) < 1:
+        raise ValueError('roll needs purge|redo and a positive journal sequence')
+    path = log_path(root, feature=feature, layer=layer, cell=cell)
+    if path.name == 'world.jsonl':
+        raise ValueError('world.jsonl is not rolled automatically')
+    rolled = path.with_name(f'{path.stem}.reset-{int(journal_seq)}.jsonl')
+    with _locked(root):
+        if rolled.exists():
+            return path
+        if path.exists():
+            path.rename(rolled)
+        else:
+            _append(rolled, {'type': 'empty', 'time': _now()})
+        _append(path, {'type': 'reset', 'action': action, 'time': _now(),
+                       'journal_seq': int(journal_seq), 'rolled_file': rolled.name})
+    return path
+
+
+def alias_feature(root, old, new, journal_seq=None):
+    """Link both feature logs with append-only alias rows; retain both histories."""
+    if old == new:
+        raise ValueError('feature alias needs distinct ids')
+    row = {'type': 'alias', 'time': _now(), 'old': old, 'new': new,
+           'journal_seq': journal_seq}
+    with _locked(root):
+        for feature in (old, new):
+            _append(log_path(root, feature=feature), row)
+
+
+def dismiss_feature(root, feature, journal_seq, reason):
+    """Retain a dismissed feature's log and append its journal reference."""
+    return append_row(root, {'type': 'dismissed', 'time': _now(),
+                            'journal_seq': journal_seq, 'reason': reason}, feature=feature)
+
+
+def _option(argv, name):
+    for i, arg in enumerate(argv):
+        if arg.startswith(name + '='):
+            return arg.split('=', 1)[1]
+        if arg == name and i + 1 < len(argv):
+            return argv[i + 1]
+    return None
+
+
+def route_args(script, argv):
+    """Infer common CLI targets without consuming or validating their arguments."""
+    feature = _option(argv, '--feature') or _option(argv, '--plan')
+    cell = _option(argv, '--cell')
+    layer = None
+    for arg in [str(script), *argv]:
+        name = Path(arg).name
+        if name in [f'{x}_layer.py' for x in LAYERS] or name == 'road_labels.py':
+            layer = 'label' if name == 'road_labels.py' else name.removesuffix('_layer.py')
+        # site_apply wraps an explicit world-owned feature build command.
+        if feature is None and re.search(r'(?:^|/)site/builds/[^/]+\.py$', arg):
+            feature = Path(arg).stem
+    if cell is None:
+        cell = next((a for a in argv if re.fullmatch(r'-?\d+,-?\d+', a)), None)
+    return {'feature': feature, 'layer': layer, 'cell': cell}
+
+
+def _save_path(root):
+    try:
+        raw = json.loads((root / 'config/world.json').read_text()).get('save_path')
+    except (OSError, ValueError):
+        return None
+    return (root / Path(raw).expanduser()).resolve() if raw else None
+
+
+def disk_snapshot(root, kind):
+    """Size only the declared folders, skipping saves, symlinks and region data.
+
+    Never recurse into a configured save or a directory marked by level.dat;
+    even a misplaced save under an output folder is excluded. Backup byte
+    counts come from the writer's explicit ``record_backup`` call instead.
+    """
+    root = Path(root).resolve()
+    save = _save_path(root)
+
+    def size(path):
+        if path.is_symlink() or path.name in ('.git', 'region', 'dimensions', 'DIM-1', 'DIM1'):
+            return 0
+        if save is not None and (path == save or save in path.parents):
+            return 0
+        if path.is_dir():
+            if (path / 'level.dat').exists():
+                return 0
+            return sum(size(child) for child in path.iterdir())
+        if path.suffix in ('.mca', '.mcr') or path.name.startswith('level.dat'):
+            return 0
+        return path.stat().st_size if path.is_file() else 0
+
+    return {folder: size(root / folder) for folder in DISK_FOLDERS[kind]}
+
+
+def heavy_processes():
+    """Count other processes using >=25% CPU or >=512 MiB RSS; None if unavailable."""
+    try:
+        result = subprocess.run(['ps', '-axo', 'pid=,pcpu=,rss='], capture_output=True,
+                                text=True, check=True, timeout=2)
+        return sum(int(pid) != os.getpid() and (float(cpu) >= 25 or int(rss) >= 524288)
+                   for pid, cpu, rss in (line.split() for line in result.stdout.splitlines()))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _usage():
+    own = resource.getrusage(resource.RUSAGE_SELF)
+    child = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return (own.ru_utime + child.ru_utime, own.ru_stime + child.ru_stime,
+            int(max(own.ru_maxrss, child.ru_maxrss) * (1 if sys.platform == 'darwin' else 1024)))
+
+
+class ScriptRun:
+    """One brief row; downloads and backups are supplied by the producing code."""
+
+    def __init__(self, script, argv, root, route):
+        self.root, self.route = Path(root), route
+        self.row = {'type': 'script', 'run_id': uuid.uuid4().hex, 'time': _now(),
+                    'parent_run_id': os.environ.get(_PARENT_ENV), 'pid': os.getpid(),
+                    'script': Path(script).name,
+                    'subcommand': next((a for a in argv if a in ('run', 'recover', 'chain')), None),
+                    'argv': list(argv), 'command': [sys.executable, str(script), *argv],
+                    'cwd': str(Path.cwd()), 'actor': 'human-or-unknown',
+                    'download_bytes': 0, 'backup_bytes': 0, 'load': heavy_processes()}
+        path = log_path(root, **route)
+        self.kind = path.parent.name if path.name != 'world.jsonl' else 'world'
+        self.before = disk_snapshot(root, self.kind)
+        self.started, self.cpu = time.perf_counter(), _usage()
+
+    def download(self, byte_count, source=None):
+        """Add received payload bytes; optionally name their source."""
+        if byte_count < 0:
+            raise ValueError('download bytes cannot be negative')
+        self.row['download_bytes'] += int(byte_count)
+        if source:
+            self.row.setdefault('downloads', []).append({'source': source, 'bytes': int(byte_count)})
+
+    def backup(self, byte_count):
+        """Add sizes of the specific structure templates saved by this command."""
+        if byte_count < 0:
+            raise ValueError('backup bytes cannot be negative')
+        self.row['backup_bytes'] += int(byte_count)
+
+    def finish(self, exit_status):
+        """Append exactly one script row after completion (including exceptions)."""
+        cpu = _usage()
+        after = disk_snapshot(self.root, self.kind)
+        self.row.update(finished=_now(), wall_seconds=round(time.perf_counter() - self.started, 6),
+                        user_seconds=round(max(0, cpu[0] - self.cpu[0]), 6),
+                        system_seconds=round(max(0, cpu[1] - self.cpu[1]), 6),
+                        peak_memory_bytes=cpu[2], exit_status=exit_status,
+                        disk_bytes={key: after[key] - value for key, value in self.before.items()})
+        append_row(self.root, self.row, **self.route)
+
+
+def record_download(byte_count, source=None):
+    """Attribute bytes to the active converted CLI; library-only calls do nothing."""
+    if (run := _CURRENT.get()) is not None:
+        run.download(byte_count, source)
+
+
+def record_backup(byte_count):
+    """Attribute explicit structure backup bytes; never size the Minecraft save."""
+    if (run := _CURRENT.get()) is not None:
+        run.backup(byte_count)
+
+
+def record_journal_begin(journal_seq):
+    """Roll an explicitly marked redo at its new Build's journal sequence."""
+    if (run := _CURRENT.get()) is not None and run.row.get('action') == 'redo':
+        try:
+            roll_log(run.root, 'redo', journal_seq, **run.route)
+        except (OSError, ValueError):
+            pass
+
+
+def record_structure_backup(name):
+    """Stat exactly one newly saved NBT template, with no save traversal."""
+    if (run := _CURRENT.get()) is None:
+        return
+    try:
+        from structure_nbt import structure_file_path
+        save = _save_path(run.root)
+        if save is not None:
+            run.backup(structure_file_path(save, name).stat().st_size)
+    except (OSError, ValueError):
+        pass
+
+
+def take_action(argv):
+    """Strip the wrapper-only redo marker, returning the action and library argv."""
+    args = list(argv)
+    own = args[:args.index('--')] if '--' in args else args
+    action = _option(own, '--step-action')
+    if action is not None:
+        if action != 'redo':
+            raise ValueError('--step-action only accepts redo')
+        for i, arg in enumerate(own):
+            if arg == '--step-action':
+                del args[i:i + 2]
+                break
+            if arg.startswith('--step-action='):
+                del args[i]
+                break
+    return action, args
+
+
+@contextmanager
+def script_run(script, argv=None, *, root=None, feature=None, layer=None, cell=None, action=None):
+    """Wrap a CLI after world activation, preserving output and raised exceptions.
+
+    No selected world means no logging. Logging I/O failures must not alter the
+    command's stdout/stderr or exit status. Explicit append/lifecycle APIs raise
+    their errors so their callers can report them. CPU includes waited children;
+    peak RSS is the larger process high-water mark, not a simultaneous sum.
+    """
+    if root is None:
+        import active_world
+        root = active_world.WORLD_ROOT
+    argv = list(sys.argv[1:] if argv is None else argv)
+    route = route_args(script, argv)
+    route.update({key: value for key, value in dict(feature=feature, layer=layer, cell=cell).items()
+                  if value is not None})
+    run = None
+    try:
+        if root is not None:
+            run = ScriptRun(script, argv, root, route)
+            if action:
+                run.row['action'] = action
+    except (OSError, ValueError):
+        pass
+    token = _CURRENT.set(run)
+    parent = os.environ.get(_PARENT_ENV)
+    if run is not None:
+        os.environ[_PARENT_ENV] = run.row['run_id']
+    status = 0
+    try:
+        yield run
+    except BaseException as exc:
+        status = (exc.code if isinstance(exc.code, int) else 0 if exc.code is None else 1) if isinstance(exc, SystemExit) else 130 if isinstance(exc, KeyboardInterrupt) else 1
+        raise
+    finally:
+        _CURRENT.reset(token)
+        if parent is None:
+            os.environ.pop(_PARENT_ENV, None)
+        else:
+            os.environ[_PARENT_ENV] = parent
+        if run is not None:
+            try:
+                run.finish(status)
+            except (OSError, ValueError):
+                pass
+
+
+def lifecycle_main(argv=None):
+    """Explicit lifecycle entry for skill-driven purge and feature id changes."""
+    import argparse
+    from script_env import add_world_arg, activate_world_from_args
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_world_arg(parser)
+    parser.add_argument('action', choices=('purge', 'redo', 'alias', 'dismiss'))
+    parser.add_argument('--journal-seq', required=True, type=int)
+    parser.add_argument('--feature')
+    parser.add_argument('--layer', choices=LAYERS)
+    parser.add_argument('--cell')
+    parser.add_argument('--new-id')
+    parser.add_argument('--reason', default='')
+    args = parser.parse_args(argv)
+    if args.journal_seq < 1:
+        parser.error('--journal-seq must be positive')
+    if args.action in ('alias', 'dismiss') and not args.feature:
+        parser.error('alias/dismiss need --feature')
+    if args.action == 'alias' and not args.new_id:
+        parser.error('alias needs --new-id')
+    if args.action == 'dismiss' and not args.reason.strip():
+        parser.error('dismiss needs --reason')
+    if args.layer and not args.cell:
+        parser.error('--layer needs --cell')
+    if not args.feature and not args.cell:
+        parser.error('lifecycle action needs --feature or --cell')
+    root = activate_world_from_args(args)
+    if args.action == 'alias':
+        alias_feature(root, args.feature, args.new_id, args.journal_seq)
+    elif args.action == 'dismiss':
+        dismiss_feature(root, args.feature, args.journal_seq, args.reason)
+    else:
+        roll_log(root, args.action, args.journal_seq, feature=args.feature,
+                 layer=args.layer, cell=args.cell)
+    return 0

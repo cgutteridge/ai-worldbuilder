@@ -1,0 +1,218 @@
+"""Step logs use synthetic worlds, real append locks and no live providers."""
+from __future__ import annotations
+
+from contextlib import redirect_stderr, redirect_stdout
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import active_world
+from script_env import TOOL_ROOT
+import step_log as log
+
+
+class StepLogTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def rows(self, **route):
+        return [json.loads(line) for line in log.log_path(self.root, **route).read_text().splitlines()]
+
+    def test_route_precedence_and_encoded_ids(self):
+        cases = [({'feature': 'bridge/one', 'layer': 'ground', 'cell': [3, -4]}, 'feature/bridge%2Fone.jsonl'),
+                 ({'layer': 'trees', 'cell': '03,-04'}, 'trees/3,-4.jsonl'),
+                 ({'cell': (3, -4)}, 'cell/3,-4.jsonl'),
+                 ({}, 'world.jsonl'), ({'layer': 'decor'}, 'world.jsonl')]
+        for route, expected in cases:
+            self.assertEqual(log.log_path(self.root, **route), self.root / 'steplog' / expected)
+        self.assertEqual(log.route_args('site_apply.py', ['run', '--', 'python3',
+                         '/tmp/world/site/builds/house.py', '--cell=3,-4'])['feature'], 'house')
+        self.assertEqual(log.route_args('site_apply.py', ['run', '--', 'ground_layer.py',
+                         '--cell', '3,-4']), {'feature': None, 'layer': 'ground', 'cell': '3,-4'})
+
+    def test_one_row_resources_downloads_backup_and_disk_delta(self):
+        output = self.root / 'verification/site'
+        output.mkdir(parents=True)
+        (output / 'old').write_bytes(b'123456')
+        with mock.patch.object(log, 'heavy_processes', return_value=2):
+            with log.script_run('/tool/scripts/ground_layer.py', ['--world', 'demo', '--cell', '3,-4'],
+                                root=self.root) as run:
+                (output / 'old').unlink()
+                (output / 'new').write_bytes(b'abc')
+                log.record_download(19, 'fixture')
+                log.record_backup(7)
+        row, = self.rows(layer='ground', cell=(3, -4))
+        self.assertEqual(row['disk_bytes']['verification/site'], -3)
+        self.assertEqual((row['download_bytes'], row['backup_bytes'], row['load']), (19, 7, 2))
+        self.assertEqual(row['exit_status'], 0)
+        self.assertEqual(row['actor'], 'human-or-unknown')
+        self.assertEqual(row['command'][1:], ['/tool/scripts/ground_layer.py', '--world', 'demo', '--cell', '3,-4'])
+        self.assertIsNone(row['subcommand'])
+        for field in ('wall_seconds', 'user_seconds', 'system_seconds', 'peak_memory_bytes'):
+            self.assertGreaterEqual(row[field], 0)
+        self.assertLessEqual(row['time'], row['finished'])
+        self.assertEqual(run.row['run_id'], row['run_id'])
+
+    def test_exception_status_and_output_are_preserved(self):
+        cases = [(SystemExit(7), 7), (SystemExit('bad command'), 1), (SystemExit(), 0),
+                 (KeyboardInterrupt(), 130), (RuntimeError('broken'), 1)]
+        for exc, expected in cases:
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                with self.assertRaises(type(exc)) as raised:
+                    with log.script_run('fixture.py', [], root=self.root):
+                        print('ordinary stdout')
+                        print('ordinary stderr', file=sys.stderr)
+                        raise exc
+            self.assertIs(raised.exception, exc)
+            self.assertEqual(self.rows()[-1]['exit_status'], expected)
+            self.assertEqual(out.getvalue(), 'ordinary stdout\n')
+            self.assertEqual(err.getvalue(), 'ordinary stderr\n')
+
+    def test_no_world_and_library_calls_do_not_log(self):
+        with mock.patch.object(active_world, 'WORLD_ROOT', None):
+            with log.script_run('fixture.py', []):
+                log.record_download(12)
+                log.record_backup(20)
+                log.record_journal_begin(2)
+        self.assertFalse((self.root / 'steplog').exists())
+
+    def test_logging_failure_does_not_change_success_or_exception(self):
+        with mock.patch.object(log, 'disk_snapshot', side_effect=OSError('unreadable')):
+            with log.script_run('fixture.py', [], root=self.root):
+                pass
+        with mock.patch.object(log, 'append_row', side_effect=OSError('full disk')):
+            with self.assertRaisesRegex(RuntimeError, 'real error'):
+                with log.script_run('fixture.py', [], root=self.root):
+                    raise RuntimeError('real error')
+
+    def test_disk_never_walks_a_save_or_symlink(self):
+        output = self.root / 'verification/site'
+        output.mkdir(parents=True)
+        save = output / 'configured-save'
+        save.mkdir()
+        (save / 'precious').write_bytes(b'ignored')
+        unconfigured = output / 'other-save'
+        unconfigured.mkdir()
+        (unconfigured / 'level.dat').write_bytes(b'ignored')
+        (unconfigured / 'precious').write_bytes(b'ignored')
+        config = self.root / 'config'
+        config.mkdir()
+        (config / 'world.json').write_text(json.dumps({'save_path': str(save)}))
+        (output / 'link').symlink_to(save, target_is_directory=True)
+        (output / 'leaked.mca').write_bytes(b'ignored')
+        (output / 'artifact').write_bytes(b'12345')
+        original = Path.iterdir
+        def guarded(path):
+            self.assertNotIn(path, (save, unconfigured), 'a Minecraft save was traversed')
+            return original(path)
+        with mock.patch.object(Path, 'iterdir', guarded):
+            self.assertEqual(log.disk_snapshot(self.root, 'ground')['verification/site'], 5)
+
+    def test_roll_retains_history_and_refine_appends(self):
+        route = {'feature': 'house'}
+        log.append_row(self.root, {'type': 'script', 'script': 'old.py'}, **route)
+        log.roll_log(self.root, 'purge', 7, **route)
+        log.roll_log(self.root, 'purge', 7, **route)
+        first, = self.rows(**route)
+        self.assertEqual((first['type'], first['action'], first['journal_seq']), ('reset', 'purge', 7))
+        rolled = log.log_path(self.root, **route).with_name(first['rolled_file'])
+        self.assertEqual(json.loads(rolled.read_text())['script'], 'old.py')
+        with log.script_run('refine.py', [], root=self.root, **route):
+            pass
+        self.assertEqual([r['type'] for r in self.rows(**route)], ['reset', 'script'])
+        log.roll_log(self.root, 'redo', 12, **route)
+        self.assertEqual(self.rows(**route)[0]['action'], 'redo')
+        with self.assertRaises(ValueError):
+            log.roll_log(self.root, 'purge', 15)
+
+    def test_append_concurrency_keeps_every_complete_row(self):
+        code = '''import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import step_log
+for i in range(30):
+    step_log.append_row(Path(sys.argv[2]), {'type':'fixture', 'worker':sys.argv[3], 'i':i}, feature='house')
+'''
+        children = [subprocess.Popen([sys.executable, '-c', code, str(Path(log.__file__).parent),
+                                     str(self.root), str(i)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    for i in range(6)]
+        for child in children:
+            stdout, stderr = child.communicate(timeout=30)
+            self.assertEqual(child.returncode, 0, (stdout, stderr))
+        rows = self.rows(feature='house')
+        self.assertEqual(len(rows), 180)
+        self.assertEqual(len({(r['worker'], r['i']) for r in rows}), 180)
+
+    def test_alias_and_dismiss_lifecycle_cli(self):
+        with mock.patch('script_env.activate_world_from_args', return_value=self.root):
+            for action in (['purge', '--feature', 'house'], ['alias', '--feature', 'house', '--new-id', 'home'],
+                           ['dismiss', '--feature', 'home', '--reason', 'duplicate']):
+                self.assertEqual(log.lifecycle_main(['--world', 'fixture', '--journal-seq', '9', *action]), 0)
+        self.assertEqual([r['type'] for r in self.rows(feature='house')], ['reset', 'alias'])
+        self.assertEqual([r['type'] for r in self.rows(feature='home')], ['alias', 'dismissed'])
+        self.assertEqual(self.rows(feature='home')[-1]['reason'], 'duplicate')
+
+    def test_existing_dismiss_note_writes_only_for_selected_world(self):
+        import cell_registry
+        from cell_journal import CellRegistry, Note
+        from block_store import MemoryBlocks
+        reg = CellRegistry(self.root, MemoryBlocks(), None)
+        with mock.patch.object(active_world, 'WORLD_ROOT', self.root):
+            reg.change(Note((0, 0), 'plan_feature', 'House', 'house'))
+            cell_registry.note(reg, (0, 0), 'plan_feature-dismiss', 'duplicate', 'house')
+        row, = self.rows(feature='house')
+        self.assertEqual((row['type'], row['journal_seq']), ('dismissed', 2))
+        with mock.patch.object(active_world, 'WORLD_ROOT', None):
+            reg.change(Note((0, 0), 'plan_feature', 'House', 'other'))
+            cell_registry.note(reg, (0, 0), 'plan_feature-dismiss', 'duplicate', 'other')
+        self.assertFalse(log.log_path(self.root, feature='other').exists())
+
+    def test_redo_build_begin_rolls_current_layer_and_parent_links_are_restored(self):
+        log.append_row(self.root, {'type': 'old'}, layer='ground', cell=(3, -4))
+        with mock.patch.dict(os.environ, {log._PARENT_ENV: 'outer'}):
+            with log.script_run('ground_layer.py', ['--cell', '3,-4'], root=self.root, action='redo') as run:
+                log.record_journal_begin(19)
+                self.assertEqual(os.environ[log._PARENT_ENV], run.row['run_id'])
+            self.assertEqual(os.environ[log._PARENT_ENV], 'outer')
+        reset, row = self.rows(layer='ground', cell=(3, -4))
+        self.assertEqual(reset['journal_seq'], 19)
+        self.assertEqual(row['parent_run_id'], 'outer')
+        import layer_redo
+        backend = layer_redo.LayerCommands('fixture', (3, -4))
+        with mock.patch.object(backend, 'command') as command:
+            backend.apply((3, -4), 'ground')
+        self.assertEqual(command.call_args.args[-2:], ('--step-action', 'redo'))
+
+    def test_each_converted_wrapper_logs_once_and_preserves_argv(self):
+        import script_env
+        for script in log.COVERED_SCRIPTS:
+            path = TOOL_ROOT / 'scripts' / script
+            spec = importlib.util.spec_from_file_location('converted_' + path.stem, path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            argv = [str(path), '--world', 'fixture', '--cell', '3,-4']
+            with mock.patch.object(sys, 'argv', argv), \
+                 mock.patch.object(script_env, 'prepend_world_activation', return_value=self.root), \
+                 mock.patch.object(module.runpy, 'run_path', side_effect=SystemExit(4)):
+                with self.assertRaises(SystemExit) as raised:
+                    module.main()
+            self.assertEqual(raised.exception.code, 4)
+            route = log.route_args(script, argv[1:])
+            row = self.rows(**route)[-1]
+            self.assertEqual(row['script'], script)
+            self.assertEqual(row['argv'], argv[1:])
+            self.assertEqual(row['exit_status'], 4)
+
+
+if __name__ == '__main__':
+    unittest.main()
