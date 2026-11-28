@@ -103,6 +103,41 @@ class TranscriptHookTests(unittest.TestCase):
         self.assertEqual([row['api_calls'] for row in llm], [1, 1])
         self.assertEqual([row['model'] for row in llm], ['sonnet', 'opus'])
 
+    def test_changed_parent_session_does_not_recount_message_ids(self):
+        self.write([self.assistant(content=[self.tool()])])
+        original = self.ingest()
+        self.assertEqual(original.written, ['m1'])
+        first = self.rows()
+        self.payload['session_id'] = 'resumed-session'
+        resumed = self.ingest()
+        self.assertNotEqual(resumed.transcript_id, original.transcript_id)
+        self.assertEqual(resumed.written, [])
+        self.assertEqual(self.rows(), first)
+        self.write([self.assistant('m2')], mode='a')
+        self.assertEqual(self.ingest().written, ['m2'])
+        self.assertEqual(self.ingest().written, [])
+        llm = [row for row in self.rows() if row['type'] == 'llm']
+        self.assertEqual([row['message_ids'] for row in llm], [['m1'], ['m2']])
+
+    def test_copied_transcript_does_not_recount_message_ids(self):
+        self.write([self.assistant(content=[self.tool()])])
+        original = self.ingest()
+        self.assertEqual(original.written, ['m1'])
+        first = self.rows()
+        copied = self.base / 'copied-agent.jsonl'
+        copied.write_bytes(self.path.read_bytes())
+        self.path = copied
+        self.payload['agent_transcript_path'] = str(copied)
+        resumed = self.ingest()
+        self.assertNotEqual(resumed.transcript_id, original.transcript_id)
+        self.assertEqual(resumed.written, [])
+        self.assertEqual(self.rows(), first)
+        self.write([self.assistant('m2')], mode='a')
+        self.assertEqual(self.ingest().written, ['m2'])
+        self.assertEqual(self.ingest().written, [])
+        llm = [row for row in self.rows() if row['type'] == 'llm']
+        self.assertEqual([row['message_ids'] for row in llm], [['m1'], ['m2']])
+
     def test_rolled_history_is_seen_and_tag_targets_stable_run_id(self):
         self.script()
         step_log.roll_log(self.root, 'redo', 7, layer='ground', cell='3,-4')

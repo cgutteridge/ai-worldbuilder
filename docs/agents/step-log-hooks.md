@@ -72,7 +72,8 @@ usage wait for a later complete record.
 
 `step_log.transaction(root)` serializes scanning and appending against normal
 writers and log rolls. Existing `llm.message_ids`, including rows in rolled
-logs, are the durable checkpoint. Repeated, resumed and concurrent hooks add
+logs, are the durable checkpoint across transcript identities; `transcript_id`
+is provenance only. Repeated, resumed and concurrent hooks add
 only new message IDs. There is no separate cursor that can advance without
 the cost row. A committed row remains authoritative if a partially written
 transcript later repeats its usage or gains another content block.

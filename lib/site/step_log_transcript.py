@@ -442,7 +442,7 @@ def record_hook(payload, *, worlds_dir, world=None, feature=None, layer=None, ce
         appenders = {root: stack.enter_context(step_log.transaction(root)) for root in roots}
         histories = {root: list(_log_rows(root)) for root in roots}
         seen = {message_id for rows in histories.values() for _, row in rows
-                if row.get('type') == 'llm' and row.get('transcript_id') == transcript_id
+                if row.get('type') == 'llm'
                 for message_id in row.get('message_ids', [])}
         for root in roots:
             append = appenders[root]
