@@ -334,3 +334,8 @@ Read the ambiguous-plan warning at the first `check` and stop. State aerial sour
 before every fetch. Put the "-dry" label and no-flag layer scripts in the brief so designers do not
 report phantom gaps. Ask every builder to compare frontage with the aerial. Do the visual review before
 the marker clear, and never write a claim into the journal that I have said in chat I have not checked.
+
+## 9. Grill verdicts (owner, 2026-11-28)
+
+- 3.2 false journal sentence (51,-42): correcting review note appended (journal seq 2459). Owner agreed.
+- 3.2 lost Welbeck plan in 51,-42: cause is the dismissal of the bare street id hiding every Welbeck group in that cell. Verdict: tool fix only, no hand-edit (task #492).
