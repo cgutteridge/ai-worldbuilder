@@ -106,15 +106,18 @@ def read_transcript(path):
                 turn += 1
             if row.get('type') == 'assistant' and isinstance(message.get('id'), str):
                 call = calls.setdefault(message['id'], Call(message['id'], turn=turn))
-                call.model = message.get('model') or call.model
+                if isinstance(message.get('model'), str) and message['model']:
+                    call.model = message['model']
                 if isinstance(message.get('usage'), dict):
                     call.usage = message['usage']
                 _merge_content(call.content, message.get('content'))
                 if stamp is not None:
                     call.started = min(call.started, stamp) if call.started is not None else stamp
                     call.finished = max(call.finished, stamp) if call.finished is not None else stamp
-                call.cwd = row.get('cwd') or call.cwd
-                call.stop_reason = message.get('stop_reason') or call.stop_reason
+                if isinstance(row.get('cwd'), str) and row['cwd']:
+                    call.cwd = row['cwd']
+                if isinstance(message.get('stop_reason'), str):
+                    call.stop_reason = message['stop_reason']
             if row.get('type') == 'user':
                 content = message.get('content')
                 for block in content if isinstance(content, list) else []:
@@ -128,7 +131,8 @@ def read_transcript(path):
                                 result['finished'] = max(previous, stamp) if previous is not None else stamp
     for call in calls.values():
         for block in call.content:
-            if block.get('type') == 'tool_use' and block.get('id') in results:
+            if (block.get('type') == 'tool_use' and isinstance(block.get('id'), str)
+                    and block['id'] in results):
                 call.results[block['id']] = results[block['id']]
         # A record still streaming without usage is not yet a billable snapshot.
         if call.usage:

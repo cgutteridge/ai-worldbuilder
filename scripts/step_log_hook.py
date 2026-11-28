@@ -9,6 +9,7 @@ import sys
 
 import active_world
 from step_log_transcript import record_hook
+from step_log_audit import write_audit
 
 
 def main(argv=None):
@@ -23,6 +24,7 @@ def main(argv=None):
         payload = json.load(sys.stdin)
         if isinstance(payload, dict):
             result = record_hook(payload, worlds_dir=active_world.worlds_root(), **vars(args))
+            write_audit(result)
             if result is not None and result.transcript.calls:
                 unscoped = len(result.transcript.calls) - len(result.routes)
                 print(f'step-log hook: {len(result.written)} new API calls logged; '

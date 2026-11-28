@@ -136,8 +136,14 @@ def roll_log(root, action, journal_seq, *, feature=None, layer=None, cell=None):
         raise ValueError('world.jsonl is not rolled automatically')
     rolled = path.with_name(f'{path.stem}.reset-{int(journal_seq)}.jsonl')
     with _locked(root):
+        detail = path.with_suffix('.llm.jsonl')
+        rolled_detail = rolled.with_suffix('.llm.jsonl')
         if rolled.exists():
             return path
+        # Retain optional detail under the same roll lock and archived stem.
+        # Move detail first: a retry can finish the brief roll after interruption.
+        if detail.exists() and not rolled_detail.exists():
+            detail.rename(rolled_detail)
         if path.exists():
             path.rename(rolled)
         else:
