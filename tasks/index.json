@@ -43,24 +43,19 @@
       "status": "doing",
       "priority": "medium",
       "complexity": "m",
-      "blockedBy": [
-        
-        
-        
-        
-      ],
+      "blockedBy": [],
       "builderTask": false,
-      "notes": "Split out of #447 (re-scoped 2026-11-23). The owner-gated live step: rebuild the Portswood Road parade shops in cell 50,-36 with the fixed generator and builders and look at them in game. Check on ONE shop first, in game (Papa John's, plan w149814013, spec site/builds/w149814013.json), then the group. Owner looks at the roof near 6518, 39, -4568, the street end 6512, 36, -4574 and the rear.\n\nFollows the roof and frontage swarm: stairs and blocks (#434), flat-roof carpet finish (#455), door floor (#436), typology row front direction (#457). Handoff and live-world protocol (site lock, take turns, registry gates for cells 50,-36 and 51,-36, undo plus rebuild in one lock command, do not move the owner's player): docs/plans/roof-and-frontage-swarm.md. A rebuild of w149814013 overwrites any hand edits there (the owner said earlier scratch edits may be erased).\n\nNon-builder: a live build run with readback, owner review. Acceptance: the owner's in-game verdict on one shop, then on the group, with snags filed for anything wrong.\n\nFrom wave 1 (2026-11-23): the stair rule (#434) is opt-in: set roofs[label].stairs \"slope\" on the Papa John's spec (with zones surface fit) before the rebuild, as a world spec change with the owner's OK. In a dry run it levels only 2 of 26 stairs; the four interior steps the owner flagged (6518,-4567; 6518,-4568; 6519,-4569; 6520,-4570) are stairs on the fitted gable and are kept, so tell the owner before they look. Shop doors (#436) now stand on the pavement (S-107 parade shops b 31 -> 32); check S-107 in game. #458 means reapply_feature --apply now holds its lock across undo and rebuild.\n\nFrom the parade follow-ups (2026-11-24): the Papa John's spec already carries stairs slope, finish carpet, lime fascia and the bin-store volume (world commit 0851421; dry run 2483 cells, no clashes). Dressed shops now keep upper and side windows (#466: Papa John's glass 2 -> 28). For the hotpot (w122706803) add roofs.UNIT.frame \"plot\" (#463) with the owner's OK and check S-105. Rebuild changes to expect beyond the parade: stepped-face window rows now glaze (13 evidenced specs incl. West, Kiddle, Jubilee, Lanchester) and a shop-class spec with a facade_plan but no storey-1 street row is now dressed. Regenerate the rule-built parade row with typology_spec (row front W #457, sign palette #431) and consider scripts/roof_read.py (#459) for storeys before the group rebuild. Real fascia colours for the 51,-37 row (S-112) are world data still to enter. Issues with fixes recorded for review after the rebuild: I-063 (S-107), I-059 (S-108, S-109), I-064 (S-092).\n\nOwner snags 2026-11-24 after the Papa John's (w149814013) and Chaiiwala (w122706795) live rebuilds. Owner: fix the process, not the specs; no hand spot fixes in the world specs for these. Each is a tool task this rebuild waits on:\n- #470 awnings and wall signs dropped (I-065)\n- #471 shopfront glass and door replace the wall (I-066)\n- #472 octant-style fit for feature roofs (I-064 S-119)\n- #474 read step decides upper storeys and roof per building by default (I-064 S-120)\n- #475 fascia colour from street-level imagery (I-059 S-121, S-112)\n- #476 roof material from the aerial colour, wider palette (I-067)\n- #473 windows on zone-step walls (I-068)\nOnce they land, regenerate the parade specs with the tools and rebuild; then the owner reviews the issues.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
+      "notes": "Split out of #447 (re-scoped 2026-11-23). The owner-gated live step: rebuild the Portswood Road parade shops in cell 50,-36 with the fixed generator and builders and look at them in game. Check on ONE shop first, in game (Papa John's, plan w149814013, spec site/builds/w149814013.json), then the group. Owner looks at the roof near 6518, 39, -4568, the street end 6512, 36, -4574 and the rear.\n\nFollows the roof and frontage swarm: stairs and blocks (#434), flat-roof carpet finish (#455), door floor (#436), typology row front direction (#457). Handoff and live-world protocol (site lock, take turns, registry gates for cells 50,-36 and 51,-36, undo plus rebuild in one lock command, do not move the owner's player): docs/plans/roof-and-frontage-swarm.md. A rebuild of w149814013 overwrites any hand edits there (the owner said earlier scratch edits may be erased).\n\nNon-builder: a live build run with readback, owner review. Acceptance: the owner's in-game verdict on one shop, then on the group, with snags filed for anything wrong.\n\nFrom wave 1 (2026-11-23): the stair rule (#434) is opt-in: set roofs[label].stairs \"slope\" on the Papa John's spec (with zones surface fit) before the rebuild, as a world spec change with the owner's OK. In a dry run it levels only 2 of 26 stairs; the four interior steps the owner flagged (6518,-4567; 6518,-4568; 6519,-4569; 6520,-4570) are stairs on the fitted gable and are kept, so tell the owner before they look. Shop doors (#436) now stand on the pavement (S-107 parade shops b 31 -> 32); check S-107 in game. #458 means reapply_feature --apply now holds its lock across undo and rebuild.\n\nFrom the parade follow-ups (2026-11-24): the Papa John's spec already carries stairs slope, finish carpet, lime fascia and the bin-store volume (world commit 0851421; dry run 2483 cells, no clashes). Dressed shops now keep upper and side windows (#466: Papa John's glass 2 -> 28). For the hotpot (w122706803) add roofs.UNIT.frame \"plot\" (#463) with the owner's OK and check S-105. Rebuild changes to expect beyond the parade: stepped-face window rows now glaze (13 evidenced specs incl. West, Kiddle, Jubilee, Lanchester) and a shop-class spec with a facade_plan but no storey-1 street row is now dressed. Regenerate the rule-built parade row with typology_spec (row front W #457, sign palette #431) and consider scripts/roof_read.py (#459) for storeys before the group rebuild. Real fascia colours for the 51,-37 row (S-112) are world data still to enter. Issues with fixes recorded for review after the rebuild: I-063 (S-107), I-059 (S-108, S-109), I-064 (S-092).\n\nOwner snags 2026-11-24 after the Papa John's (w149814013) and Chaiiwala (w122706795) live rebuilds. Owner: fix the process, not the specs; no hand spot fixes in the world specs for these. Each is a tool task this rebuild waits on:\n- #470 awnings and wall signs dropped (I-065)\n- #471 shopfront glass and door replace the wall (I-066)\n- #472 octant-style fit for feature roofs (I-064 S-119)\n- #474 read step decides upper storeys and roof per building by default (I-064 S-120)\n- #475 fascia colour from street-level imagery (I-059 S-121, S-112)\n- #476 roof material from the aerial colour, wider palette (I-067)\n- #473 windows on zone-step walls (I-068)\nOnce they land, regenerate the parade specs with the tools and rebuild; then the owner reviews the issues.\n",
+      "claimedBy": "claude",
+      "workingIn": "/Users/cjg/Projects/ai-worldbuilder"
+    },
     {
       "id": 462,
       "title": "Roof stairs and blocks: make the #434 feature-roof rule the default, house roofs included",
       "status": "todo",
       "priority": "medium",
       "complexity": "m",
-      "blockedBy": [
-        
-      ],
+      "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up to #434 (owner decision, 2026-11-23). #434 builds its new stairs-and-blocks rule for feature roofs only, behind an opt-in spec key, so house roofs do not change. The owner also says the house roof rim rule (roof_octant.RIM_OPTIONS, #414) over-applies: stairs where full blocks belong on house roofs. This task decides, once #434 has landed and the owner has checked it in game on Papa John's, whether the same rule becomes the default for house_build roofs and for feature roofs.\n\nShared code: pitched_roof_states and align_stair_shapes (lib/builds/roof_geometry.py) are called from house_build.py (about lines 772, 778 and 871) and feature_build.py; roof_octant.py holds RIM_OPTIONS.\n\nNeeded: re-read #434's rule and the owner's verdict on it; apply it to house roofs (octant rim and the terrace-edge rule) and make it the default for feature roofs if the owner agrees; house_build tests and a dry run of at least one house plan and one feature roof, with stair, slab and block counts before and after. Non-builder: fixtures and dry runs, no live apply. Acceptance: tests, the dry-run counts, and the owner's in-game check on one house after a rebuild (a separate world step).\n\nHandoff: docs/plans/roof-and-frontage-swarm.md (section \"#434 scope\").\n\nFrom the #434 review (merged 6e01e17, 2026-11-23): two known weaknesses of the opt-in stairs \"slope\" rule to settle before making it the default. (1) The slope test compares the gradient component along the stair's facing with MIN_SLOPE 0.15 m/block, so a gentle roof at about 45 degrees to the grid (0.15 to 0.21 m/m, which passes the fit) has a component near 0.12 and every interior stair is levelled; compare the gradient magnitude or scale the threshold, and add a gentle rotated fixture. (2) 'Step between volumes' is checked before 'slope', so a real slope stair on a continuous roof cut by a region seam is flattened (one case on Papa John's, 6523,-4563 facing N, fitted rise 0.44 m/m); let a fitted rise win when both volumes are fitted, and add a seam fixture. Also: stairs \"slope\" does not require zones surface fit (only documented); consider a warning."
     },
@@ -74,7 +69,6 @@
       "builderTask": false,
       "notes": "This might be fixed already so confirm it's still needed and remove this message as a first step. to confirm find a recent build of the relevant buildings and check this isn't already sorted with the user reviewing in world. Fix task recommended by #460 (roof edge measurement, report docs/plans/roof-edge-measurement-2026-11-23.md, owner OK 2026-11-23). Issues I-019 (pitched roofs built from full blocks: S-024, S-068, S-069, S-118) and I-048 (flat roof stairs that gain no height: S-088).\n\nFindings (see the report for the corrected tables): on West (site/builds/west_w34391673.json) and Kiddle (w146985470.json) the largest group of full-block rises is cells with a higher same-zone neighbour, where the terrace-edge trim in roof_geometry.pitched_roof_states never fires (West 88, Kiddle 19); next, zone-step-only cells (West 49, Kiddle 12; Kiddle 43 with zones surface fit). The trim failures named in #460 (three or more drops, opposing drops, no level backing) are small (West 14, Kiddle 6). Every flat stair with no higher cell around it comes from the terrace-edge rule #309 (West 27, Kiddle 1). The surface fit and the #434 stairs \"slope\" rule help modestly; West zone 49 and Kiddle zone 44 do not fit (they keep raw lidar) and carry the S-118 ragged edge.\n\nNeeded, each rule with a Build fixture that proves it and before/after counts on both roofs:\n1. Let the terrace trim fire beside a half-step higher same-zone cell.\n2. Handle three-or-more drops and opposing drops.\n3. Handle a drop with no level backing cell.\n4. A fallback for zones that fail the surface fit (a looser fit, or regions from the aerial), so West 49 and Kiddle 44 get a clean surface.\nAlso commit the counting script #460 used (it was left in /private/tmp; the report describes its method) under scripts/ or lib/audit/ so the counts are reproducible, and make the terrace-edge rule stop placing flat stairs (I-048).\n\npitched_roof_states also serves house_build (house_build.py about lines 772 and 778): any rule change needs a house plan dry run and the house_build tests; keep house roofs unchanged unless the owner agrees (making roof rules the default for houses is #462). Related: #463 (rotated hip roofs).\n\nNon-builder: fixtures and dry runs, no live apply; switching surface fit on in the world specs is a separate world step with the owner's OK. Acceptance: counts (a) and (b) on West and Kiddle at or below the targets in the #460 report's check lines, tests per rule, and the owner's in-game look at S-024, S-068, S-069, S-118 and S-088 after a rebuild (a separate world step).\n\nCorrected targets from the merged #460 report (b7cd9b3): visible rises (total minus half-block steps, flat cells and slope-rule blocks) West 150 on the current spec, 123 with surface fit; Kiddle 37 on the current spec, 62 with surface fit. Flat stairs with no higher cell: West 27 / 20, Kiddle 1 / 0."
     },
-    
     {
       "id": 468,
       "title": "Test suite: supported wait for a busy full suite (stop endless agent wait loops)",
@@ -85,15 +79,6 @@
       "builderTask": true,
       "notes": "Agents waiting for a busy full suite wrote shell loops that never ended (some ran for days):\n- `until ! pgrep -f <pattern>` matched the loop's own zsh -c command line, so it always found itself.\n- `until [ ! -e .git/ai-worldbuilder-full-suite.lock ]` never ends: run_tests.py uses an advisory flock on a file that persists (it has existed since 27 Oct), so the file is never removed.\n\nFix:\n1. Add `run_tests.py --wait [--timeout SECS]`: block on the flock itself (not just fail fast), then run; exit non-zero with a clear message after the timeout. Default timeout is bounded (e.g. 30 min).\n2. Use it in ship_branch.py where it retries on \"already running\".\n3. One line in the agent docs (docs/agents/world-and-live-commands.md slow-command section, and the ship-branch / parallel-task-wave skills): never wait on pgrep or on lock-file existence; use `--wait`.\nDone when: tests cover wait-then-run and timeout, the docs line has landed, and ship_branch no longer needs its own retry loop.\n"
     },
-    
-    
-    
-    
-    
-    
-    
-    
-    
     {
       "id": 480,
       "title": "Railway planner: corner shape at junction join cells (run end next to another track)",
@@ -144,34 +129,27 @@
       "builderTask": false,
       "notes": "In the #475 fascia read (2026-11-24) every KartaView request failed with an SSL 'Hostname mismatch', so lib/builds/fascia_read.py fell through to Street View for every shop and recorded the failure in its unsure notes. KartaView (CC BY-SA, positioned and headed photos) is the preferred street-level source and has never been exercised live. Find whether the cause is this machine's network or proxy or the provider (endpoint or host change in scripts/kartaview_fetch or the fetcher it reuses), then fix it or record that it does not work here (and how the step reports it). Never disable TLS verification and add no hosts outside the provider allowlist. Done: a real KartaView query near the parade either returns frames or the failure is explained in the provider notes; a test pins the fallback message."
     },
-    
-    
-    
-    
-    
     {
       "id": 490,
       "title": "Cost audit run: logged build of cell 48,-47, run B and designer comparison",
       "status": "todo",
       "priority": "medium",
       "complexity": "l",
-      "blockedBy": [
-        
-        
-        
-      ],
+      "blockedBy": [],
       "builderTask": true,
       "notes": "Audit run: first logged cell build, run B and designer comparison. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (sections 5 and 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nCell chosen by the owner: 48,-47 (ground ghost only, nothing registered yet; Highfield campus buildings plus small houses on Burgess Road). Subject: one small house feature and one small non-house feature from this cell, chosen at prepare time with the owner. Do not use 53,-41 or 46,-46.\nWhat: (1) Set the audit log level, then build the two features and the cell layers (ground, trees, decor, label) with the normal swarm roles, attended start, up to a day. (2) Run B: a second build of a throwaway cell with scripted builders (no model as builder) to separate model cost from script cost. (3) Designer comparison: run the same feature's designer step once with Sonnet and once with Opus and diff the two specs; no extra build. (4) Owner views the built result only for steps the logs flag as cheaper or removable, and sets the quality flag.\nOutput: step logs under worlds/<world>/steplog/ (committed with the world repo). The report over those logs is task 489.\nBuilder task: true. Follow the dispatch gate in docs/agents/model-and-effort.md#task-model-requirement. Blocked by the wrapper, agent-end and audit-level tasks.\n"
     },
     {
       "id": 491,
       "title": "Step log: keep cost rows when output files disappear during sizing",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "Nonblocking Sonnet review finding from #486. lib/site/step_log.py disk_snapshot walks declared output folders while other commands may remove files. A mid-walk OSError currently makes the wrapper omit the entire script cost row. Handle expected per-entry disappearance without losing the row; retain useful unknown/error information for unreadable trees rather than presenting missing measurements as exact zero. Use synthetic concurrent file-removal fixtures; no AI build trial or live-world data required. Follow-up only, outside the #486-#489 wave."
+      "notes": "Nonblocking Sonnet review finding from #486. lib/site/step_log.py disk_snapshot walks declared output folders while other commands may remove files. A mid-walk OSError currently makes the wrapper omit the entire script cost row. Handle expected per-entry disappearance without losing the row; retain useful unknown/error information for unreadable trees rather than presenting missing measurements as exact zero. Use synthetic concurrent file-removal fixtures; no AI build trial or live-world data required. Follow-up only, outside the #486-#489 wave.",
+      "claimedBy": "codex",
+      "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-491"
     },
     {
       "id": 492,
