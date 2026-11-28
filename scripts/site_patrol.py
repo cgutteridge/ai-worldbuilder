@@ -128,8 +128,8 @@ def views(n=8, seed=None, downscale=4):
     return out, shots
 
 
-if __name__ == '__main__':
-    script_env.prepend_world_activation()
+def _dispatch():
+    """Execute the selected patrol command."""
     cmd = sys.argv[1] if len(sys.argv) > 1 else 'sweep'
     if cmd == 'sweep':
         found, links = sweep()
@@ -153,3 +153,17 @@ if __name__ == '__main__':
     else:
         print(__doc__, file=sys.stderr)
         raise SystemExit(2)
+
+
+def main():
+    """Dispatch the patrol CLI after explicit world activation."""
+    argv = list(sys.argv[1:])
+    root = script_env.prepend_world_activation()
+    from step_log import script_run
+
+    with script_run(__file__, argv, root=root):
+        _dispatch()
+
+
+if __name__ == '__main__':
+    main()

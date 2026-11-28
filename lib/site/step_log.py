@@ -22,7 +22,11 @@ from urllib.parse import quote
 import uuid
 
 SCHEMA = 1
-COVERED_SCRIPTS = ('site_apply.py', 'ground_layer.py', 'trees_layer.py', 'decor_layer.py')
+COVERED_SCRIPTS = (
+    'site_apply.py', 'ground_layer.py', 'trees_layer.py', 'decor_layer.py',
+    'cell_registry.py', 'cell_marker.py', 'site_patrol.py', 'aerial_mosaic.py',
+    'roof_lint.py', 'feature_build.py', 'road_labels.py', 'site_status.py', 'site_recover.py',
+)
 LAYERS = ('ground', 'trees', 'decor', 'label')
 # These are world-owned artifacts, never the world root or the Minecraft save.
 DISK_FOLDERS = {
@@ -182,7 +186,51 @@ def route_args(script, argv, *, root=None):
                     pass
     if cell is None:
         cell = next((a for a in argv if re.fullmatch(r'-?\d+,-?\d+', a)), None)
+    if layer is not None:
+        named_cells = {arg.split('=', 1)[1] if arg.startswith('--cell=') else argv[i + 1]
+                       for i, arg in enumerate(argv)
+                       if arg.startswith('--cell=') or (arg == '--cell' and i + 1 < len(argv))}
+        if len(named_cells) > 1:
+            cell = None  # One invocation cannot be charged entirely to its first cell.
+    if Path(script).name == 'roof_lint.py' and feature is None:
+        skip = False
+        builds = []
+        for arg in argv:
+            if skip:
+                skip = False
+            elif arg == '--world':
+                skip = True
+            elif not arg.startswith('-'):
+                builds.append(arg)
+        if len(builds) == 1 and '--all' not in argv:
+            feature = builds[0]
     return {'feature': feature, 'layer': layer, 'cell': cell}
+
+
+def _subcommand(script, argv):
+    """Identify command tokens, excluding world/feature/cell option values."""
+    options_with_values = {'--world', '--root', '--cell', '--feature', '--plan',
+                           '--owner', '--operation', '--ghost-ring', '--y'}
+    commands = {
+        'site_apply.py': {'run', 'recover', 'chain'},
+        'site_patrol.py': {'sweep', 'views'},
+        'cell_marker.py': {'--raise', '--clear', '--stray-clear', '--adopt', '--status'},
+        'cell_registry.py': {'status', 'check', 'prepare', 'next', 'query', 'reconcile',
+                             'note', 'approve', 'above-ghost', 'propose-features',
+                             'duplicate-plans', 'hold', 'dismiss-coverage',
+                             'dismiss-clip-coverage', 'dismiss-feature', 'verify'},
+    }.get(Path(script).name, set())
+    skip = False
+    for arg in argv:
+        if skip:
+            skip = False
+        elif arg in options_with_values:
+            skip = True
+        elif arg in commands:
+            return arg
+        elif arg == '--':
+            break
+    return None
 
 
 def _save_path(root):
@@ -242,10 +290,11 @@ class ScriptRun:
 
     def __init__(self, script, argv, root, route):
         self.root, self.route = Path(root), route
+        self.exit_status = 0
         self.row = {'type': 'script', 'run_id': uuid.uuid4().hex, 'time': _now(),
                     'parent_run_id': os.environ.get(_PARENT_ENV), 'pid': os.getpid(),
                     'script': Path(script).name,
-                    'subcommand': next((a for a in argv if a in ('run', 'recover', 'chain')), None),
+                    'subcommand': _subcommand(script, argv),
                     'argv': list(argv), 'command': [sys.executable, str(script), *argv],
                     'cwd': str(Path.cwd()), 'actor': 'human-or-unknown',
                     'download_bytes': 0, 'backup_bytes': 0, 'load': heavy_processes()}
@@ -374,9 +423,19 @@ def script_run(script, argv=None, *, root=None, feature=None, layer=None, cell=N
             os.environ[_PARENT_ENV] = parent
         if run is not None:
             try:
-                run.finish(status)
+                run.finish(status or run.exit_status)
             except (OSError, ValueError):
                 pass
+
+
+def run_cli(script, callback, argv=None, *, root=None):
+    """Log an integer-returning CLI while preserving its return/exception API."""
+    result = None
+    with script_run(script, argv, root=root) as run:
+        result = callback()
+        if run is not None:
+            run.exit_status = result if isinstance(result, int) else 0
+    return result
 
 
 def lifecycle_main(argv=None):

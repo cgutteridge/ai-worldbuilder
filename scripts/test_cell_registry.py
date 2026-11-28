@@ -25,7 +25,7 @@ def run(*argv) -> tuple[int, str]:
     """
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-        with mock.patch.object(R, 'activate_world_from_args'):
+        with mock.patch.object(R, 'activate_world_from_args', return_value=R.registry_root()):
             code = R.main(['--world', 'unit-test', *argv])
     return code, out.getvalue()
 
@@ -112,7 +112,7 @@ class RegistryCliTest(unittest.TestCase):
         ):
             with self.assertRaises(SystemExit):
                 with contextlib.redirect_stderr(io.StringIO()):
-                    with mock.patch.object(R, 'activate_world_from_args'):
+                    with mock.patch.object(R, 'activate_world_from_args', return_value=R.registry_root()):
                         R.main(['--world', 'unit-test', *argv])
 
     def test_empty_and_feature_map(self):
