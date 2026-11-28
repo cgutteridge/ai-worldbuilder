@@ -159,7 +159,7 @@
     {
       "id": 488,
       "title": "Step log: audit level with per-turn detail and image references",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [
@@ -168,7 +168,7 @@
       ],
       "builderTask": false,
       "notes": "Audit log level: per-turn detail and image references. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (decisions settled in the 2026-11-25 grill session, section 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nWhat: an audit level, set before a build, that adds a sibling file next to each log (for example steplog/feature/<id>.llm.jsonl) with one row per model turn: turn number, tool, command or file read, token counts, result size and stop reason. For each image an agent saw, keep a reference (source path or the command that made it, size, hash), never the image bytes. In the reference run 8 of 27 agents have image records embedded in the transcript. The detail is copied out when the agent ends, because transcript retention is unknown.\nBrief level stays the default; both levels use the same row layout.\nBlocked by the wrapper task and the agent-end task.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/488-step-log-audit"},
     {
       "id": 489,
       "title": "Step log: convert remaining scripts and write the audit report",
