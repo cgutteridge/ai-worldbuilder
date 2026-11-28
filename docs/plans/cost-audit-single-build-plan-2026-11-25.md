@@ -226,7 +226,7 @@ one-off: the audit is a report over standing logs (section 5), with a brief and 
    writes to the cell log; a command with no cell writes to `world.jsonl`.
    (b) Actor: **changed 2026-11-28.** No environment variable. When an agent ends, the `SubagentStop`
    script reads that agent's transcript and tags its script rows by matching command and time
-   (untested; fallback is a variable set by hand in the brief). The main session's rows are
+   (synthetic matching and replay tests pass; fallback is a variable set by hand in the brief if needed). The main session's rows are
    `orchestrator`; rows from the owner stay `human-or-unknown`.
    (c) `steplog/` is committed to the world repository with the other world files.
    (d) Disk change: each log kind has a short list of folders the wrapper sizes before and after a
@@ -264,7 +264,8 @@ one-off: the audit is a report over standing logs (section 5), with a brief and 
 
 - #486: merged locally in `2d8a6d6` and archived after focused/full tests and Sonnet approval. JSON feature-spec routing fixed in `caa4f8e`; branch/worktree removed by the merge gate. Nonblocking disk-sizing race filed separately as #491.
 - The owner explicitly authorized sending code diffs, task specs and relevant docs to Anthropic for Sonnet reviews of #486–#489. Reviews remain read-only; repository pushes and publication are outside this authorization.
-- #487 (`task/487-step-log-agent`): focused/full tests passed and the parser exactly reproduced the frozen reference totals. Sonnet requested global message-ID deduplication across copied/resumed transcript identities; normal-effort fixer round 1 is validating that correction.
-- #489 (`task/489-step-log-report`): initial `bb4ccdd` passed focused/full checks and Sonnet approved. Its normal-effort fixer is finishing the matching global-ID correction and temporary-root fixture cleanup before a fresh review. Nonblocking report edge cases filed separately as #495. #488 remains blocked by #487.
+- #487: merged locally in `344b7c1` and archived after Sonnet approval and focused/full tests. The parser reproduced the frozen reference totals; copied/resumed messages deduplicate by native message ID. Branch/worktree removed.
+- #489: merged locally in `a2aabe3` and archived after final Sonnet approval and focused/full tests. Thirteen workflow CLIs are covered; the report lists the others explicitly. Fixture cleanup left a clean worktree after the full suite. Branch/worktree removed; nonblocking report edge cases filed as #495.
+- #488 (`task/488-step-log-audit`) is claimed by Codex and implementing audit-level detail/image references against the merged hook/report APIs.
 - Initial baseline: 1 failure among 3,317 tests, from three older provider-name documentation hits. Wording fixed on main in `14c8077`; the focused audit and #486's full suite now pass.
 - #490 remains the separate attended build trial. This wave has run no live-world commands and will keep merges local.

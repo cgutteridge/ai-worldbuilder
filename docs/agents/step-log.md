@@ -1,10 +1,12 @@
 # Step logs
 
 Converted CLIs wrap their library execution in `step_log.script_run` after
-explicit world activation. Importing a library logs nothing. The first covered
-CLIs are exported as `step_log.COVERED_SCRIPTS`: `site_apply.py`,
-`ground_layer.py`, `trees_layer.py` and `decor_layer.py`. Unconverted commands
-produce no row; reports must distinguish missing coverage from zero cost.
+explicit world activation. Importing a library logs nothing.
+`step_log.COVERED_SCRIPTS` exports the converted commands; unconverted commands
+produce no row. Reports distinguish missing coverage from zero cost.
+
+For agent token rows and script attribution, read [hook setup and routing](step-log-hooks.md).
+For the cost ledger, coverage inventory and quality evidence, read [the audit report](step-log-report.md).
 
 Logs belong to the world repository in `steplog/`. Routing is feature id first,
 then a named layer and cell, then cell, then `world.jsonl`. Each kind has its
