@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 491,
+  "nextTaskId": 494,
   "tasks": [
     {
       "id": 384,
@@ -214,6 +214,38 @@
       ],
       "builderTask": true,
       "notes": "Audit run: first logged cell build, run B and designer comparison. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (sections 5 and 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nCell chosen by the owner: 48,-47 (ground ghost only, nothing registered yet; Highfield campus buildings plus small houses on Burgess Road). Subject: one small house feature and one small non-house feature from this cell, chosen at prepare time with the owner. Do not use 53,-41 or 46,-46.\nWhat: (1) Set the audit log level, then build the two features and the cell layers (ground, trees, decor, label) with the normal swarm roles, attended start, up to a day. (2) Run B: a second build of a throwaway cell with scripted builders (no model as builder) to separate model cost from script cost. (3) Designer comparison: run the same feature's designer step once with Sonnet and once with Opus and diff the two specs; no extra build. (4) Owner views the built result only for steps the logs flag as cheaper or removable, and sets the quality flag.\nOutput: step logs under worlds/<world>/steplog/ (committed with the world repo). The report over those logs is task 489.\nBuilder task: true. Follow the dispatch gate in docs/agents/model-and-effort.md#task-model-requirement. Blocked by the wrapper, agent-end and audit-level tasks.\n"
+    },
+    {
+      "id": 491,
+      "title": "Step log: keep cost rows when output files disappear during sizing",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Nonblocking Sonnet review finding from #486. lib/site/step_log.py disk_snapshot walks declared output folders while other commands may remove files. A mid-walk OSError currently makes the wrapper omit the entire script cost row. Handle expected per-entry disappearance without losing the row; retain useful unknown/error information for unreadable trees rather than presenting missing measurements as exact zero. Use synthetic concurrent file-removal fixtures; no AI build trial or live-world data required. Follow-up only, outside the #486-#489 wave."
+    },
+    {
+      "id": 492,
+      "title": "Dismissals: a dismissed plan hides only its own buildings, not every group on the street id (Welbeck, cell 51,-42)",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.1 and 3.2), settled in the owner grill 2026-11-28. dismiss-feature records the bare street id (houses_welbeck_avenue, journal seq 2405). plan_ids_for_candidates (scripts/cell_registry.py) gives a street group that same bare id when it is in the cell's dismissed ids, so every later Welbeck group in cell 51,-42 counts as dismissed: propose-features does not offer it and the cell's unplanned-groups list omits it. Effect today: 3 Welbeck Avenue footprints in 51,-42 are unbuilt, unplanned and invisible. Fix: a dismissal covers only the building refs it was made for (record them, or match on refs), so a group with other refs is proposed again. Tests with synthetic fixtures: dismissed legacy plan plus a new group on the same street in the same cell is proposed; the dismissed refs stay dismissed. After landing, re-run propose-features for 51,-42 read-only and report whether the Welbeck group reappears. No hand-edit to the cell."
+    },
+    {
+      "id": 493,
+      "title": "Silent candidate drops become visible deferred groups: listed in prepare/status, cell not complete, ground asks first unless unattended",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [
+        492
+      ],
+      "builderTask": false,
+      "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.1), owner grill 2026-11-28. prepare/propose-features drop candidates without a clear signal (legacy-id collision #233 dropped 14 Welbeck houses; the only trace was a warning, and the ground was built without them and had to be redone). Owner verdict: not a hard block (that would mean removing the features from the cell, never needed), but a deferred state. Needed: (1) any group the tool drops or suppresses is listed in prepare and status in plain words with group name and house count ('14 houses in 3 Welbeck Avenue groups: deferred, not planned'); (2) the cell cannot count as complete while any are deferred; (3) applying ground (or other layers) prints the list and asks the owner to confirm, except on an unattended or overnight-style run, where it proceeds and records the deferred list in the run log. Synthetic fixtures: a legacy-id collision gives a deferred listing, the not-complete reason, the ground confirmation, and the unattended pass-through. Blocked by #492 only so the two do not edit the same candidate-plan code at once."
     }
   ]
 }

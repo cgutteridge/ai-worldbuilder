@@ -262,7 +262,8 @@ one-off: the audit is a report over standing logs (section 5), with a brief and 
 
 ### Implementation checkpoint (2026-11-28)
 
-- #486: branch `task/486-step-log-wrapper`, commit `62e882c`; focused tests and the full pre-commit suite passed. Awaiting the required review before local merge. Automatic approval review rejected sending repository material to the external reviewer without explicit destination authorization; the owner has been asked to authorize that review or skip it for this wave.
+- #486: branch `task/486-step-log-wrapper`, initial commit `62e882c`; focused tests and the full pre-commit suite passed. First Sonnet review requested a fix for JSON feature-spec routing; fixer round 1 is in progress. Nonblocking disk-sizing race filed separately as #491.
+- The owner explicitly authorized sending code diffs, task specs and relevant docs to Anthropic for Sonnet reviews of #486–#489. Reviews remain read-only; repository pushes and publication are outside this authorization.
 - #487 and #489 follow #486; #488 follows #487. None has been claimed yet. The wrapper worker stopped with a workspace-credit error; the orchestrator took over its saved changes.
 - Initial baseline: 1 failure among 3,317 tests, from three older provider-name documentation hits. Wording fixed on main in `14c8077`; the focused audit and #486's full suite now pass.
 - #490 remains the separate attended build trial. This wave has run no live-world commands and will keep merges local.
