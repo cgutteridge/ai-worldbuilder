@@ -259,3 +259,10 @@ one-off: the audit is a report over standing logs (section 5), with a brief and 
    format is tested before the audit cell is built.
 3. Build the logging tasks (wrapper, `llm` rows, audit-level detail), then the owner picks the cell
    and sets the audit level; build; report from the logs; second round of grilling on what to change.
+
+### Implementation checkpoint (2026-11-28)
+
+- #486: branch `task/486-step-log-wrapper`, commit `62e882c`; focused tests and the full pre-commit suite passed. Awaiting the required review before local merge. Automatic approval review rejected sending repository material to the external reviewer without explicit destination authorization; the owner has been asked to authorize that review or skip it for this wave.
+- #487 and #489 follow #486; #488 follows #487. None has been claimed yet. The wrapper worker stopped with a workspace-credit error; the orchestrator took over its saved changes.
+- Initial baseline: 1 failure among 3,317 tests, from three older provider-name documentation hits. Wording fixed on main in `14c8077`; the focused audit and #486's full suite now pass.
+- #490 remains the separate attended build trial. This wave has run no live-world commands and will keep merges local.
