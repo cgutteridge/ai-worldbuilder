@@ -264,6 +264,6 @@ one-off: the audit is a report over standing logs (section 5), with a brief and 
 
 - #486: merged locally in `2d8a6d6` and archived after focused/full tests and Sonnet approval. JSON feature-spec routing fixed in `caa4f8e`; branch/worktree removed by the merge gate. Nonblocking disk-sizing race filed separately as #491.
 - The owner explicitly authorized sending code diffs, task specs and relevant docs to Anthropic for Sonnet reviews of #486–#489. Reviews remain read-only; repository pushes and publication are outside this authorization.
-- #487 (`task/487-step-log-agent`) and #489 (`task/489-step-log-report`) are claimed by Codex and running in parallel worktrees. #488 follows #487. The initial wrapper worker stopped with a workspace-credit error; its saved work was recovered and completed.
+- #487 (`task/487-step-log-agent`) is at `6dff4fa`, focused/full tests passed, and Sonnet review is running. The parser exactly reproduced all frozen 27-agent and orchestrator call/token totals. #489 (`task/489-step-log-report`) is running its normal commit hook after focused checks passed. #488 follows #487. The initial wrapper worker's saved work was recovered after its workspace-credit failure.
 - Initial baseline: 1 failure among 3,317 tests, from three older provider-name documentation hits. Wording fixed on main in `14c8077`; the focused audit and #486's full suite now pass.
 - #490 remains the separate attended build trial. This wave has run no live-world commands and will keep merges local.
