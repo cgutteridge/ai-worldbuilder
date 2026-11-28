@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 500,
+  "nextTaskId": 501,
   "tasks": [
     {
       "id": 384,
@@ -263,6 +263,18 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Nonblocking Sonnet findings from #488; outside the completed #486-#489 wave. Use synthetic fixtures only. Preserve other per-turn rows when a tool result contains lone Unicode surrogates; reject non-regular/FIFO/device image paths before synchronous hashing and define honest behavior for huge files; avoid corrupting unrelated metadata when scrubbing tiny invalid image payload strings. Reproduce a crash after detail rename but before brief rename, followed by another hook before the roll retries, and retain all resulting detail with its actual brief history. Clarify pending-tool placement/replay and preserve distinct repeated user-image occurrences while still deduplicating split records. Keep the public brief/audit row contracts and no-image-bytes rule. No model as builder or live-world data is required."
+    },
+    {
+      "id": 500,
+      "title": "Cell-orchestrator skill: opt-in swarm mode, waiting rules, designer model check, patrol command",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [
+        498
+      ],
+      "builderTask": false,
+      "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.9, 3.10, 3.11, 3.12), owner grill 2026-11-28. One edit of .agents/skills/cell-orchestrator/SKILL.md (then node scripts/check-skill-stubs.mjs --write and python3 scripts/run_tests.py --only test_skill_stubs; follow the writing-for-agents skill). Content: (1) Swarm mode, only when the owner asks: parallel designers, one builder at a time under the site lock, default stays blocking one at a time; the waiting rules below apply. (2) Waiting rules: on an interim 'waiting' notice from a subagent, check the lock, recovery status and registry once and carry on with unblocked work; never end a turn with 'I am waiting'; check a running command at 5 minutes, stop it if silent and idle (retry the real command, use --wait, no homemade wait loops, #468), cap 15 minutes without progress and report to the owner; no self-set checkpoints. (3) Designer model check: after each designer returns, compare the model recorded by the agent-end step log (#487) with the model requested and flag any mismatch in the run summary; no up-front gate. (4) Name the per-cell patrol command and what to do with its findings (#498) so briefs never invent a patrol requirement. (5) Also state the steps the skill lists but the run skipped (morning report, digest) as 'done or say why not'. Blocked by #487 and #498 so the skill points at commands that exist."
     }
   ]
 }
