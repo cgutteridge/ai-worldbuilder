@@ -136,8 +136,9 @@ owner would call better, worse or the same on inspection in the world.
 ## 5. Audit subject and protocol
 
 - **Subject:** one unbuilt cell, one small feature, with all of prepare, feature, ground, trees and
-  decor running fresh. Not 53,-41 (done) and not 46,-46 (unfinished). Owner chooses the cell (decision
-  1); I will propose candidates from `cell_registry.py next` if asked.
+  decor running fresh. Not 53,-41 (done) and not 46,-46 (unfinished). **Cell chosen by the owner on
+  2026-11-28: 48,-47** (ground ghost only, nothing registered; Highfield campus buildings and small
+  houses on Burgess Road). The two features are picked at prepare time. Filed as task #490.
 - **Changed on 2026-11-25 (grill session): the audit is a report over the step logs.** There is no
   separate "run A". The first cell built with logging on becomes the baseline. The report can be
   made at any time, for any finished cell with logs.
