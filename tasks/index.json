@@ -144,16 +144,7 @@
       "builderTask": false,
       "notes": "In the #475 fascia read (2026-11-24) every KartaView request failed with an SSL 'Hostname mismatch', so lib/builds/fascia_read.py fell through to Street View for every shop and recorded the failure in its unsure notes. KartaView (CC BY-SA, positioned and headed photos) is the preferred street-level source and has never been exercised live. Find whether the cause is this machine's network or proxy or the provider (endpoint or host change in scripts/kartaview_fetch or the fetcher it reuses), then fix it or record that it does not work here (and how the step reports it). Never disable TLS verification and add no hosts outside the provider allowlist. Done: a real KartaView query near the parade either returns frames or the failure is explained in the provider notes; a test pins the fallback message."
     },
-    {
-      "id": 485,
-      "title": "Owner review (human input): cell 53,-41 swarm run - grill session on what went wrong",
-      "status": "todo",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "HUMAN-INPUT TASK: needs the owner in the room; do not run unattended and do not dispatch to a worker. Run a grilling session (grilling skill) with the owner over docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, one question at a time, section 7 first. Aim: decide, per finding, a process fix, a task, a snag or no action. Hand-off from the cell 53,-41 swarm run (2026-11-25, world southampton-build). Most urgent findings: (3.2) I wrote an unverified claim into the registry journal when dismissing legacy plan houses_welbeck_avenue in cell 51,-42 (journal seq 2405); propose-features for 51,-42 now offers only Sherborne Road, so that cell's six-house Welbeck plan looks lost; needs a correcting note and a decision to restore. (3.1) prepare silently dropped 3 Welbeck groups (14 houses) on a legacy-id collision (#233), so the ground had to be redone. (3.4) no visual review of any build was ever done; the registry says done=True but the owner has not seen it. (3.3) aerial downloaded on a blanket yes without stating source/size; I misnamed the source. (3.8) marker on unfinished cell 46,-46 was cleared. (3.13) the final patrol sweep (patrol/2026-11-25-1401) found 4 doors opening onto solid blocks inside the cell, all from the decor layer (highfield_53_m41_decor); not fixed. (3.9) site_patrol sweep is world-wide, silent and slow; no per-cell mode; earlier sweeps did not cover the finished state. Section 5 lists 12 tool gaps to triage into tasks; none filed yet. Section 6 lists uncommitted state in the world repo (about 826 paths, mixed ownership; nothing committed there). Also pending from the skill: site_status morning summary at the top of site/RUN-LOG.md and issues.py digest were not run."
-    },
+    
     
     
     
