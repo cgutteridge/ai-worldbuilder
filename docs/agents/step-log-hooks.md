@@ -76,6 +76,9 @@ logs, are the durable checkpoint. Repeated, resumed and concurrent hooks add
 only new message IDs. There is no separate cursor that can advance without
 the cost row. A committed row remains authoritative if a partially written
 transcript later repeats its usage or gains another content block.
+When the transcript explicitly scopes calls to several worlds, those world
+locks are acquired in canonical order and existing message IDs are checked
+across their histories before any new row is appended.
 
 Append-only actor rows contain `type: actor`, the script's `run_id`, `actor`,
 `agent_id`, `session_id`, `transcript_id`, `tool_use_id`, and `time`. They join
@@ -91,6 +94,8 @@ are supported. Missing results, repeated matching runs, competing matching
 tools, or matching commands in available sibling/parent transcripts leave the
 actor `human-or-unknown`. Background completion without a matching tool-result
 interval also remains unknown. Another actor's existing tag is never replaced.
+Pending sibling calls remain competitors even before their usage is recorded;
+a missing result leaves their possible execution interval open-ended.
 
 ## Parser and audit seam
 
@@ -104,6 +109,8 @@ merged `content`, matching `results`, `started`/`finished` timestamps, `cwd`,
 tool-result blocks under `content` and its `finished` timestamp. `records`
 retains assistant/user/attachment records for audit extraction, avoiding large
 repeated API-request blobs. Nothing prints or commits raw transcript material.
+`pending_calls` retains usage-free calls for conservative ambiguity detection
+without counting them as completed API calls.
 
 `record_hook` returns an `Ingestion` with the parsed transcript, stable
 `transcript_id`, chosen `routes` for all scoped message IDs, newly `written`

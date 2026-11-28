@@ -234,6 +234,23 @@ class TranscriptHookTests(unittest.TestCase):
         other = directory / 'agent-two.jsonl'
         other.write_text(json.dumps(self.assistant(content=[self.tool('pending')])) + '\n')
         self.assertEqual(self.ingest().actor_tags, 0)
+        other.write_text(json.dumps(self.assistant(content=[self.tool('pending')], usage=False)) + '\n')
+        self.assertEqual(self.ingest().actor_tags, 0)
+
+    def test_late_route_change_deduplicates_across_explicit_worlds(self):
+        other = self.worlds / 'other'
+        other.mkdir()
+        argv = [*self.argv]
+        argv[3] = 'other'
+        self.write([self.assistant(), self.assistant('m2', content=[self.tool()])])
+        self.assertEqual(self.ingest().written, ['m1', 'm2'])
+        self.write([self.assistant(content=[self.tool('late', argv)]),
+                    self.assistant('m3', content=[self.tool('new', argv)])], mode='a')
+        self.assertEqual(self.ingest().written, ['m3'])
+        rows = [row for root in (self.root, other) for _, row in hooks._log_rows(root)
+                if row['type'] == 'llm']
+        self.assertEqual(sum(row['api_calls'] for row in rows), 3)
+        self.assertEqual(sum(row['message_ids'].count('m1') for row in rows), 1)
 
     def test_cd_prefix_and_nested_apply_children_match(self):
         import shlex

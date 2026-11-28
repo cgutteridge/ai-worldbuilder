@@ -5,6 +5,7 @@ merged content and tool results in memory for the optional audit-detail writer.
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
@@ -62,6 +63,7 @@ class Transcript:
     """Parsed snapshot, including source records for future audit extraction."""
     path: Path
     calls: list = field(default_factory=list)
+    pending_calls: list = field(default_factory=list)
     records: list = field(default_factory=list)
     invalid_lines: int = 0
 
@@ -131,6 +133,8 @@ def read_transcript(path):
         # A record still streaming without usage is not yet a billable snapshot.
         if call.usage:
             transcript.calls.append(call)
+        else:
+            transcript.pending_calls.append(call)
     return transcript
 
 
@@ -198,7 +202,7 @@ def shell_commands(command, cwd):
 def commands(transcript, cwd=None):
     """Return Bash tool invocations with matching result times when available."""
     output = []
-    for call in transcript.calls:
+    for call in [*transcript.calls, *transcript.pending_calls]:
         directory = call.cwd or cwd
         if not directory:
             continue
@@ -430,12 +434,19 @@ def record_hook(payload, *, worlds_dir, world=None, feature=None, layer=None, ce
     if not routes:
         return result
     competitors = _competitors(payload, transcript)
-    for root in sorted({route.root for route in routes.values()}):
-        with step_log.transaction(root) as append:
-            rows = list(_log_rows(root))
-            seen = {message_id for _, row in rows if row.get('type') == 'llm'
-                    and row.get('transcript_id') == transcript_id
-                    for message_id in row.get('message_ids', [])}
+    # A late split block may refine a previous default route to another
+    # explicitly named world. Deduplicate across those roots too, acquiring
+    # locks in canonical order so concurrent multi-world hooks cannot deadlock.
+    roots = sorted({route.root for route in routes.values()})
+    with ExitStack() as stack:
+        appenders = {root: stack.enter_context(step_log.transaction(root)) for root in roots}
+        histories = {root: list(_log_rows(root)) for root in roots}
+        seen = {message_id for rows in histories.values() for _, row in rows
+                if row.get('type') == 'llm' and row.get('transcript_id') == transcript_id
+                for message_id in row.get('message_ids', [])}
+        for root in roots:
+            append = appenders[root]
+            rows = histories[root]
             groups = {}
             for call in transcript.calls:
                 route = routes.get(call.message_id)
@@ -457,6 +468,7 @@ def record_hook(payload, *, worlds_dir, world=None, feature=None, layer=None, ce
                                    and call.usage.get(key, 0) >= 0)
                 append(row, **route.target())
                 result.written.extend(row['message_ids'])
+                seen.update(row['message_ids'])
             tagged = {row.get('run_id') for _, row in rows if row.get('type') == 'actor'}
             scripts = [(path, row) for path, row in rows if row.get('type') == 'script'
                        and isinstance(row.get('run_id'), str)]
