@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 494,
+  "nextTaskId": 496,
   "tasks": [
     {
       "id": 384,
@@ -158,7 +158,7 @@
     {
       "id": 487,
       "title": "Step log: agent-end script writes llm rows and tags script rows",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [
@@ -166,7 +166,7 @@
       ],
       "builderTask": false,
       "notes": "Write llm rows and tag script rows when an agent ends. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (decisions settled in the 2026-11-25 grill session, section 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nWhat: a SubagentStop hook script (the hook receives the agent id, agent type and the agent transcript path). It reads that agent's transcript, keeps one record per message id, and appends one llm row to the right step log: actor and model, API calls, fresh input, cache creation, cache read and output tokens. It also tags that agent's earlier script rows with its actor by matching command and time (no environment variable; fallback is a variable set by hand in the brief if matching proves unreliable). The orchestrating session's own turns get the same row as actor orchestrator.\nCheck first: the hook docs say async is not clearly allowed for SubagentStop, and sub-agent transcripts are deleted after about 30 days by default. Test with saved transcripts and compare totals with the reference table.\nBlocked by the wrapper task.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/487-step-log-agent"},
     {
       "id": 488,
       "title": "Step log: audit level with per-turn detail and image references",
@@ -183,7 +183,7 @@
     {
       "id": 489,
       "title": "Step log: convert remaining scripts and write the audit report",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "l",
       "blockedBy": [
@@ -191,7 +191,7 @@
       ],
       "builderTask": false,
       "notes": "Convert the remaining scripts to the step log and write the audit report. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (decisions settled in the 2026-11-25 grill session, section 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nWhat: convert cell_registry.py, cell_marker.py, site_patrol.py, aerial_mosaic.py, roof_lint.py and other scripts one at a time (not covered until converted). Then write the report over the logs: ledger rows, roll-ups by actor and by outcome (rolled files read as before reset), top ten steps by tokens, active clock and disk growth, the list of mechanical steps done by an LLM, and the machine clock, active clock and stall (machine minus active, with a cause where known). Value flag: no value if a script would give the same output from the same inputs, or no later step read the output. The quality flag is set by the owner by looking at the built result, only for steps the report marks cheaper or removable.\nBlocked by the wrapper task.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/489-step-log-report"},
     {
       "id": 490,
       "title": "Cost audit run: logged build of cell 48,-47, run B and designer comparison",
@@ -237,6 +237,26 @@
       ],
       "builderTask": false,
       "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.1), owner grill 2026-11-28. prepare/propose-features drop candidates without a clear signal (legacy-id collision #233 dropped 14 Welbeck houses; the only trace was a warning, and the ground was built without them and had to be redone). Owner verdict: not a hard block (that would mean removing the features from the cell, never needed), but a deferred state. Needed: (1) any group the tool drops or suppresses is listed in prepare and status in plain words with group name and house count ('14 houses in 3 Welbeck Avenue groups: deferred, not planned'); (2) the cell cannot count as complete while any are deferred; (3) applying ground (or other layers) prints the list and asks the owner to confirm, except on an unattended or overnight-style run, where it proceeds and records the deferred list in the run log. Synthetic fixtures: a legacy-id collision gives a deferred listing, the not-complete reason, the ground confirmation, and the unattended pass-through. Blocked by #492 only so the two do not edit the same candidate-plan code at once."
+    },
+    {
+      "id": 494,
+      "title": "Aerial downloads: one shared size-threshold guard (no flag under 100 MB, flag above, auto in overnight mode) on every aerial tool",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.3), owner grill 2026-11-28. Today google_aerial and google_window refuse to download without --download-authorized, but shims/aerial_mosaic.py has no guard, and the rule in docs/agents/world-and-live-commands.md (line 7) asks for the owner's authorization every time. Owner verdict: the guard is an annoyance for small fetches. Make ONE shared guard used by every aerial download tool (aerial_mosaic, google_aerial, google_window and any other that fetches imagery): a download whose dry-run size is under 100 MB (read as megabytes; confirm with the owner if bits were meant) proceeds with no flag; at 100 MB or more it refuses without --download-authorized; in overnight/unattended mode the flag is passed automatically. The dry run and the real run always print source name, host, zoom, tile count and size (the cell 53,-41 failure was quoting the wrong source and size), and the run log records them. Update the rule text in docs/agents/world-and-live-commands.md and AGENTS wording to match. Synthetic tests: under threshold passes, at or above refuses, overnight passes, printed summary contains source and size."
+    },
+    {
+      "id": 495,
+      "title": "Step log: handle ambiguous targets and missing report measurements",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Nonblocking Sonnet findings from #489, outside the #486-#489 wave. (1) route_args positional-cell fallback mistakes next --exclude-cell 5,5 for the target and charges reconcile A B only to A; distinguish target cells and route multi-target/targetless commands conservatively. (2) report groups with only script rows currently show zero token/API costs, and LLM-only groups show zero CPU/disk; report unknown where the relevant measurement kind is absent. (3) malformed UTF-8 or non-string time fields should produce bounded report warnings instead of crashing; exclude both current and rolled audit detail files from the brief ledger. Add synthetic regressions, preserve owner-only quality flags and no live-world data. Also consider the review test gaps only where they verify these fixes."
     }
   ]
 }
