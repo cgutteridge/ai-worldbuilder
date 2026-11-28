@@ -29,7 +29,7 @@ imagery (`--fascia-read`, `scripts/fascia_read.py`; I-059), #476 roof material f
 - Owner will judge the #472 fit on Papa John's in game before any "one stair facing per roof face" task for angled roofs is filed.
 - #473 adds step-wall glass on other zoned specs (lanchester 340 to 492, w66696201 460 to 586, susu, r3176751): eyeball before rebuilding.
 - Filed follow-ups: #481 (remove inert shop awning flag), #482 (roof lint on dry runs), #483 (roof family from the image read), #484
-  (KartaView certificate failure).
+  (street-image source certificate failure).
 
 ## What was true at the start
 

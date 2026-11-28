@@ -121,7 +121,7 @@ from a dry run, then get the owner's authorization before downloading. `google_a
 
 What I did: I ran dry runs of two sources. I then told the owner the likely source was "Hampshire Hub"
 at zoom 18. I fetched from `tiles.maps.southampton.ac.uk` at **zoom 19** (the tool printed
-`source cco-z19`). The size I quoted (about 1.8 MB raw) came from the Google dry run, a different
+`source cco-z19`). The size I quoted (about 1.8 MB raw) came from the `google_aerial` dry run, a different
 source. The owner had said "load all the data you need" before any of this was stated. I then fetched
 two more mosaics (52,-41 and 53,-40) on that blanket yes, without restating source or size.
 
@@ -313,7 +313,7 @@ For the owner to triage in the review; I did not file these individually.
 1. Is a parallel designer swarm acceptable for a cell, and should the orchestrator skill document it?
 2. What counts as authorization to download aerial: should "load all the data you need" suffice if the
    source, tile count and size were never restated? Which aerial source is the standard for a cell
-   (z19 Southampton tiles vs Hampshire Hub z18 vs Google)? Should `aerial_mosaic.py` be guarded?
+   (z19 Southampton tiles vs Hampshire Hub z18 vs the `google_aerial` source)? Should `aerial_mosaic.py` be guarded?
 3. Welbeck: should silent candidate drops become blockers? What do we do about the lost 51,-42 plan and
    the false-looking journal sentence (3.2)?
 4. Evidence floor: is "no street photos, defaults for walls/windows/doors, Opus low" an acceptable base
