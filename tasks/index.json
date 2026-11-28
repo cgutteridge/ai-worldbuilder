@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 501,
+  "nextTaskId": 502,
   "tasks": [
     {
       "id": 384,
@@ -275,6 +275,16 @@
       ],
       "builderTask": false,
       "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.9, 3.10, 3.11, 3.12), owner grill 2026-11-28. One edit of .agents/skills/cell-orchestrator/SKILL.md (then node scripts/check-skill-stubs.mjs --write and python3 scripts/run_tests.py --only test_skill_stubs; follow the writing-for-agents skill). Content: (1) Swarm mode, only when the owner asks: parallel designers, one builder at a time under the site lock, default stays blocking one at a time; the waiting rules below apply. (2) Waiting rules: on an interim 'waiting' notice from a subagent, check the lock, recovery status and registry once and carry on with unblocked work; never end a turn with 'I am waiting'; check a running command at 5 minutes, stop it if silent and idle (retry the real command, use --wait, no homemade wait loops, #468), cap 15 minutes without progress and report to the owner; no self-set checkpoints. (3) Designer model check: after each designer returns, compare the model recorded by the agent-end step log (#487) with the model requested and flag any mismatch in the run summary; no up-front gate. (4) Name the per-cell patrol command and what to do with its findings (#498) so briefs never invent a patrol requirement. (5) Also state the steps the skill lists but the run skipped (morning report, digest) as 'done or say why not'. Blocked by #487 and #498 so the skill points at commands that exist."
+    },
+    {
+      "id": 501,
+      "title": "Tool gaps from the cell 53,-41 run: missing-door and dropped-window warnings, roof_read slicing, typology spec naming, dry-run plan label, spec path",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "l",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Leftover tool gaps from section 5 of docs/plans/cell-53-41-swarm-run-review-2026-11-25.md (not covered by #492, #493, #494, #496, #497, #498, #500). Split into separate tickets at dispatch; each is small except item 4. (1) No door when there is no portal-register entry or photo, and the dry run passes without warning (kindergarten, brick hall, one Welbeck house): dry run must warn. Overlaps #496 reporting; here the fix is the dry-run warning itself. (2) house_build and typology tools drop many windows (corner pier or tread too short, jamb outside wall) while the dry run still says ready: warn with counts per face. (3) house_build builds one mass per way: no rear extensions, outriggers, dormers, bays or porches (design question first; may be several tasks, and may be a builder task). (4) roof_read slices across building depth and calls every slice 'gable across'; roof zoning broke simple pitched roofs into many flat decks (kindergarten, brick hall): reproduce on those two buildings with fixtures. (5) typology_spec --write names the spec typology_commercial_<id> instead of the registry id (renamed by hand); the Drummond Arms sign is asked for but not planned (signs: 0). (6) Layer scripts' dry-run readiness uses a '-dry' plan label and reports 'plan ... absent from cell plan' as a gap that misled two designers; the real apply passed. (7) house_build.py takes the spec path relative to the world dir; accept a repo-relative or absolute path or print a clear message. Owner verdict 2026-11-28: file as one task, split at dispatch. Set builderTask per ticket when split; any ticket that judges built results in game is a builder task."
     }
   ]
 }
