@@ -116,9 +116,9 @@ without counting them as completed API calls.
 `record_hook` returns an `Ingestion` with the parsed transcript, stable
 `transcript_id`, chosen `routes` for all scoped message IDs, newly `written`
 message IDs and actor-tag count. `scripts/step_log_hook.py`'s `main` returns
-that result after brief ingestion. A future audit writer can use this boundary
-and independently deduplicate detail, including repairing a previous detail
-write interrupted after its brief cost row landed.
+that result after brief ingestion and the [audit writer](step-log-audit.md)
+uses this boundary to deduplicate detail and repair a previous detail write
+interrupted after its brief cost row landed.
 
 Synthetic temporary-world tests cover scope isolation, split content, replay,
 resume, partial input, actor ambiguity, rolled history and concurrent processes.

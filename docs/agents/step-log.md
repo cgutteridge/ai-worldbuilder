@@ -7,6 +7,7 @@ produce no row. Reports distinguish missing coverage from zero cost.
 
 For agent token rows and script attribution, read [hook setup and routing](step-log-hooks.md).
 For the cost ledger, coverage inventory and quality evidence, read [the audit report](step-log-report.md).
+For per-turn detail and image references, read [audit-level configuration](step-log-audit.md).
 
 Logs belong to the world repository in `steplog/`. Routing is feature id first,
 then a named layer and cell, then cell, then `world.jsonl`. Each kind has its
@@ -37,7 +38,8 @@ world activation strips `--world`, and with an absolute script path. It records:
 512 MiB RSS, or is null when `ps` is unavailable. CPU includes waited children.
 Peak memory is the larger high-water mark of this process or its waited
 children, not a simultaneous sum. Wall and CPU measurements exclude log setup
-and final sizing. Script exceptions retain their original output and exit
+and final sizing. Dispatch-wrapped CLIs also exclude startup and imports before
+world activation. Script exceptions retain their original output and exit
 behavior; log I/O failures do not change that behavior. Abrupt process death
 (including an uncaught operating-system signal or `os._exit`) cannot emit a
 completion row.
