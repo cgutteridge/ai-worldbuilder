@@ -340,3 +340,4 @@ the marker clear, and never write a claim into the journal that I have said in c
 - 3.2 false journal sentence (51,-42): correcting review note appended (journal seq 2459). Owner agreed.
 - 3.2 lost Welbeck plan in 51,-42: cause is the dismissal of the bare street id hiding every Welbeck group in that cell. Verdict: tool fix only, no hand-edit (task #492).
 - 3.1 silent drops (Q3): not a hard block. Dropped groups become a visible deferred state: listed in prepare/status, cell not complete, ground asks for confirmation unless the run is unattended/overnight-style (task #493, after #492).
+- 3.4 visual review (Q5): not required before the marker clears or the registry counts a cell done. Review stays a recommended step. Reporting rule for me: say "done in the registry sense (readback and lint, not seen in game)" and never plain "done".
