@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 496,
+  "nextTaskId": 497,
   "tasks": [
     {
       "id": 384,
@@ -235,6 +235,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Nonblocking Sonnet findings from #489, outside the #486-#489 wave. (1) route_args positional-cell fallback mistakes next --exclude-cell 5,5 for the target and charges reconcile A B only to A; distinguish target cells and route multi-target/targetless commands conservatively. (2) report groups with only script rows currently show zero token/API costs, and LLM-only groups show zero CPU/disk; report unknown where the relevant measurement kind is absent. (3) malformed UTF-8 or non-string time fields should produce bounded report warnings instead of crashing; exclude both current and rolled audit detail files from the brief ledger. Add synthetic regressions, preserve owner-only quality flags and no live-world data. Also consider the review test gaps only where they verify these fixes."
+    },
+    {
+      "id": 496,
+      "title": "Build summaries report weak evidence per feature: no street photo, guessed doors, dropped windows, unverified front",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.5 and 3.6), owner grill 2026-11-28. Verdict: a cell with no street photos and default walls, windows and doors is acceptable as done; weak evidence is reported, never a gate. Needed: each feature build summary (dry-run and apply output, and the line a builder hands back) states in plain words: whether any street-level photo was read; doors guessed or missing (count, which buildings); windows dropped by the fit rules (count per face, e.g. 'brick hall west face 2 of 17'); whether the front was checked against the aerial or taken from the dry-run output only; roof colour where the image read overrode the measured colour. The cell status lists the same per feature so the owner can pick what to look at. Also fix the brick hall dry-run label that printed '29 storeys' when the spec has two (3.5, never checked). Synthetic fixtures; no model use. Do not make any of these lines block ready."
     }
   ]
 }
