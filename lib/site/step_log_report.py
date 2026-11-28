@@ -216,8 +216,7 @@ def build_report(root, *, tool_root=None):
             row['token_total'] = None
         else:
             ids = row.get('message_ids', [])
-            identity = row.get('transcript_id')
-            keys = {(identity, msg) for msg in ids} if identity and ids else set()
+            keys = set(ids)
             overlap = keys & seen_messages
             row['tokens_counted'] = not bool(overlap)
             row['tokens_partial_overlap'] = bool(overlap and overlap != keys)

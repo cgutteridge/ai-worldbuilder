@@ -104,6 +104,28 @@ class ReportTests(unittest.TestCase):
         self.assertIsNone(report['history']['current']['totals']['output_tokens'])
         self.assertTrue(report['warnings'])
 
+    def test_copied_summary_deduplicates_across_transcript_and_session(self):
+        original = self.llm(session_id='original-session')
+        self.append(original)
+        copied = dict(original, transcript_id='copied-transcript', session_id='resumed-session')
+        self.append(copied)
+        report = build_report(self.root)
+        totals = report['history']['current']['totals']
+        self.assertEqual(totals['api_calls'], 1)
+        for key in ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'):
+            self.assertEqual(totals[key], original[key])
+        self.assertEqual([r['tokens_counted'] for r in report['ledger']], [True, False])
+        self.assertEqual(report['ledger'][1]['transcript_id'], 'copied-transcript')
+        self.assertTrue(any('duplicate/overlapping' in warning for warning in report['warnings']))
+
+        self.append(dict(copied, transcript_id='another-transcript', message_ids=['m1', 'm2']))
+        report = build_report(self.root)
+        totals = report['history']['current']['totals']
+        self.assertIsNone(totals['api_calls'])
+        self.assertIsNone(totals['output_tokens'])
+        self.assertFalse(report['ledger'][-1]['tokens_counted'])
+        self.assertTrue(report['ledger'][-1]['tokens_partial_overlap'])
+
     def test_absent_logs_and_coverage_and_detail_exclusion(self):
         (self.root / 'scripts').mkdir()
         for name in ('cell_registry.py', 'unconverted.py', 'test_ignored.py'):

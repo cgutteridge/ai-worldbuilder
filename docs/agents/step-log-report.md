@@ -54,9 +54,10 @@ from different scopes or incomplete coverage.
 An actor-attributed captured script command is direct evidence of mechanical
 **execution by an LLM**. This says nothing about whether the agent's surrounding
 reasoning could be removed. LLM summaries keep their own tokens; they are never
-joined onto every script row. Script-level tokens remain unknown. Summary
-`transcript_id` plus `message_ids` detects repeated API calls: exact replay is
-excluded, partial overlap makes token totals unknown and emits a warning.
+joined onto every script row. Script-level tokens remain unknown. Native
+`message_ids` detect repeated API calls globally; `transcript_id` retains
+provenance only: exact replay is excluded, partial overlap makes token totals
+unknown and emits a warning.
 Without those identities a summary is counted once with an uncertainty warning.
 
 Nonzero exit status means `failed`; zero means `observed`, or `redone` when the
