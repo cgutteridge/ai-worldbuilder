@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 490,
+  "nextTaskId": 491,
   "tasks": [
     {
       "id": 384,
@@ -200,6 +200,20 @@
       ],
       "builderTask": false,
       "notes": "Convert the remaining scripts to the step log and write the audit report. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (decisions settled in the 2026-11-25 grill session, section 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nWhat: convert cell_registry.py, cell_marker.py, site_patrol.py, aerial_mosaic.py, roof_lint.py and other scripts one at a time (not covered until converted). Then write the report over the logs: ledger rows, roll-ups by actor and by outcome (rolled files read as before reset), top ten steps by tokens, active clock and disk growth, the list of mechanical steps done by an LLM, and the machine clock, active clock and stall (machine minus active, with a cause where known). Value flag: no value if a script would give the same output from the same inputs, or no later step read the output. The quality flag is set by the owner by looking at the built result, only for steps the report marks cheaper or removable.\nBlocked by the wrapper task.\n"
+    },
+    {
+      "id": 490,
+      "title": "Cost audit run: logged build of cell 48,-47, run B and designer comparison",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "l",
+      "blockedBy": [
+        486,
+        487,
+        488
+      ],
+      "builderTask": true,
+      "notes": "Audit run: first logged cell build, run B and designer comparison. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (sections 5 and 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nCell chosen by the owner: 48,-47 (ground ghost only, nothing registered yet; Highfield campus buildings plus small houses on Burgess Road). Subject: one small house feature and one small non-house feature from this cell, chosen at prepare time with the owner. Do not use 53,-41 or 46,-46.\nWhat: (1) Set the audit log level, then build the two features and the cell layers (ground, trees, decor, label) with the normal swarm roles, attended start, up to a day. (2) Run B: a second build of a throwaway cell with scripted builders (no model as builder) to separate model cost from script cost. (3) Designer comparison: run the same feature's designer step once with Sonnet and once with Opus and diff the two specs; no extra build. (4) Owner views the built result only for steps the logs flag as cheaper or removable, and sets the quality flag.\nOutput: step logs under worlds/<world>/steplog/ (committed with the world repo). The report over those logs is task 489.\nBuilder task: true. Follow the dispatch gate in docs/agents/model-and-effort.md#task-model-requirement. Blocked by the wrapper, agent-end and audit-level tasks.\n"
     }
   ]
 }
