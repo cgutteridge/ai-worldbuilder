@@ -152,8 +152,13 @@ def _option(argv, name):
     return None
 
 
-def route_args(script, argv):
-    """Infer common CLI targets without consuming or validating their arguments."""
+def route_args(script, argv, *, root=None):
+    """Infer CLI targets, reading only named JSON specs inside root/site/builds.
+
+    Relative specs belong to the explicit world root, as in feature_build.
+    Missing or malformed specs fall back to their filename without affecting
+    command execution. Explicit feature/plan options always take precedence.
+    """
     feature = _option(argv, '--feature') or _option(argv, '--plan')
     cell = _option(argv, '--cell')
     layer = None
@@ -162,8 +167,19 @@ def route_args(script, argv):
         if name in [f'{x}_layer.py' for x in LAYERS] or name == 'road_labels.py':
             layer = 'label' if name == 'road_labels.py' else name.removesuffix('_layer.py')
         # site_apply wraps an explicit world-owned feature build command.
-        if feature is None and re.search(r'(?:^|/)site/builds/[^/]+\.py$', arg):
-            feature = Path(arg).stem
+        if feature is None and re.search(r'(?:^|/)site/builds/[^/]+\.(?:py|json)$', arg):
+            path = Path(arg)
+            feature = path.stem
+            if path.suffix == '.json' and root is not None:
+                try:
+                    path = (path if path.is_absolute() else Path(root) / path).resolve()
+                    if path.parent == (Path(root) / 'site/builds').resolve():
+                        spec = json.loads(path.read_text())
+                        name = spec.get('name') if isinstance(spec, dict) else None
+                        if isinstance(name, str) and name and name not in ('.', '..'):
+                            feature = name
+                except (OSError, ValueError):
+                    pass
     if cell is None:
         cell = next((a for a in argv if re.fullmatch(r'-?\d+,-?\d+', a)), None)
     return {'feature': feature, 'layer': layer, 'cell': cell}
@@ -329,7 +345,7 @@ def script_run(script, argv=None, *, root=None, feature=None, layer=None, cell=N
         import active_world
         root = active_world.WORLD_ROOT
     argv = list(sys.argv[1:] if argv is None else argv)
-    route = route_args(script, argv)
+    route = route_args(script, argv, root=root)
     route.update({key: value for key, value in dict(feature=feature, layer=layer, cell=cell).items()
                   if value is not None})
     run = None

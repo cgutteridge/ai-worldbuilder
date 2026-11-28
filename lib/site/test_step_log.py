@@ -39,6 +39,47 @@ class StepLogTests(unittest.TestCase):
         self.assertEqual(log.route_args('site_apply.py', ['run', '--', 'ground_layer.py',
                          '--cell', '3,-4']), {'feature': None, 'layer': 'ground', 'cell': '3,-4'})
 
+    def test_json_feature_specs_route_relative_and_absolute_commands(self):
+        builds = self.root / 'site/builds'
+        builds.mkdir(parents=True)
+        for filename, name in [('house', 'house'), ('filename', 'actual/feature')]:
+            spec = builds / f'{filename}.json'
+            spec.write_text(json.dumps({'name': name, 'ways': {}, 'storeys': {},
+                                        'roofs': {}, 'groups': {}}))
+            for path in (str(spec.relative_to(self.root)), str(spec)):
+                with self.subTest(path=path):
+                    argv = ['--world', 'fixture', 'run', '--', 'python3',
+                            '/tool/scripts/feature_build.py', '--world', 'fixture', path,
+                            '--apply']
+                    with log.script_run('/tool/scripts/site_apply.py', argv, root=self.root):
+                        pass
+                    self.assertEqual(self.rows(feature=name)[-1]['argv'], argv)
+                    self.assertFalse(log.log_path(self.root).exists())
+                    for option in ('--feature', '--plan'):
+                        route = log.route_args('site_apply.py', [*argv, option, 'explicit',
+                                               '--cell', '3,-4', 'ground_layer.py'], root=self.root)
+                        self.assertEqual(route, {'feature': 'explicit', 'layer': 'ground',
+                                                 'cell': '3,-4'})
+
+    def test_json_routing_reads_only_named_world_build_specs(self):
+        builds = self.root / 'site/builds'
+        builds.mkdir(parents=True)
+        outside = self.root / 'other.json'
+        outside.write_text(json.dumps({'name': 'unrelated'}))
+        (builds / 'link.json').symlink_to(outside)
+        for arg in (str(outside), str(builds / 'link.json'),
+                    str(builds / '../builds/link.json')):
+            with self.subTest(arg=arg), mock.patch.object(Path, 'read_text') as read:
+                log.route_args('site_apply.py', [arg], root=self.root)
+                read.assert_not_called()
+        for content in ('invalid json', '[]', '{}', '{"name": 42}'):
+            spec = builds / 'fallback.json'
+            spec.write_text(content)
+            self.assertEqual(log.route_args('site_apply.py', [str(spec)], root=self.root)['feature'],
+                             'fallback')
+        self.assertEqual(log.route_args('site_apply.py', ['site/builds/missing.json'],
+                                       root=self.root)['feature'], 'missing')
+
     def test_one_row_resources_downloads_backup_and_disk_delta(self):
         output = self.root / 'verification/site'
         output.mkdir(parents=True)
