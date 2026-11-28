@@ -146,7 +146,8 @@ class LayerCommands:
 
     def apply(self, cell, layer):
         """Apply with the existing layer journal/readback gates."""
-        self.command(f'{layer}_layer.py', '--cell', f'{cell[0]},{cell[1]}', '--apply')
+        self.command(f'{layer}_layer.py', '--cell', f'{cell[0]},{cell[1]}', '--apply',
+                     '--step-action', 'redo')
 
     def hover(self, cell):
         """Move the configured online player, then verify position, mode and pitch."""

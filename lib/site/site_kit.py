@@ -1025,6 +1025,8 @@ def _structure_backup(m, name, lo, hi, positions=None, *, tiled=False):
         res = m.text('structure_save_from_world', {'name': name, 'dimension': D, 'box': box(a, b)})
         if 'saved' not in res:
             raise SystemExit('Backup failed: ' + res)
+        from step_log import record_structure_backup
+        record_structure_backup(name)
         return {'name': name, 'from': a, 'to': b}, res
     groups = {}
     if positions is None:
@@ -1049,6 +1051,8 @@ def _structure_backup(m, name, lo, hi, positions=None, *, tiled=False):
                         {'name': tile_name, 'dimension': D, 'box': box(lower, upper)})
         if 'saved' not in result:
             raise SystemExit('Backup failed: ' + result)
+        from step_log import record_structure_backup
+        record_structure_backup(tile_name)
         tiles.append({'name': tile_name, 'from': lower, 'to': upper})
     return {'name': name, 'from': a, 'to': b, 'tiles': tiles}, f'saved {len(tiles)} tiles'
 
@@ -1411,6 +1415,8 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
     try:
         with timed_stage('registry.begin guard reads and journal write', timings):
             ticket = registry.begin(build)       # journal 'begun' (fsynced) before the first block write
+            from step_log import record_journal_begin
+            record_journal_begin(ticket.seq)
     except (InFlight, Clash, Refused) as exc:
         raise _journal_refusal(plan.name, exc) from exc
     from layer_reports import apply_counts

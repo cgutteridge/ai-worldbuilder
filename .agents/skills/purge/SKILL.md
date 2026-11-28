@@ -37,6 +37,8 @@ Done when the run reported clean readback for every undo, or `dryrun_reset.py` f
 
 ## 2. Erase the record
 
+Preserve step-log history before retiring inputs: follow [step-log lifecycle commands](../../../docs/agents/step-log.md#lifecycle-commands) to roll every affected feature, layer and cell log with its actual Undo journal sequence. Keep `steplog/` with the world files; it records costs rather than build geometry.
+
 The old build must not be readable as a reference. For each purged feature or layer:
 
 1. Retire its build script or `site/builds/<name>.json` out of the working tree: tar to `backups/retired-<what>-<date>.tar.gz`, `git rm` (the `cleanup.md` build-scripts route). Keep the re-run mechanism only: if a generator is shared, leave it, delete the per-element inputs.

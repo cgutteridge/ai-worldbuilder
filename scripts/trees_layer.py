@@ -14,11 +14,16 @@ def main() -> None:
         sys.path.insert(0, str(tool))
     import script_env
 
-    script_env.prepend_world_activation()
-    runpy.run_path(
-        str(tool / "lib" / "layers" / "trees_layer.py"),
-        run_name="__main__",
-    )
+    argv = list(sys.argv[1:])
+    root = script_env.prepend_world_activation()
+    from step_log import script_run, take_action
+
+    action, sys.argv[1:] = take_action(sys.argv[1:])
+    with script_run(__file__, argv, root=root, action=action):
+        runpy.run_path(
+            str(tool / "lib" / "layers" / "trees_layer.py"),
+            run_name="__main__",
+        )
 
 
 if __name__ == "__main__":

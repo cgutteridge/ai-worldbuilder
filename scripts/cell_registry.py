@@ -696,7 +696,12 @@ def note(reg: CellRegistry, cell: tuple[int, int], kind: str, body: str = '', re
     @param body: text
     @param ref: reference id
     """
-    reg.change(Note(tuple(cell), kind, body, ref))
+    receipt = reg.change(Note(tuple(cell), kind, body, ref))
+    if kind == 'plan_feature-dismiss':
+        import active_world
+        from step_log import dismiss_feature
+        if active_world.WORLD_ROOT is not None and reg.dir.parent == active_world.WORLD_ROOT:
+            dismiss_feature(active_world.WORLD_ROOT, ref, receipt.seq, body)
 
 
 DRIFT_ORDER = ('in-flight', 'missing', 'foreign', 'mismatched', 'ghost-missing', 'ghost-stale')
