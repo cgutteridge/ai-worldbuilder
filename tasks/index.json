@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 499,
+  "nextTaskId": 500,
   "tasks": [
     {
       "id": 384,
@@ -253,6 +253,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.9 and 3.13), owner grill 2026-11-28. scripts/site_patrol.py sweep is world-wide, prints nothing until it finishes and can run for hours; no rule or doc names a per-cell patrol, yet the cell-orchestrator skill mentions patrol and builder prompts demanded 'patrol must pass'. Verdict: (1) add a per-cell mode to site_patrol (--cell tx,tz): checks only that cell and its owners, prints progress, finishes in minutes, writes a report under the world's patrol folder; (2) builders run it on their cell after every apply and report findings; a finding never blocks the build, it is filed as a snag (agent source, suspected) through the snag skill; (3) builders never run the world-wide sweep; it stays owner-started and is documented as such; (4) the cell-orchestrator skill and builder briefs name the exact command and what to do with findings (edit the skill in .agents/skills/, then node scripts/check-skill-stubs.mjs --write). Synthetic fixtures with a small test world: a bad door inside the cell is found, a bad door in the next cell is not, progress lines are printed. No model use."
+    },
+    {
+      "id": 499,
+      "title": "Step log: harden audit detail inputs and interrupted rolls",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Nonblocking Sonnet findings from #488; outside the completed #486-#489 wave. Use synthetic fixtures only. Preserve other per-turn rows when a tool result contains lone Unicode surrogates; reject non-regular/FIFO/device image paths before synchronous hashing and define honest behavior for huge files; avoid corrupting unrelated metadata when scrubbing tiny invalid image payload strings. Reproduce a crash after detail rename but before brief rename, followed by another hook before the roll retries, and retain all resulting detail with its actual brief history. Clarify pending-tool placement/replay and preserve distinct repeated user-image occurrences while still deduplicating split records. Keep the public brief/audit row contracts and no-image-bytes rule. No model as builder or live-world data is required."
     }
   ]
 }
