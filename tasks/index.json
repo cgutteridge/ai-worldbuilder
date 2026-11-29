@@ -158,7 +158,7 @@
       "priority": "medium",
       "complexity": "l",
       "blockedBy": [
-        491,
+        
         492,
         495,
         498,
@@ -167,18 +167,7 @@
       "builderTask": true,
       "notes": "Audit run: first logged cell build, run B and designer comparison. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (sections 5 and 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nCell chosen by the owner: 48,-47 (ground ghost only, nothing registered yet; Highfield campus buildings plus small houses on Burgess Road). Subject: one small house feature and one small non-house feature from this cell, chosen at prepare time with the owner. Do not use 53,-41 or 46,-46.\nWhat: (1) Set the audit log level, then build the two features and the cell layers (ground, trees, decor, label) with the normal swarm roles, attended start, up to a day. (2) Run B: a second build of a throwaway cell with scripted builders (no model as builder) to separate model cost from script cost. (3) Designer comparison: run the same feature's designer step once with Sonnet and once with Opus and diff the two specs; no extra build. (4) Owner views the built result only for steps the logs flag as cheaper or removable, and sets the quality flag.\nOutput: step logs under worlds/<world>/steplog/ (committed with the world repo). The report over those logs is task 489.\nBuilder task: true. Follow the dispatch gate in docs/agents/model-and-effort.md#task-model-requirement. Blocked by the wrapper, agent-end and audit-level tasks.\n\n\nReview corrections (2026-11-28): blocked by #491, #492, #495, #498 and #499 so the audit measures a sound run. Step-log rows are dropped when output files vanish during sizing (#491) or tool results hold lone surrogates or an interrupted roll (#499), and the report mis-routes costs (#495), all of which a day-long build will hit. #492 (a dismissal hides every group on the street id) and #498 (per-cell patrol) fix tool gaps the cell 53,-41 run lost time to, which would otherwise inflate the cost being audited. Revisit if #493, #494 or #496 land first; they are not blockers."
     },
-    {
-      "id": 491,
-      "title": "Step log: keep cost rows when output files disappear during sizing",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Nonblocking Sonnet review finding from #486. lib/site/step_log.py disk_snapshot walks declared output folders while other commands may remove files. A mid-walk OSError currently makes the wrapper omit the entire script cost row. Handle expected per-entry disappearance without losing the row; retain useful unknown/error information for unreadable trees rather than presenting missing measurements as exact zero. Use synthetic concurrent file-removal fixtures; no AI build trial or live-world data required. Follow-up only, outside the #486-#489 wave.",
-      "claimedBy": "codex",
-      "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-491"
-    },
+    
     {
       "id": 492,
       "title": "Dismissals: a dismissed plan hides only its own buildings, not every group on the street id (Welbeck, cell 51,-42)",
