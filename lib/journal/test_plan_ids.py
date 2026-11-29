@@ -49,6 +49,10 @@ class PlanIdTest(unittest.TestCase):
         """The street plan built earlier, with a hand-off spec naming its two houses."""
         self.jw.seed(CELL, features=(STREET,))
         self.jw.seed(CELL, ground=True, trees=True, decor=True)   # ground after the feature: not stale (#285)
+        self.street_spec()
+
+    def street_spec(self):
+        """Synthetic handoff evidence identifying the legacy plan's buildings."""
         builds = self.root / 'site' / 'builds'
         builds.mkdir(parents=True)
         (builds / f'{STREET}.json').write_text(json.dumps({'name': STREET, 'ways': {'1': 'K1', '2': 'K2'}}))
@@ -109,6 +113,63 @@ class PlanIdTest(unittest.TestCase):
         self.reg.change(Note(CELL, 'plan_feature-dismiss', 'not houses', ref=f'{STREET}_w10'))
         self.assertEqual(self.record([GROUP_A, GROUP_B]), [])
         self.assertNotIn(f'{STREET}_w10', {f.id for f in self.reg.cell(CELL).features})
+
+    def test_dismissed_legacy_street_covers_only_its_recorded_buildings(self):
+        """#492: a dismissed bare street plan cannot swallow another group on that street."""
+        self.reg.change(Note(CELL, 'plan_feature', OLD['label'], STREET))
+        self.street_spec()
+        self.reg.change(Note(CELL, 'plan_feature-dismiss', 'not houses', STREET))
+        self.assertEqual(self.ids([OLD, GROUP_A]), [STREET, f'{STREET}_w10'])
+        self.assertEqual(CR.drop_covered_candidates(self.reg, CELL, [OLD, GROUP_A]), [GROUP_A])
+        with mock.patch('cell_registry.propose_feature_candidates', return_value=[OLD, GROUP_A]):
+            unplanned = N.unplanned_footprint_candidates(self.reg, '48,-44')
+        self.assertEqual([(item['id'], item['refs']) for item in unplanned],
+                         [(f'{STREET}_w10', GROUP_A['refs'])])
+        self.assertEqual(self.record([OLD, GROUP_A]), [f'{STREET}_w10'])
+        self.assertEqual(self.record([OLD, GROUP_A]), [])
+        self.assertEqual(self.reg.plan_dismissed_ids(CELL), {STREET})
+
+    def test_dismissed_refs_stay_covered_when_map_regroups_the_street(self):
+        """#492: regrouping dismissed and new houses keeps only the genuinely new refs."""
+        self.built_street()
+        self.reg.change(Note(CELL, 'plan_feature-dismiss', 'not houses', STREET))
+        merged = group(OLD['refs'] + GROUP_A['refs'])
+        left = CR.drop_covered_candidates(self.reg, CELL, [merged])
+        self.assertEqual([item['refs'] for item in left], [GROUP_A['refs']])
+        self.assertEqual(self.record([merged]), [f'{STREET}_w10'])
+        self.assertEqual(self.record([merged]), [])
+        self.assertEqual(self.reg.plan_dismissed_ids(CELL), {STREET})
+
+    def test_specless_bare_dismissal_does_not_invent_street_wide_coverage(self):
+        """#492: an opaque retired plan ID provides no evidence of another group's refs."""
+        self.reg.change(Note(CELL, 'plan_feature', 'legacy (6 houses)', STREET))
+        self.reg.change(Note(CELL, 'plan_feature-dismiss', 'retire legacy plan', STREET))
+        self.assertEqual(self.ids([GROUP_A, GROUP_B]), [f'{STREET}_w10', f'{STREET}_w20'])
+        self.assertEqual(CR.drop_covered_candidates(self.reg, CELL, [GROUP_A, GROUP_B]),
+                         [GROUP_A, GROUP_B])
+        with mock.patch('cell_registry.propose_feature_candidates', return_value=[GROUP_A, GROUP_B]):
+            unplanned = N.unplanned_footprint_candidates(self.reg, '48,-44')
+        self.assertEqual([item['id'] for item in unplanned], [f'{STREET}_w10', f'{STREET}_w20'])
+        self.assertEqual(self.record([GROUP_A, GROUP_B]), [f'{STREET}_w10', f'{STREET}_w20'])
+        self.assertEqual(self.reg.plan_dismissed_ids(CELL), {STREET})
+
+    def test_dismissed_street_refs_follow_existing_home_cell_rules(self):
+        """#492: only the actual dismissed refs are covered next door; home can reclaim them."""
+        self.reg.change(Note(CELL, 'plan_feature', OLD['label'], STREET))
+        self.street_spec()
+        self.reg.change(Note(CELL, 'plan_feature-dismiss', 'not houses', STREET))
+        neighbour = (CELL[0] - 1, CELL[1])
+        at_home = {**OLD, 'home': list(CELL)}
+        new_group = {**GROUP_A, 'home': list(neighbour)}
+        self.assertEqual(CR.drop_covered_candidates(self.reg, neighbour, [at_home, new_group]),
+                         [new_group])
+        # A dismissal in the wrong cell still cannot suppress a candidate at its real home.
+        moved_home = {**OLD, 'home': list(neighbour)}
+        self.assertEqual(CR.drop_covered_candidates(self.reg, neighbour, [moved_home]), [moved_home])
+        self.assertEqual([row['id'] for row in CR.record_feature_candidates(
+            self.reg, f'{neighbour[0]},{neighbour[1]}', [moved_home, new_group])],
+                         [f'{STREET}_w1', f'{STREET}_w10'])
+        self.assertEqual(self.reg.plan_dismissed_ids(CELL), {STREET})
 
     def test_candidate_covered_by_the_existing_plan_is_skipped(self):
         self.built_street()

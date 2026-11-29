@@ -182,6 +182,32 @@ class RegistryCliTest(unittest.TestCase):
         self.assertEqual(report['clip_coverage'], 0.125)
         self.assertEqual(report['kind'], 'clip-query-coverage')
 
+    def test_propose_features_dismissed_legacy_street_leaves_other_groups_visible(self):
+        """#492: CLI proposals use evidenced dismissal refs, never a whole street name."""
+        from cell_journal import Note
+        for has_spec in (False, True):
+            with self.subTest(has_spec=has_spec):
+                street = 'Example Road' if has_spec else 'Sample Road'
+                pid = f'houses_{street.lower().replace(" ", "_")}'
+                old = {'kind': 'houses', 'label': f'{street} (2 houses)', 'street': street,
+                       'refs': ['w10', 'w11'], 'home': [48, -44]}
+                new = {**old, 'refs': ['w20', 'w21']}
+                self.jw.reg.change(Note((48, -44), 'plan_feature', old['label'], pid))
+                if has_spec:
+                    builds = self.jw.root / 'site' / 'builds'
+                    builds.mkdir(parents=True, exist_ok=True)
+                    (builds / f'{pid}.json').write_text(json.dumps({'ways': {'10': 'A', '11': 'B'}}))
+                self.jw.reg.change(Note((48, -44), 'plan_feature-dismiss', 'retire plan', pid))
+                notes = self.jw.reg.notes((48, -44))
+                # A specless legacy note cannot tell us which refs it once meant.
+                candidates = [old, new] if has_spec else [new]
+                with mock.patch('cell_registry.propose_feature_candidates', return_value=candidates):
+                    code, output = run('--root', self.root, 'propose-features', '--cell', '48,-44')
+                self.assertEqual(code, 0)
+                rows = [json.loads(line) for line in output.splitlines()]
+                self.assertEqual([row for row in rows if row['kind'] == 'houses'], [new])
+                self.assertEqual(self.jw.reg.notes((48, -44)), notes)
+
     def test_cells_above_ghost_names_cells_and_counts_each_kind(self):
         """#135: one view of every cell with anything above ghost, for purge counting."""
         from cell_journal import Note
