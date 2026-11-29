@@ -17,10 +17,38 @@ BUILDER_NAMES = (HOUSE_BUILDER, FEATURE_BUILDER, RAILWAY_BUILDER, CROSSING_BUILD
 
 
 def resolve_builder_path(path: str | Path) -> Path:
-    """Absolute paths stay absolute; relative builder paths belong to the world."""
+    """Resolve a builder spec path for the active world.
+
+    Absolute paths stay absolute. A relative path that already exists from the
+    current working directory (repo-relative from the tool checkout) is used as
+    given. Otherwise the path is taken relative to the world root
+    (``site/builds/<name>.json``).
+
+    @param path: absolute, cwd-relative, or world-relative spec path
+    @returns: resolved filesystem path (may not exist yet)
+    """
     from active_world import world_root
     path = Path(path).expanduser()
-    return (path if path.is_absolute() else world_root() / path).resolve()
+    if path.is_absolute():
+        return path.resolve()
+    cwd_hit = Path.cwd() / path
+    if cwd_hit.is_file():
+        return cwd_hit.resolve()
+    return (world_root() / path).resolve()
+
+
+def missing_builder_path_message(path: str | Path, resolved: Path) -> str:
+    """Clear refusal when a resolved builder path is not a readable file (#501).
+
+    @param path: path the caller passed
+    @param resolved: :func:`resolve_builder_path` result
+    @returns: one-line message naming the accepted path forms
+    """
+    return (
+        f'{path}: not a readable file (resolved to {resolved}). '
+        'Pass a world-relative path (site/builds/<name>.json), an absolute path, '
+        'or a path that exists from the current directory.'
+    )
 
 
 def builder_record(kind: str, path: str | Path) -> dict[str, str]:

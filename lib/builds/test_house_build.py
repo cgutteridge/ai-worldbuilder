@@ -59,6 +59,40 @@ class DirectApplyTest(LiveApplyCase):
             H.main(['demo.json', '--apply'])
         self.assertEqual(self.entries('demo')[0].meta['spec_path'], 'demo.json')
 
+    def test_cwd_relative_spec_and_missing_path_message(self):
+        """#501: accept a path that exists from cwd; refuse missing paths with the accepted forms."""
+        import os
+        from site_kit import Plan
+        import builder_provenance as BP
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(outside, ignore_errors=True))
+        spec = {'name': 'cwd_demo', 'ways': {'1': 'A'}, 'roofs': {'A': 'bricks'},
+                'groups': [{'nos': ['A'], 'front': 'N'}]}
+        (outside / 'cwd_demo.json').write_text(json.dumps(spec))
+        plan = Plan('cwd_demo')
+        plan.set(1, 60, 1, 'bricks')
+        original = Path.cwd()
+        try:
+            os.chdir(outside)
+            with mock.patch('active_world.world_root', return_value=self.t), \
+                    mock.patch.object(H, 'build', return_value=plan), mock.patch.object(H, 'preview'), \
+                    mock.patch('site_lock.check'), mock.patch('readiness_evidence.require_feature_ready'), \
+                    redirect_stdout(io.StringIO()):
+                H.main(['cwd_demo.json'])
+                with self.assertRaises(SystemExit) as caught:
+                    H.run('site/builds/missing-house.json')
+                message = str(caught.exception)
+                self.assertIn('not a readable file', message)
+                self.assertIn('world-relative', message)
+                self.assertEqual(
+                    message,
+                    BP.missing_builder_path_message(
+                        'site/builds/missing-house.json',
+                        BP.resolve_builder_path('site/builds/missing-house.json')),
+                )
+        finally:
+            os.chdir(original)
+
 class SpecTest(unittest.TestCase):
     def write(self, spec):
         tmp = tempfile.TemporaryDirectory()

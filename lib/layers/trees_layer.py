@@ -1119,8 +1119,10 @@ def run(cell: tuple[int, int]) -> int:
          'tree_species': rep['tree_species']}, indent=1))
     if placed:
         preview(plan, artifact_path(name, 'preview.png', dry=True), scale=2)
-        # the simulated undo reads this pass's own earlier build, so its name must be in `modifies`
-        apply(plan, dry=True, modifies=(*ignored_builds(cell), name))
+        # the simulated undo reads this pass's own earlier build, so its name must be in `modifies`.
+        # Pass the same stage as apply_cell so dry-run readiness is a trees pass, not a false
+        # "feature plan <name>-dry absent from cell plan" gap (#501).
+        apply(plan, dry=True, modifies=(*ignored_builds(cell), name), stage='trees', cell=cell)
     else:
         print('  no preview written: empty trees plan')
     return 0
