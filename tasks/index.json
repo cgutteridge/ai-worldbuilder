@@ -159,7 +159,7 @@
       "complexity": "l",
       "blockedBy": [
         
-        492,
+        
         
         498
       ],
@@ -167,16 +167,7 @@
       "notes": "Audit run: first logged cell build, run B and designer comparison. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (sections 5 and 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nCell chosen by the owner: 48,-47 (ground ghost only, nothing registered yet; Highfield campus buildings plus small houses on Burgess Road). Subject: one small house feature and one small non-house feature from this cell, chosen at prepare time with the owner. Do not use 53,-41 or 46,-46.\nWhat: (1) Set the audit log level, then build the two features and the cell layers (ground, trees, decor, label) with the normal swarm roles, attended start, up to a day. (2) Run B: a second build of a throwaway cell with scripted builders (no model as builder) to separate model cost from script cost. (3) Designer comparison: run the same feature's designer step once with Sonnet and once with Opus and diff the two specs; no extra build. (4) Owner views the built result only for steps the logs flag as cheaper or removable, and sets the quality flag.\nOutput: step logs under worlds/<world>/steplog/ (committed with the world repo). The report over those logs is task 489.\nBuilder task: true. Follow the dispatch gate in docs/agents/model-and-effort.md#task-model-requirement. Blocked by the wrapper, agent-end and audit-level tasks.\n\n\nReview corrections (2026-11-28): blocked by #491, #492, #495, #498 and #499 so the audit measures a sound run. Step-log rows are dropped when output files vanish during sizing (#491) or tool results hold lone surrogates or an interrupted roll (#499), and the report mis-routes costs (#495), all of which a day-long build will hit. #492 (a dismissal hides every group on the street id) and #498 (per-cell patrol) fix tool gaps the cell 53,-41 run lost time to, which would otherwise inflate the cost being audited. Revisit if #493, #494 or #496 land first; they are not blockers."
     },
     
-    {
-      "id": 492,
-      "title": "Dismissals: a dismissed plan hides only its own buildings, not every group on the street id (Welbeck, cell 51,-42)",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Found in the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.1 and 3.2), settled in the owner grill 2026-11-28. dismiss-feature records the bare street id (houses_welbeck_avenue, journal seq 2405). plan_ids_for_candidates (scripts/cell_registry.py) gives a street group that same bare id when it is in the cell's dismissed ids, so every later Welbeck group in cell 51,-42 counts as dismissed: propose-features does not offer it and the cell's unplanned-groups list omits it. Effect today: 3 Welbeck Avenue footprints in 51,-42 are unbuilt, unplanned and invisible. Fix: a dismissal covers only the building refs it was made for (record them, or match on refs), so a group with other refs is proposed again. Tests with synthetic fixtures: dismissed legacy plan plus a new group on the same street in the same cell is proposed; the dismissed refs stay dismissed. After landing, re-run propose-features for 51,-42 read-only and report whether the Welbeck group reappears. No hand-edit to the cell."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-492"},
+    
     {
       "id": 493,
       "title": "Silent candidate drops become visible deferred groups: listed in prepare/status, cell not complete, ground asks first unless unattended",
@@ -184,7 +175,7 @@
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [
-        492,
+        
         494
       ],
       "builderTask": false,
