@@ -64,6 +64,10 @@ Sizing excludes `steplog/`, symlinks, Git metadata, configured Minecraft saves,
 directories containing `level.dat`, region/dimension folders and `.mca`/`.mcr`
 files. It never scans the whole world directory or Minecraft save.
 
+Files disappearing during sizing do not discard the cost row. Unreadable
+measurements produce a null folder delta, with before/after path, error-class
+and errno diagnostics in `disk_errors`; other command metrics remain recorded.
+
 ## Lifecycle commands
 
 Refine simply appends. `redo_layer.py` marks its live layer commands with

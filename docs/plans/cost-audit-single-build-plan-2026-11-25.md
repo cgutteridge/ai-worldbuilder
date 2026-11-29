@@ -276,5 +276,5 @@ one-off: the audit is a report over standing logs (section 5), with a brief and 
 - The owner approved high-effort workers and explicitly requested **Codex reviews** for these three tickets in the originating chat. This wave uses read-only Codex review, local merge gates and no repository push/publication.
 - #491: merged locally in `4531975` and archived after focused/full branch/main checks and Codex approval; branch/worktree removed.
 - #495: merged locally in `9193bcf` and archived after focused/full branch/main checks and fresh Codex approval of its routing fix; branch/worktree removed.
-- #499 (`task/499-step-log-audit`): `1b86dca` passed recovered focused checks, normal full hook and Codex review without blockers or nits; final local merge gate running.
-- #490 stays pending: its current blockers are #491, #492, #495, #498 and #499. The world build trial is separate from this code-only recovery wave.
+- #499: merged locally in `16123e7` and archived after focused/full branch/main checks and Codex approval without blockers or nits; branch/worktree removed.
+- The three-ticket recovery wave is complete on local `main`; all changes are committed, with no live-world work or repository push/publication. #490 remains pending, now blocked only by #492 and #498; that world build trial is separate from this code-only recovery wave.
