@@ -235,7 +235,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Leftover tool gaps from section 5 of docs/plans/cell-53-41-swarm-run-review-2026-11-25.md (not covered by #492, #493, #494, #496, #497, #498, #500). Re-scoped 2026-11-28 in the review walk: this task is now the small cleanups only. The door and window dry-run warnings (old items 1 and 2) moved to #496; roof_read slicing and house_build mass shapes moved to their own tasks.\n\n(1) typology_spec --write names the spec typology_commercial_<id> instead of the registry id (renamed by hand): name it by the registry id. Generic, with a test.\n(2) Layer scripts' dry-run readiness uses a '-dry' plan label and reports 'plan ... absent from cell plan' as a gap that misled two designers; the real apply passed. Make the dry-run readiness match the real apply's (no false gap), with a test.\n(3) house_build.py takes the spec path relative to the world dir: accept a repo-relative or absolute path, or print a clear message saying which path form it wants.\n(4) Drummond Arms sign: the sign was asked for but not planned (signs: 0). First check against #470, which stopped shop fronts placing trapdoor awnings and wall signs: if #470 made this expected, record that and drop the item; if it is a pub hanging sign or another sign kind that should still be planned, fix the planner and add a test.\n\nNon-builder: fixtures and dry runs only; no live apply.\n"
-    , "claimedBy": "cursor", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
+    , "claimedBy": "cursor", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-501"},
     {
       "id": 502,
       "title": "roof_read: stop slicing simple pitched roofs across the building depth into flat decks (kindergarten, brick hall)",
