@@ -188,7 +188,17 @@ def route_args(script, argv, *, root=None):
     command execution. Explicit feature/plan options always take precedence.
     """
     feature = _option(argv, '--feature') or _option(argv, '--plan')
-    cell = _option(argv, '--cell')
+    cells = set()
+    cell_options = {'--cell'}
+    script_name = Path(script).name
+    if script_name == 'cell_marker.py':
+        cell_options.update(('--raise', '--clear', '--stray-clear', '--adopt'))
+    for i, arg in enumerate(argv):
+        option, separator, value = arg.partition('=')
+        if option in cell_options:
+            value = value if separator else argv[i + 1] if i + 1 < len(argv) else ''
+            if re.fullmatch(r'-?\d+,-?\d+', value):
+                cells.add(_cell_id(value))
     layer = None
     for arg in [str(script), *argv]:
         name = Path(arg).name
@@ -208,14 +218,23 @@ def route_args(script, argv, *, root=None):
                             feature = name
                 except (OSError, ValueError):
                     pass
-    if cell is None:
-        cell = next((a for a in argv if re.fullmatch(r'-?\d+,-?\d+', a)), None)
-    if layer is not None:
-        named_cells = {arg.split('=', 1)[1] if arg.startswith('--cell=') else argv[i + 1]
-                       for i, arg in enumerate(argv)
-                       if arg.startswith('--cell=') or (arg == '--cell' and i + 1 < len(argv))}
-        if len(named_cells) > 1:
-            cell = None  # One invocation cannot be charged entirely to its first cell.
+    # Only known positional-target commands can supply bare coordinates.
+    # In particular, next --exclude-cell names a filter, not the charged target.
+    if script_name == 'cell_registry.py' and _subcommand(script, argv) in {
+            'reconcile', 'hold', 'dismiss-coverage', 'dismiss-clip-coverage',
+            'dismiss-feature', 'note', 'approve'}:
+        skip = False
+        positional_only = False
+        for arg in argv:
+            if skip:
+                skip = False
+            elif arg == '--':
+                positional_only = True
+            elif re.fullmatch(r'-?\d+,-?\d+', arg):
+                cells.add(_cell_id(arg))
+            elif not positional_only and arg.startswith('--') and '=' not in arg and arg != '--fix':
+                skip = True
+    cell = next(iter(cells)) if len(cells) == 1 else None
     if Path(script).name == 'roof_lint.py' and feature is None:
         skip = False
         builds = []
