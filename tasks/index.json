@@ -119,13 +119,13 @@
     {
       "id": 482,
       "title": "Roof lint: check a feature_build dry-run plan, not only recorded live builds",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "scripts/roof_lint.py (ridge jogs, stair shape and facing mismatches, isolated interior steps, gaps where stairs meet) only reads plans recorded by live builds. In the #472 octant-fit work (2026-11-24) workers had to write one-off harnesses to lint dry runs, and reviewers could not re-check the numbers. Add a way to lint the plan from a feature_build dry run (e.g. feature_build --lint or roof_lint --spec PATH) with the same checks and output, so any roof change can be checked before a live build. Generic, no shop-specific code. Done: roof_lint on w149814013 and w122706803 dry runs reproduces the #472 report numbers; tests through Build; documented in rules."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-482"},
     {
       "id": 483,
       "title": "Roof material: the image read decides the family; measured aerial colour only confirms or flags",
@@ -170,13 +170,13 @@
     {
       "id": 492,
       "title": "Dismissals: a dismissed plan hides only its own buildings, not every group on the street id (Welbeck, cell 51,-42)",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.1 and 3.2), settled in the owner grill 2026-11-28. dismiss-feature records the bare street id (houses_welbeck_avenue, journal seq 2405). plan_ids_for_candidates (scripts/cell_registry.py) gives a street group that same bare id when it is in the cell's dismissed ids, so every later Welbeck group in cell 51,-42 counts as dismissed: propose-features does not offer it and the cell's unplanned-groups list omits it. Effect today: 3 Welbeck Avenue footprints in 51,-42 are unbuilt, unplanned and invisible. Fix: a dismissal covers only the building refs it was made for (record them, or match on refs), so a group with other refs is proposed again. Tests with synthetic fixtures: dismissed legacy plan plus a new group on the same street in the same cell is proposed; the dismissed refs stay dismissed. After landing, re-run propose-features for 51,-42 read-only and report whether the Welbeck group reappears. No hand-edit to the cell."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-492"},
     {
       "id": 493,
       "title": "Silent candidate drops become visible deferred groups: listed in prepare/status, cell not complete, ground asks first unless unattended",
@@ -224,13 +224,13 @@
     {
       "id": 498,
       "title": "Patrol: fast per-cell mode with progress output, run by builders after each apply; world-wide sweep stays owner-started",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.9 and 3.13), owner grill 2026-11-28. scripts/site_patrol.py sweep is world-wide, prints nothing until it finishes and can run for hours; no rule or doc names a per-cell patrol, yet the cell-orchestrator skill mentions patrol and builder prompts demanded 'patrol must pass'. Verdict: (1) add a per-cell mode to site_patrol (--cell tx,tz): checks only that cell and its owners, prints progress, finishes in minutes, writes a report under the world's patrol folder; (2) builders run it on their cell after every apply and report findings; a finding never blocks the build, it is filed as a snag (agent source, suspected) through the snag skill; (3) builders never run the world-wide sweep; it stays owner-started and is documented as such; (4) the cell-orchestrator skill and builder briefs name the exact command and what to do with findings (edit the skill in .agents/skills/, then node scripts/check-skill-stubs.mjs --write). Synthetic fixtures with a small test world: a bad door inside the cell is found, a bad door in the next cell is not, progress lines are printed. No model use.\n\nReview corrections (2026-11-28): item 4 (editing the cell-orchestrator skill and builder briefs) moves to #500, which is the single edit of .agents/skills/cell-orchestrator/SKILL.md. This task stops at the script, its tests and the docs for the command; it names the exact command and findings handling in its own docs so #500 can point at them."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-498"},
     
     {
       "id": 500,

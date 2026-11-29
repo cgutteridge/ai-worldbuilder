@@ -278,3 +278,11 @@ one-off: the audit is a report over standing logs (section 5), with a brief and 
 - #495: merged locally in `9193bcf` and archived after focused/full branch/main checks and fresh Codex approval of its routing fix; branch/worktree removed.
 - #499: merged locally in `16123e7` and archived after focused/full branch/main checks and Codex approval without blockers or nits; branch/worktree removed.
 - The three-ticket recovery wave is complete on local `main`; all changes are committed, with no live-world work or repository push/publication. #490 remains pending, now blocked only by #492 and #498; that world build trial is separate from this code-only recovery wave.
+
+### Tool wave checkpoint (2026-11-29: #492, #498, #482)
+
+- The owner requested these three ready non-builder tickets next, continuing the high-effort worker, Codex review and local-merge workflow. Each has its own claimed `task/*` worktree; full suites remain single-flight.
+- #492 (`task/492-dismissal-refs`): focused dismissal/coverage suites pass. First full hook found one old fixture assuming specless street-wide coverage; it now supplies synthetic refs for its intended same-building dismissal, and all related focused suites pass. Normal-hook retry is queued. Known dismissed refs stay excluded; an opaque dismissed ID invents no coverage. After landing, verify Welbeck proposals in cell 51,-42 read-only.
+- #498 (`task/498-cell-patrol`): `5a08250` passed focused tests and normal full commit hook; clean worktree, Codex review running. Target-only patrol, fresh live reader and progress are documented; orchestrator skill/builder-brief edits remain #500's scope.
+- #482 (`task/482-dry-run-roof-lint`): dry-run Plan lint, shared gap diagnostics, Build fixtures and rules docs pass focused checks; queued for normal hook. Existing #472 gap targets are 25 to 0 and 82 to 0 on its historical inputs; validation after landing must use local inputs without apply/downloads or world-spec changes, reporting any drift honestly.
+- Tests use synthetic fixtures. This wave does not authorize live building or repository publication; #490 remains a separate attended trial.
