@@ -223,12 +223,15 @@ def route_args(script, argv, *, root=None):
             'reconcile', 'hold', 'dismiss-coverage', 'dismiss-clip-coverage',
             'dismiss-feature', 'note', 'approve'}:
         skip = False
+        positional_only = False
         for arg in argv:
             if skip:
                 skip = False
+            elif arg == '--':
+                positional_only = True
             elif re.fullmatch(r'-?\d+,-?\d+', arg):
                 cells.add(_cell_id(arg))
-            elif arg.startswith('--') and '=' not in arg and arg != '--fix':
+            elif not positional_only and arg.startswith('--') and '=' not in arg and arg != '--fix':
                 skip = True
     cell = next(iter(cells)) if len(cells) == 1 else None
     if Path(script).name == 'roof_lint.py' and feature is None:
