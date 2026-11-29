@@ -224,13 +224,13 @@
     {
       "id": 498,
       "title": "Patrol: fast per-cell mode with progress output, run by builders after each apply; world-wide sweep stays owner-started",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.9 and 3.13), owner grill 2026-11-28. scripts/site_patrol.py sweep is world-wide, prints nothing until it finishes and can run for hours; no rule or doc names a per-cell patrol, yet the cell-orchestrator skill mentions patrol and builder prompts demanded 'patrol must pass'. Verdict: (1) add a per-cell mode to site_patrol (--cell tx,tz): checks only that cell and its owners, prints progress, finishes in minutes, writes a report under the world's patrol folder; (2) builders run it on their cell after every apply and report findings; a finding never blocks the build, it is filed as a snag (agent source, suspected) through the snag skill; (3) builders never run the world-wide sweep; it stays owner-started and is documented as such; (4) the cell-orchestrator skill and builder briefs name the exact command and what to do with findings (edit the skill in .agents/skills/, then node scripts/check-skill-stubs.mjs --write). Synthetic fixtures with a small test world: a bad door inside the cell is found, a bad door in the next cell is not, progress lines are printed. No model use.\n\nReview corrections (2026-11-28): item 4 (editing the cell-orchestrator skill and builder briefs) moves to #500, which is the single edit of .agents/skills/cell-orchestrator/SKILL.md. This task stops at the script, its tests and the docs for the command; it names the exact command and findings handling in its own docs so #500 can point at them."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-498"},
     
     {
       "id": 500,
