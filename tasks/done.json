@@ -4681,5 +4681,18 @@
       "claimedBy": "codex",
       "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-495"
     }
+  ,
+    {
+      "id": 499,
+      "title": "Step log: harden audit detail inputs and interrupted rolls",
+      "status": "done",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Nonblocking Sonnet findings from #488; outside the completed #486-#489 wave. Use synthetic fixtures only. Preserve other per-turn rows when a tool result contains lone Unicode surrogates; reject non-regular/FIFO/device image paths before synchronous hashing and define honest behavior for huge files; avoid corrupting unrelated metadata when scrubbing tiny invalid image payload strings. Reproduce a crash after detail rename but before brief rename, followed by another hook before the roll retries, and retain all resulting detail with its actual brief history. Clarify pending-tool placement/replay and preserve distinct repeated user-image occurrences while still deduplicating split records. Keep the public brief/audit row contracts and no-image-bytes rule. No model as builder or live-world data is required.\n\nClosed at 16123e7f4e3345babd7a17825e4fb5a4520d75b9: Recovered audit hardening: malformed/surrogate input isolation, bounded regular-file hashing, safe payload scrubbing, stable image/pending replay and interrupted-roll history repair. Focused/full hook and branch/main suites passed; Codex APPROVE without nits. Locally merged.\n\n[tasks CLI] Delivery evidence recorded; subject to human review.",
+      "claimedBy": "codex",
+      "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-499"
+    }
   ]
 }

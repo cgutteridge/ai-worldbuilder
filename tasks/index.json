@@ -161,8 +161,7 @@
         
         492,
         
-        498,
-        499
+        498
       ],
       "builderTask": true,
       "notes": "Audit run: first logged cell build, run B and designer comparison. Plan: docs/plans/cost-audit-single-build-plan-2026-11-25.md (sections 5 and 7). Reference numbers: docs/plans/cost-audit-reference-run-tokens-2026-11-25.md.\nCell chosen by the owner: 48,-47 (ground ghost only, nothing registered yet; Highfield campus buildings plus small houses on Burgess Road). Subject: one small house feature and one small non-house feature from this cell, chosen at prepare time with the owner. Do not use 53,-41 or 46,-46.\nWhat: (1) Set the audit log level, then build the two features and the cell layers (ground, trees, decor, label) with the normal swarm roles, attended start, up to a day. (2) Run B: a second build of a throwaway cell with scripted builders (no model as builder) to separate model cost from script cost. (3) Designer comparison: run the same feature's designer step once with Sonnet and once with Opus and diff the two specs; no extra build. (4) Owner views the built result only for steps the logs flag as cheaper or removable, and sets the quality flag.\nOutput: step logs under worlds/<world>/steplog/ (committed with the world repo). The report over those logs is task 489.\nBuilder task: true. Follow the dispatch gate in docs/agents/model-and-effort.md#task-model-requirement. Blocked by the wrapper, agent-end and audit-level tasks.\n\n\nReview corrections (2026-11-28): blocked by #491, #492, #495, #498 and #499 so the audit measures a sound run. Step-log rows are dropped when output files vanish during sizing (#491) or tool results hold lone surrogates or an interrupted roll (#499), and the report mis-routes costs (#495), all of which a day-long build will hit. #492 (a dismissal hides every group on the street id) and #498 (per-cell patrol) fix tool gaps the cell 53,-41 run lost time to, which would otherwise inflate the cost being audited. Revisit if #493, #494 or #496 land first; they are not blockers."
@@ -232,18 +231,7 @@
       "builderTask": false,
       "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.9 and 3.13), owner grill 2026-11-28. scripts/site_patrol.py sweep is world-wide, prints nothing until it finishes and can run for hours; no rule or doc names a per-cell patrol, yet the cell-orchestrator skill mentions patrol and builder prompts demanded 'patrol must pass'. Verdict: (1) add a per-cell mode to site_patrol (--cell tx,tz): checks only that cell and its owners, prints progress, finishes in minutes, writes a report under the world's patrol folder; (2) builders run it on their cell after every apply and report findings; a finding never blocks the build, it is filed as a snag (agent source, suspected) through the snag skill; (3) builders never run the world-wide sweep; it stays owner-started and is documented as such; (4) the cell-orchestrator skill and builder briefs name the exact command and what to do with findings (edit the skill in .agents/skills/, then node scripts/check-skill-stubs.mjs --write). Synthetic fixtures with a small test world: a bad door inside the cell is found, a bad door in the next cell is not, progress lines are printed. No model use.\n\nReview corrections (2026-11-28): item 4 (editing the cell-orchestrator skill and builder briefs) moves to #500, which is the single edit of .agents/skills/cell-orchestrator/SKILL.md. This task stops at the script, its tests and the docs for the command; it names the exact command and findings handling in its own docs so #500 can point at them."
     },
-    {
-      "id": 499,
-      "title": "Step log: harden audit detail inputs and interrupted rolls",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Nonblocking Sonnet findings from #488; outside the completed #486-#489 wave. Use synthetic fixtures only. Preserve other per-turn rows when a tool result contains lone Unicode surrogates; reject non-regular/FIFO/device image paths before synchronous hashing and define honest behavior for huge files; avoid corrupting unrelated metadata when scrubbing tiny invalid image payload strings. Reproduce a crash after detail rename but before brief rename, followed by another hook before the roll retries, and retain all resulting detail with its actual brief history. Clarify pending-tool placement/replay and preserve distinct repeated user-image occurrences while still deduplicating split records. Keep the public brief/audit row contracts and no-image-bytes rule. No model as builder or live-world data is required.",
-      "claimedBy": "codex",
-      "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-499"
-    },
+    
     {
       "id": 500,
       "title": "Cell-orchestrator skill: opt-in swarm mode, waiting rules, designer model check, patrol command",
