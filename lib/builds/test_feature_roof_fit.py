@@ -136,6 +136,10 @@ def _stairs(tops):
 def _common_checks(case, plan, tops):
     """No gaps where stairs meet, no top slab, shapes match the game, no stair faces off the roof."""
     case.assertEqual(_notches(tops), set())
+    roof = {(x, y, z): state for (x, z), (y, state) in tops.items()}
+    case.assertEqual(roof_lint.roof_gaps(roof), _notches(tops))
+    with redirect_stdout(io.StringIO()):
+        case.assertFalse(roof_lint.report_plan(plan.name, plan.cells, roof=roof))
     case.assertEqual(stair_shape_mismatches(plan.cells), [])
     case.assertEqual(ridge_jogs(plan.cells), [])
     case.assertFalse([p for p, s in plan.cells.items() if '_slab[' in s and 'type=top' in s])

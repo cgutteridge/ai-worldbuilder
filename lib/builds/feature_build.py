@@ -858,9 +858,10 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             return set()
         return {c for c in self.idx.cells() if c not in self.owner and c not in self.excluded}
 
-    def build(self) -> Plan:
+    def build(self, *, check_roof_jogs: bool = True) -> Plan:
         """Produce the offline plan for this feature build.
 
+        @param check_roof_jogs: False only for roof lint, which reports jogs itself
         @returns: ``site_kit.Plan``
         """
         self.foreign = self._foreign_cells()
@@ -915,7 +916,8 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         self._preserve_real_owners()
         # same refusals as the live apply, so the designer sees them before hand-off (#99)
         guard_door_frames(self.p, self.live.block)
-        guard_roof_jogs(self.p)
+        if check_roof_jogs:
+            guard_roof_jogs(self.p)
         # Greeblies after the outside-slab prune so awning_like/ledge overhangs survive.
         self.details()
         self.pv_rows()
