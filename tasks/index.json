@@ -205,13 +205,13 @@
     {
       "id": 497,
       "title": "Decor and trees scripts: override flags and an 'inferred' label for aerial-derived hedges and default oaks",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.7), owner grill 2026-11-28. No owner sign-off for aerial-inferred hedges. In cell 53,-41, 1,084 of 1,086 hedge columns came from the aerial (map gave 2), every tree was oak (no species evidence), and decor_layer.py and trees_layer.py had no override flags, so a builder could only apply all or nothing despite the designer's 'watch' note (hedges against buildings, garage doors, footpaths). Needed: (1) override flags on decor_layer and trees_layer: exclude hedges that touch buildings, doors or footpaths, cap hedge density, skip tree candidates by kind; the flags and values are recorded in the layer's journal note; (2) the cell summary labels evidence per element: hedges from the aerial are 'inferred', trees with no species evidence are 'default oak', with counts; (3) memory aerial-season-colour applies: aerial patch colour is not species or density evidence, so the inferred label states the aerial date where known. Synthetic fixtures; no model use. Related but separate: #483 roof colour, the door-placement fix for I-074."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-497"},
     
     
     {
