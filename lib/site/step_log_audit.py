@@ -10,12 +10,14 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import tempfile
 
 import step_log
 from step_log_transcript import TOKEN_FIELDS, _iso, _log_rows
 
 LEVELS = ('brief', 'audit')
+MAX_IMAGE_FILE_BYTES = 32 * 1024 * 1024
 _DATA_URL = re.compile(r'data:image/[^;,\s]+;base64,([A-Za-z0-9+/=\s]*)')
 
 
@@ -67,8 +69,9 @@ def level_main(argv=None):
 
 
 def _size(value):
+    # Keep ordinary Unicode literal, but JSON-escape lone surrogate code points.
     return len(json.dumps(value, ensure_ascii=False, separators=(',', ':'),
-                          sort_keys=True).encode('utf-8'))
+                          sort_keys=True).encode('utf-8', errors='backslashreplace'))
 
 
 def _images(value, location=''):
@@ -84,6 +87,7 @@ def _images(value, location=''):
                 yield attachment, location + '/attachment'
                 return
         for key, child in value.items():
+            key = key.replace('~', '~0').replace('/', '~1')
             yield from _images(child, f'{location}/{key}')
     elif isinstance(value, list):
         for index, child in enumerate(value):
@@ -127,11 +131,33 @@ def _image_ref(block, location, transcript, cwd, command=None, file_hint=None):
             if not image_path.is_absolute():
                 image_path = Path(cwd) / image_path
             try:
+                info = image_path.stat()
+                if not stat.S_ISREG(info.st_mode):
+                    ref['status'] = 'non-regular-file'
+                    return ref
+                if info.st_size > MAX_IMAGE_FILE_BYTES:
+                    ref.update(size_bytes=info.st_size, status='file-too-large')
+                    return ref
+                # A path can change after stat: nonblocking open prevents a
+                # replacement FIFO from hanging, and fstat checks the opened file.
+                descriptor = os.open(image_path, os.O_RDONLY | os.O_NONBLOCK)
                 digest, size = hashlib.sha256(), 0
-                with image_path.open('rb') as stream:
-                    for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                with os.fdopen(descriptor, 'rb', buffering=0) as stream:
+                    info = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(info.st_mode):
+                        ref['status'] = 'non-regular-file'
+                        return ref
+                    if info.st_size > MAX_IMAGE_FILE_BYTES:
+                        ref.update(size_bytes=info.st_size, status='file-too-large')
+                        return ref
+                    while chunk := stream.read(min(1024 * 1024, MAX_IMAGE_FILE_BYTES + 1 - size)):
                         digest.update(chunk)
                         size += len(chunk)
+                        if size > MAX_IMAGE_FILE_BYTES:
+                            # Growth during reading: exact size is unknown and
+                            # a digest over only a prefix would be misleading.
+                            ref['status'] = 'file-too-large'
+                            return ref
                 ref.update(size_bytes=size, sha256=digest.hexdigest(), status='file')
             except (OSError, ValueError):
                 ref['status'] = 'missing-file'
@@ -188,7 +214,8 @@ def _turn_rows(ingestion, selected_ids):
         return rows
     # Incoming user/attachment images belong to the next completed API call.
     # Tool-result images stay with the tool's producing call. A usage-free
-    # streaming call is metadata on its next/last completed call, never a row.
+    # streaming call is metadata on the snapshot's last completed call, never
+    # a row. Placement must not change when repairing only a subset of rows.
     next_call = None
     next_by_record = {}
     for index in range(len(transcript.records) - 1, -1, -1):
@@ -199,7 +226,7 @@ def _turn_rows(ingestion, selected_ids):
                 and message['id'] in by_id and by_id[message['id']].usage):
             next_call = message['id']
         next_by_record[index] = next_call
-    last_call = next(reversed(rows))
+    last_call = transcript.calls[-1].message_id
     seen_images = set()
     payloads = set()
     for index, record in enumerate(transcript.records):
@@ -209,6 +236,7 @@ def _turn_rows(ingestion, selected_ids):
             owner, command, hint, result_id = None, None, None, None
             current = record
             for part in location.strip('/').split('/'):
+                part = part.replace('~1', '/').replace('~0', '~')
                 if isinstance(current, dict) and current.get('type') == 'tool_result':
                     result_id = current.get('tool_use_id')
                     owner = tool_owners.get(result_id) if isinstance(result_id, str) else None
@@ -216,9 +244,10 @@ def _turn_rows(ingestion, selected_ids):
             if (owner is None and record.get('type') == 'assistant'
                     and isinstance(message.get('id'), str)):
                 owner = by_id.get(message.get('id'))
-            target = (owner.message_id if owner and owner.usage else next_by_record[index])
-            if target is None and owner is not None:
-                target = last_call
+            if owner is not None:
+                target = owner.message_id if owner.usage else last_call
+            else:
+                target = next_by_record[index]
             if target not in rows:
                 continue
             if owner:
@@ -230,17 +259,26 @@ def _turn_rows(ingestion, selected_ids):
                              owner.cwd if owner else record.get('cwd'), command, hint)
             # Split/duplicate native records are the same occurrence; distinct
             # tools or different assistant calls seeing the same image remain distinct.
-            key = (target, owner.message_id if owner else None, result_id, location,
+            occurrence = None
+            if owner is None:
+                # Native record IDs identify split/replayed records. Without an
+                # ID, identical user records can be distinct image occurrences.
+                native_id = record.get('uuid', message.get('id'))
+                occurrence = ('native', native_id) if isinstance(native_id, str) else ('record', index)
+            key = (target, owner.message_id if owner else None, result_id, occurrence, location,
                    hashlib.sha256(json.dumps(block, sort_keys=True).encode()).hexdigest(), command)
             if key not in seen_images:
                 rows[target]['images'].append(ref)
                 seen_images.add(key)
             for source in (block, block.get('source')):
                 if isinstance(source, dict) and isinstance(source.get('data'), str):
-                    payloads.add(source['data'])
+                    # Invalid strings contain no decoded image bytes; treating
+                    # a tiny one as a global substring would corrupt metadata.
+                    if ref['status'] == 'embedded':
+                        payloads.add(source['data'])
     for call in transcript.pending_calls:
         tools = _tools(call)
-        if tools:
+        if tools and last_call in rows:
             rows[last_call]['pending_tools'].append({'message_id': call.message_id, 'tools': tools})
     # Metadata can itself contain a data URL (for example a producing command).
     # Remove known inline payloads before returning any persistable object.

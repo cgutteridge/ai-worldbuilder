@@ -51,13 +51,17 @@ Unicode encoded as UTF-8. This includes tool-result wrappers, text and base64
 encoding overhead exactly as represented by those blocks; it is not network
 traffic, decoded image size, or the smaller persisted reference size. Result
 content itself is not copied. Split records merge distinct content blocks and
-results before measurement.
+results before measurement. Lone Unicode surrogate code points are JSON-escaped
+before UTF-8 sizing, so malformed text does not discard other turn details.
 
 Usage-free calls produce no extra row or token count. Their recorded tools
 are retained under `pending_tools` on the last completed call in the snapshot,
 with their own `message_id`. They describe incomplete transcript state, not
 additional billable API calls. A transcript with no completed calls produces
-no detail rows.
+no detail rows. Placement uses the last completed call in the whole snapshot,
+including when only some missing rows are being repaired. Committed rows are
+not rewritten: a later snapshot may retain the same pending tools on its new
+last completed call, with the same native IDs.
 
 ## Image references
 
@@ -67,6 +71,7 @@ assistant image blocks and image attachments. Each reference records:
 - `source`: an explicitly recorded path/URL, or null when no file source exists;
 - `location`: transcript path plus `#records/INDEX/JSON-LOCATION`; INDEX is the
   zero-based assistant/user/attachment record index retained by the parser;
+  JSON keys escape `~` as `~0` and `/` as `~1`;
 - `producing_command`: the matching tool command when known, otherwise null;
 - `size_bytes`, `sha256`, and `status` explaining the measurement.
 
@@ -74,8 +79,12 @@ Embedded base64/data-URL images are decoded only in memory: size and SHA256
 cover the decoded bytes. They use transcript location and, when known, the
 actual producing command. They never acquire a guessed source filename.
 Recorded local image paths are stream-hashed without modification; relative
-paths require a recorded cwd. A Read tool's explicit file path may supply the
-source of its image result. Sizes and hashes for file references describe the
+paths require a recorded cwd. Only regular files are opened for hashing, with
+a 32 MiB read limit. Larger files have `status: file-too-large`, null hash,
+and their observed stat size. A file that grows past the limit while reading
+has null size too, because its full size is unknown. Non-regular files have
+`status: non-regular-file` and null size/hash. A Read tool's explicit file path
+may supply the source of its image result. Sizes and hashes for file references describe the
 file **at ingestion time**, so embedded bytes are preferable when the
 transcript contains them. Remote URLs are retained as references and never
 fetched. Missing files, invalid base64, unsupported encodings and unresolved
@@ -84,12 +93,15 @@ relative paths have null size/hash and an explanatory status.
 Incoming user/attachment images attach to the next completed call. Tool-result
 images attach to the call that invoked that tool; this records the producing
 operation rather than claiming another API charge. Images from usage-free
-tools remain metadata on a completed call. Repeated native split records are
-deduplicated; distinct tools and distinct image positions retain their own
-references even when their bytes match.
+tools remain metadata on the snapshot's last completed call. Repeated native
+split records are deduplicated; distinct tools, distinct image positions and
+distinct user-record IDs retain their own references even when their bytes
+match. User records without native IDs count as separate occurrences.
 
 No image bytes or base64 are persisted. Known embedded payloads and image
 data URLs are removed from retained metadata too, including producing commands.
+Invalid image payload strings are not used for substring replacement in other
+metadata, because short strings could corrupt unrelated IDs and tool names.
 Raw message text, thinking blocks and full tool results are not retained.
 
 ## Replay, interruption and lifecycle
@@ -110,8 +122,11 @@ transcript remains available.
 Purge and redo roll both existing siblings while holding the common log lock:
 `ID.reset-SEQ.jsonl` and `ID.reset-SEQ.llm.jsonl`. A repair after a roll writes to
 the archived sibling belonging to the original brief summary. Brief-only and
-empty logs create no detail files. Refine appends; aliases and dismissal keep
-their existing histories. World logs are never automatically rolled. Report
+empty logs create no detail files. If detail was rolled before an interruption
+and another hook appends to the still-current brief history, retry merges the
+new detail into that same archive by native ID before rolling brief.
+Refine appends; aliases and dismissal keep their existing histories. World
+logs are never automatically rolled. Report
 readers exclude every filename ending in `.llm.jsonl`, including archived
 siblings, so detail adds no duplicate summary cost.
 

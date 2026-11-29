@@ -144,6 +144,18 @@ def roll_log(root, action, journal_seq, *, feature=None, layer=None, cell=None):
         # Move detail first: a retry can finish the brief roll after interruption.
         if detail.exists() and not rolled_detail.exists():
             detail.rename(rolled_detail)
+        elif detail.exists():
+            # A hook may append more detail after an interrupted detail rename
+            # while brief still lives at path. Those rows belong to this same
+            # brief history. Native IDs make another interrupted retry safe.
+            seen = {json.loads(line).get('message_id')
+                    for line in rolled_detail.read_text().splitlines()}
+            for line in detail.read_text().splitlines():
+                row = json.loads(line)
+                if row.get('message_id') not in seen:
+                    _append(rolled_detail, row)
+                    seen.add(row.get('message_id'))
+            detail.unlink()
         if path.exists():
             path.rename(rolled)
         else:
