@@ -415,10 +415,14 @@ def plan_ids_for_candidates(reg: CellRegistry, cell: tuple[int, int],
     the group's buildings are unchanged, so re-runs and dismissals hold). That way a plan
     prepare just wrote is never a specless bare id that later looks like unresolved legacy,
     and a second group on the same street can be recorded before the first has a build
-    spec (#233). An already-planned bare street id whose hand-off spec lists every ref of
-    the candidate still means that plan. A specless bare street id is not reused: the
+    spec (#233). An already-planned or dismissed bare street id whose hand-off spec lists
+    every ref of the candidate still means that plan. A dismissal covers those recorded
+    refs, not every group sharing the street (#492). A specless bare street id is not reused: the
     candidate gets a suffixed id so callers can flag the bare plan as ambiguous legacy
-    without inventing a second claim on the same id.
+    without inventing a second claim on the same id. Once that specless legacy plan is
+    dismissed, only its opaque id is retired: there are no recorded refs to infer coverage
+    from, so newly identified groups remain eligible. Unresolved active legacy plans still
+    block candidates through :func:`drop_unresolved_legacy_houses`.
 
     @param reg: registry
     @param cell: (tx, tz)
@@ -431,11 +435,11 @@ def plan_ids_for_candidates(reg: CellRegistry, cell: tuple[int, int],
     dismissed = reg.plan_dismissed_ids(cell)
     out: list[str] = []
     for item, base, is_street in zip(items, bases, streets):
-        if not is_street or base in dismissed:
+        if not is_street:
             out.append(base)
             continue
         refs = {plan_refs.norm_ref(r) for r in item['refs'] if r}
-        if base in known:
+        if base in known or base in dismissed:
             covered = plan_refs.spec_refs(reg.root, base)
             if covered is not None and refs <= covered:
                 out.append(base)
