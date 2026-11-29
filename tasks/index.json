@@ -202,16 +202,7 @@
       "builderTask": false,
       "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.5 and 3.6), owner grill 2026-11-28. Verdict: a cell with no street photos and default walls, windows and doors is acceptable as done; weak evidence is reported, never a gate. Needed: each feature build summary (dry-run and apply output, and the line a builder hands back) states in plain words: whether any street-level photo was read; doors guessed or missing (count, which buildings); windows dropped by the fit rules (count per face, e.g. 'brick hall west face 2 of 17'); whether the front was checked against the aerial or taken from the dry-run output only; roof colour where the image read overrode the measured colour. The cell status lists the same per feature so the owner can pick what to look at. Also fix the brick hall dry-run label that printed '29 storeys' when the spec has two (3.5, never checked). Synthetic fixtures; no model use. Do not make any of these lines block ready.\n\nOwner decision (2026-11-28, review walk): this task also owns the dry-run warnings that were #501 items 1 and 2, because they are the same code as the summary lines: (a) the dry run must warn when a building has no door because there is no portal-register entry or photo (kindergarten, brick hall, one Welbeck house in cell 53,-41) instead of passing quietly; (b) house_build and typology tools drop many windows (corner pier or tread too short, jamb outside wall) while the dry run says ready: warn with counts per face. Same rule as the rest of this task: warnings are reported, never a gate; fixtures only."
     },
-    {
-      "id": 497,
-      "title": "Decor and trees scripts: override flags and an 'inferred' label for aerial-derived hedges and default oaks",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.7), owner grill 2026-11-28. No owner sign-off for aerial-inferred hedges. In cell 53,-41, 1,084 of 1,086 hedge columns came from the aerial (map gave 2), every tree was oak (no species evidence), and decor_layer.py and trees_layer.py had no override flags, so a builder could only apply all or nothing despite the designer's 'watch' note (hedges against buildings, garage doors, footpaths). Needed: (1) override flags on decor_layer and trees_layer: exclude hedges that touch buildings, doors or footpaths, cap hedge density, skip tree candidates by kind; the flags and values are recorded in the layer's journal note; (2) the cell summary labels evidence per element: hedges from the aerial are 'inferred', trees with no species evidence are 'default oak', with counts; (3) memory aerial-season-colour applies: aerial patch colour is not species or density evidence, so the inferred label states the aerial date where known. Synthetic fixtures; no model use. Related but separate: #483 roof colour, the door-placement fix for I-074."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-497"},
+    
     
     
     {
