@@ -898,8 +898,42 @@ def planning_inputs(cell, osm_ground=None):
 CROWN_MARGIN = 12      # columns past the cell edge warmed for crown overhang reads
 
 
-def plan_cell(cell: tuple[int, int], plan: Plan, world: World, inputs: TreeInputs | None = None):
-    """Plan trees against one coherent world/evidence view. Returns (placements, report)."""
+TREE_KINDS = ('tree', 'bush')
+
+
+def species_evidence_line(report: dict) -> str:
+    """Summary line: planted trees by species evidence. No tree has species evidence, so oak from the
+    default oak-only table is labelled 'default oak' and a draw from a configured class mix is 'class mix'."""
+    ev = report.get('species_evidence') or {}
+    trees = ev.get('default_oak', 0) + ev.get('class_mix', 0)
+    parts = []
+    if ev.get('default_oak'):
+        parts.append(f'default oak {ev["default_oak"]} (no species evidence)')
+    if ev.get('class_mix'):
+        parts.append(f'class mix {ev["class_mix"]} (configured placeholder weights, no species evidence)')
+    parts.append(f'bushes {ev.get("bush", 0)}')
+    return f'trees: {trees} placed; ' + ', '.join(parts)
+
+
+def journal_note(report: dict) -> str:
+    """The trees journal note: skip-kind flags with values and counts skipped, then the species evidence line."""
+    bits = []
+    kinds = (report.get('overrides') or {}).get('skip_kind')
+    if kinds:
+        skipped = report.get('override_skipped') or {}
+        bits.append('overrides: skip_kind=' + ','.join(kinds) + ' (skipped '
+                    + ', '.join(f'{k} {skipped.get(k, 0)}' for k in kinds) + ')')
+    bits.append(species_evidence_line(report))
+    return '; '.join(bits)
+
+
+def plan_cell(cell: tuple[int, int], plan: Plan, world: World, inputs: TreeInputs | None = None,
+              *, skip_kinds: tuple[str, ...] = ()):
+    """Plan trees against one coherent world/evidence view. Returns (placements, report).
+
+    ``skip_kinds`` (opt-in, #497; any of ``TREE_KINDS``) drops candidates of that kind before they are
+    tried: a skipped crown is reported as skipped with an ``override`` reason. The default plans all.
+    """
     tx, tz = cell
     x0, z0 = tx * CELL, tz * CELL
     cell_xz = _InCell(*cell_bounds(tx, tz))
@@ -918,7 +952,9 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, inputs: TreeInput
               'crown_snaps': inputs.crown_snaps,
               'mapped_rejections': inputs.mapped_rejections or [],
               'mapped_snaps': inputs.mapped_snaps or [], 'source_rejections': inputs.source_rejections, 'rooting': [],
-              'terrain': {'used': 0, 'moved': 0, 'fallback': 0}, 'species': {}, 'tree_species': []}
+              'terrain': {'used': 0, 'moved': 0, 'fallback': 0}, 'species': {}, 'tree_species': [],
+              'species_evidence': {'default_oak': 0, 'class_mix': 0, 'bush': 0},
+              'overrides': {'skip_kind': list(skip_kinds)} if skip_kinds else {}, 'override_skipped': {}}
     warm_surface_probe(world, x0 - CROWN_MARGIN, z0 - CROWN_MARGIN,
                        x0 + CELL - 1 + CROWN_MARGIN, z0 + CELL - 1 + CROWN_MARGIN)   # batch reads (#110)
     # Explicit aerial, surveyed and extra crowns are evidence; detector/dense fill
@@ -998,6 +1034,11 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, inputs: TreeInput
         # Bushes stay the existing leaf clump. Only tree crowns take a species.
         species = None if r < MIN_CROWN_R + 0.2 else choose_species(cell, *origin, species_weights[cls])
         x, z = origin
+        kind_name = 'bush' if species is None else 'tree'
+        if kind_name in skip_kinds:
+            report['skipped'].append((*origin, r, f'override: skip kind {kind_name}'))
+            report['override_skipped'][kind_name] = report['override_skipped'].get(kind_name, 0) + 1
+            continue
         kept, reason = candidate(x, z, r, observed, species or 'oak')
         original_reason = reason
         observed_centre = crown_origins[index] if crown_origins is not None else origin
@@ -1022,7 +1063,10 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, inputs: TreeInput
             continue
         placed.update(kept)
         report['trees'].append((x, z, r, 'bush' if species is None else 'tree'))
-        if species is not None:
+        if species is None:
+            report['species_evidence']['bush'] += 1
+        else:
+            report['species_evidence']['default_oak' if species_weights[cls] == {'oak': 1} else 'class_mix'] += 1
             report['species'][species] = report['species'].get(species, 0) + 1
             report['tree_species'].append({'position': [x, z], 'species': species, 'class': cls})
         kind, gy = base_kind[(x, z)]
@@ -1064,7 +1108,7 @@ def review_image(cell: tuple[int, int], report: dict, out: Path) -> None:
     img.save(out)
 
 
-def run(cell: tuple[int, int]) -> int:
+def run(cell: tuple[int, int], skip_kinds: tuple[str, ...] = ()) -> int:
     """Dry run: plan, run the kit's guards, write the review image. Never writes the world."""
     from site_kit import apply, fresh_planning_world, preview
     from layer_planning import plan_after_undo
@@ -1079,13 +1123,15 @@ def run(cell: tuple[int, int]) -> int:
     undo = plan_after_undo('trees', cell, world)
     if undo.conflicts:
         print(f'  {len(undo.conflicts)} trees undo conflicts; planning against the unmodified world')
-    placed, rep = plan_cell(cell, plan, undo.world, planning_inputs(cell).after_undo(undo.masked))
+    placed, rep = plan_cell(cell, plan, undo.world, planning_inputs(cell).after_undo(undo.masked),
+                            **({'skip_kinds': skip_kinds} if skip_kinds else {}))
     print(f'{name}: crowns detected {rep["detected"]} retained {rep["candidates"]} '
           f'(source gate dropped {len(rep["source_rejections"])})  planted {len(rep["trees"])} '
           f'({sum(1 for t in rep["trees"] if t[3] == "tree")} trees, '
           f'{sum(1 for t in rep["trees"] if t[3] == "bush")} bushes)  skipped {len(rep["skipped"])}  '
           f'blocks {len(placed)}  overhang past cell edge {rep["overhang"]}')
     print(f'  standing height: {rep["height_source"]}')
+    print(f'  {journal_note(rep)}')
     if rep['crown_sources']:
         print('  crown candidates by source (before precedence): '
               + ', '.join(f'{source} {count}' for source, count in rep['crown_sources'].items()))
@@ -1128,7 +1174,7 @@ def run(cell: tuple[int, int]) -> int:
     return 0
 
 
-def apply_cell(cell: tuple[int, int]) -> int:
+def apply_cell(cell: tuple[int, int], skip_kinds: tuple[str, ...] = ()) -> int:
     """Live apply: lock first, re-plan from the saved world, readback, then the mask.
 
     Planning reads the region files right after a strict server save (``fresh_planning_world``), as
@@ -1149,7 +1195,7 @@ def apply_cell(cell: tuple[int, int]) -> int:
     plan = Plan(name, input_cells=[cell])
     world = fresh_planning_world(strict=True)
     with timed_stage('layer planning (includes surface warm-up)'):
-        placed, rep = plan_cell(cell, plan, world)
+        placed, rep = plan_cell(cell, plan, world, **({'skip_kinds': skip_kinds} if skip_kinds else {}))
     from layer_reports import reason_summary, write_report
     print(terrain_summary(rep))
     print(f"  skipped by reason: {reason_summary(w for *_pos, w in rep['skipped'])}")
@@ -1165,9 +1211,12 @@ def apply_cell(cell: tuple[int, int]) -> int:
         lambda p: is_air(world.block(*p)) or 'leaves' in block_id(world.block(*p), policy='read')),  # leaf-on-leaf merge
         rep['species'])
     print(f'{name}: {len(placed)} blocks, {len(rep["trees"])} crowns')
+    print(f'  {journal_note(rep)}')
     rb = apply(plan, modifies=ignored_builds(cell), stage='trees', cell=cell,
                strict=True, meta={'crowns': len(rep['trees']), 'rooting': rep['rooting'],
-                                  'species': rep['species'], 'tree_species': rep['tree_species']}, mask=mask)
+                                  'species': rep['species'], 'tree_species': rep['tree_species'],
+                                  'note': journal_note(rep), 'overrides': rep.get('overrides') or {},
+                                  'species_evidence': rep.get('species_evidence') or {}}, mask=mask)
     print(f'readback: {rb["planned"]} planned, {rb["mismatches"]} mismatches')
     return 0
 
@@ -1176,11 +1225,14 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--cell', required=True, help='tx,tz e.g. 48,-44')
     ap.add_argument('--apply', action='store_true', help='LIVE: needs SITE_OWNER + claimed lock')
+    ap.add_argument('--skip-kind', action='append', choices=TREE_KINDS, metavar='KIND',
+                    help='skip candidates of this kind (tree|bush; repeat for both); default plants all')
     a = ap.parse_args()
     cell = tuple(int(v) for v in a.cell.split(','))
+    skip = tuple(dict.fromkeys(a.skip_kind or ()))
     from aerial_coverage import CoverageError
     try:
-        return apply_cell(cell) if a.apply else run(cell)
+        return apply_cell(cell, skip) if a.apply else run(cell, skip)
     except CoverageError as exc:
         print(str(exc), file=sys.stderr)
         return 2

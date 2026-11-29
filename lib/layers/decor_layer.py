@@ -41,6 +41,7 @@ from pass_mask import build_mask, clip_to_cell  # noqa: E402
 from place_config import plan_name  # noqa: E402
 from site_kit import Plan, World  # noqa: E402
 import barrier_vocab as bv  # noqa: E402
+import decor_overrides as dov  # noqa: E402
 import decor_plan as dplan  # noqa: E402
 import outbuildings as ob  # noqa: E402
 from stage_timing import timed_stage
@@ -1260,12 +1261,15 @@ def plan_woodland_decor(
     return found, report
 
 
-def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict | None = None):
+def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict | None = None,
+              overrides: dov.HedgeOverrides | None = None):
     """Plan barriers, street furniture and woodland understorey for one cell.
 
     Builds a decor plan (#150) from aerial, photos, map and designer, then places
     resolved rows plus woodland decor (#351). Unresolved plan items and failed
     placements are listed in stats.
+
+    ``overrides`` (opt-in, #497) drops aerial-inferred hedge columns; the default plans them all.
     """
     from ground_sources import OSMGround
     from coverage import OUTBUILDINGS
@@ -1340,10 +1344,18 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
         i for i in decor['items']
         if i.get('role') == 'barrier' and not prov.is_unresolved(i.get('provenance'))
     ]
+    barrier_items, hedge_dropped = dov.apply_hedge_overrides(
+        barrier_items, overrides, buildings=near | roofs,
+        doors=reserved_gap | dov.outbuilding_door_columns(outbuilding_report),
+        footpaths=(way_columns(feat=vmap.feat, path_lines=vmap.path_lines)
+                   if overrides is not None and overrides.active() else set()))
     found, barrier_report, barrier_unplaced = place_barriers_from_plan(
         cell, barrier_items, world, way=way, near1=near1, owned=owned, masked=masked,
         lidar_hm=lidar_hm,
     )
+    barrier_unplaced = barrier_unplaced + [
+        dplan.mark_unplaced({**item, 'cells': [list(q)], 'id': f"{item.get('id', 'hedge')}-{q[0]}-{q[1]}"}, reason)
+        for item, q, reason in hedge_dropped]
     present: dict[tuple[int, int, int], str] = {}
     # Re-scan for present standing pieces (join_pieces needs them).
     for item in barrier_items:
@@ -1401,6 +1413,9 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
     stats['outbuildings'] = len(outbuilding_report)
     stats['outbuilding_blocks'] = len(outbuilding_found)
     stats['outbuilding_ground_fill'] = furniture_fill_summary(outbuilding_report, outbuilding_unplaced)
+    stats['hedge_evidence'] = dov.hedge_evidence(barrier_report, getattr(overrides, 'aerial_date', ''))
+    stats['hedge_overrides'] = {'flags': overrides.record() if overrides else {},
+                                'dropped': dov.dropped_counts(hedge_dropped)}
     stats['woodland_decor'] = {k: woodland_report[k] for k in woodland_report if k != 'items'}
     stats['woodland_decor_items'] = woodland_report.get('items') or []
     furniture_unplaced = list(furniture_unplaced)
@@ -1460,6 +1475,16 @@ def _print_plan_notes(stats: dict) -> None:
         print(f'  barrier position exclusions: {len(partial)}; by reason: {reason_summary(p["reason"] for p in partial)}')
 
 
+def _print_hedge_evidence(evidence, overrides) -> None:
+    """Print the flags that were set, then hedge columns by evidence (aerial ones are 'inferred')."""
+    flags = (overrides or {}).get('flags')
+    if flags:
+        print(f'  hedge overrides: {flags}; dropped: {(overrides or {}).get("dropped") or {}}')
+    line = dov.evidence_line(evidence or {})
+    if line:
+        print(f'  {line}')
+
+
 def outbuilding_rows(report, unresolved, unplaced) -> list[dict]:
     """One row per outbuilding candidate: id, type, source, confidence, columns, ``accepted`` or the reason.
 
@@ -1504,7 +1529,7 @@ def _print_outbuildings(rows) -> None:
         print(f'    {r["id"]}  {r["type"]}  {r["source"]}/{r["confidence"]}  {r["cells"]} columns  {r["status"]}{extra}')
 
 
-def run(cell: tuple[int, int]) -> int:
+def run(cell: tuple[int, int], overrides: dov.HedgeOverrides | None = None) -> int:
     """Dry run: plan and run the kit's guards. Never writes the world."""
     from site_kit import apply, fresh_planning_world, preview
     from layer_planning import plan_after_undo
@@ -1515,7 +1540,8 @@ def run(cell: tuple[int, int]) -> int:
     undo = plan_after_undo('decor', cell, fresh_planning_world())
     if undo.conflicts:
         print(f'  {len(undo.conflicts)} decor undo conflicts; planning against the unmodified world')
-    placed, stats = plan_cell(cell, plan, undo.world, masked=undo.masked)
+    placed, stats = plan_cell(cell, plan, undo.world, masked=undo.masked,
+                              **({'overrides': overrides} if overrides else {}))
     write_report(name, {'stats': dict(stats), 'placement_positions': len(placed)}, dry=True)
     furniture_report = stats.pop('furniture_report', [])
     barrier_report = stats.pop('barrier_report', [])
@@ -1529,7 +1555,10 @@ def run(cell: tuple[int, int]) -> int:
     by_provenance = stats.pop('furniture_by_provenance', None)
     inference = stats.pop('furniture_inference', None)
     woodland = stats.pop('woodland_decor', None)
+    hedge_evidence = stats.pop('hedge_evidence', None)
+    hedge_overrides = stats.pop('hedge_overrides', None)
     print(f'{name}: {dict(stats)}' + (' (empty decor plan)' if not placed else ''))
+    _print_hedge_evidence(hedge_evidence, hedge_overrides)
     if by_provenance is not None:
         print(f'  furniture by provenance: {by_provenance}')
     if inference is not None:
@@ -1555,7 +1584,7 @@ def run(cell: tuple[int, int]) -> int:
     return 0
 
 
-def apply_cell(cell: tuple[int, int]) -> int:
+def apply_cell(cell: tuple[int, int], overrides: dov.HedgeOverrides | None = None) -> int:
     """Live apply: lock first, re-plan from the live world, readback, then the mask.
 
     An empty placement set still journals a landed decor pass (and an empty mask) so
@@ -1572,7 +1601,7 @@ def apply_cell(cell: tuple[int, int]) -> int:
     plan = Plan(name, input_cells=[cell])
     world = World()
     with timed_stage('layer planning (includes surface warm-up)'):
-        placed, stats = plan_cell(cell, plan, world)
+        placed, stats = plan_cell(cell, plan, world, **({'overrides': overrides} if overrides else {}))
     from layer_reports import write_report
     write_report(name, {'stats': dict(stats), 'placement_positions': len(placed)})
     furniture_report = stats.pop('furniture_report', [])
@@ -1583,6 +1612,8 @@ def apply_cell(cell: tuple[int, int]) -> int:
     decor = stats.pop('decor_plan', None)
     stats.pop('clipped_positions', None)
     stats.pop('woodland_decor_items', None)
+    hedge_evidence = stats.pop('hedge_evidence', None)
+    hedge_overrides = stats.pop('hedge_overrides', None)
     warm = getattr(world, 'prefetch', None)
     if warm is not None:
         warm(placed)                                                       # mask air check, batched
@@ -1595,6 +1626,7 @@ def apply_cell(cell: tuple[int, int]) -> int:
         'unplaced_items': unplaced,
     })
     _print_outbuildings(outbuilding_rows(outbuilding_report, unresolved, unplaced))
+    _print_hedge_evidence(hedge_evidence, hedge_overrides)
     meta = {
         'furniture': furniture_report,
         'barriers': barrier_report,
@@ -1612,19 +1644,48 @@ def apply_cell(cell: tuple[int, int]) -> int:
     }
     if decor is not None:
         meta['plan_item_count'] = len(decor.get('items') or [])
+    note = dov.journal_note(overrides, hedge_evidence or {}, (hedge_overrides or {}).get('dropped') or {})
+    if note:
+        meta['note'] = note
+        meta['hedge_overrides'] = hedge_overrides
+        meta['hedge_evidence'] = hedge_evidence
     rb = apply(plan, modifies=ignored_builds(cell), stage='decor', cell=cell,
                strict=True, meta=meta, mask=mask)
     print(f'readback: {rb["planned"]} planned, {rb["mismatches"]} mismatches')
     return 0
 
 
+def add_override_args(ap: argparse.ArgumentParser) -> None:
+    """Opt-in hedge overrides (#497); with none given the layer plans every aerial hedge as before."""
+    ap.add_argument('--hedge-exclude', action='append', choices=dov.HEDGE_EXCLUSIONS, metavar='KIND',
+                    help='drop aerial-inferred hedge columns touching buildings|doors|footpaths '
+                         '(repeat for several); mapped hedges stay')
+    ap.add_argument('--hedge-max-columns', type=int, metavar='N',
+                    help='keep at most N aerial-inferred hedge columns (whole strips, best evidence first)')
+    ap.add_argument('--aerial-date', metavar='YYYY-MM-DD',
+                    help='date of the aerial the hedges were read from; only labels the "inferred" evidence line')
+
+
+def overrides_from_args(a: argparse.Namespace) -> dov.HedgeOverrides | None:
+    """The overrides the flags ask for, or ``None`` when none was given."""
+    if not (a.hedge_exclude or a.hedge_max_columns is not None or a.aerial_date):
+        return None
+    return dov.HedgeOverrides(exclude=tuple(dict.fromkeys(a.hedge_exclude or ())),
+                              max_columns=a.hedge_max_columns, aerial_date=a.aerial_date or '')
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--cell', required=True, help='tx,tz e.g. 48,-44')
     ap.add_argument('--apply', action='store_true', help='LIVE: needs SITE_OWNER + claimed lock')
+    add_override_args(ap)
     a = ap.parse_args()
     cell = tuple(int(v) for v in a.cell.split(','))
-    return apply_cell(cell) if a.apply else run(cell)
+    try:
+        overrides = overrides_from_args(a)
+    except ValueError as exc:
+        ap.error(str(exc))
+    return apply_cell(cell, overrides) if a.apply else run(cell, overrides)
 
 
 if __name__ == '__main__':
