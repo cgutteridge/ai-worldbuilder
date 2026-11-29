@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -142,6 +143,129 @@ class AuditTests(unittest.TestCase):
         self.assertEqual([image['source'] for image in row['images']], [str(file), 'image.png'])
         self.assertEqual([image['status'] for image in row['images']], ['embedded', 'file'])
 
+    def test_nonregular_image_paths_are_rejected_without_opening(self):
+        self.enable()
+        fifo = self.base / 'image.fifo'
+        os.mkfifo(fifo)
+        paths = [fifo, self.base, Path('/dev/null')]
+        images = [{'type': 'image', 'source': {'path': str(path)}} for path in paths]
+        self.write([self.assistant(tools=[self.tool()]), self.result(content=images)])
+        original, original_os = Path.open, os.open
+
+        def guarded(path, *args, **kwargs):
+            self.assertNotIn(path, paths, 'nonregular image path must not be opened')
+            return original(path, *args, **kwargs)
+
+        def guarded_os(path, *args, **kwargs):
+            self.assertNotIn(Path(path), paths, 'nonregular image path must not be opened')
+            return original_os(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'open', guarded), mock.patch.object(os, 'open', guarded_os):
+            self.ingest()
+        refs = self.details()[0][1]['images']
+        self.assertEqual([ref['status'] for ref in refs], ['non-regular-file'] * 3)
+        self.assertTrue(all(ref['sha256'] is None and ref['size_bytes'] is None for ref in refs))
+
+    def test_huge_image_is_not_opened_or_hashed(self):
+        self.enable()
+        image = self.base / 'huge.png'
+        with image.open('wb') as stream:
+            stream.truncate(32 * 1024 * 1024 + 1)
+        self.write([self.assistant(tools=[self.tool()]), self.result(content=[
+            {'type': 'image', 'source': {'path': str(image)}}])])
+        original, original_os = Path.open, os.open
+
+        def guarded(path, *args, **kwargs):
+            self.assertNotEqual(path, image, 'oversized image must not be opened')
+            return original(path, *args, **kwargs)
+
+        def guarded_os(path, *args, **kwargs):
+            self.assertNotEqual(Path(path), image, 'oversized image must not be opened')
+            return original_os(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'open', guarded), mock.patch.object(os, 'open', guarded_os):
+            self.ingest()
+        ref = self.details()[0][1]['images'][0]
+        self.assertEqual(ref['status'], 'file-too-large')
+        self.assertEqual(ref['size_bytes'], image.stat().st_size)
+        self.assertIsNone(ref['sha256'])
+
+    def test_image_swapped_to_fifo_during_open_is_nonblocking_and_rejected(self):
+        self.enable()
+        image = self.base / 'swapped.png'
+        image.write_bytes(self.image_bytes)
+        self.write([self.assistant(tools=[self.tool()]), self.result(content=[
+            {'type': 'image', 'source': {'path': str(image)}}])])
+        original = os.open
+
+        def swap(path, flags, *args, **kwargs):
+            if Path(path) == image:
+                self.assertTrue(flags & os.O_NONBLOCK, 'FIFO replacement could block this hook')
+                image.unlink()
+                os.mkfifo(image)
+            return original(path, flags, *args, **kwargs)
+
+        with mock.patch.object(os, 'open', swap):
+            self.ingest()
+        ref = self.details()[0][1]['images'][0]
+        self.assertEqual(ref['status'], 'non-regular-file')
+        self.assertIsNone(ref['sha256'])
+        self.assertIsNone(ref['size_bytes'])
+
+    def test_image_growth_after_fstat_reads_only_cap_plus_one_bytes(self):
+        self.enable()
+        image = self.base / 'growing.png'
+        image.write_bytes(b'ab')
+        self.write([self.assistant(tools=[self.tool()]), self.result(content=[
+            {'type': 'image', 'source': {'path': str(image)}}])])
+        original_stat, original_open = os.fstat, os.fdopen
+        reads = []
+
+        def grow(descriptor):
+            info = original_stat(descriptor)
+            image.write_bytes(b'a' * 24)
+            return info
+
+        class Reader:
+            def __init__(self, descriptor, mode, **kwargs):
+                self.stream = original_open(descriptor, mode, **kwargs)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.stream.close()
+
+            def fileno(self):
+                return self.stream.fileno()
+
+            def read(self, size):
+                chunk = self.stream.read(size)
+                reads.append(len(chunk))
+                return chunk
+
+        with mock.patch.object(audit, 'MAX_IMAGE_FILE_BYTES', 8), \
+                mock.patch.object(os, 'fstat', grow), mock.patch.object(os, 'fdopen', Reader):
+            self.ingest()
+        self.assertEqual(sum(reads), 9)
+        ref = self.details()[0][1]['images'][0]
+        self.assertEqual(ref['status'], 'file-too-large')
+        self.assertIsNone(ref['sha256'])
+        self.assertIsNone(ref['size_bytes'])
+
+    def test_distinct_user_occurrences_and_native_split_records(self):
+        self.enable()
+        user = {'type': 'user', 'uuid': 'first-user', 'message': {'content': [self.image]}}
+        second = {**user, 'uuid': 'second-user'}
+        anonymous = {'type': 'user', 'message': user['message']}
+        self.write([user, user, second, anonymous, anonymous,
+                    self.assistant(tools=[self.tool()])])
+        self.ingest()
+        refs = self.details()[0][1]['images']
+        self.assertEqual(len(refs), 4)
+        self.assertEqual([ref['location'].split('#records/')[1].split('/')[0] for ref in refs],
+                         ['0', '2', '3', '4'])
+
     def test_malformed_and_missing_images_never_guess_measurements(self):
         self.enable()
         images = [{'type': 'image', 'source': {'type': 'base64', 'data': 'invalid!'}},
@@ -182,6 +306,80 @@ class AuditTests(unittest.TestCase):
         self.write([malformed, self.assistant(tools=[self.tool()]), self.result()])
         self.assertEqual(self.ingest()[1], 2)
         self.assertEqual(len(self.details()), 2)
+
+    def test_lone_surrogate_result_keeps_all_turn_details(self):
+        self.enable()
+        self.write([self.assistant(tools=[self.tool()]), self.result(content='\ud800'),
+                    self.assistant('m2')])
+        self.assertEqual(self.ingest()[1], 2)
+        rows = [row for _, row in self.details()]
+        self.assertEqual([row['message_id'] for row in rows], ['m1', 'm2'])
+        expected = len(json.dumps(self.result(content='\ud800')['message']['content'],
+                                  sort_keys=True, separators=(',', ':')).encode())
+        self.assertEqual(rows[0]['tools'][0]['result_size_bytes'], expected)
+
+    def test_unusual_result_keys_keep_images_with_producer_and_other_turns(self):
+        self.enable()
+        self.write([self.assistant(tools=[self.tool()]),
+                    self.result(content={'unexpected/key~': [self.image]}),
+                    self.assistant('m2')])
+        self.assertEqual(self.ingest()[1], 2)
+        first, second = [row for _, row in self.details()]
+        self.assertEqual(len(first['images']), 1)
+        self.assertEqual(first['images'][0]['producing_command'], self.tool()['input']['command'])
+        self.assertIn('/unexpected~1key~0/0', first['images'][0]['location'])
+        self.assertEqual(second['images'], [])
+
+    def test_tiny_invalid_image_data_does_not_scrub_metadata_substrings(self):
+        self.enable()
+        invalid = {'type': 'image', 'source': {'type': 'base64', 'data': 'm'}}
+        self.write([self.assistant(tools=[self.tool()]), self.result(content=[invalid])])
+        self.ingest()
+        row = self.details()[0][1]
+        self.assertEqual(row['type'], 'llm_turn')
+        self.assertEqual(row['message_id'], 'm1')
+        self.assertEqual(row['model'], 'native-sonnet')
+        self.assertEqual(row['tools'][0]['command'], self.tool()['input']['command'])
+
+    def test_hook_between_detail_and_brief_roll_retains_matching_history(self):
+        self.enable()
+        first = [self.assistant(tools=[self.tool()]), self.result()]
+        self.write(first)
+        self.ingest()
+        path = step_log.log_path(self.root, layer='ground', cell='3,-4')
+        rename = Path.rename
+
+        def interrupt_brief(source, target):
+            if source == path:
+                raise OSError('synthetic crash after detail rename')
+            return rename(source, target)
+
+        with mock.patch.object(Path, 'rename', interrupt_brief):
+            with self.assertRaises(OSError):
+                step_log.roll_log(self.root, 'redo', 7, layer='ground', cell='3,-4')
+        self.write([*first, self.assistant('m2')])
+        self.assertEqual(self.ingest()[1], 1)
+        append = step_log._append
+
+        def interrupt_merge(target, row):
+            append(target, row)
+            if target.name == '3,-4.reset-7.llm.jsonl':
+                raise OSError('synthetic crash after durable merged detail')
+
+        with mock.patch.object(step_log, '_append', interrupt_merge):
+            with self.assertRaises(OSError):
+                step_log.roll_log(self.root, 'redo', 7, layer='ground', cell='3,-4')
+        self.write([*first, self.assistant('m2'), self.assistant('m3')])
+        self.assertEqual(self.ingest()[1], 1)
+        step_log.roll_log(self.root, 'redo', 7, layer='ground', cell='3,-4')
+        details = self.details()
+        self.assertEqual([row['message_id'] for _, row in details], ['m1', 'm2', 'm3'])
+        self.assertTrue(all(p.name == '3,-4.reset-7.llm.jsonl' for p, _ in details))
+        archived_ids = [mid for brief, row in hooks._log_rows(self.root)
+                        if brief.name == '3,-4.reset-7.jsonl' and row.get('type') == 'llm'
+                        for mid in row['message_ids']]
+        self.assertEqual(archived_ids, ['m1', 'm2', 'm3'])
+        self.assertEqual(self.ingest()[1], 0)
 
     def test_replay_resume_and_copied_transcript_native_ids_are_global(self):
         self.enable()
@@ -266,6 +464,41 @@ class AuditTests(unittest.TestCase):
         self.assertIsNone(row['tools'][0]['result_size_bytes'])
         self.assertEqual(row['pending_tools'][0]['tools'][0]['result_size_bytes'],
                          audit._size(self.result('pending')['message']['content']))
+
+    def test_pending_metadata_uses_global_last_completed_call_during_repair(self):
+        self.enable()
+        self.write([self.assistant(tools=[self.tool()]), self.assistant('m2'),
+                    self.assistant('streaming', tools=[self.tool('pending')], usage=False),
+                    self.result('pending')])
+        with mock.patch.object(step_log, 'heavy_processes', return_value=0):
+            ingestion = hooks.record_hook(self.payload, worlds_dir=self.worlds)
+        path = step_log.log_path(self.root, layer='ground', cell='3,-4').with_suffix('.llm.jsonl')
+        rows = audit._turn_rows(ingestion, {'m2'})
+        step_log._append(path, rows['m2'])
+        self.assertEqual(audit.write_audit(ingestion), 1)
+        details = {row['message_id']: row for _, row in self.details()}
+        self.assertEqual(details['m1']['pending_tools'], [])
+        self.assertEqual(details['m1']['images'], [])
+        self.assertEqual(details['m2']['pending_tools'][0]['message_id'], 'streaming')
+        self.assertEqual(len(details['m2']['images']), 1)
+        self.assertEqual(audit.write_audit(ingestion), 0)
+
+    def test_pending_snapshots_replay_without_rewriting_committed_rows(self):
+        self.enable()
+        first = [self.assistant(tools=[self.tool()]),
+                 self.assistant('streaming', tools=[self.tool('pending')], usage=False),
+                 self.result('pending')]
+        self.write(first)
+        self.assertEqual(self.ingest()[1], 1)
+        original = self.details()[0][1]
+        self.assertEqual(self.ingest()[1], 0)
+        self.write([*first, self.assistant('m2')])
+        self.assertEqual(self.ingest()[1], 1)
+        self.assertEqual(self.details()[0][1], original)
+        second = self.details()[1][1]
+        self.assertEqual(second['pending_tools'][0]['message_id'], 'streaming')
+        self.assertEqual(len(second['images']), 1)
+        self.assertEqual(self.ingest()[1], 0)
 
     def test_level_cli_requires_world_and_rejects_bad_levels_without_writes(self):
         spec = importlib.util.spec_from_file_location('audit_step_log_cli', TOOL_ROOT / 'scripts/step_log.py')
