@@ -435,12 +435,16 @@ files and local evidence caches, without applying, writing the registry, flushin
 live blocks or downloading evidence. Save the world separately when the saved regions need updating.
 The normal build keeps its ridge-jog guard; this lint path defers that guard so it can report the jogs.
 It prints the same ridge-jog and stair-shape diagnostics as recorded-plan lint, plus
-`<name>: <n> gap column(s) where stairs meet`. Exit status is 1 for any finding, 0 when clean.
+`<name>: <n> gap column(s) where stairs meet` and
+`<name>: <n> gap quarter occurrence(s) (#472 metric)`. Exit status is 1 for any finding, 0 when clean.
 
-The gap count is the fitter's `feature_roof_fit.grooves` metric (#472): roof columns containing a slot
+The column count is the fitter's `feature_roof_fit.grooves` metric: roof columns containing a slot
 one or two half-block cells wide, lower than both sides along a row or column. It uses the highest
-block per column in the spec's roof families, including zone/material-region overrides and any details
-in those same materials. It is a geometric slot count, not proof of a sealed roof. Shape checks use
+block per column in the built features' roof families, including accepted volumes, zone/material-region
+overrides and any details in those same materials. The quarter count reproduces the #472 harness:
+each low half-block-grid position is counted for each affected axis, including both positions of a
+two-quarter slot. Several occurrences can belong to one column. Both counts use the fitter's shared
+detector. They are geometric slot counts, not proof of a sealed roof. Shape checks use
 all planned stairs and their same-height neighbours; they report the stair's facing and expected shape.
 There is no separate fitted-surface facing or isolated-interior-step detector in roof lint.
 

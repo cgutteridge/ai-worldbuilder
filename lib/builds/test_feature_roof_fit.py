@@ -138,6 +138,7 @@ def _common_checks(case, plan, tops):
     case.assertEqual(_notches(tops), set())
     roof = {(x, y, z): state for (x, z), (y, state) in tops.items()}
     case.assertEqual(roof_lint.roof_gaps(roof), _notches(tops))
+    case.assertEqual(roof_lint.roof_gap_count(roof), 0)
     with redirect_stdout(io.StringIO()):
         case.assertFalse(roof_lint.report_plan(plan.name, plan.cells, roof=roof))
     case.assertEqual(stair_shape_mismatches(plan.cells), [])

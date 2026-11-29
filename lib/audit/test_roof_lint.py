@@ -21,6 +21,7 @@ from roof_lint import (
     ridge_jogs,
     report_plan,
     roof_cells,
+    roof_gap_count,
     roof_gaps,
     stair_shape_mismatches,
 )
@@ -308,6 +309,7 @@ class DryPlanLintTest(unittest.TestCase):
                 (71, 80, 0): _stair('east', mat='deepslate_tile')}
         plan.cells.update(slot)
         self.assertEqual(roof_gaps(slot), {(70, 0), (71, 0)})
+        self.assertEqual(roof_gap_count(slot), 4)
         out = io.StringIO()
         with redirect_stdout(out):
             self.assertTrue(report_plan(plan.name, plan.cells,

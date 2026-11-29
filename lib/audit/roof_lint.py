@@ -324,13 +324,8 @@ def roof_cells(cells: dict, roofs: dict) -> dict:
     return {pos: state for pos, state in cells.items() if state.split('[', 1)[0] in names}
 
 
-def roof_gaps(cells: dict) -> set:
-    """Roof columns with a one/two-quarter slot, using the fitter's gap detector.
-
-    @param cells: roof-family blocks only, including lower layers
-    @returns: set of ``(x, z)`` columns, the #472 gaps-where-stairs-meet metric
-    """
-    from feature_roof_fit import grooves
+def _gap_blocks(cells: dict) -> dict:
+    """Convert the roof's top states to the fitter's block tuples."""
     blocks = {}
     for (x, z), (y, state) in _tops(cells).items():
         props = state_props(state)
@@ -342,7 +337,27 @@ def roof_gaps(cells: dict) -> set:
         else:
             block = ('full',)
         blocks[x, y, z] = block
-    return grooves(blocks)
+    return blocks
+
+
+def roof_gaps(cells: dict) -> set:
+    """Roof columns with a one/two-quarter slot, using the fitter's gap detector.
+
+    @param cells: roof-family blocks only, including lower layers
+    @returns: set of affected ``(x, z)`` block columns
+    """
+    from feature_roof_fit import grooves
+    return grooves(_gap_blocks(cells))
+
+
+def roof_gap_count(cells: dict) -> int:
+    """Count quarter-slot occurrences as in the #472 dry-run report.
+
+    @param cells: roof-family blocks only, including lower layers
+    @returns: occurrences, counting a crossing once for each affected axis
+    """
+    from feature_roof_fit import groove_quarters
+    return len(groove_quarters(_gap_blocks(cells)))
 
 
 def _load_spec(path):
@@ -381,6 +396,7 @@ def report_plan(name: str, cells: dict, *, roof: dict | None = None) -> bool:
     gaps = roof_gaps(roof) if roof is not None else set()
     if roof is not None:
         print(f'{name}: {len(gaps)} gap column(s) where stairs meet')
+        print(f'{name}: {roof_gap_count(roof)} gap quarter occurrence(s) (#472 metric)')
         for x, z in sorted(gaps)[:8]:
             print(f'   ({x},{z})')
     return bool(jogs or shapes or gaps)
