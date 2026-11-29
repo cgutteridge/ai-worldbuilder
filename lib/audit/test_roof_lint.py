@@ -390,6 +390,56 @@ class DryPlanLintTest(unittest.TestCase):
                         'material_regions': [{'material': 'deepslate_tile'}]}}
         self.assertEqual(set(roof_cells(cells, roofs)), set(cells) - {(3, 0, 0)})
 
+    def load_fixture(self, spec, footprints, zone_data):
+        """Exercise the spec loader and real Build with injected synthetic evidence."""
+        import feature_build
+        import roof_lint
+        from feature_build_fixtures import _StoneWorld
+        real_build = feature_build.Build
+
+        def fixture_build(spec, *, world):
+            return real_build(spec, footprints=footprints, world=world,
+                              zone_data=zone_data, aerial_rgb={})
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'fixture.json'
+            path.write_text(json.dumps(spec))
+            with mock.patch('feature_build.Build', side_effect=fixture_build), \
+                    mock.patch('site_kit.planning_world', return_value=_StoneWorld()), \
+                    mock.patch('site_kit.fresh_planning_world', side_effect=AssertionError('flush')), \
+                    mock.patch('feature_roof_zones.metres_aod_to_y', side_effect=int), \
+                    mock.patch('feature_volumes.y_to_metres_aod', side_effect=float), \
+                    redirect_stdout(io.StringIO()):
+                return roof_lint._load_spec(path)
+
+    def test_material_region_without_override_lints_a_real_build(self):
+        from feature_build_fixtures import PitchedZonesFixture
+        fixture = PitchedZonesFixture()
+        fixture.setUp()
+        spec = fixture._spec('pitched', [48], material='deepslate_tile')
+        spec['roofs']['A']['material_regions'] = [
+            {'level': 48, 'polygon': [[10, 20], [19, 20], [19, 25], [10, 25]]}]
+        plan, roof = self.load_fixture(spec, {'A': fixture.cells}, fixture.ridge_zone_data)
+        self.assertTrue(roof)
+        self.assertTrue(set(roof) <= set(plan.cells))
+        self.assertTrue(all('deepslate_tile' in state for state in roof.values()))
+
+    def test_spec_lint_includes_pitched_volume_override_material(self):
+        import numpy as np
+        from feature_build_fixtures import valid_spec
+        spec = valid_spec()
+        spec['volumes'] = {'A': [{'polygon': [[15, 21], [19, 21], [19, 24], [15, 24]],
+                                  'kind': 'pitched', 'storeys': 2, 'material': 'deepslate_tile'}]}
+        data = {'A.v1': {'dsm': np.full((7, 8), 52.5),
+                         'ground_y': np.full((7, 8), 50), 'x0': 13, 'z0': 19}}
+        plan, roof = self.load_fixture(
+            spec, {'A': {(x, z) for x in range(10, 15) for z in range(20, 25)}}, data)
+        volume_roof = {pos: state for pos, state in plan.cells.items() if 'deepslate_tile' in state}
+        self.assertTrue(volume_roof)
+        self.assertTrue(any('_stairs' in state for state in volume_roof.values()))
+        self.assertEqual({pos: state for pos, state in roof.items() if 'deepslate_tile' in state},
+                         volume_roof)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -317,7 +317,8 @@ def roof_cells(cells: dict, roofs: dict) -> dict:
     names = set()
     for roof in roofs.values():
         materials = {roof['material'], *(roof.get('zone_materials') or {}).values(),
-                     *(row['material'] for row in roof.get('material_regions') or [])}
+                     *(row['material'] for row in roof.get('material_regions') or []
+                       if row.get('material'))}
         for material in materials:
             names.update(full(name) for name in family_variants(material).values())
     return {pos: state for pos, state in cells.items() if state.split('[', 1)[0] in names}
@@ -354,8 +355,9 @@ def _load_spec(path):
     from feature_build import Build, load_spec
     from site_kit import planning_world
     spec = load_spec(resolve_builder_path(path))
-    plan = Build(spec, world=planning_world()).build(check_roof_jogs=False)
-    return plan, roof_cells(plan.cells, spec['roofs'])
+    builder = Build(spec, world=planning_world())
+    plan = builder.build(check_roof_jogs=False)
+    return plan, roof_cells(plan.cells, {f.no: f.roof for f in builder.features})
 
 
 def report_plan(name: str, cells: dict, *, roof: dict | None = None) -> bool:

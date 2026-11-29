@@ -211,7 +211,7 @@ def route_args(script, argv, *, root=None):
                 roof_specs.append(arg.split('=', 1)[1])
             elif arg == '--spec' and i + 1 < len(argv):
                 roof_specs.append(argv[i + 1])
-    spec_features = set()
+    spec_features = {}
     if script_name == 'cell_marker.py':
         cell_options.update(('--raise', '--clear', '--stray-clear', '--adopt'))
     for i, arg in enumerate(argv):
@@ -230,6 +230,7 @@ def route_args(script, argv, *, root=None):
                                re.search(r'(?:^|/)site/builds/[^/]+\.(?:py|json)$', arg)):
             path = Path(arg)
             inferred_feature = path.stem
+            identity = ('path', str((Path(root) / path if root is not None else path).resolve()))
             if path.suffix == '.json' and root is not None:
                 try:
                     path = (path if path.is_absolute() else Path(root) / path).resolve()
@@ -238,14 +239,15 @@ def route_args(script, argv, *, root=None):
                         name = spec.get('name') if isinstance(spec, dict) else None
                         if isinstance(name, str) and name and name not in ('.', '..'):
                             inferred_feature = name
+                            identity = ('feature', name)
                 except (OSError, ValueError):
                     pass
             if roof_specs:
-                spec_features.add(inferred_feature)
+                spec_features[identity] = inferred_feature
             else:
                 feature = inferred_feature
     if roof_specs and feature is None and len(spec_features) == 1:
-        feature = next(iter(spec_features))
+        feature = next(iter(spec_features.values()))
     # Only known positional-target commands can supply bare coordinates.
     # In particular, next --exclude-cell names a filter, not the charged target.
     if script_name == 'cell_registry.py' and _subcommand(script, argv) in {

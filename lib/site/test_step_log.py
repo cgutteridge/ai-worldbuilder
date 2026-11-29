@@ -108,6 +108,17 @@ class StepLogTests(unittest.TestCase):
                 self.assertEqual(self.rows(feature='actual/feature')[-1]['argv'], argv)
                 self.assertFalse(log.log_path(self.root).exists())
 
+    def test_roof_unverified_same_basename_paths_are_distinct_targets(self):
+        paths = [self.root / 'a/roof.json', self.root / 'b/roof.json']
+        for path, name in zip(paths, ('feature_a', 'feature_b')):
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({'name': name}))
+        argv = ['--spec', str(paths[0]), '--spec', str(paths[1])]
+        with mock.patch.object(Path, 'read_text', side_effect=AssertionError('outside builds')):
+            self.assertIsNone(log.route_args('roof_lint.py', argv, root=self.root)['feature'])
+            repeated = ['--spec', str(paths[0]), '--spec', str(paths[0])]
+            self.assertEqual(log.route_args('roof_lint.py', repeated, root=self.root)['feature'], 'roof')
+
     def test_one_row_resources_downloads_backup_and_disk_delta(self):
         output = self.root / 'verification/site'
         output.mkdir(parents=True)
