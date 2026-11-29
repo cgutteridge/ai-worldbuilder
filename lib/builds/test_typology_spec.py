@@ -224,11 +224,29 @@ class TypologySpecs(unittest.TestCase):
         self.assertEqual(spec['wall'], 'bricks')
         self.assertEqual(spec['groups'][0]['mode'], 'each')
         self.assertIn('shop with flats above', spec['notes'])
+        # Multi-way row keeps the typology_* filename; a single way uses the registry map ref (#501).
+        self.assertEqual(spec['name'], 'typology_shop_1')
         loaded = FS.load_spec(write_spec(spec))
         footprints = {spec['ways'][row['way_id']]: row['cells'] for row in shops}
         with redirect_stdout(io.StringIO()):
             plan = F.build(loaded, footprints=footprints, world=_StoneWorld())
         self.assertTrue(any('slab' in state for state in plan.cells.values()))
+
+    def test_single_commercial_spec_is_named_by_the_registry_map_ref(self):
+        """#501: typology_spec --write names one commercial way ``w<id>``, not typology_commercial_<id>."""
+        shop = building(176491783, rect(0, 0, 8, 10),
+                        {'building': 'retail', 'building:levels': '2', 'name': 'The Drummond Arms'},
+                        lidar=7.0)
+        report = T.generate([shop], STREET)
+        self.assertEqual(report['needs_designer'], [])
+        item = report['specs'][0]
+        self.assertEqual(item['builder'], 'feature_build')
+        self.assertEqual(item['spec']['name'], 'w176491783')
+        self.assertEqual(item['spec']['ways'], {'176491783': 'a'})
+        with tempfile.TemporaryDirectory() as tmp:
+            wrote = T.write_specs(report, Path(tmp))
+            self.assertEqual(wrote, [str(Path(tmp) / 'w176491783.json')])
+            self.assertTrue((Path(tmp) / 'w176491783.json').is_file())
 
     def parade(self, tags, count=3):
         """Shops side by side on STREET (front S), as ``generate`` gets them."""

@@ -1284,6 +1284,9 @@ class TestDryRunUndo(unittest.TestCase):
                 if expected:
                     self.assertTrue((directory / f'{name}-dry-preview.png').exists())
                     apply.assert_called_once()
+                    # #501: dry-run uses the trees stage so readiness matches apply (no false feature gap).
+                    self.assertEqual(apply.call_args.kwargs.get('stage'), 'trees')
+                    self.assertEqual(apply.call_args.kwargs.get('cell'), (0, 0))
                 else:
                     preview.assert_not_called()
                     apply.assert_not_called()

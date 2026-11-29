@@ -39,6 +39,7 @@ instead of a script copy:
                  matching options when more than one label sets chimneys.
 
 Usage: python3 scripts/house_build.py --world <world> site/builds/<name>.json [--apply [--overwrite]]
+       (absolute or cwd-relative paths to the same file are also accepted)
 Direct apply refuses an existing landed build unless --overwrite is explicit; undo first to remove old blocks.
 """
 from __future__ import annotations
@@ -891,10 +892,18 @@ def build(spec):
 
 
 def run(spec_path, do_apply=False, overwrite=False):
-    """Preview or apply a world-relative spec; replacing a live build requires an override."""
-    from builder_provenance import HOUSE_BUILDER, resolve_builder_path, provenance
+    """Preview or apply a world-relative, absolute, or cwd-relative spec.
+
+    Replacing a live build requires an override.
+    """
+    from builder_provenance import (
+        HOUSE_BUILDER, missing_builder_path_message, resolve_builder_path, provenance,
+    )
     from cell_registry import view_registry
-    spec_path = resolve_builder_path(spec_path)
+    resolved = resolve_builder_path(spec_path)
+    if not resolved.is_file():
+        raise SystemExit(missing_builder_path_message(spec_path, resolved))
+    spec_path = resolved
     spec = load_spec(spec_path)
     if do_apply and not overwrite:
         seqs = [e.seq for e in view_registry().entries(plan=spec['name'])
@@ -922,7 +931,10 @@ def run(spec_path, do_apply=False, overwrite=False):
 def main(argv=None):
     """Run the house builder CLI (world activation belongs to the scripts wrapper)."""
     ap = argparse.ArgumentParser()
-    ap.add_argument('spec', help='site/builds/<name>.json')
+    ap.add_argument(
+        'spec',
+        help='site/builds/<name>.json (world-relative), or an absolute / cwd-relative path to that file',
+    )
     ap.add_argument('--apply', action='store_true')
     ap.add_argument('--overwrite', action='store_true',
                     help='apply over an existing build (leaves old blocks outside the new plan)')

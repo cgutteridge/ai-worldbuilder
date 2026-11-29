@@ -1546,8 +1546,10 @@ def run(cell: tuple[int, int]) -> int:
     _print_outbuildings(outbuilding_rows(outbuilding_report, unresolved, unplaced))
     if placed:
         preview(plan, artifact_path(name, 'preview.png', dry=True), scale=2)
-        # the simulated undo reads this pass's own earlier build, so its name must be in `modifies`
-        apply(plan, dry=True, modifies=(*ignored_builds(cell), name))
+        # the simulated undo reads this pass's own earlier build, so its name must be in `modifies`.
+        # Pass the same stage as apply_cell so dry-run readiness is a decor pass, not a false
+        # "feature plan <name>-dry absent from cell plan" gap (#501).
+        apply(plan, dry=True, modifies=(*ignored_builds(cell), name), stage='decor', cell=cell)
     else:
         print('  no preview written: empty decor plan')
     return 0
