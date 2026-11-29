@@ -1234,6 +1234,10 @@ class TestCellPlan(Base):
         v = self.reg.cell((0, 0))
         self.assertIn(('houses_university_road', 'planned'), [(f.id, f.status) for f in v.features])
         self.assertIn('feature houses_university_road=planned', v.left)
+        # #492: the bare street ID alone cannot identify which buildings are dismissed.
+        builds = self.root / 'site' / 'builds'
+        builds.mkdir(parents=True)
+        (builds / 'houses_university_road.json').write_text(json.dumps({'ways': {'1': 'car park'}}))
 
         with self.assertRaises(Refused):
             self.reg.change(Note((0, 0), 'plan_feature-dismiss', '', ref='houses_university_road'))
