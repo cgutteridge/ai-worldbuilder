@@ -269,3 +269,12 @@ one-off: the audit is a report over standing logs (section 5), with a brief and 
 - #488: merged locally in `a950f5d` and archived after Sonnet approval and focused/full branch/main tests. Aggregate-only reference acceptance found nine hashed image occurrences across eight agents; no image payloads or private transcript fixtures retained. Branch/worktree removed. Nonblocking audit hardening is #499.
 - Initial baseline: 1 failure among 3,317 tests, from three older provider-name documentation hits. Wording fixed on main in `14c8077`; the focused audit and #486's full suite now pass.
 - #486–#489 are complete on local `main`. #491, #495 and #499 retain the nonblocking review findings for later work. #490 remains the separate attended build trial. This wave ran no live-world commands and made no repository push or publication.
+
+### Followup wave checkpoint (2026-11-29)
+
+- Recovered the interrupted #491/#495/#499 wave after its prior orchestrator stopped for workspace credits. Existing worktrees and saved changes were preserved; the same wave lock was recovered after confirming no active worktree processes.
+- The owner approved high-effort workers and explicitly requested **Codex reviews** for these three tickets in the originating chat. This wave uses read-only Codex review, local merge gates and no repository push/publication.
+- #491 (`task/491-step-log-sizing`): `d672f5e` passed recovered focused tests, normal full hook and Codex review; queued for local merge.
+- #495 (`task/495-step-log-report`): `c0d620b` passed focused/full tests; Codex's positional-cell routing blocker after `--` is fixed with focused regressions, normal fixer hook running before fresh review (round 1).
+- #499 (`task/499-step-log-audit`): committed `1b86dca`; recovered focused checks and normal full hook passed, Codex review running.
+- #490 stays pending: its current blockers are #491, #492, #495, #498 and #499. The world build trial is separate from this code-only recovery wave.
