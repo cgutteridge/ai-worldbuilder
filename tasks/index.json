@@ -160,7 +160,7 @@
       "blockedBy": [
         
         492,
-        495,
+        
         498,
         499
       ],
@@ -201,18 +201,7 @@
       "builderTask": false,
       "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.3), owner grill 2026-11-28. Today google_aerial and google_window refuse to download without --download-authorized, but shims/aerial_mosaic.py has no guard, and the rule in docs/agents/world-and-live-commands.md (line 7) asks for the owner's authorization every time. Owner verdict: the guard is an annoyance for small fetches. Make ONE shared guard used by every aerial download tool (aerial_mosaic, google_aerial, google_window and any other that fetches imagery): a download whose dry-run size is under 100 MB (read as megabytes; confirm with the owner if bits were meant) proceeds with no flag; at 100 MB or more it refuses without --download-authorized; in overnight/unattended mode the flag is passed automatically. The dry run and the real run always print source name, host, zoom, tile count and size (the cell 53,-41 failure was quoting the wrong source and size), and the run log records them. Update the rule text in docs/agents/world-and-live-commands.md and AGENTS wording to match. Synthetic tests: under threshold passes, at or above refuses, overnight passes, printed summary contains source and size.\n\nOwner decision (2026-11-28, review walk): the guard covers ALL imagery downloads, street-level as well as aerial (aerial_mosaic, google_aerial, google_window, streetview_sample, KartaView fetches and any other imagery fetcher), not aerials only. Under 100 MB no flag; at or above, refuse without --download-authorized; overnight/unattended runs pass it automatically. This replaces the owner's ask-first step for Street View frames, so update the crossing task #385 step 2 wording and the cell-orchestrator skill line 'aerial acquisition remain[s] explicit human-directed work' (the skill edit is done in #500, not here). Keep the licence rules: frames saved under instance/streetview/ are never committed (config/system-providers.json). The guard must stay provider-agnostic (a third-party's own lidar/aerial/street source follows the same guard by type, not by vendor). 'Unattended' is prose in the skill with no code flag today; coordinate the detection with #493 (see its notes) so there is one mechanism.\n\nOwner decision (2026-11-28, review walk): this task also lands the shared 'unattended run' helper that #493 reuses. Add one small module function (e.g. lib/... is_unattended()) reading an UNATTENDED environment variable (truthy values documented in one place), with a test; a person running a command by hand is never unattended unless they set it. The cell-orchestrator skill sets it for overnight runs (the skill wording is #500's edit). Overnight passes --download-authorized through this helper.\n\nOwner decision (2026-11-28, review walk): the threshold is 100 megabytes of the dry-run uncompressed size estimate. The 'confirm with the owner if bits were meant' line above is settled; ignore it."
     },
-    {
-      "id": 495,
-      "title": "Step log: handle ambiguous targets and missing report measurements",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Nonblocking Sonnet findings from #489, outside the #486-#489 wave. (1) route_args positional-cell fallback mistakes next --exclude-cell 5,5 for the target and charges reconcile A B only to A; distinguish target cells and route multi-target/targetless commands conservatively. (2) report groups with only script rows currently show zero token/API costs, and LLM-only groups show zero CPU/disk; report unknown where the relevant measurement kind is absent. (3) malformed UTF-8 or non-string time fields should produce bounded report warnings instead of crashing; exclude both current and rolled audit detail files from the brief ledger. Add synthetic regressions, preserve owner-only quality flags and no live-world data. Also consider the review test gaps only where they verify these fixes.",
-      "claimedBy": "codex",
-      "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-495"
-    },
+    
     {
       "id": 496,
       "title": "Build summaries report weak evidence per feature: no street photo, guessed doors, dropped windows, unverified front",

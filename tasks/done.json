@@ -4668,5 +4668,18 @@
       "claimedBy": "codex",
       "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-491"
     }
+  ,
+    {
+      "id": 495,
+      "title": "Step log: handle ambiguous targets and missing report measurements",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Nonblocking Sonnet findings from #489, outside the #486-#489 wave. (1) route_args positional-cell fallback mistakes next --exclude-cell 5,5 for the target and charges reconcile A B only to A; distinguish target cells and route multi-target/targetless commands conservatively. (2) report groups with only script rows currently show zero token/API costs, and LLM-only groups show zero CPU/disk; report unknown where the relevant measurement kind is absent. (3) malformed UTF-8 or non-string time fields should produce bounded report warnings instead of crashing; exclude both current and rolled audit detail files from the brief ledger. Add synthetic regressions, preserve owner-only quality flags and no live-world data. Also consider the review test gaps only where they verify these fixes.\n\nClosed at 9193bcf131cbc167f63f6cba9cc68d3fe052bd9f: Conservative registry cell routing including -- terminators, missing measurement kinds remain unknown, bounded malformed-input warnings and audit-detail exclusion. Focused/full hooks and branch/main suites passed; fresh Codex APPROVE after one routing fix. Locally merged.\n\n[tasks CLI] Delivery evidence recorded; subject to human review.",
+      "claimedBy": "codex",
+      "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-495"
+    }
   ]
 }
