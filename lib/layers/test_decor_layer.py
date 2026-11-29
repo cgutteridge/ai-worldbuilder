@@ -1262,7 +1262,7 @@ class TestDryRunUndo(unittest.TestCase):
             for path, data in originals.items():
                 path.write_bytes(data)
             stack.enter_context(mock.patch('site_kit.fresh_planning_world', return_value=built))
-            stack.enter_context(mock.patch('site_kit.apply', return_value={}))
+            apply = stack.enter_context(mock.patch('site_kit.apply', return_value={}))
             stack.enter_context(mock.patch('layer_reports.artifact_path', side_effect=lambda n, a, **kw:
                 artifact_path(n, a, **{**kw, 'directory': directory})))
             self.assertEqual(dl.run((0, 0)), 0)
@@ -1270,6 +1270,10 @@ class TestDryRunUndo(unittest.TestCase):
             self.assertEqual(report['placement_positions'], len(expected))
             self.assertEqual(report['stats']['unplaced_items'], [])
             self.assertTrue((directory / f'{name}-dry-preview.png').exists())
+            apply.assert_called_once()
+            # #501: dry-run uses the decor stage so readiness matches apply (no false feature gap).
+            self.assertEqual(apply.call_args.kwargs.get('stage'), 'decor')
+            self.assertEqual(apply.call_args.kwargs.get('cell'), (0, 0))
             for path, data in originals.items():
                 self.assertEqual(path.read_bytes(), data)
 

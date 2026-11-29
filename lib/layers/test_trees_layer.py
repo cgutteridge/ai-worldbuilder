@@ -1284,6 +1284,9 @@ class TestDryRunUndo(unittest.TestCase):
                 if expected:
                     self.assertTrue((directory / f'{name}-dry-preview.png').exists())
                     apply.assert_called_once()
+                    # #501: dry-run uses the trees stage so readiness matches apply (no false feature gap).
+                    self.assertEqual(apply.call_args.kwargs.get('stage'), 'trees')
+                    self.assertEqual(apply.call_args.kwargs.get('cell'), (0, 0))
                 else:
                     preview.assert_not_called()
                     apply.assert_not_called()
@@ -1312,6 +1315,83 @@ class TestDryRunUndo(unittest.TestCase):
             self.assertEqual(tl.apply_cell((0, 0)), 0)
             self.assertEqual([p.name for p in Path(tmp).iterdir()], [plan_name((0, 0), 'trees') + '-report.json'])
             fresh.assert_called_once_with(strict=True)   # plans from saved regions, not the live store
+
+
+class TestSkipKindAndEvidence(unittest.TestCase):
+    """#497: opt-in skip by kind; species evidence is labelled; default output is unchanged."""
+
+    TREE = (20, 20, 5.0)
+    BUSH = (60, 60, 1.0)
+
+    def plan(self, weights, skip=None):
+        osm = types.ModuleType('osm_footprints')
+        osm.OSMIndex = lambda: types.SimpleNamespace(cells=lambda: set(), areas=[])
+        plan = types.SimpleNamespace(set=lambda *a: None)
+        kwargs = {'skip_kinds': skip} if skip else {}
+        with mock.patch.object(tl, 'canopy_grid', lambda c: np.zeros((128, 128))), \
+                mock.patch.object(tl, 'find_crowns', lambda g: [self.TREE, self.BUSH]), \
+                mock.patch.object(tl, 'cover_grid', lambda c, **_kw: np.zeros((128, 128))), \
+                mock.patch.object(tl, 'surface_y', lambda w, x, z: (60, 'grass_block')), \
+                mock.patch.object(tl, 'neighbour_owned', lambda cell, exclude=(): set()), \
+                mock.patch.object(tl, 'load_masked_positions', lambda: {}), \
+                mock.patch('land_use.tree_species_weights', lambda cls: dict(weights)), \
+                mock.patch('ground_sources.OSMGround', _empty_osm_ground), \
+                mock.patch.dict(sys.modules, {'osm_footprints': osm}):
+            return tl.plan_cell(CELL, plan, FakeWorld(), **kwargs)[1]
+
+    def test_default_plants_both_kinds_and_adds_no_overrides(self):
+        rep = self.plan({'oak': 1})
+        self.assertEqual(sorted(k for *_p, k in rep['trees']), ['bush', 'tree'])
+        self.assertEqual(rep['overrides'], {})
+        self.assertEqual(rep['override_skipped'], {})
+
+    def test_skip_kind_bush_drops_only_bushes_and_says_why(self):
+        rep = self.plan({'oak': 1}, skip=('bush',))
+        self.assertEqual([k for *_p, k in rep['trees']], ['tree'])
+        self.assertIn((CELL[0] * 128 + 60, CELL[1] * 128 + 60, 1.0, 'override: skip kind bush'), rep['skipped'])
+        self.assertEqual(rep['override_skipped'], {'bush': 1})
+        self.assertEqual(rep['overrides'], {'skip_kind': ['bush']})
+
+    def test_skip_both_kinds_plants_nothing(self):
+        rep = self.plan({'oak': 1}, skip=('tree', 'bush'))
+        self.assertEqual(rep['trees'], [])
+
+    def test_oak_only_table_is_labelled_default_oak(self):
+        rep = self.plan({'oak': 1})
+        self.assertEqual(rep['species_evidence'], {'default_oak': 1, 'class_mix': 0, 'bush': 1})
+        line = tl.species_evidence_line(rep)
+        self.assertIn('default oak 1 (no species evidence)', line)
+        self.assertIn('bushes 1', line)
+
+    def test_configured_mix_is_not_called_default_oak(self):
+        rep = self.plan({'oak': 1, 'birch': 1})
+        self.assertEqual(rep['species_evidence']['default_oak'], 0)
+        self.assertEqual(rep['species_evidence']['class_mix'], 1)
+        self.assertIn('class mix 1', tl.species_evidence_line(rep))
+
+    def test_journal_note_records_flag_values_and_counts(self):
+        note = tl.journal_note(self.plan({'oak': 1}, skip=('bush',)))
+        self.assertIn('overrides: skip_kind=bush (skipped bush 1)', note)
+        self.assertIn('default oak 1', note)
+        self.assertNotIn('overrides', tl.journal_note(self.plan({'oak': 1})))
+
+    def test_apply_journals_the_note_and_flags(self):
+        import io
+        from contextlib import redirect_stdout
+        rep = self.plan({'oak': 1}, skip=('bush',))
+        seen = {}
+        with mock.patch.dict('os.environ', {'SITE_OWNER': 'unit-test'}), \
+                mock.patch('readiness_evidence.require_ready'), \
+                mock.patch('site_kit.fresh_planning_world', return_value=FakeWorld()), \
+                mock.patch.object(tl, 'plan_cell', return_value=({(10, 61, 10): 'oak_log'}, rep)) as planner, \
+                mock.patch('layer_reports.write_report'), \
+                mock.patch('site_kit.apply', side_effect=lambda *a, **kw: seen.update(kw) or {'planned': 1, 'mismatches': 0}), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(tl.apply_cell((0, 0), ('bush',)), 0)
+        self.assertEqual(planner.call_args.kwargs['skip_kinds'], ('bush',))
+        self.assertIn('skip_kind=bush', seen['meta']['note'])
+        self.assertEqual(seen['meta']['overrides'], {'skip_kind': ['bush']})
+        self.assertIn('default oak 1', out.getvalue())
 
 
 def _box_oracle(a, k):

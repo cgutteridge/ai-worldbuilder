@@ -812,7 +812,7 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
         ways[row['way_id']] = label
         row['label'] = label
     kind, phrase = _kind(ordered)
-    name = f"typology_{kind}_{_slug(ordered[0]['way_id'])}"
+    name = _spec_name(kind, ordered)
     note = _note(ordered, phrase)
     if ordered[0]['path'] == 'house':
         pitch = PITCHED_RISE if ordered[0]['form'] in PITCHED_FORMS else FLAT_RISE
@@ -894,7 +894,7 @@ def _split_plans(spec: dict, ordered: list[dict], plans: dict, phrase: str) -> l
                     'spec': _subset(spec, plan, note, {row['label']: 'a'})})
     rest = [row for row in ordered if row not in covered]
     if rest:
-        name = f"typology_{_kind(rest)[0]}_{_slug(rest[0]['way_id'])}"
+        name = _spec_name(_kind(rest)[0], rest)
         note = _read_note(rest, phrase)
         out.append({'builder': 'feature_build',
                     'spec': _subset(spec, name, note, {row['label']: row['label'] for row in rest})})
@@ -1188,6 +1188,20 @@ def _cells_of(group: list[dict]) -> set[tuple[int, int]]:
     for row in group:
         cells.update(row['cells'])
     return cells
+
+
+def _spec_name(kind: str, ordered: list[dict]) -> str:
+    """Filename / registry id for a generated spec.
+
+    A single-way feature-path (commercial) building uses the map ref ``w<id>``, which is the
+    same id ``propose-features`` records in the cell registry (#501). Multi-way feature rows and
+    every house-path row keep the ``typology_<kind>_<slug>`` form.
+    """
+    way_id = ordered[0]['way_id']
+    if ordered[0].get('path') not in ('house', 'body') and len(ordered) == 1:
+        from plan_refs import norm_ref
+        return norm_ref(way_id)
+    return f'typology_{kind}_{_slug(way_id)}'
 
 
 def _slug(way_id: str) -> str:
