@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import resource
+import stat
 import subprocess
 import sys
 import time
@@ -199,7 +200,17 @@ def route_args(script, argv, *, root=None):
     command execution. Explicit feature/plan options always take precedence.
     """
     feature = _option(argv, '--feature') or _option(argv, '--plan')
-    cell = _option(argv, '--cell')
+    cells = set()
+    cell_options = {'--cell'}
+    script_name = Path(script).name
+    if script_name == 'cell_marker.py':
+        cell_options.update(('--raise', '--clear', '--stray-clear', '--adopt'))
+    for i, arg in enumerate(argv):
+        option, separator, value = arg.partition('=')
+        if option in cell_options:
+            value = value if separator else argv[i + 1] if i + 1 < len(argv) else ''
+            if re.fullmatch(r'-?\d+,-?\d+', value):
+                cells.add(_cell_id(value))
     layer = None
     for arg in [str(script), *argv]:
         name = Path(arg).name
@@ -219,14 +230,23 @@ def route_args(script, argv, *, root=None):
                             feature = name
                 except (OSError, ValueError):
                     pass
-    if cell is None:
-        cell = next((a for a in argv if re.fullmatch(r'-?\d+,-?\d+', a)), None)
-    if layer is not None:
-        named_cells = {arg.split('=', 1)[1] if arg.startswith('--cell=') else argv[i + 1]
-                       for i, arg in enumerate(argv)
-                       if arg.startswith('--cell=') or (arg == '--cell' and i + 1 < len(argv))}
-        if len(named_cells) > 1:
-            cell = None  # One invocation cannot be charged entirely to its first cell.
+    # Only known positional-target commands can supply bare coordinates.
+    # In particular, next --exclude-cell names a filter, not the charged target.
+    if script_name == 'cell_registry.py' and _subcommand(script, argv) in {
+            'reconcile', 'hold', 'dismiss-coverage', 'dismiss-clip-coverage',
+            'dismiss-feature', 'note', 'approve'}:
+        skip = False
+        positional_only = False
+        for arg in argv:
+            if skip:
+                skip = False
+            elif arg == '--':
+                positional_only = True
+            elif re.fullmatch(r'-?\d+,-?\d+', arg):
+                cells.add(_cell_id(arg))
+            elif not positional_only and arg.startswith('--') and '=' not in arg and arg != '--fix':
+                skip = True
+    cell = next(iter(cells)) if len(cells) == 1 else None
     if Path(script).name == 'roof_lint.py' and feature is None:
         skip = False
         builds = []
@@ -276,30 +296,53 @@ def _save_path(root):
     return (root / Path(raw).expanduser()).resolve() if raw else None
 
 
-def disk_snapshot(root, kind):
+def disk_snapshot(root, kind, *, errors=None):
     """Size only the declared folders, skipping saves, symlinks and region data.
 
     Never recurse into a configured save or a directory marked by level.dat;
     even a misplaced save under an output folder is excluded. Backup byte
     counts come from the writer's explicit ``record_backup`` call instead.
+    Entries removed during the walk contribute zero; unreadable folders have
+    unknown sizes (None), with details collected in the optional errors dict.
     """
     root = Path(root).resolve()
     save = _save_path(root)
 
-    def size(path):
-        if path.is_symlink() or path.name in ('.git', 'region', 'dimensions', 'DIM-1', 'DIM1'):
+    def size(path, folder):
+        if path.name in ('.git', 'region', 'dimensions', 'DIM-1', 'DIM1'):
             return 0
         if save is not None and (path == save or save in path.parents):
             return 0
-        if path.is_dir():
-            if (path / 'level.dat').exists():
+        try:
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode):
                 return 0
-            return sum(size(child) for child in path.iterdir())
-        if path.suffix in ('.mca', '.mcr') or path.name.startswith('level.dat'):
+            if stat.S_ISDIR(info.st_mode):
+                try:
+                    (path / 'level.dat').lstat()
+                except FileNotFoundError:
+                    pass
+                else:
+                    return 0
+                total = 0
+                for child in path.iterdir():
+                    child_size = size(child, folder)
+                    if child_size is None:
+                        return None
+                    total += child_size
+                return total
+            if path.suffix in ('.mca', '.mcr') or path.name.startswith('level.dat'):
+                return 0
+            return info.st_size if stat.S_ISREG(info.st_mode) else 0
+        except FileNotFoundError:
             return 0
-        return path.stat().st_size if path.is_file() else 0
+        except OSError as exc:
+            if errors is not None:
+                errors.setdefault(folder, []).append({'path': str(path.relative_to(root)),
+                                                       'error': type(exc).__name__, 'errno': exc.errno})
+            return None
 
-    return {folder: size(root / folder) for folder in DISK_FOLDERS[kind]}
+    return {folder: size(root / folder, folder) for folder in DISK_FOLDERS[kind]}
 
 
 def heavy_processes():
@@ -335,7 +378,8 @@ class ScriptRun:
                     'download_bytes': 0, 'backup_bytes': 0, 'load': heavy_processes()}
         path = log_path(root, **route)
         self.kind = path.parent.name if path.name != 'world.jsonl' else 'world'
-        self.before = disk_snapshot(root, self.kind)
+        self.disk_errors = {'before': {}, 'after': {}}
+        self.before = disk_snapshot(root, self.kind, errors=self.disk_errors['before'])
         self.started, self.cpu = time.perf_counter(), _usage()
 
     def download(self, byte_count, source=None):
@@ -355,12 +399,15 @@ class ScriptRun:
     def finish(self, exit_status):
         """Append exactly one script row after completion (including exceptions)."""
         cpu = _usage()
-        after = disk_snapshot(self.root, self.kind)
+        after = disk_snapshot(self.root, self.kind, errors=self.disk_errors['after'])
         self.row.update(finished=_now(), wall_seconds=round(time.perf_counter() - self.started, 6),
                         user_seconds=round(max(0, cpu[0] - self.cpu[0]), 6),
                         system_seconds=round(max(0, cpu[1] - self.cpu[1]), 6),
                         peak_memory_bytes=cpu[2], exit_status=exit_status,
-                        disk_bytes={key: after[key] - value for key, value in self.before.items()})
+                        disk_bytes={key: None if value is None or after[key] is None else after[key] - value
+                                    for key, value in self.before.items()})
+        if any(self.disk_errors.values()):
+            self.row['disk_errors'] = self.disk_errors
         append_row(self.root, self.row, **self.route)
 
 

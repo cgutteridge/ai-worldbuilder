@@ -60,7 +60,7 @@ def _duration(intervals):
 
 def _sum_known(rows, key):
     values = [_number(row.get(key)) for row in rows]
-    return sum(values) if all(v is not None for v in values) else None
+    return sum(values) if values and all(v is not None for v in values) else None
 
 
 def read_rows(root):
@@ -68,22 +68,27 @@ def read_rows(root):
     rows, warnings = [], []
     base = Path(root) / 'steplog'
     for path in sorted(base.glob('**/*.jsonl')):
-        if path.is_symlink() or path.name.endswith('.llm.jsonl'):
+        if path.is_symlink() or re.search(r'\.llm(?:\.reset-\d+)?\.jsonl$', path.name):
             continue
         history = 'before-reset' if re.search(r'\.reset-\d+\.jsonl$', path.name) else 'current'
         try:
-            lines = path.read_text(encoding='utf-8').splitlines()
+            lines = path.read_bytes().splitlines()
         except OSError as exc:
             warnings.append(f'{path.relative_to(base)}: {exc}')
             continue
         for line, raw in enumerate(lines, 1):
             try:
-                row = json.loads(raw)
+                row = json.loads(raw.decode('utf-8'))
                 if not isinstance(row, dict):
                     raise ValueError('row is not an object')
             except ValueError as exc:
-                warnings.append(f'{path.relative_to(base)}:{line}: {exc}')
+                warnings.append(f'{path.relative_to(base)}:{line}: {exc}'[:240])
                 continue
+            invalid_times = [key for key in ('time', 'finished')
+                             if key in row and (not isinstance(row[key], str) or _stamp(row[key]) is None)]
+            if invalid_times:
+                warnings.append(f'{path.relative_to(base)}:{line}: invalid timestamp field(s): '
+                                f'{", ".join(invalid_times)}'[:240])
             rows.append({**row, 'log_file': str(path.relative_to(base)),
                          'log_line': line, 'history': history})
     return rows, warnings
@@ -134,9 +139,9 @@ def _totals(rows):
             folder_end[folder] = max(folder_end.get(folder, end), end)
     disk = [sum(r['disk_bytes'].values()) if isinstance(r.get('disk_bytes'), dict) and
             all(_number(v) is not None for v in r['disk_bytes'].values()) else None for r in counted]
-    disk_sum = sum(disk) if all(v is not None for v in disk) else None
+    disk_sum = sum(disk) if disk and all(v is not None for v in disk) else None
     return dict(rows=len(rows), script_steps=len(scripts), llm_summaries=len(llms),
-                active_wall_seconds=_duration([_interval(r, True) for r in scripts]),
+                active_wall_seconds=_duration([_interval(r, True) for r in scripts]) if scripts else None,
                 active_intervals_missing=sum(_interval(r, True) is None for r in scripts),
                 cpu_seconds=_sum_known(counted, 'cpu_seconds'),
                 peak_memory_bytes=max((r['peak_memory_bytes'] for r in scripts if _number(r.get('peak_memory_bytes')) is not None), default=None),
@@ -178,7 +183,7 @@ def build_report(root, *, tool_root=None):
     raw, warnings = read_rows(root)
     tags, annotations = {}, {}
     # Append corrections order by timestamp, then stable file/line fallback.
-    for row in sorted(raw, key=lambda r: (r.get('time', ''), r['log_file'], r['log_line'])):
+    for row in sorted(raw, key=lambda r: (_stamp(r.get('time')) or 0, r['log_file'], r['log_line'])):
         if row.get('type') == 'actor' and row.get('run_id'):
             tags[row['run_id']] = row
         if row.get('type') == 'audit' and row.get('run_id'):
