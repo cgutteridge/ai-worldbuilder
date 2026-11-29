@@ -29,6 +29,12 @@ The closed bake-off CLIs stay in `bakeoff/` (`model_bakeoff.py`,
 `script_env.ensure_import_paths()` loads `lib/*/`, then `shims/`, then
 `scripts/`. Tests use the same layout via `run_tests.py`.
 
+## Cell patrol
+
+For the required per-cell check after an apply, see the
+[cell patrol command guide](../docs/site-patrol.md). Findings are nonblocking;
+builders use `--cell TX,TZ`, while whole-world sweeps stay owner-started.
+
 ## Reapplying features
 
 `reapply_feature.py --world WORLD FEATURE` validates the current recorded or

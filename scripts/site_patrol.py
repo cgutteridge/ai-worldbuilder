@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Glitch patrol over kit-built cells + optional random client views.
+"""Glitch patrol over one cell, or an explicitly requested world sweep.
 
-  python3 scripts/site_patrol.py sweep
-  SITE_OWNER=<you> python3 scripts/site_patrol.py views [N] [seed] [--hires | --midres]
+  python3 scripts/site_patrol.py --world WORLD --cell TX,TZ
+  python3 scripts/site_patrol.py --world WORLD sweep
+  SITE_OWNER=<you> python3 scripts/site_patrol.py --world WORLD views [N] [seed] [--hires | --midres]
 
-Outputs: verification/site/patrol/<stamp>/
-Look at contact.png and file oddities with the snag skill (scripts/issues.py).
+Outputs: <world>/verification/site/patrol/<stamp>/
+Findings are nonblocking; file agent/suspected snags using the snag skill.
 """
+import argparse
 import base64
+from datetime import datetime, timezone
 import json
 import math
 import random
@@ -25,6 +28,13 @@ script_env.ensure_import_paths()
 from floaters import cell_glitches  # noqa: E402
 from site_kit import World, bid  # noqa: E402
 from site_walk import solid  # noqa: E402
+
+_KINDS = ('floating', 'door_to_wall', 'post_on_half_block', 'broken_bed_or_door')
+_BATCH_SIZE = 1024
+# All context consulted by cell_glitches, including a door's adjacent upper blocks.
+_CONTEXT = ((0, -1, 0), (0, 0, 0), (0, 1, 0)) + tuple(
+    (dx, dy, dz) for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)) for dy in (0, 1)
+)
 
 
 def _patrol_dir():
@@ -45,19 +55,67 @@ def latest_cells():
 
 
 def sweep():
-    """Offline glitch sweep over every kit-built cell.
+    """Live glitch sweep over every kit-built cell (owner-started only).
 
     @returns: (found_dict, links_dict)
     """
     w = World()
     cells = latest_cells()
-    found = {'floating': [], 'door_to_wall': [], 'post_on_half_block': [], 'broken_bed_or_door': []}
+    found = {kind: [] for kind in _KINDS}
     for (x, y, z), (owner, planned) in cells.items():
         st = w.block(x, y, z) or ''
         for row in cell_glitches(w.block, x, y, z, st, owner=owner):
             kind = row['kind']
             found[kind].append({k: row[k] for k in ('pos', 'block', 'owner', 'why') if k in row})
     return found, {}
+
+
+def patrol_cell(cell, *, reg=None, world=None, progress=print):
+    """Check current real owners in one cell, retaining adjacent block context.
+
+    Registry metadata is folded once; only blobs touching this cell are expanded.
+    Live reads are batched, with a one-block horizontal/vertical context halo.
+    Inject registry, world and progress sink for synthetic checks.
+
+    @returns: report dict, including findings and selected scope/cost
+    """
+    from cell_registry import view_registry
+
+    started = time.monotonic()
+    label = f'{cell[0]},{cell[1]}'
+
+    def emit(message):
+        progress(f'patrol cell {label}: {message} ({time.monotonic() - started:.1f}s)')
+
+    emit('loading cell owners')
+    reg = reg if reg is not None else view_registry()
+    cells = reg.owners([cell], real_only=True)
+    total = len(cells)
+    emit(f'{total} owned positions, {len({owner for owner, _ in cells.values()})} owners')
+    world = world if world is not None else World()
+    found = {kind: [] for kind in _KINDS}
+    # Keep batches spatially close so their read boxes do not span the whole cell.
+    positions = sorted(cells, key=lambda p: (p[0] >> 4, p[2] >> 4, p[1], p[0], p[2]))
+    reads = 0
+    for start in range(0, total, _BATCH_SIZE):
+        batch = positions[start:start + _BATCH_SIZE]
+        end = start + len(batch)
+        emit(f'reading/checking {start + 1}-{end}/{total}')
+        context = {(x + dx, y + dy, z + dz) for x, y, z in batch for dx, dy, dz in _CONTEXT}
+        world.prefetch(context)
+        reads += len(context)
+        try:
+            for x, y, z in batch:
+                owner, _ = cells[(x, y, z)]
+                state = world.block(x, y, z) or ''
+                for row in cell_glitches(world.block, x, y, z, state, owner=owner):
+                    found[row['kind']].append({k: row[k] for k in ('pos', 'block', 'owner', 'why') if k in row})
+        finally:
+            world.forget(context)
+        emit(f'checked {end}/{total}; {sum(len(rows) for rows in found.values())} findings')
+    emit(f'complete: {total} positions checked; findings are nonblocking')
+    return {'cell': list(cell), 'checked_positions': total, 'requested_context_positions': reads,
+            'wall_seconds': round(time.monotonic() - started, 3), 'found': found, 'links': {}}
 
 
 def views(n=8, seed=None, downscale=4):
@@ -130,29 +188,44 @@ def views(n=8, seed=None, downscale=4):
 
 def _dispatch():
     """Execute the selected patrol command."""
-    cmd = sys.argv[1] if len(sys.argv) > 1 else 'sweep'
-    if cmd == 'sweep':
-        found, links = sweep()
-        stamp = time.strftime('%Y-%m-%d-%H%M')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command', nargs='?', choices=('sweep', 'views'))
+    parser.add_argument('--cell', metavar='TX,TZ', help='check only this cell (findings are nonblocking)')
+    args, rest = parser.parse_known_args()
+    if args.command != 'views' and rest:
+        parser.error('unrecognized arguments: ' + ' '.join(rest))
+    if args.command == 'views' and args.cell is not None:
+        parser.error('--cell is for patrol, not views')
+    if args.cell is not None or args.command == 'sweep':
+        if args.cell is not None:
+            import cellmath
+            try:
+                cell = cellmath.parse_cell(args.cell)
+            except (SystemExit, ValueError) as exc:
+                parser.error(str(exc))
+            report = patrol_cell(cell, progress=lambda line: print(line, flush=True))
+        else:
+            found, links = sweep()
+            report = {'found': found, 'links': links}
+        found = report['found']
+        stamp = datetime.now(timezone.utc).strftime('%Y-%m-%d-%H%M%S-%f')
         out = _patrol_dir() / stamp
         out.mkdir(parents=True, exist_ok=True)
-        (out / 'report.json').write_text(json.dumps({'found': found, 'links': links}, indent=1))
+        (out / 'report.json').write_text(json.dumps(report, indent=1) + '\n')
         print(json.dumps({k: len(v) for k, v in found.items()}, indent=1))
         for k, v in found.items():
             for f in v[:6]:
                 print(' ', k, f)
         print('report:', out / 'report.json')
-    elif cmd == 'views':
+    elif args.command == 'views':
         from site_views import pop_downscale
-        rest = sys.argv[2:]
         downscale = pop_downscale(rest)
         n = int(rest[0]) if len(rest) > 0 else 8
         seed = int(rest[1]) if len(rest) > 1 else None
         out, shots = views(n, seed, downscale)
         print(out / 'contact.png', len(shots), 'views')
     else:
-        print(__doc__, file=sys.stderr)
-        raise SystemExit(2)
+        parser.error('select --cell TX,TZ, or explicitly request sweep or views')
 
 
 def main():
