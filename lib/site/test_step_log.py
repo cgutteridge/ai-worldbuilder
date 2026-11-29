@@ -1,6 +1,7 @@
 """Step logs use synthetic worlds, real append locks and no live providers."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
@@ -158,6 +159,131 @@ class StepLogTests(unittest.TestCase):
             return original(path)
         with mock.patch.object(Path, 'iterdir', guarded):
             self.assertEqual(log.disk_snapshot(self.root, 'ground')['verification/site'], 5)
+
+    def test_cost_row_survives_file_removed_during_sizing(self):
+        output = self.root / 'verification/site'
+        output.mkdir(parents=True)
+        artifact = (output / 'disappearing').resolve()
+        remaining = output / 'remaining'
+        original = Path.stat
+
+        def remove_before_stat(path, *args, **kwargs):
+            if path == artifact:
+                remover.submit(artifact.unlink, missing_ok=True).result(timeout=5)
+            return original(path, *args, **kwargs)
+
+        for phase in ('before', 'after'):
+            with self.subTest(phase=phase):
+                remaining.write_bytes(b'12345')
+                if phase == 'before':
+                    artifact.write_bytes(b'12345')
+                with (
+                    ThreadPoolExecutor(max_workers=1) as remover,
+                    mock.patch.object(Path, 'stat', remove_before_stat),
+                    mock.patch.object(Path, 'lstat', lambda path: remove_before_stat(path, follow_symlinks=False)),
+                ):
+                    with log.script_run('fixture.py', [], root=self.root):
+                        remaining.write_bytes(b'abc')
+                        if phase == 'after':
+                            artifact.write_bytes(b'12345')
+                        log.record_download(19, 'fixture')
+                self.assertTrue(log.log_path(self.root).exists(), 'sizing discarded the cost row')
+                row = self.rows()[-1]
+                self.assertFalse(artifact.exists(), 'the sizing race was not triggered')
+                self.assertEqual(row['download_bytes'], 19)
+                self.assertEqual(row['exit_status'], 0)
+                self.assertEqual(row['disk_bytes']['verification/site'], -2)
+                self.assertNotIn('disk_errors', row)
+
+    def test_cost_row_survives_directory_removed_before_iteration(self):
+        output = (self.root / 'verification/site').resolve()
+        output.mkdir(parents=True)
+        artifact = output / 'disappearing'
+        artifact.write_bytes(b'12345')
+        original = Path.iterdir
+
+        def remove_before_iteration(path):
+            if path == output:
+                artifact.unlink()
+                output.rmdir()
+            return original(path)
+
+        with mock.patch.object(Path, 'iterdir', remove_before_iteration):
+            with log.script_run('fixture.py', [], root=self.root):
+                log.record_backup(7)
+        row, = self.rows()
+        self.assertEqual(row['backup_bytes'], 7)
+        self.assertEqual(row['disk_bytes']['verification/site'], 0)
+
+    def test_unreadable_output_keeps_cost_row_with_unknown_disk_delta(self):
+        output = (self.root / 'verification/site').resolve()
+        output.mkdir(parents=True)
+        (output / 'known').write_bytes(b'12345')
+        registry = self.root / 'registry'
+        registry.mkdir()
+        original = Path.iterdir
+        unreadable = False
+
+        def deny_iteration(path):
+            if path == output and unreadable:
+                raise PermissionError(13, 'Permission denied', str(path))
+            return original(path)
+
+        for phase in ('before', 'after'):
+            with self.subTest(phase=phase):
+                unreadable = phase == 'before'
+                with mock.patch.object(Path, 'iterdir', deny_iteration):
+                    with log.script_run('fixture.py', [], root=self.root):
+                        unreadable = phase == 'after'
+                        (registry / phase).write_bytes(b'abc')
+                        log.record_download(19, 'fixture')
+                self.assertTrue(log.log_path(self.root).exists(), 'sizing discarded the cost row')
+                row = self.rows()[-1]
+                self.assertEqual(row['download_bytes'], 19)
+                self.assertIsNone(row['disk_bytes']['verification/site'])
+                self.assertEqual(row['disk_bytes']['registry'], 3)
+                error, = row['disk_errors'][phase]['verification/site']
+                self.assertEqual(error['path'], 'verification/site')
+                self.assertEqual(error['error'], 'PermissionError')
+                self.assertEqual(error['errno'], 13)
+
+    def test_unreadable_entry_does_not_look_like_exact_zero(self):
+        output = (self.root / 'verification/site').resolve()
+        output.mkdir(parents=True)
+        artifact = output / 'unreadable'
+        artifact.write_bytes(b'12345')
+        original = Path.stat
+
+        def deny_stat(path, *args, **kwargs):
+            if path == artifact:
+                raise PermissionError(13, 'Permission denied', str(path))
+            return original(path, *args, **kwargs)
+
+        with (
+            mock.patch.object(Path, 'stat', deny_stat),
+            mock.patch.object(Path, 'lstat', lambda path: deny_stat(path, follow_symlinks=False)),
+        ):
+            self.assertIsNone(log.disk_snapshot(self.root, 'ground')['verification/site'])
+
+    def test_interrupted_walk_does_not_report_partial_size_as_exact(self):
+        output = (self.root / 'verification/site').resolve()
+        output.mkdir(parents=True)
+        artifact = output / 'known'
+        artifact.write_bytes(b'12345')
+        original = Path.iterdir
+
+        def interrupted_iteration(path):
+            if path == output:
+                yield artifact
+                raise OSError(5, 'Input/output error', str(path))
+            yield from original(path)
+
+        errors = {}
+        with mock.patch.object(Path, 'iterdir', interrupted_iteration):
+            snapshot = log.disk_snapshot(self.root, 'ground', errors=errors)
+        self.assertIsNone(snapshot['verification/site'])
+        self.assertEqual(snapshot['registry'], 0)
+        self.assertEqual(errors['verification/site'][0]['errno'], 5)
 
     def test_roll_retains_history_and_refine_appends(self):
         route = {'feature': 'house'}
