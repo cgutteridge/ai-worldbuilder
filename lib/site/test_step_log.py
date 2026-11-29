@@ -81,6 +81,33 @@ class StepLogTests(unittest.TestCase):
         self.assertEqual(log.route_args('site_apply.py', ['site/builds/missing.json'],
                                        root=self.root)['feature'], 'missing')
 
+    def test_roof_spec_routing_charges_distinct_features_once_to_world(self):
+        argv = ['--world', 'fixture', '--spec', 'site/builds/a.json',
+                '--spec', 'site/builds/b.json']
+        with log.script_run('scripts/roof_lint.py', argv, root=self.root):
+            pass
+        row, = self.rows()
+        self.assertEqual(row['argv'], argv)
+        self.assertEqual(list((self.root / 'steplog').rglob('*.jsonl')),
+                         [log.log_path(self.root)])
+        for option in ('--feature', '--plan'):
+            self.assertEqual(log.route_args('scripts/roof_lint.py',
+                                           [*argv, option, 'explicit'], root=self.root)['feature'],
+                             'explicit')
+
+    def test_roof_single_and_repeated_specs_keep_feature_route(self):
+        builds = self.root / 'site/builds'
+        builds.mkdir(parents=True)
+        (builds / 'a.json').write_text(json.dumps({'name': 'actual/feature'}))
+        for targets in (['--spec', 'site/builds/a.json'],
+                        ['--spec', 'site/builds/a.json', '--spec=site/builds/a.json']):
+            argv = ['--world', 'fixture', *targets]
+            with self.subTest(argv=argv):
+                with log.script_run('scripts/roof_lint.py', argv, root=self.root):
+                    pass
+                self.assertEqual(self.rows(feature='actual/feature')[-1]['argv'], argv)
+                self.assertFalse(log.log_path(self.root).exists())
+
     def test_one_row_resources_downloads_backup_and_disk_delta(self):
         output = self.root / 'verification/site'
         output.mkdir(parents=True)
