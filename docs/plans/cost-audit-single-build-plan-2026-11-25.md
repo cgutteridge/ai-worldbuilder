@@ -274,7 +274,7 @@ one-off: the audit is a report over standing logs (section 5), with a brief and 
 
 - Recovered the interrupted #491/#495/#499 wave after its prior orchestrator stopped for workspace credits. Existing worktrees and saved changes were preserved; the same wave lock was recovered after confirming no active worktree processes.
 - The owner approved high-effort workers and explicitly requested **Codex reviews** for these three tickets in the originating chat. This wave uses read-only Codex review, local merge gates and no repository push/publication.
-- #491 (`task/491-step-log-sizing`): `d672f5e` passed recovered focused tests, normal full hook and Codex review; queued for local merge.
-- #495 (`task/495-step-log-report`): `c0d620b` passed focused/full tests; Codex's positional-cell routing blocker after `--` is fixed with focused regressions, normal fixer hook running before fresh review (round 1).
-- #499 (`task/499-step-log-audit`): committed `1b86dca`; recovered focused checks and normal full hook passed, Codex review running.
+- #491 (`task/491-step-log-sizing`): `d672f5e` passed recovered focused tests, normal full hook and Codex review; local merge gate running.
+- #495 (`task/495-step-log-report`): final `11b791c` passed focused/full tests and fresh Codex approval after its positional-cell routing blocker after `--` was fixed (round 1); queued for local merge.
+- #499 (`task/499-step-log-audit`): `1b86dca` passed recovered focused checks, normal full hook and Codex review without blockers or nits; queued for local merge.
 - #490 stays pending: its current blockers are #491, #492, #495, #498 and #499. The world build trial is separate from this code-only recovery wave.
