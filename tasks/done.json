@@ -4831,5 +4831,16 @@
       "builderTask": false,
       "notes": "Agents waiting for a busy full suite wrote shell loops that never ended (some ran for days):\n- `until ! pgrep -f <pattern>` matched the loop's own zsh -c command line, so it always found itself.\n- `until [ ! -e .git/ai-worldbuilder-full-suite.lock ]` never ends: run_tests.py uses an advisory flock on a file that persists (it has existed since 27 Oct), so the file is never removed.\n\nFix:\n1. Add `run_tests.py --wait [--timeout SECS]`: block on the flock itself (not just fail fast), then run; exit non-zero with a clear message after the timeout. Default timeout is bounded (e.g. 30 min).\n2. Use it in ship_branch.py where it retries on \"already running\".\n3. One line in the agent docs (docs/agents/world-and-live-commands.md slow-command section, and the ship-branch / parallel-task-wave skills): never wait on pgrep or on lock-file existence; use `--wait`.\nDone when: tests cover wait-then-run and timeout, the docs line has landed, and ship_branch no longer needs its own retry loop.\n\n\nbuilderTask cleared: Pure test-runner and docs code (run_tests.py --wait, ship_branch retry, one doc line); no AI model interprets evidence, runs a representative build or judges a build in game.\n\nClosed at 3ba2eca92cc983443c6b2194408af58bdfd73d07: Bounded native flock wait for direct suites, hooks and ship gates; timeout/queue/parent-held fixtures passed. Codex APPROVE at 0be565f0f91959847d5c069d34f13e8e8c9f14b4. Full commit, full tip and full main checks passed; local gated merge. No trial started.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-468-suite-wait"}
+  ,
+    {
+      "id": 508,
+      "title": "Ship branch: map library changes to focused tests",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Authorized prep pass before the next swarm trial. Extend ship_branch.map_changed_paths_to_modules to recognize colocated lib/<category>/test_*.py and matching tests for library source changes. Preserve full-suite forcing for runner/hooks/ship_branch, fallback when no tests map, default bakeoff exclusion, and all full commit/main checks. Synthetic temporary-layout and mixed scripts/lib fixtures. No live world/model build work. Independent Codex review; merge locally, stop before starting any trial.\n\n\nClosed at f23a46e2e65b2ba6b4724f919158bc69a03da869: Library, mixed script/lib and shim-to-lib mapping fixtures; conservative full fallback for missing/deleted/ambiguous library tests. Codex APPROVE at 8e910f5f2ff4f9434f439cf695bd6b42e8cb53fc. Required full hook, full tip and full main suites passed through bounded queue. Local merge; no trial started.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-508-lib-test-map"}
   ]
 }

@@ -319,6 +319,49 @@ class TipTestPlanMappingTest(unittest.TestCase):
         self.assertEqual(plan.kind, 'only')
         self.assertEqual(plan.modules, ('test_foo',))
 
+    def _library(self, category='builds', stem='sample'):
+        directory = self.root / 'lib' / category
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / f'{stem}.py').write_text('x = 1\n')
+        (directory / f'test_{stem}.py').write_text('import unittest\n')
+        return directory
+
+    def test_library_source_and_test_join_script_selection(self):
+        self._library()
+        paths = ['lib/builds/sample.py', 'lib/builds/test_sample.py', 'scripts/foo.py']
+        self.assertEqual(sb.map_changed_paths_to_modules(paths, self.root),
+                         ['test_foo', 'test_sample'])
+        plan = sb.plan_tip_tests(paths, self.root)
+        self.assertEqual(plan.kind, 'only')
+        self.assertEqual(plan.modules, ('test_foo', 'test_sample'))
+        self.assertFalse(plan.include_bakeoff)
+
+    def test_shim_can_find_its_library_test(self):
+        self._library('evidence', 'imagery')
+        plan = sb.plan_tip_tests(['shims/imagery.py'], self.root)
+        self.assertEqual(plan.modules, ('test_imagery',))
+        self.assertFalse(plan.include_bakeoff)
+
+    def test_unmapped_or_deleted_library_test_forces_full_even_with_script_match(self):
+        directory = self._library()
+        (directory / 'test_sample.py').unlink()
+        for path in ('lib/builds/sample.py', 'lib/builds/test_sample.py'):
+            with self.subTest(path=path):
+                plan = sb.plan_tip_tests([path, 'scripts/foo.py'], self.root)
+                self.assertEqual(plan.kind, 'full')
+                self.assertFalse(plan.include_bakeoff)
+
+    def test_shadowed_library_stem_forces_full(self):
+        self._library('builds')
+        self._library('evidence')
+        plan = sb.plan_tip_tests(['lib/builds/sample.py', 'scripts/foo.py'], self.root)
+        self.assertEqual(plan.kind, 'full')
+
+    def test_runner_change_still_forces_full_with_library_matches(self):
+        self._library()
+        plan = sb.plan_tip_tests(['lib/builds/sample.py', 'scripts/run_tests.py'], self.root)
+        self.assertEqual(plan.kind, 'full')
+
     def test_plan_full_when_code_but_no_mapped_tests(self) -> None:
         plan = sb.plan_tip_tests(['scripts/bar.py'], self.root)
         self.assertEqual(plan.kind, 'full')

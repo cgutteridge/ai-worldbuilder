@@ -228,6 +228,25 @@ def is_tip_test_skip_path(rel_path: str) -> bool:
     return False
 
 
+def _test_files(stem: str, repo_root: Path) -> list[Path]:
+    """Find concrete test files for a stem across the supported discover roots."""
+    roots = [repo_root / 'scripts', *run_tests_mod.lib_test_dirs(repo_root),
+             repo_root / 'bakeoff']
+    return [root / f'{stem}.py' for root in roots if (root / f'{stem}.py').is_file()]
+
+
+def _library_test_module(path: str, repo_root: Path) -> str | None:
+    """Map one flat library module only when its colocated test is unambiguous."""
+    relative = Path(path)
+    if len(relative.parts) != 3 or relative.parts[0] != 'lib' or relative.suffix != '.py':
+        return None
+    stem = relative.stem if relative.stem.startswith('test_') else f'test_{relative.stem}'
+    target = repo_root / relative.with_name(f'{stem}.py')
+    if target.is_file() and len(_test_files(stem, repo_root)) == 1:
+        return stem
+    return None
+
+
 def map_changed_paths_to_modules(
     paths: Sequence[str],
     repo_root: Path,
@@ -236,7 +255,8 @@ def map_changed_paths_to_modules(
 
     Rules: ``scripts/test_foo.py`` or ``bakeoff/test_foo.py`` → ``test_foo``;
     ``scripts/foo.py``, ``bakeoff/foo.py``, or ``shims/foo.py`` → ``test_foo``
-    only when the matching test module exists under ``scripts/`` or ``bakeoff/``.
+    only when a matching test exists in a supported test root. Library modules
+    map to their colocated ``test_foo.py``; ambiguous/deleted tests do not map.
     Docs/skills/tasks/rules/providers/worlds are ignored.
 
     A stem that exists only under ``bakeoff/`` still maps here, but the
@@ -248,18 +268,19 @@ def map_changed_paths_to_modules(
         ``bakeoff/test_*.py``
     @returns: sorted unique module stems
     """
-    scripts = repo_root / 'scripts'
-    bakeoff = repo_root / 'bakeoff'
     found: set[str] = set()
 
     def _has_test(stem: str) -> bool:
-        return (scripts / f'{stem}.py').is_file() or (
-            bakeoff / f'{stem}.py'
-        ).is_file()
+        return bool(_test_files(stem, repo_root))
 
     for raw in paths:
         normalised = _norm_rel(raw)
         if is_ignored_for_test_mapping(normalised):
+            continue
+        if normalised.startswith('lib/'):
+            candidate = _library_test_module(normalised, repo_root)
+            if candidate:
+                found.add(candidate)
             continue
         if normalised.startswith('scripts/') and normalised.endswith('.py'):
             name = Path(normalised).name
@@ -343,6 +364,10 @@ def plan_tip_tests(paths: Sequence[str], repo_root: Path) -> TipTestPlan:
     if not paths or all(is_tip_test_skip_path(p) for p in paths):
         return TipTestPlan('skip', ())
     if any(forces_full_suite_path(p) for p in paths):
+        return TipTestPlan('full', ())
+    # A mapped script must not hide an unmapped or shadowed library change.
+    if any(_norm_rel(p).startswith('lib/') and not is_tip_test_skip_path(p)
+           and _library_test_module(_norm_rel(p), repo_root) is None for p in paths):
         return TipTestPlan('full', ())
     modules = map_changed_paths_to_modules(paths, repo_root)
     if modules:
