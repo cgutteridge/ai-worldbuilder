@@ -38,9 +38,12 @@ python3 scripts/site_recover.py --world <world> status
 python3 scripts/cell_registry.py --world <world> status
 ```
 
-Use those results to continue unblocked design or reporting. An active builder in this run
-may still own its lock; a fresh lock held by another session is a stop. Keep the tool session
-open until the final result; never end the turn with "I am waiting" or invent checkpoints
+Use those results to continue unblocked design or reporting. Under a fresh lock, continue
+only if its owner matches this run's explicitly identified active builder; unrelated or
+unknown owners are a stop. All live writes, including marker changes, preparation and
+applies, stay serialized: start the next write only after the active builder finishes and
+releases its lock. Keep the tool session open until the final result; never end the turn
+with "I am waiting" or invent checkpoints
 that gate otherwise unblocked work.
 
 Follow `rules/slow-commands.md#execution`: agents are blocking by default, but slow shell
@@ -112,8 +115,8 @@ Give at least one concrete `--look` coordinate per cell. When the run ends, run 
 ## Preflight (every task)
 
 1. Run `python3 scripts/cell_registry.py --world <world> next` with this run’s exclusions. Read `site/LOCK.json`. Do not read retired queue / aerial-review / focus / ISSUES.txt files.
-2. If LOCK.json has an owner and its heartbeat is under 90 minutes old (`scripts/site_lock.py` STALE_MIN), STOP and tell the user who holds it. Never clear, steal or edit the lock by hand.
-3. If the lock is stale, or `python3 scripts/site_recover.py --world <world> status` shows an in-flight/rolled-back entry, run `python3 scripts/site_recover.py --world <world> recover <cell> --apply` for that cell first (dry run without `--apply`; never on a fresh lock), then continue. For block drift without an in-flight entry, use `python3 scripts/cell_registry.py --world <world> reconcile`.
+2. If LOCK.json has an owner and its heartbeat is under 90 minutes old (`scripts/site_lock.py` STALE_MIN), compare the owner with this run's explicitly identified active builder. An exact expected match permits only unblocked design/reporting; defer every new live write (marker changes, preparation, recovery and applies) until that builder finishes and releases the lock. An unrelated or unknown owner means STOP and tell the user who holds it. Never clear, steal or edit the lock by hand.
+3. With no fresh lock, if the lock is stale or `python3 scripts/site_recover.py --world <world> status` shows an in-flight/rolled-back entry, run `python3 scripts/site_recover.py --world <world> recover <cell> --apply` for that cell first (dry run without `--apply`), then continue. For block drift without an in-flight entry, use `python3 scripts/cell_registry.py --world <world> reconcile`.
 4. Check for a running session already on this task.
 
 ## Named-cell preparation
