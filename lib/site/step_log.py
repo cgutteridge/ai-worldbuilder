@@ -441,6 +441,16 @@ def record_backup(byte_count):
         run.backup(byte_count)
 
 
+def record_deferred_groups(groups, *, unattended):
+    """Retain deferred candidate names/counts in the active apply's run log."""
+    if (run := _CURRENT.get()) is not None:
+        rows = run.row.setdefault('deferred_groups', [])
+        for item in groups:
+            if item not in rows:
+                rows.append(item)
+        run.row['unattended'] = unattended
+
+
 def record_journal_begin(journal_seq):
     """Roll an explicitly marked redo at its new Build's journal sequence."""
     if (run := _CURRENT.get()) is not None and run.row.get('action') == 'redo':
