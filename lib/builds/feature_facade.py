@@ -78,6 +78,15 @@ MAX_SHOP_STEP = 2
 SHOP_SQUARE_MAX_ANGLE = 15
 
 
+# A front this short with a drift of at most one block is one shopfront with a step in it, not a
+# diagonal: it squares whatever its row angle (#511). Papa John's front on the 42° parade is three
+# columns with the end one a block forward (28° by the row angle); kept as steps, the door stood a block
+# back from the glass beside it, where a real door is flush with its windows. Longer rows and deeper
+# drifts keep their steps.
+SHORT_FRONT_MAX_COLUMNS = 4
+SHORT_FRONT_MAX_DRIFT = 1
+
+
 # Cells in a contiguous cardinal run of this length form a wall arm.
 # Two cells is a corner return. One cell is a step, not an arm.
 _CORNER_ARM = 2
@@ -196,13 +205,28 @@ def _axis_aligned_corner(cells: set) -> bool:
     return front_row_angle(horizontal) <= limit and front_row_angle(vertical) <= limit
 
 
+def _short_stepped_front(cells: set) -> bool:
+    """True for a front of a few columns whose steps drift one block at most (#511).
+
+    @param cells: one connected component of front columns
+    @returns: whether it has at most :data:`SHORT_FRONT_MAX_COLUMNS` columns and, across its
+        shorter extent, a drift of at most :data:`SHORT_FRONT_MAX_DRIFT`
+    """
+    if len(cells) < 2 or len(cells) > SHORT_FRONT_MAX_COLUMNS:
+        return False
+    xs = [cell[0] for cell in cells]
+    zs = [cell[1] for cell in cells]
+    return min(max(xs) - min(xs), max(zs) - min(zs)) <= SHORT_FRONT_MAX_DRIFT
+
+
 def _square_shop_row(cells: set) -> bool:
     """True when this connected front should snap onto straight runs.
 
     @param cells: one connected component of front columns
-    @returns: whether the row is near a cardinal axis, or is a grid-aligned corner
+    @returns: whether the row is near a cardinal axis, is a grid-aligned corner, or is a short
+        front with a one-block step
     """
-    if _axis_aligned_corner(cells):
+    if _axis_aligned_corner(cells) or _short_stepped_front(cells):
         return True
     return front_row_angle(cells) <= SHOP_SQUARE_MAX_ANGLE
 

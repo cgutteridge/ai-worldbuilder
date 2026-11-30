@@ -116,8 +116,9 @@ def attach_summary(plan, spec: dict, buildings, window_reports: dict) -> list[st
         if getattr(building, 'volume_of', None):
             continue
         rows = ((spec.get('facade_plan') or {}).get(label) or {}).get('entrances') or []
+        own = set(building.cells) | set(getattr(building, 'door_cells', ()) or ())   # a squared shop line (#511)
         doors = {(x, z) for (x, y, z), state in plan.cells.items()
-                 if (x, z) in building.cells and state.split('[')[0].endswith('_door')
+                 if (x, z) in own and state.split('[')[0].endswith('_door')
                  and 'half=lower' in state}
         evidence = getattr(building, 'door_provenance', {})
         guessed = sum((evidence.get(c) or {}).get('source') not in
