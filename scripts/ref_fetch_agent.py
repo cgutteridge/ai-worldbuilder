@@ -38,6 +38,7 @@ DEFAULT_UA = 'worldbuilder/ref_fetch_agent (+local build reference)'
 # National hosts the sidecar may fetch (SSRF guard). A world adds its own
 # tile hosts under ``fetch_hosts`` in config/world.json.
 ALLOWED_HOSTS = frozenset({
+    'api.kartaview.org',
     'api.openstreetcam.org',
     'openstreetcam.org',
     'www.openstreetcam.org',

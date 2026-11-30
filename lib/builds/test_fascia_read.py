@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import ssl
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 
 from PIL import Image
@@ -87,6 +89,19 @@ class Step(unittest.TestCase):
         record, _runner = read(self.step(broken, frame_source(self.tmp.name)), answer(), self.tmp.name)
         self.assertEqual(record['patch']['signs']['fascia_colour'], 'black')
         self.assertIn('failed', ' '.join(record['unsure']))
+
+    def test_a_kartaview_certificate_failure_is_recorded_and_street_view_takes_over(self):
+        def refuse(*_a):
+            raise urllib.error.URLError(ssl.SSLCertVerificationError(
+                "certificate verify failed: Hostname mismatch, certificate is not valid for 'api.example.org'"))
+
+        def kartaview_frames(tgt, out_dir):
+            return FR.kartaview_frames(tgt, out_dir, query=refuse)
+        record, _runner = read(self.step(kartaview_frames, frame_source(self.tmp.name)), answer(), self.tmp.name)
+        note = next(n for n in record['unsure'] if 'kartaview_frames failed' in n)
+        self.assertTrue(note.startswith('fascia colour: kartaview_frames failed (<urlopen error'))
+        self.assertIn('certificate verify failed', note)
+        self.assertEqual(record['patch']['signs']['fascia_colour'], 'black')
 
     def test_an_unsure_or_unseen_answer_keeps_the_class_default(self):
         for text in (answer(confident=False), answer(visible=False), 'no idea'):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """KartaView street photos near an MC point: list, fetch + log, contact sheet (one Read).
 
-API: https://api.openstreetcam.org/2.0/photo/ (no token; see reference/SOURCES.txt).
+API: https://api.kartaview.org/2.0/photo/ (no token; see reference/SOURCES.txt and providers/kartaview/README.md).
 
   python3 shims/kartaview_fetch.py list --at 6435,-5543 --radius-m 80
   python3 shims/kartaview_fetch.py get 1519868249,1519868121 --place UNI \
@@ -26,7 +26,7 @@ from imagery_download import photo_plan, planned_download, report_download
 from world_frame import mc_to_wgs84, wgs84_batch_to_mc  # noqa: E402
 
 REF = ROOT / 'reference'
-API = 'https://api.openstreetcam.org/2.0/photo/'
+API = 'https://api.kartaview.org/2.0/photo/'  # api.openstreetcam.org serves a mismatched cert
 UA = {'User-Agent': 'worldbuilder/kartaview_fetch (+local build reference)'}
 
 
