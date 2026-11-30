@@ -104,6 +104,14 @@ class StraightRunTest(unittest.TestCase):
         self.assertEqual(sorted(runs[0]['line']), [(10, 20), (11, 20), (12, 20)])
         self.assertEqual(runs[0]['fill'], {(11, 20), (12, 20)})
 
+    def test_a_small_front_that_turns_a_corner_keeps_each_columns_own_face(self):
+        # Guard on #511: only a front whose columns all face along one axis squares as a short front.
+        for fronts in ({(0, 0): 'N', (1, 1): 'E', (1, 2): 'E'}, {(0, 0): 'N', (1, 1): 'E'}):
+            runs = FF.fit_straight_runs(fronts)
+            self.assertEqual(sorted(run['face'] for run in runs), sorted(fronts.values()), fronts)
+            self.assertEqual(sum(len(run['fill']) for run in runs), 0, fronts)
+            self.assertEqual({cell for run in runs for cell in run['line']}, set(fronts))
+
     def test_a_short_front_two_steps_deep_or_longer_than_four_columns_keeps_its_steps(self):
         stair = {(0, 0): 'N', (1, 1): 'N', (2, 2): 'N'}
         drift = {(i, i // 3): 'N' for i in range(5)}
