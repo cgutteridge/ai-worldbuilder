@@ -4842,5 +4842,18 @@
       "builderTask": false,
       "notes": "Authorized prep pass before the next swarm trial. Extend ship_branch.map_changed_paths_to_modules to recognize colocated lib/<category>/test_*.py and matching tests for library source changes. Preserve full-suite forcing for runner/hooks/ship_branch, fallback when no tests map, default bakeoff exclusion, and all full commit/main checks. Synthetic temporary-layout and mixed scripts/lib fixtures. No live world/model build work. Independent Codex review; merge locally, stop before starting any trial.\n\n\nClosed at f23a46e2e65b2ba6b4724f919158bc69a03da869: Library, mixed script/lib and shim-to-lib mapping fixtures; conservative full fallback for missing/deleted/ambiguous library tests. Codex APPROVE at 8e910f5f2ff4f9434f439cf695bd6b42e8cb53fc. Required full hook, full tip and full main suites passed through bounded queue. Local merge; no trial started.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-508-lib-test-map"}
+  ,
+    {
+      "id": 509,
+      "title": "Engineering runs: lightweight timing, suite and token measurements",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [
+        
+      ],
+      "builderTask": false,
+      "notes": "Authorized prep pass before the next swarm trial. Add opt-in lightweight local engineering-run measurements without a selected world or external service: elapsed time, actual full-suite starts/completions, time waiting for the shared suite lock; record coordinator/worker/reviewer token usage when explicitly supplied, otherwise null/unknown with coverage made clear. Reuse small shared measurement code for run_tests and ship_branch; provide a simple record/report command for role summaries. Append safely across worktrees, preserve command failures/lock timeouts, avoid nested double counting, and keep full-suite checks unchanged. Synthetic fixtures only; do not start a trial. Independent Codex review and local gated merge.\n\n\nClosed at 695be04180a691ec55a6b9a84a0ca2f3c7743821: Opt-in local suite/lock spans, safe concurrent append, role record/report, explicit unknown token/time coverage and incomplete spans. Codex APPROVE at 6eb6b9c09395b6063fccbae8c21120308c077b7d after optional-path safety correction. Focused, full hooks, full tip and main checks passed. Local gated merge; no trial started.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-509-run-metrics"}
   ]
 }
