@@ -612,7 +612,7 @@ def merge_branch(
 
     removed: Path | None = None
     try:
-        with run_tests_mod.full_suite_lock(root, wait=True, timeout=lock_timeout):
+        with run_tests_mod.full_suite_lock(root, wait=True, timeout=lock_timeout, purpose='merge'):
             print(
                 f'ship_branch: merging {branch!r} into {main_branch!r} '
                 '(--no-ff)…'
