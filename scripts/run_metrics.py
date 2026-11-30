@@ -24,10 +24,22 @@ ROLES = ('coordinator', 'worker', 'reviewer')
 _WARNED = set()
 
 
+def _warn(target, exc):
+    if str(target) not in _WARNED:
+        _WARNED.add(str(target))
+        print(f'run_metrics: measurement unavailable for {target}: {exc}', file=sys.stderr)
+
+
 def configured_path():
     """Return the explicitly configured local ledger, or None when disabled."""
     value = os.environ.get(METRICS_ENV, '').strip()
-    return Path(value).expanduser() if value else None
+    if not value:
+        return None
+    try:
+        return Path(value).expanduser()
+    except (RuntimeError, OSError) as exc:
+        _warn(value, exc)
+        return None
 
 
 def emit(row, *, path=None):
@@ -44,9 +56,7 @@ def emit(row, *, path=None):
             stream.flush()
         return True
     except (OSError, ValueError, TypeError) as exc:
-        if str(target) not in _WARNED:
-            _WARNED.add(str(target))
-            print(f'run_metrics: measurement unavailable for {target}: {exc}', file=sys.stderr)
+        _warn(target, exc)
         return False
 
 

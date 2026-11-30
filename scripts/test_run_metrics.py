@@ -110,6 +110,24 @@ class RunMetricsTest(unittest.TestCase):
             self.assertIn('measurement unavailable', err.getvalue())
             self.assertEqual(metrics.main(['record', '--role', 'worker', '--actor', 'w']), 1)
 
+    def test_unresolvable_optional_path_still_runs_tests_and_preserves_failure(self):
+        bad = str(self.root / 'unresolvable-user-path')
+        expand = Path.expanduser
+
+        def resolve(path):
+            if str(path) == bad:
+                raise RuntimeError('Could not determine home directory')
+            return expand(path)
+
+        with mock.patch.dict(os.environ, {metrics.METRICS_ENV: bad}), \
+                mock.patch.object(Path, 'expanduser', resolve), \
+                mock.patch.object(run_tests, 'load_suite', return_value=unittest.TestSuite()), \
+                mock.patch.object(run_tests, '_run_suite', return_value=1) as run, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(run_tests.main(['--only', 'test_run_metrics']), 1)
+            run.assert_called_once()
+            self.assertIn('measurement unavailable', err.getvalue())
+
     def test_malformed_ledger_is_rejected_with_line_number(self):
         self.path.write_text('{bad json}\n')
         with self.assertRaisesRegex(ValueError, ':1: invalid measurement row'):
