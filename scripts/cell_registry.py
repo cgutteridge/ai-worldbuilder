@@ -343,6 +343,8 @@ def _format_status(reg: CellRegistry, cid: str | None, *, policy=None) -> str:
     if readiness.get('candidates'):
         from registry_next import describe_uncovered
         lines.append('  not complete: ' + describe_uncovered(readiness['candidates']))
+    for line in deferred_group_lines(readiness.get('deferred', [])):
+        lines.append(f'  not complete: {line}')
     for layer in ('trees', 'decor'):
         if getattr(v, layer) and not readiness.get(f'{layer}_current'):
             lines.append(f'  not complete: {layer} inputs stale or legacy unvalidated')
@@ -518,14 +520,36 @@ def drop_unresolved_legacy_houses(reg: CellRegistry, cell: tuple[int, int],
     @param items: candidates after coverage filtering
     @returns: items that may still be recorded or proposed
     """
+    return partition_legacy_candidates(reg, cell, items)['eligible']
+
+
+def partition_legacy_candidates(reg: CellRegistry, cell: tuple[int, int],
+                                items: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Keep every unaccounted group visible: eligible to plan, or deferred by legacy ambiguity."""
     known = feature_plan_ids(reg)
-    out: list[dict[str, Any]] = []
+    eligible, deferred = [], []
     for item, fid in zip(items, plan_ids_for_candidates(reg, cell, items)):
-        if (item.get('kind') == 'houses'
-                and _unresolved_legacy_house_pids(reg, item, fid, known)):
-            continue
-        out.append(item)
-    return out
+        collisions = (_unresolved_legacy_house_pids(reg, item, fid, known)
+                      if item.get('kind') == 'houses' else [])
+        if collisions:
+            deferred.append({**{key: item[key] for key in ('kind', 'label', 'street', 'refs') if key in item},
+                             'id': fid, 'state': 'deferred',
+                             'reason': 'ambiguous legacy plan: ' + ', '.join(sorted(collisions))})
+        else:
+            eligible.append(item)
+    return {'eligible': eligible, 'deferred': deferred}
+
+
+def deferred_group_lines(groups: list[dict[str, Any]]) -> list[str]:
+    """Plain names and counts for every deferred candidate group."""
+    lines = []
+    for item in groups:
+        label = item.get('street') or item.get('label') or item.get('id') or 'unnamed group'
+        count = len(item.get('refs') or [])
+        unit = 'house' if item.get('kind') == 'houses' else 'feature'
+        lines.append(f'{count} {unit}{"s" if count != 1 else ""} in {label}: deferred, not planned'
+                     + (f' ({item["reason"]})' if item.get('reason') else ''))
+    return lines
 
 
 def propose_feature_candidates(cid: str) -> list[dict[str, Any]]:
@@ -604,8 +628,8 @@ def candidate_recorded(reg: CellRegistry, cell: tuple[int, int], item: dict[str,
     return on_cell or fid in feature_plan_ids(reg)
 
 
-def drop_covered_candidates(reg: CellRegistry, cell: tuple[int, int],
-                            items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def candidate_groups(reg: CellRegistry, cell: tuple[int, int],
+                     items: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """Candidates minus map-ref features already accounted for (tasks 288, 293, 233, 433).
 
     A feature crossing a cell line is planned once, in the cell with most of its
@@ -621,7 +645,7 @@ def drop_covered_candidates(reg: CellRegistry, cell: tuple[int, int],
     @param reg: registry
     @param cell: (tx, tz)
     @param items: candidates from :func:`propose_feature_candidates` or readiness evidence
-    @returns: the candidates still to account for in this cell
+    @returns: eligible and deferred groups still to account for in this cell
     """
     from plan_refs import uncovered_candidates
     out: list[dict[str, Any]] = []
@@ -637,7 +661,13 @@ def drop_covered_candidates(reg: CellRegistry, cell: tuple[int, int],
             if fid in covered and plan_refs.spec_refs(reg.root, fid) is None:
                 continue
         out.extend(uncovered_candidates(item, covered))
-    return drop_unresolved_legacy_houses(reg, cell, out)
+    return partition_legacy_candidates(reg, cell, out)
+
+
+def drop_covered_candidates(reg: CellRegistry, cell: tuple[int, int],
+                            items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Eligible candidates after genuine coverage and visible legacy deferrals."""
+    return candidate_groups(reg, cell, items)['eligible']
 
 
 def _release_stray_plan(reg: CellRegistry, home: tuple[int, int], fid: str) -> None:
@@ -985,8 +1015,11 @@ def _dispatch(args):
             fraction = clip_coverage(cellmath.parse_cell(args.cell))
             print(json.dumps({'cell': args.cell, 'clip_coverage': fraction,
                               'kind': 'clip-query-coverage'}, sort_keys=True))
-            items = drop_covered_candidates(reg, cellmath.parse_cell(args.cell),
-                                            propose_feature_candidates(args.cell))
+            groups = candidate_groups(reg, cellmath.parse_cell(args.cell),
+                                      propose_feature_candidates(args.cell))
+            items = groups['eligible']
+            for line in deferred_group_lines(groups['deferred']):
+                print(line)
             for item in items:
                 print(json.dumps(item, sort_keys=True, default=_json_default))
             if args.record:

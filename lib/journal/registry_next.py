@@ -171,6 +171,10 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
     work = _undone_work_in_cell(effective, report)
     if work:
         return work[0]
+    if report.get('deferred'):
+        from cell_registry import deferred_group_lines
+        return {'kind': 'needs-prep', 'cell': cellmath.cell_id(cell),
+                'reasons': deferred_group_lines(report['deferred'])}
     if v.marker:
         return {'kind': 'marker-clear', 'cell': cellmath.cell_id(cell)}
     # An unfinished journal invariant must never be reported as an idle queue.
