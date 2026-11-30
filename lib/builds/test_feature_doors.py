@@ -16,7 +16,7 @@ from feature_build_fixtures import (
     start_lidar_fixture as setUpModule,
     stop_lidar_fixture as tearDownModule,
 )
-from site_kit import door_frame_issues
+from site_kit import Plan, door_frame_issues
 import feature_build as F
 import feature_spec as FS
 
@@ -262,6 +262,25 @@ class FacadePlanEntranceBuildTest(unittest.TestCase):
         self.assertIn('T-A', out)
         self.assertIn('iron_door', out)
         self.assertIn('2-leaf', out)
+
+    def test_a_door_is_framed_by_the_block_beside_it_or_the_diagonal_at_its_panel_side(self):
+        # #514: a closed panel hugs the edge opposite its facing. Facing east: the panel is on the west edge, so the
+        # frame on each side is the block beside the door or the block diagonally to the west of it.
+        air = lambda x, y, z: None  # noqa: E731
+
+        def plan_with(frames):
+            plan = Plan('framed')
+            for y, half in ((51, 'lower'), (52, 'upper')):
+                plan.set(10, y, 10, f'oxidized_copper_door[facing=east,half={half},hinge=left,open=false]')
+                for x, z in frames:
+                    plan.set(x, y, z, 'glass')
+            plan.set(10, 53, 10, 'bricks')
+            return plan
+        self.assertEqual(door_frame_issues(plan_with([(10, 9), (10, 11)]), air), [])          # beside the door
+        self.assertEqual(door_frame_issues(plan_with([(10, 9), (9, 11)]), air), [])           # one beside, one diagonal west
+        missing = door_frame_issues(plan_with([(10, 9), (11, 11)]), air)                       # diagonal east is the wrong side
+        self.assertEqual({m[3] for m in missing}, {'jamb south'})
+        self.assertEqual({m[3] for m in door_frame_issues(plan_with([]), air)}, {'jamb north', 'jamb south'})
 
     def test_single_coloured_door_uses_block(self):
         plan, out = self.build_plan([_entrance_row(leaves=1, block='crimson_door')])

@@ -94,31 +94,13 @@ class StraightRunTest(unittest.TestCase):
         self.assertEqual({cell for run in steep_runs for cell in run['line']}, set(steep))
         self.assertEqual([run['face'] for run in steep_runs], ['N'] * len(steep))
 
-    def test_a_short_front_with_one_step_squares_so_the_door_is_flush_with_the_glass(self):
-        # Papa John's (#511): three columns, the end one a block forward. About 28° by the row angle,
-        # but one shopfront: glass and door share one line instead of the door standing a block back.
-        fronts = {(10, 20): 'N', (11, 21): 'N', (12, 21): 'N'}
-        self.assertGreater(FF.front_row_angle(set(fronts)), FF.SHOP_SQUARE_MAX_ANGLE)
-        runs = FF.fit_straight_runs(fronts)
-        self.assertEqual(len(runs), 1)
-        self.assertEqual(sorted(runs[0]['line']), [(10, 20), (11, 20), (12, 20)])
-        self.assertEqual(runs[0]['fill'], {(11, 20), (12, 20)})
-
-    def test_a_small_front_that_turns_a_corner_keeps_each_columns_own_face(self):
-        # Guard on #511: only a front whose columns all face along one axis squares as a short front.
-        for fronts in ({(0, 0): 'N', (1, 1): 'E', (1, 2): 'E'}, {(0, 0): 'N', (1, 1): 'E'}):
-            runs = FF.fit_straight_runs(fronts)
-            self.assertEqual(sorted(run['face'] for run in runs), sorted(fronts.values()), fronts)
-            self.assertEqual(sum(len(run['fill']) for run in runs), 0, fronts)
-            self.assertEqual({cell for run in runs for cell in run['line']}, set(fronts))
-
-    def test_a_short_front_two_steps_deep_or_longer_than_four_columns_keeps_its_steps(self):
-        stair = {(0, 0): 'N', (1, 1): 'N', (2, 2): 'N'}
-        drift = {(i, i // 3): 'N' for i in range(5)}
-        for fronts in (stair, drift):
+    def test_a_short_front_with_a_step_keeps_its_steps_and_is_not_squared(self):
+        # #514: the #511 short-front squaring is gone; Papa John's three columns follow the wall steps
+        for fronts in ({(10, 20): 'N', (11, 21): 'N', (12, 21): 'N'}, {(0, 0): 'N', (1, 1): 'N', (2, 2): 'N'},
+                       {(0, 0): 'N', (1, 1): 'E', (1, 2): 'E'}):
             runs = FF.fit_straight_runs(fronts)
             self.assertEqual(sum(len(run['fill']) for run in runs), 0, fronts)
-            self.assertEqual({cell for run in runs for cell in run['line']}, set(fronts))
+            self.assertEqual({cell for run in runs for cell in run['line']}, set(fronts), fronts)
 
     def test_a_long_diagonal_keeps_each_wall_step(self):
         # 45° is the steep end of the Portswood parade band (36.7°–44.9°).
@@ -542,9 +524,12 @@ class StreetFaceBuildTest(unittest.TestCase):
         dx, dy, dz, state = doors[0]
         self.assertIn((dx, dz), front)
         lateral = ((1, 0), (-1, 0)) if ('facing=north' in state or 'facing=south' in state) else ((0, 1), (0, -1))
-        for sx, sz in lateral:
-            self.assertEqual(plan.cells.get((dx + sx, dy, dz + sz)), 'minecraft:glass')
-            self.assertEqual(plan.cells.get((dx + sx, dy + 1, dz + sz)), 'minecraft:glass')
+        toward = {'north': (0, -1), 'south': (0, 1), 'west': (-1, 0), 'east': (1, 0)}
+        fx, fz = next(v for k, v in toward.items() if f'facing={k}' in state)
+        solid = lambda x, y, z: plan.cells.get((x, y, z), 'minecraft:air') not in ('minecraft:air', 'air')  # noqa: E731
+        for sx, sz in lateral:        # a frame each side, beside the door or on the diagonal at the panel side (#514)
+            for y in (dy, dy + 1):
+                self.assertTrue(solid(dx + sx, y, dz + sz) or solid(dx + sx - fx, y, dz + sz - fz), (sx, sz, y))
         self.assertFalse(any('_wall_sign[' in state for state in plan.cells.values()))
 
     def test_a_door_on_a_recessed_column_moves_onto_the_run(self):
@@ -635,15 +620,75 @@ class StreetFaceBuildTest(unittest.TestCase):
             _, plan = self._shop(shop='books', cells=cells)
             self._sealed_at(plan, cells, (51, 52))
 
-    def test_a_three_column_front_with_one_step_has_door_and_glass_on_one_line(self):
-        # The Papa John's shape (#511): the end column of the front stands a block forward of the other two.
-        cells = {(x, z) for x in range(10, 13) for z in range(20, 30) if z >= (20 if x == 10 else 21)}
-        _, plan = self._shop(shop='cafe', cells=cells)
-        lowers = [pos for pos, state in plan.cells.items() if '_door[' in state and 'half=lower' in state]
+    def _stepped_shop(self, rows, door=None):
+        """A west-street shop: the footprint starts at ``x0`` for each ``(z, x0)`` in ``rows``, runs to x=24.
+
+        A ``door`` cell is registered when the shape needs the door held where the test expects it.
+        """
+        cells = {(x, z) for z, x0 in rows for x in range(x0, 25)}
+        spec = fixtures.build_spec(storeys=2)
+        if door:
+            spec['facade_plan'] = {'A': {'entrances': [facade_fixtures._entrance(face='W', at=list(door), floor_offset=0)]}}
+        _, plan = self._shop(shop='cafe', cells=cells, spec=spec, streets=[street(((0, -30), (0, 50)))])
+        return plan
+
+    def _door(self, plan):
+        lowers = [(x, y, z, state) for (x, y, z), state in plan.cells.items()
+                  if '_door[' in state and 'half=lower' in state]
         self.assertEqual(len(lowers), 1)
-        glass = {(x, y, z) for (x, y, z), state in plan.cells.items() if state == 'minecraft:glass'}
-        front_z = {z for x, y, z in glass if y == 51} | {lowers[0][2]}
-        self.assertEqual(len(front_z), 1, f'door and glass on different lines: {sorted(front_z)}')
+        return lowers[0]
+
+    def _glass_at(self, plan, x, z):
+        return all(plan.cells.get((x, y, z)) == 'minecraft:glass' for y in (51, 52))
+
+    def _empty_at(self, plan, x, z):
+        return all(plan.cells.get((x, y, z), 'minecraft:air') in ('minecraft:air', 'air') for y in (51, 52))
+
+    def test_the_papa_johns_step_has_the_panel_on_the_street_edge_and_an_empty_corner(self):
+        # north pane in line with the door, south pane a block forward (the owner's rule, #514)
+        plan = self._stepped_shop([(20, 11), (21, 11), (22, 10)])
+        x, y, z, state = self._door(plan)
+        self.assertEqual((x, z), (11, 21))
+        self.assertIn('facing=east', state)                     # facing in: the panel is on the street edge
+        self.assertTrue(self._glass_at(plan, 11, 20))           # frame north, beside the door
+        self.assertTrue(self._glass_at(plan, 10, 22))           # frame south, the forward pane on the diagonal
+        self.assertFalse(self._glass_at(plan, 11, 22), 'no corner glass beside the door')
+
+    def test_a_mixed_step_gets_glass_beside_the_door_on_the_side_that_has_no_frame(self):
+        # north pane set back, south pane forward: the street-edge panel has no frame north, so glass goes in line
+        plan = self._stepped_shop([(20, 12), (21, 11), (22, 10), (23, 11)])
+        x, y, z, state = self._door(plan)
+        self.assertEqual((x, z), (11, 21))
+        self.assertIn('facing=east', state)
+        self.assertTrue(self._glass_at(plan, 11, 20), 'glass added beside the door on the north')
+        self.assertTrue(self._glass_at(plan, 12, 20))           # the set-back pane stays
+        self.assertTrue(self._glass_at(plan, 10, 22))
+        self.assertTrue(self._empty_at(plan, 11, 22))
+
+    def test_a_double_door_keeps_both_leaves_on_a_straight_front(self):
+        # review of #514: each leaf is the other's frame; neither is glazed over
+        cells = {(x, z) for z in range(20, 27) for x in range(11, 25)}
+        spec = fixtures.build_spec(storeys=2)
+        spec['facade_plan'] = {'A': {'entrances': [facade_fixtures._entrance(face='W', at=[11, 22], leaves=2)]}}
+        _, plan = self._shop(shop='cafe', cells=cells, spec=spec, streets=[street(((0, -30), (0, 50)))])
+        leaves = sorted((z for (x, y, z), state in plan.cells.items() if '_door[' in state and 'half=lower' in state))
+        self.assertEqual(len(leaves), 2, leaves)
+        self.assertEqual(leaves[1] - leaves[0], 1)
+        self.assertFalse(any(state == 'minecraft:glass' for (x, y, z), state in plan.cells.items()
+                             if y in (51, 52) and z in leaves and x == 11))
+
+    def test_every_inside_corner_of_a_stepped_front_is_empty(self):
+        cells = {(x, z) for x in range(10, 30) for z in range(10, 30) if 30 <= x + z <= 43}
+        streets = [street(((0, 20), (20, 0)), highway='pedestrian')]
+        _, plan = self._shop(shop='cafe', cells=cells, streets=streets)
+        front = FP.front_columns(cells, streets)
+        for x, z in sorted(front):
+            for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                corner = (x + dx, z + dz)
+                joined = sum((corner[0] + ex, corner[1] + ez) in front for ex, ez in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+                if corner in front or joined < 2 or corner not in cells:
+                    continue
+                self.assertTrue(self._empty_at(plan, *corner), corner)
 
     def test_a_stepped_front_has_no_brick_riser_or_jamb_at_glass_height(self):
         cells = {(x, z) for x in range(10, 30) for z in range(10, 30) if 30 <= x + z <= 43}
@@ -894,6 +939,76 @@ class LoadingBayTest(unittest.TestCase):
             with self.subTest(obstacle=obstacle):
                 self.assertEqual(self.marks(world=Obstructed()),
                                  {(x, 49, 19) for x in range(15, 19)})
+
+
+class FrameShopDoorTest(unittest.TestCase):
+    """The panel edge and the missing-frame glass on a hand-made plan (#514): no builder, just the rule."""
+
+    class Stub(FF.FacadePlanning):
+        def __init__(self, cells):
+            self.p = type('P', (), {})()
+            self.p.cells = cells
+            self.keep = set()
+
+        def set(self, x, y, z, state):
+            self.p.cells[(x, y, z)] = state if ('[' in state or ':' in state) else f'minecraft:{state}'
+
+        def _shop_column_ok(self, f, cell):
+            return True
+
+    def run_rule(self, door, glass, extra_leaf=None, extra_block=None):
+        """A west-facing front: ``door`` and ``glass`` are columns; the door leaf is written facing in."""
+        cells = {}
+        for y, half in ((51, 'lower'), (52, 'upper')):
+            cells[(door[0], y, door[1])] = f'minecraft:oxidized_copper_door[facing=east,half={half},hinge=left,open=false]'
+            for x, z in glass:
+                cells[(x, y, z)] = 'minecraft:glass'
+        if extra_leaf:
+            for y, half in ((51, 'lower'), (52, 'upper')):
+                cells[(extra_leaf[0], y, extra_leaf[1])] = f'minecraft:iron_door[facing=east,half={half},hinge=right,open=false]'
+        if extra_block:
+            for y in (51, 52):
+                cells[(extra_block[0][0], y, extra_block[0][1])] = f'minecraft:{extra_block[1]}'
+        stub = self.Stub(cells)
+        stub.wall = 'bricks'
+        f = type('F', (), {'no': 'A', 'cells': set(glass) | {door}})()
+        stub._frame_shop_door(f, door, 'W', (50, 53, 54), 'purple_concrete', 'oxidized_copper_door')
+        return stub.p.cells
+
+    def facing(self, cells, door):
+        return cells[(door[0], 51, door[1])].split('facing=')[1].split(',')[0]
+
+    def test_two_door_leaves_frame_each_other_and_are_never_glazed(self):
+        cells = self.run_rule((10, 21), [(10, 20), (10, 23)], extra_leaf=(10, 22))
+        for z in (21, 22):
+            self.assertIn('_door[', cells[(10, 51, z)])
+            self.assertEqual(self.facing(cells, (10, z)), 'east')
+        self.assertEqual(cells[(10, 51, 20)], 'minecraft:glass')
+
+    def test_a_stray_non_wall_block_beside_the_door_is_not_turned_to_glass(self):
+        cells = self.run_rule((10, 21), [(10, 22)], extra_block=((10, 20), 'oak_fence'))
+        self.assertEqual(cells[(10, 51, 20)], 'minecraft:oak_fence')
+
+    def test_a_door_framed_in_line_keeps_the_street_edge_panel(self):
+        cells = self.run_rule((10, 21), [(10, 20), (10, 22)])
+        self.assertEqual(self.facing(cells, (10, 21)), 'east')
+
+    def test_a_forward_pane_on_the_street_diagonal_frames_the_street_edge_panel(self):
+        cells = self.run_rule((11, 21), [(11, 20), (10, 22)])           # north in line, south forward
+        self.assertEqual(self.facing(cells, (11, 21)), 'east')
+        self.assertNotIn((11, 51, 22), cells)                           # nothing added in the corner
+
+    def test_a_proud_door_between_set_back_panes_takes_the_inner_edge_and_nothing_is_added(self):
+        cells = self.run_rule((10, 21), [(11, 20), (11, 22)])           # both neighbours set back
+        self.assertEqual(self.facing(cells, (10, 21)), 'west')
+        self.assertNotIn((10, 51, 20), cells)
+        self.assertNotIn((10, 51, 22), cells)
+
+    def test_a_mixed_step_keeps_the_street_edge_and_glazes_beside_the_door(self):
+        cells = self.run_rule((11, 21), [(12, 20), (10, 22)])           # north set back, south forward
+        self.assertEqual(self.facing(cells, (11, 21)), 'east')
+        self.assertEqual([cells[(11, y, 20)] for y in (51, 52)], ['minecraft:glass'] * 2)
+        self.assertIn('concrete', cells[(11, 53, 20)])                  # the fascia runs over it too
 
 
 if __name__ == '__main__':

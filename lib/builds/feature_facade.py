@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 import hashlib
 import math
+import re
 import statistics
 import textwrap
 
-from cellmath import DIRS, N4, N8, segment_distance
+from cellmath import DIRS, N4, N8, OPP, segment_distance
 from feature_spec import STOREY_H
 from site_kit import AIR_IDS, bid
 from stoop import FACE
@@ -71,22 +72,11 @@ MAX_SHOP_STEP = 2
 # shop long edges sit 36.7°–44.9° off the nearest axis (median 42.5°); the long
 # road run through the cell is 42.7°. 15° is under half that shallowest front.
 # A 1-in-5 drift measures about 11° and still squares; a 1-in-3 stair measures
-# about 18° and keeps its steps (a row of more than four columns; a short front with a one-block
-# drift squares whatever its angle, :data:`SHORT_FRONT_MAX_COLUMNS`). A one-block notch on a straight
-# row is about 0.4°.
+# about 18° and keeps its steps. A one-block notch on a straight row is about 0.4°.
 # A grid-aligned corner is not judged by that row angle: each arm is measured
 # on its own, so an L still squares when the whole front is about 45°, and a
 # one-block notch stays on the arm it steps off.
 SHOP_SQUARE_MAX_ANGLE = 15
-
-
-# A front this short with a drift of at most one block is one shopfront with a step in it, not a
-# diagonal: it squares whatever its row angle (#511). Papa John's front on the 42° parade is three
-# columns with the end one a block forward (28° by the row angle); kept as steps, the door stood a block
-# back from the glass beside it, where a real door is flush with its windows. Longer rows and deeper
-# drifts keep their steps.
-SHORT_FRONT_MAX_COLUMNS = 4
-SHORT_FRONT_MAX_DRIFT = 1
 
 
 # Cells in a contiguous cardinal run of this length form a wall arm.
@@ -207,37 +197,16 @@ def _axis_aligned_corner(cells: set) -> bool:
     return front_row_angle(horizontal) <= limit and front_row_angle(vertical) <= limit
 
 
-def _short_stepped_front(cells: set, fronts: dict) -> bool:
-    """True for a front of a few columns whose steps drift one block at most (#511).
-
-    A front that turns a corner (columns facing both along and across the street) is not one
-    shopfront with a step, so it keeps each column's own face.
-
-    @param cells: one connected component of front columns
-    @param fronts: face of every front column
-    @returns: whether it has at most :data:`SHORT_FRONT_MAX_COLUMNS` columns, all facing along one
-        axis (north and south, or east and west) and, across its shorter extent, a drift of at most
-        :data:`SHORT_FRONT_MAX_DRIFT`
-    """
-    if len(cells) < 2 or len(cells) > SHORT_FRONT_MAX_COLUMNS:
-        return False
-    faces = {fronts[cell] for cell in cells}
-    if not (faces <= set('NS') or faces <= set('EW')):
-        return False
-    xs = [cell[0] for cell in cells]
-    zs = [cell[1] for cell in cells]
-    return min(max(xs) - min(xs), max(zs) - min(zs)) <= SHORT_FRONT_MAX_DRIFT
-
-
-def _square_shop_row(cells: set, fronts: dict) -> bool:
+def _square_shop_row(cells: set) -> bool:
     """True when this connected front should snap onto straight runs.
 
+    A short front with one step is not squared (#514): it follows the wall steps like any
+    steeper row, and the door takes its frame from the steps (see ``_frame_shop_door``).
+
     @param cells: one connected component of front columns
-    @param fronts: face of every front column
-    @returns: whether the row is near a cardinal axis, is a grid-aligned corner, or is a short
-        front with a one-block step
+    @returns: whether the row is near a cardinal axis, or is a grid-aligned corner
     """
-    if _axis_aligned_corner(cells) or _short_stepped_front(cells, fronts):
+    if _axis_aligned_corner(cells):
         return True
     return front_row_angle(cells) <= SHOP_SQUARE_MAX_ANGLE
 
@@ -252,9 +221,7 @@ def fit_straight_runs(fronts: dict) -> list[dict]:
     between a recessed column and that edge is fill, so the fascia above the
     glass meets wall rather than a gap.
 
-    A steeper row is not squared, except a short front of at most
-    :data:`SHORT_FRONT_MAX_COLUMNS` columns on one axis whose steps drift one block
-    (:func:`_short_stepped_front`). Each column of a steeper row stays a step with its own face
+    A steeper row is not squared. Each column stays a step with its own face
     and no fill. The glass, the fascia and the door then sit on that step, one
     block outward along its face, so they still touch the wall.
 
@@ -283,7 +250,7 @@ def fit_straight_runs(fronts: dict) -> list[dict]:
                         remaining.remove(nxt)
                         comp.add(nxt)
                         todo.append(nxt)
-        if _square_shop_row(comp, fronts):
+        if _square_shop_row(comp):
             runs.extend(_runs_within_step(comp, fronts))
         else:
             runs.extend(_stepped_shop_runs(comp, fronts))
@@ -993,8 +960,10 @@ class FacadePlanning:
                     write(cell, y, self.wall)
         for cell, (floor, fascia_y, _fascia_top) in {**risers, **rows}.items():
             if cell != door_cell:
+                # an inside-corner block is empty (#514): the forward pane is the frame, not more glass
+                state = 'air' if cell in risers and cell not in rows else 'glass'
                 for y in range(floor + 1, fascia_y):
-                    write(cell, y, 'glass')
+                    write(cell, y, state)
         for run in runs:
             # Glass replaces the wall (#471): nothing stands directly behind it. A line cell that
             # was filled out to the run opens the fill and the recessed wall behind it; an
@@ -1028,6 +997,14 @@ class FacadePlanning:
             f.door_cells.add(door_cell)
             if getattr(f, 'door', None) is None:
                 f.door = door_cell
+            for cell, (rfloor, rfascia_y, _top) in risers.items():
+                if cell in rows:
+                    continue
+                # the door builder's brick jambs went in where the corner blocks are empty (#514): clear them
+                for y in range(rfloor + 1, rfascia_y):
+                    self.keep.discard((cell[0], y, cell[1]))
+                    if '_door[' not in self.p.cells.get((cell[0], y, cell[1]), ''):
+                        self.set(cell[0], y, cell[1], 'air')
         for cell, (floor, fascia_y, fascia_top) in {**risers, **rows}.items():
             write(cell, fascia_y, fascia)
             write(cell, fascia_top, fascia)
@@ -1035,6 +1012,107 @@ class FacadePlanning:
                 # the door's lintel is fascia too, so the band is unbroken over the door (#471)
                 for y in range(fascia_y, fascia_top + 1):
                     self.set(cell[0], y, cell[1], fascia)
+        for cell in door_line:
+            if cell in rows:
+                self._frame_shop_door(f, cell, face_of[cell], rows[cell], fascia, door_block)
+
+    def _is_framing(self, cell: tuple[int, int], y: int) -> bool:
+        """True when the plan holds a non-air block at ``cell`` and ``y`` (a framing block beside a door)."""
+        state = self.p.cells.get((cell[0], y, cell[1]))
+        return bool(state) and state.replace('minecraft:', '') not in AIR_IDS
+
+    def _door_framed(self, cell: tuple[int, int], face: str, layers: tuple, inward: bool) -> list:
+        """Sides (+1 or -1 along the front) of a shop door that have no frame at some door layer.
+
+        A side is framed at a layer when the block directly beside the door, or the diagonal block on the
+        panel's side (street side for a street-edge panel, inner side otherwise), is non-air.
+
+        @param cell: door column
+        @param face: street-facing letter
+        @param layers: the door's two block layers
+        @param inward: True for a street-edge panel, False for an inner-edge panel
+        @returns: the sides lacking a frame, empty when the door is framed on both
+        """
+        dx, dz = DIRS[face]
+        lx, lz = (1, 0) if face in 'NS' else (0, 1)
+        gap = []
+        for side in (1, -1):
+            beside = (cell[0] + lx * side, cell[1] + lz * side)
+            diagonal = (beside[0] + dx, beside[1] + dz) if inward else (beside[0] - dx, beside[1] - dz)
+            if not all(self._is_framing(beside, y) or self._is_framing(diagonal, y) for y in layers):
+                gap.append(side)
+        return gap
+
+    def _glaze_beside(self, beside: tuple[int, int], layers: tuple, floor: int, fascia_y: int, fascia_top: int,
+                      fascia: str) -> None:
+        """Glass at both door layers in line beside a door, a floor block under it and the fascia over it.
+
+        A cell that already holds a door leaf (the other leaf of a double door) is left alone.
+        """
+        if any('_door[' in self.p.cells.get((beside[0], y, beside[1]), '') for y in layers):
+            return
+        for y in layers:
+            self.set(beside[0], y, beside[1], 'glass')
+        if not self._is_framing(beside, floor):
+            self.set(beside[0], floor, beside[1], 'smooth_stone')
+        for y in range(fascia_y, fascia_top + 1):
+            self.set(beside[0], y, beside[1], fascia)
+
+    def _frame_shop_door(self, f: Feature, cell: tuple[int, int], face: str, row: tuple, fascia: str,
+                         door_block: str) -> None:
+        """Put the door panel on the edge that frames it, and glaze a missing frame (#514).
+
+        The owner's rule: a door needs a frame block on each side at both layers, beside it or on the
+        diagonal at the panel side. The street edge is tried first (flush with the glass), then the inner
+        edge. When neither frames both sides (a mixed step), the panel stays on the street edge and glass
+        goes in line beside the door on each side that lacks one. The vertical conditions are checked and
+        reported: a solid block under the door, a solid block or bottom slab over it, air in front and behind.
+
+        @param f: feature mass
+        @param cell: door column
+        @param face: street-facing letter (the shop door was written facing in, panel on the street edge)
+        @param row: ``(floor, fascia_y, fascia_top)`` of the door column
+        @param fascia: fascia block
+        @param door_block: door block id
+        """
+        floor, fascia_y, fascia_top = row
+        layers = (floor + 1, floor + 2)
+        lx, lz = (1, 0) if face in 'NS' else (0, 1)
+        for side in (1, -1):
+            # a brick jamb the door builder added beside the door outside the walls is a frame of glass here
+            beside = (cell[0] + lx * side, cell[1] + lz * side)
+            jamb = str(self.wall).replace('minecraft:', '')
+            if beside not in f.cells and self._shop_column_ok(f, beside) and any(
+                    self.p.cells.get((beside[0], y, beside[1]), '').replace('minecraft:', '').split('[')[0] == jamb
+                    for y in layers):
+                self._glaze_beside(beside, layers, floor, fascia_y, fascia_top, fascia)
+        street_gap = self._door_framed(cell, face, layers, True)
+        inner_framed = not self._door_framed(cell, face, layers, False)
+        street_edge = not (street_gap and inner_framed)      # the inner edge only when it alone frames both sides
+        # facing in puts the panel on the street edge, facing out on the inner edge
+        facing = FACE[OPP[face]] if street_edge else FACE[face]
+        for y in layers:
+            pos = (cell[0], y, cell[1])
+            if '_door[' in self.p.cells.get(pos, ''):
+                self.p.cells[pos] = re.sub(r'facing=\w+', f'facing={facing}', self.p.cells[pos])
+        if street_gap and street_edge:     # neither edge frames both sides: glass beside the door
+            for side in street_gap:
+                beside = (cell[0] + lx * side, cell[1] + lz * side)
+                if not self._shop_column_ok(f, beside):
+                    print(f'{f.no} shop door {cell}: no frame on one side and no room to add glass')
+                    continue
+                self._glaze_beside(beside, layers, floor, fascia_y, fascia_top, fascia)
+        dx, dz = DIRS[face]
+        for y in layers:
+            for ahead in ((cell[0] + dx, cell[1] + dz), (cell[0] - dx, cell[1] - dz)):
+                if self._is_framing(ahead, y):
+                    print(f'{f.no} shop door {cell}: not air in front or behind it at y={y}')
+                    break
+        if not self._is_framing(cell, floor) and self.p.cells.get((cell[0], floor, cell[1])) is not None:
+            print(f'{f.no} shop door {cell}: no solid block under the door')
+        above = self.p.cells.get((cell[0], floor + 3, cell[1]), '')
+        if not self._is_framing(cell, floor + 3) and 'slab' not in above:
+            print(f'{f.no} shop door {cell}: no solid block or bottom slab over the door')
 
     def street_face(self, f: Feature) -> None:
         """Dress an inferred industrial, big-box or shop street face.
