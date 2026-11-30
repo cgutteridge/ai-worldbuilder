@@ -21,23 +21,68 @@ Use the cell registry journal for progress; retired queue / aerial-review / focu
 
 Default: stop after ONE task from `next` has finished. The user may widen it ("whole cell", "N items", "N cells", "until HH:MM", "overnight"). Never go past the stop point without asking.
 
+## Execution mode and waiting
+
+Default: blocking agents, one task at a time. Only when the owner asks for a swarm or
+parallel designers, run independent designers in parallel. Designers only read evidence and
+write their own hand-off artefacts; use separate designer and builder sessions in this mode
+even if their model identifiers match. Dispatch one builder at a time, under the site lock,
+after its designer returns. Preserve registry order and dependencies: parallel design does
+not authorize an early layer apply, a second writer, or work beyond the stop point.
+
+On an interim subagent "waiting" notice, check the lock, recovery status and registry once:
+
+```bash
+python3 scripts/site_lock.py --world <world> status
+python3 scripts/site_recover.py --world <world> status
+python3 scripts/cell_registry.py --world <world> status
+```
+
+Use those results to continue unblocked design or reporting. Under a fresh lock, continue
+only if its owner matches this run's explicitly identified active builder; unrelated or
+unknown owners are a stop. All live writes, including marker changes, preparation and
+applies, stay serialized: start the next write only after the active builder finishes and
+releases its lock. Keep the tool session open until the final result; never end the turn
+with "I am waiting" or invent checkpoints
+that gate otherwise unblocked work.
+
+Follow `rules/slow-commands.md#execution`: agents are blocking by default, but slow shell
+commands start in the background or a pollable tool session. Keep the full command log and
+exit status; completion and readback precede the next live command or a success report.
+At five minutes, check a running command's log and process activity. If it is both silent
+and idle, stop it and inspect recovery before retrying the real command. Use a command's
+supported `--wait` when available; otherwise retry the real command within these bounds.
+Never build shell wait loops around process matches or lock-file existence. For commands
+without a tighter runner budget, stop and report to the owner after 15 minutes without
+observable progress; this is a no-progress cap, not a total-runtime limit. Overnight trees
+use the tighter elapsed-time budget below; the five-minute silent-and-idle check still applies.
+
 ## Overnight / unattended mode
 
-Used when the user says "overnight" or "nobody is watching". Keep a run-local set of excluded cells.
+Used when the user says "overnight" or "nobody is watching". Set `UNATTENDED=1` in the run
+environment and pass it to every child session/command. The shared detector is
+`from run_mode import is_unattended` (`lib/runtime/run_mode.py`); this explicit environment
+setting enables unattended download authorization. It does not enable swarm mode.
+Keep a run-local set of excluded cells.
 For `needs-prep`, write the cell and all reasons to the run log, add it to that set, and request
 `next` again with one `--exclude-cell tx,tz` per excluded cell. A readiness skip is not a build
 attempt or failure. Keep exclusions in the run context: they never become permanent holds or snags.
 When `next` returns `blocked`, report that unfinished cells remain but none are runnable and stop.
 A null task means the existing registry universe is complete/empty; do not invent new cells.
-Preparation, missing tiles and aerial acquisition remain explicit human-directed work.
+Preparation and missing tiles remain explicit human-directed work. Overnight runs may fetch
+aerial and street-level imagery through the [shared imagery guard](../../../docs/imagery-downloads.md):
+below 100 MB of estimated uncompressed RGB pixels needs no flag; at or above that threshold
+(or with unknown size), `UNATTENDED=1` grants the equivalent of `--download-authorized`.
+The guard always prints and logs the source, host, zoom, tile/frame count and size, including
+unattended requests. Preparation still never fetches implicitly.
 
 For a build failure, log a PROBLEM, retry at most once, recover an interrupted apply with
 `site_recover.py`, or reconcile block drift, and exclude that cell before continuing. Stop the
 whole run on a fresh lock held by another owner, two consecutive failed cells, a repeated
-API/tool error, a repeated patrol flag across features, an ambiguous task, or the stated time/
+API/tool error, an ambiguous task, or the stated time/
 cell/item limit. Never touch hand-made cells, commit, or edit shared scripts unattended.
 
-Execution follows `rules/slow-commands.md#execution`. A trees build in this mode uses the lock runner with an 8 minute budget:
+A trees build in this mode uses the lock runner with an 8 minute budget:
 
 ```bash
 python3 scripts/site_lock.py --world <world> run <owner> "trees <tx>,<tz>" \
@@ -46,6 +91,8 @@ python3 scripts/site_lock.py --world <world> run <owner> "trees <tx>,<tz>" \
 
 At 8 minutes the runner prints one OVER-BUDGET line (owner, task and elapsed) and lets the build
 continue. At 12 minutes (150%) it kills the process group, releases the lock, and exits 124.
+These elapsed-time limits apply even while progress continues and take precedence over the
+general 15-minute no-progress cap.
 
 Exit 124 is a killed build, not a failure. Run `python3 scripts/site_recover.py --world <world> status`
 and, when that cell is in-flight or rolled back, `python3 scripts/site_recover.py --world <world> recover <cell> --apply`.
@@ -63,13 +110,13 @@ After each cell is verified, write one block to the human run log, then move the
 
 `python3 scripts/site_status.py --world <world> log --cell <tx,tz> --did "<what was built, with counts>" --look "<x,z: what to check>" [--look ...] [--problem "<anything open or failed>"]`
 
-Give at least one concrete `--look` coordinate per cell. When the run ends, run `python3 scripts/site_status.py --world <world> morning --since "<run start>"`, put a one-paragraph summary at the top of `site/RUN-LOG.md`, and give the user the same in your final message. Finish by refreshing the human pages: `python3 scripts/site_pages.py --world <world>`.
+Give at least one concrete `--look` coordinate per cell. When the run ends, run `python3 scripts/site_status.py --world <world> morning --since "<run start>"`, put a one-paragraph summary at the top of `site/RUN-LOG.md`, and give the user the same in your final message. Refresh the human pages with `python3 scripts/site_pages.py --world <world>` and run `python3 scripts/issues.py --world <world> digest`. Account for every listed step in the run summary: done, or the concrete reason it was skipped. This includes the morning report, run-log summary, human pages and issues digest.
 
 ## Preflight (every task)
 
 1. Run `python3 scripts/cell_registry.py --world <world> next` with this run’s exclusions. Read `site/LOCK.json`. Do not read retired queue / aerial-review / focus / ISSUES.txt files.
-2. If LOCK.json has an owner and its heartbeat is under 90 minutes old (`scripts/site_lock.py` STALE_MIN), STOP and tell the user who holds it. Never clear, steal or edit the lock by hand.
-3. If the lock is stale, or `python3 scripts/site_recover.py --world <world> status` shows an in-flight/rolled-back entry, run `python3 scripts/site_recover.py --world <world> recover <cell> --apply` for that cell first (dry run without `--apply`; never on a fresh lock), then continue. For block drift without an in-flight entry, use `python3 scripts/cell_registry.py --world <world> reconcile`.
+2. If LOCK.json has an owner and its heartbeat is under 90 minutes old (`scripts/site_lock.py` STALE_MIN), compare the owner with this run's explicitly identified active builder. An exact expected match permits only unblocked design/reporting; defer every new live write (marker changes, preparation, recovery and applies) until that builder finishes and releases the lock. An unrelated or unknown owner means STOP and tell the user who holds it. Never clear, steal or edit the lock by hand.
+3. With no fresh lock, if the lock is stale or `python3 scripts/site_recover.py --world <world> status` shows an in-flight/rolled-back entry, run `python3 scripts/site_recover.py --world <world> recover <cell> --apply` for that cell first (dry run without `--apply`), then continue. For block drift without an in-flight entry, use `python3 scripts/cell_registry.py --world <world> reconcile`.
 4. Check for a running session already on this task.
 
 ## Named-cell preparation
@@ -84,8 +131,9 @@ python3 scripts/cell_registry.py --world <world> prepare --cell <tx,tz>
 Both are read-only. An explicitly requested `prepare --apply` claims/releases the world lock,
 uses the local PBF, records missing stable feature plans, and applies a cached-lidar ghost only
 for the cold focus cell. It verifies each result and preserves partly built cells. Missing PBF,
-lidar or full aerial coverage remains a blocker. Tile downloads require the source, filename and
-size to be stated and human authorization; preparation never fetches implicitly. The marker moves
+lidar or full aerial coverage remains a blocker. Imagery downloads follow the shared guard above;
+other tile downloads require the source, filename and size to be stated and human authorization.
+Preparation never fetches implicitly. The marker moves
 at build start. Marker raising can ensure a ghost frontier; report that separate scope/cost.
 
 ## Cell completion gate
@@ -127,16 +175,33 @@ ground stale (task 285) until the ground is redone.
    # overrides: resolve --designer … --builder … --tool … --block
    ```
 
-   Paste that output into every agent prompt so both models are named. Same designer and builder → **one** blocking agent that still does evidence table then apply. Different models → **two** blocking agents in order: (1) designer only — evidence table + hand-off artefact, no apply; (2) builder only — claim lock, apply from the hand-off, readback, release. Hand-off: non-house feature → `site/builds/<name>.json` (`feature_build`); trees/decor → evidence table then layer script. Ground ghost apply stays mechanical (`lidar_ghost`) — no designer/builder.
-3. Build: blocking general-purpose Agent(s) per the roles above, foreground, one at a time. Prompt names the task JSON, points at `rules/` (+ `rules/build-roles.md` for feature/trees/decor), and says: claim the lock with a unique owner (builder only), SITE_OWNER, readback 0 mismatches, patrol, clean apply lands the journal entry, release the lock, report in under 200 words.
-4. When the agent(s) return: verify. Check the lock is released, `cell_gaps.cell_gaps` for that cell is empty, and registry status moved. Do not read the agent's transcript.
+   Paste that output into every agent prompt so both models are named. In default mode, same designer and builder → **one** blocking agent that still does evidence table then apply. Different models → **two** blocking agents in order: (1) designer only — evidence table + hand-off artefact, no apply; (2) builder only — claim lock, apply from the hand-off, readback, release. Swarm mode follows the separate-session rule above. Hand-off: non-house feature → `site/builds/<name>.json` (`feature_build`); trees/decor → evidence table then layer script. Ground ghost apply stays mechanical (`lidar_ghost`) — no designer/builder.
+3. Build: dispatch general-purpose agent(s) using the selected execution mode. Prompt names the task JSON, points at `rules/` (+ `rules/build-roles.md` for feature/trees/decor), and says: claim the lock with a unique owner (builder only), SITE_OWNER, readback 0 mismatches, clean apply lands the journal entry, release the lock, report in under 200 words. After each apply and its readback finish, the builder runs exactly the per-cell patrol:
+
+   ```bash
+   python3 scripts/site_patrol.py --world <world> --cell <tx,tz>
+   ```
+
+   Follow [cell patrol](../../../docs/site-patrol.md): report findings and the report path;
+   match or file findings through the `snag` skill with source `agent` and confidence `suspected`
+   (a picture is optional). Findings are nonblocking: they do not fail the build, demand a repair,
+   or prevent cell completion. A patrol command error is a separate failure to report and handle
+   under the execution/recovery rules. Builders never run a whole-world patrol sweep.
+4. After each designer returns (including a combined designer/builder), compare its requested
+   model from the role brief with the recorded `model` in that agent's end-hook step-log `llm`
+   rows, matched by `agent_id` / `session_id`. Use [step-log routing and rows](../../../docs/agents/step-log-hooks.md)
+   to find the relevant feature/layer/cell or world log. Flag any mismatch in the run summary;
+   if model rows are absent, report verification as unavailable. This is a post-return check,
+   not an up-front model gate; the existing end hook records the rows.
+   After the builder returns, verify the lock is released, `cell_gaps.cell_gaps` for that cell
+   is empty, and registry status moved. Do not read the agent's transcript.
 5. Report to the user in a few lines. Then stop at the stop point.
 
-Snags go to issues via the `snag` skill (`scripts/issues.py add`); they never block a cell. A rebuild does not close an issue: the owner confirms it in review. End a run with `python3 scripts/issues.py --world <world> digest`.
+Snags go to issues via the `snag` skill (`scripts/issues.py add`); they never block a cell. A rebuild does not close an issue: the owner confirms it in review.
 
 ## Stop and ask when
 
-- the lock is held, or a patrol fails, or the brief flags real risks
+- a fresh lock is held by another session, a patrol command fails, or the brief flags real risks
 - the next task is ambiguous
 - anything needs the user's eyes (`snag` skill review when an issue is `fix-landed`)
 
