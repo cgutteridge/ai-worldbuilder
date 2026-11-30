@@ -632,12 +632,28 @@ class TestMassing(unittest.TestCase):
             self.assertTrue(item['door'])
             self.assertEqual(site_kit.door_frame_issues(plan, lambda x, y, z: None), [], (w, d))
 
-    def test_door_moves_to_a_side_long_enough_for_jambs(self):
-        # target to the west, but the west side is only 2 columns long: the door goes to a 5-column side
-        door = ob.door_for(sorted(rect(30, 30, 5, 2)), [(10, 30)], 2)
-        self.assertEqual(door['facing'], 'north')
-        self.assertIsNone(ob.door_for(sorted(rect(30, 30, 2, 2)), [(10, 30)], 2))
+    def test_door_needs_both_sides_at_least_three(self):
+        """No door when either footprint side is under 3; both sides 3+ keep a facing door (#504)."""
+        target = [(10, 30)]
+        for w, d in ((2, 8), (3, 2), (2, 3), (5, 2), (2, 2)):
+            self.assertIsNone(ob.door_for(sorted(rect(30, 30, w, d)), target, 2), (w, d))
         self.assertIsNone(ob.door_for(sorted(rect(30, 30, 3, 3)), [], 2))
+        self.assertIsNone(ob.door_for(sorted(rect(30, 30, 4, 4)), target, 1))
+        for w, d in ((3, 3), (4, 4), (5, 4)):
+            door = ob.door_for(sorted(rect(30, 30, w, d)), target, 2)
+            self.assertIsNotNone(door, (w, d))
+            self.assertIn(door['facing'], ('north', 'south', 'east', 'west'))
+
+    def test_translate_item_clears_door_on_a_shallow_footprint(self):
+        """A 2-deep shed keeps door None after a translate_item recompute (#504)."""
+        item = {
+            'cells': [[30, 30], [31, 30], [32, 30], [30, 31], [31, 31], [32, 31]],  # 3x2
+            'walls': 2,
+            'door': {'cell': [31, 30], 'facing': 'north'},
+        }
+        moved = ob.translate_item(item, 1, 0, targets=[(10, 30)])
+        self.assertIsNone(moved['door'])
+        self.assertEqual(moved['cells'][0], [31, 30])
 
     def test_evidence_too_small_once_squared_is_listed_unresolved(self):
         plan = plan_for(footprints=[{'ref': '9', 'building': 'shed', 'cells': [(5, 5), (5, 6)]}])   # 1 x 2

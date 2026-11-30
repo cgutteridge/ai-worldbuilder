@@ -168,7 +168,7 @@ def massing(kind: str, cells: Sequence[tuple[int, int]], ndsm: int | None) -> di
 
     ``walls + 1`` (the roof layer) is the default total for the kind, clamped to the nDSM height
     when lidar gives one (never below one wall block). Sheds and garages 2+ across get a
-    pitched (gable) roof (``pitched_roof``); one under 2 across, or over ``MAX_PITCH_ACROSS``, is flat. The door needs two wall blocks.
+    pitched (gable) roof (``pitched_roof``); one under 2 across, or over ``MAX_PITCH_ACROSS``, is flat. A door needs two wall blocks and both footprint sides at least 3 (see ``door_for``).
 
     @returns: ``{'walls', 'total', 'roof', 'size': [dx, dz]}``
     """
@@ -184,23 +184,28 @@ def massing(kind: str, cells: Sequence[tuple[int, int]], ndsm: int | None) -> di
 def door_for(cells: Sequence[tuple[int, int]], targets: Iterable[tuple[int, int]], walls: int) -> dict[str, Any] | None:
     """Door in the middle of the rectangle side that faces the nearest of ``targets`` (house, route columns).
 
-    A door needs a jamb either side along the wall (``site_kit.door_frame_issues``), so only a side
-    three or more columns long can hold one; the next best facing side is used when the best is too short.
+    A door needs a jamb either side along the wall (``site_kit.door_frame_issues``) and an empty
+    column behind it inside the perimeter, so both footprint sides must be three or more columns;
+    otherwise there is no door. When both sides qualify, the side that faces the nearest target
+    is used.
 
     @returns: ``{'cell': [x, z], 'facing': 'north'|...}`` on the perimeter, or ``None``
-        when the walls are too low for a door, there is no target or no side is long enough
+        when the walls are too low for a door, there is no target, or either side is under 3
     """
     targets = list(targets)
     if walls < 2 or not targets:
         return None
     xs, zs = [c[0] for c in cells], [c[1] for c in cells]
     x0, x1, z0, z1 = min(xs), max(xs), min(zs), max(zs)
+    dx, dz = x1 - x0 + 1, z1 - z0 + 1
+    if min(dx, dz) < 3:
+        return None
     cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
     tx, tz = min(targets, key=lambda t: ((t[0] - cx) ** 2 + (t[1] - cz) ** 2, t))
     ax, az = tx - cx, tz - cz
     sides = [  # (facing score, door cell, columns along that wall)
-        (ax, (x1, int(round(cz))), z1 - z0 + 1, (1, 0)), (-ax, (x0, int(round(cz))), z1 - z0 + 1, (-1, 0)),
-        (az, (int(round(cx)), z1), x1 - x0 + 1, (0, 1)), (-az, (int(round(cx)), z0), x1 - x0 + 1, (0, -1))]
+        (ax, (x1, int(round(cz))), dz, (1, 0)), (-ax, (x0, int(round(cz))), dz, (-1, 0)),
+        (az, (int(round(cx)), z1), dx, (0, 1)), (-az, (int(round(cx)), z0), dx, (0, -1))]
     for _score, cell, length, step in sorted(sides, key=lambda s: -s[0]):
         if length >= 3:
             return {'cell': list(cell), 'facing': FACINGS[step]}
