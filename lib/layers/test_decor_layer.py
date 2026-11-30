@@ -56,6 +56,14 @@ class TestJoinPieces(unittest.TestCase):
         added = dl.join_pieces({(2, 1, 0): B, (1, 1, 1): B}, self.get, self.can)
         self.assertEqual(added, {(1, 1, 0): B})
 
+    def test_all_real_wall_blocks_join_two_runs_across_one_column(self):
+        for mat in sorted(sf.REAL_WALL_BLOCKS):
+            with self.subTest(block=mat):
+                found = {(x, 1, 0): mat for x in (0, 1, 3, 4)}
+                live = lambda p: 'minecraft:grass_block' if p[1] == 0 else 'minecraft:air'
+                added = dl.join_pieces(found, live, lambda p, _mat: dl.is_air(live(p)))
+                self.assertEqual(added, {(2, 1, 0): mat})
+
     def test_diagonal_only_is_disjoint_and_other_type_not_joined(self):
         """A different block type between two walls is not bridged."""
         found = {(0, 1, 0): B, (2, 1, 0): 'iron_bars'}
