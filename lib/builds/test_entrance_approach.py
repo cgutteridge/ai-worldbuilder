@@ -23,6 +23,15 @@ class EntrancesFromBlocksTest(unittest.TestCase):
         self.assertEqual(a['connection']['y'], 63)           # top of the last step + 1
         self.assertFalse(a['connection']['verified'])        # block data cannot prove observation
 
+    def test_a_door_facing_into_the_footprint_is_read_as_the_outward_entrance(self):
+        # #513: a shop door faces inward so its panel sits on the street edge; the entrance is still the street side
+        b = {(6, 65, 5): DOOR, (6, 66, 5): DOOR.replace('lower', 'upper'), (6, 64, 4): 'smooth_stone'}
+        (a,) = ea.entrances_from_blocks(b, footprint={(6, 5), (6, 6), (6, 7)})      # the building lies south
+        self.assertEqual(a['approach'], [[6, 4]])
+        self.assertEqual(a['connection']['cell'], [6, 3])
+        (outside,) = ea.entrances_from_blocks(b, footprint={(6, 6), (6, 7)})       # door on a squared line off the footprint
+        self.assertEqual(outside['approach'], [[6, 4]])
+
     def test_double_door_is_one_entrance(self):
         b = blocks_with_steps()
         b[(11, 65, 10)] = DOOR.replace('left', 'right')

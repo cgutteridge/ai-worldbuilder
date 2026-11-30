@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from site_kit import AIR_IDS
-from cellmath import DIRS  # noqa: E402
+from cellmath import DIRS, OPP  # noqa: E402
 FACING_FACE = {'north': 'N', 'south': 'S', 'west': 'W', 'east': 'E'}   # door facing = outward
 SCAN_DOWN = 5          # steps/landings are looked for this far below the door's floor
 MAX_APPROACH = 8       # outward columns scanned for feature steps
@@ -62,7 +62,9 @@ def entrance_approach(door, front, *, approach_cells=(), base_y=None, generated=
 def entrances_from_blocks(blocks, footprint=()):
     """Reconstruct entrances from a landed plan's blocks (read-only; legacy builds with no recorded door).
 
-    A lower door leaf marks the door; its ``facing`` is outward. Feature-generated steps/landing are
+    A lower door leaf marks the door; its ``facing`` is outward, except a shop door (#513), which faces
+    into the building so its panel sits on the street edge: when ``footprint`` shows the facing points
+    into the building and its opposite does not, the entrance is the opposite side. Feature-generated steps/landing are
     the consecutive outward columns (outside ``footprint``) that hold a block between the door's floor
     and ``SCAN_DOWN`` below it. Two leaves of one double door give one entrance. The block list cannot
     say whether the door came from evidence, so every result is ``generated`` (never verified).
@@ -82,7 +84,12 @@ def entrances_from_blocks(blocks, footprint=()):
             continue
         f = re.search(r'facing=(\w+)', m.group(2))
         if f and f.group(1) in FACING_FACE:
-            doors.append(((x, z), y, FACING_FACE[f.group(1)]))
+            face = FACING_FACE[f.group(1)]
+            ahead = (x + DIRS[face][0], z + DIRS[face][1])
+            behind = (x - DIRS[face][0], z - DIRS[face][1])
+            if ahead in fp and behind not in fp:
+                face = OPP[face]
+            doors.append(((x, z), y, face))
     doors.sort()
     out, used = [], set()
     for cell, y, face in doors:
