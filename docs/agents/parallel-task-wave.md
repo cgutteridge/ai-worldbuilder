@@ -4,10 +4,42 @@ The ai-worldbuilder side of the `parallel-task-wave` skill (installed from the `
 
 ## Coordination
 
-Parallelise only independent ready tickets. Use tracker claims for ownership.
-Update one concise handoff checkpoint when a ticket lands, blocks or transfers
-ownership; link existing task, branch and test records. Routine progress belongs
-in chat.
+Parallelise only independent ready tickets. Before dispatch, record the task,
+app, absolute worktree path and owning chat/session with `status doing --app …
+--working-in … --chat-id …`; pair that claim with the branch in the handoff.
+Use the owning user chat for nested workers and record their agent IDs beside it.
+Unknown identities stay explicitly unknown. See [claim lifecycle](issue-tracker.md#claiming-a-task-status-doing).
+
+Maintain one concise handoff. Commit checkpoints at launch, a ticket landing,
+a real block, ownership transfer and close. Reuse task/SHA/test records. Passing
+a focused test, starting a review or an unchanged wait does not create another
+handoff commit. Tracker mutations still commit immediately. Routine progress
+stays in chat; keep any host-required waiting heartbeat to one brief line.
+
+## Reviewer selection
+
+At preflight, select and record the reviewer host, model and effort once. Honor
+the owner's explicit preference; otherwise use the current host's available
+default model at normal effort. Reuse this selection for the wave's reviews.
+Record unknown concrete model IDs as unknown rather than guessing from an alias.
+If the requested runner is unavailable, report that instead of silently changing
+model family. Existing authorization still governs cost/effort increases.
+
+Each implementation gets a separate read-only reviewer with fresh context and
+the fixed ship-branch checklist. Record reviewed SHA and verdict. Re-review
+fixes against that SHA plus affected behavior. This selection changes no builder
+family, access or budget gate below.
+
+## Measurements
+
+Choose one local ledger per run using [engineering measurements](../engineering-run-measurements.md).
+Pass `AI_WORLDBUILDER_RUN_METRICS_FILE` explicitly to every participating command
+and child session. Seed an unknown role report when each coordinator, worker or
+reviewer is dispatched; update it at completion with host-supplied elapsed time
+and tokens. Unavailable usage stays null; a failed actor keeps its unknown seed.
+Record a host usage aggregate once, without charging it to multiple tasks/roles.
+Use `run_metrics.py report` at close for actual suite starts/completions, lock
+waits and missing coverage. Keep concurrent role durations separate from wall time.
 
 ## Model gate before launch
 
@@ -38,6 +70,16 @@ orchestrator hop on `main` after the merge lands.
 
 Use `python3 scripts/pre_commit_checks.py wave-lock-acquire` and `wave-lock-release`
 as the skill describes.
+
+## Other worktrees at close
+
+Make one bounded local ownership inventory: worktree list, tracker claims and
+the existing handoff. Clean this wave's merged worktrees. Preserve unrelated or
+unowned work and record its task/branch/path, owner (or unknown) and status as a
+separate gap. That gap does not prevent closing this wave's completed scope.
+Shared-checkout changes that actually block a safe merge remain blockers.
+Further cross-chat investigation requires an actual blocker or owner request;
+classification never authorizes committing, merging or deleting another owner's work.
 
 ## Opt-outs
 

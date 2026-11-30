@@ -31,8 +31,21 @@ Every change under `tasks/` (add, status, update, close, priority/blocker edits)
 | --- | --- |
 | `claimedBy` | `cursor`, `claude`, or `codex` (the app holding the work) |
 | `workingIn` | Absolute path of the main checkout or the worktree |
+| `claimedChatId` | Owning chat/session identity, supplied with optional `--chat-id` |
 
-The CLI insists on `--app` and `--working-in`. This is for coping with parallel sessions and leftover worktrees, not a runner gate. Builder tasks still need the separate `--tool` / `--model` / budget options from [model and effort](model-and-effort.md#task-model-requirement).
+The CLI insists on `--app` and `--working-in`. Also pass `--chat-id` when the
+owning identity is available. A nested worker uses its owning user chat's ID;
+record the worker's agent identity in the handoff. If the host cannot supply an
+identity, record it as unknown in the existing handoff rather than inventing one.
+The task row and `git worktree list` together identify task, app/chat, path and
+branch. These claims are not a runner gate: builder tasks still need the separate
+`--tool` / `--model` / budget options from [model and effort](model-and-effort.md#task-model-requirement).
+
+Legacy callers can omit `--chat-id`. A retry with the same app/path preserves
+the known chat; supplying a different ID records a transfer. Changing app/path
+without an ID clears a stale chat. A transfer to an unknown chat at the same
+app/path must cancel the prior claim with its reason before reclaiming.
+Cancellation clears all three fields; archival retains ownership history.
 
 When returning a task to `todo` (cancel), the CLI clears `claimedBy` and `workingIn`. Pass `--branch NAME` when work was left half-done so the cancel notes record that branch.
 
@@ -67,7 +80,7 @@ node scripts/tasks.mjs show ID
 node scripts/tasks.mjs add --title "Title" --priority medium --complexity s --builder-task false --notes "Details"  # or --notes-file PATH
 node scripts/tasks.mjs update ID --builder-task true --notes "Updated scope"  # or --notes-file PATH
 node scripts/tasks.mjs check-run ID --tool cursor --model sonnet --external-model-budget available
-node scripts/tasks.mjs status ID doing --app cursor --working-in /path/to/checkout-or-worktree
+node scripts/tasks.mjs status ID doing --app cursor --working-in /path/to/checkout-or-worktree --chat-id CHAT_ID
 # Builder tasks also need the confirmed runner options:
 node scripts/tasks.mjs status ID doing --app cursor --working-in /path/to/wt --tool cursor --model sonnet --external-model-budget available
 node scripts/tasks.mjs status ID todo --reason "Short explanation"

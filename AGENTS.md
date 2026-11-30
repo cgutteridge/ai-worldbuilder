@@ -17,7 +17,7 @@ Exactly one **active world** at a time (`active_world.py`; CLIs take required `-
 - Tests: colocated `lib/<category>/test_*.py` and `scripts/test_*.py`. Run with `python3 scripts/run_tests.py` or `python3 scripts/run_tests.py --only <stem>`. The closed bake-off under `bakeoff/` is historical and stays out of that default suite; `python3 scripts/run_tests.py --bakeoff` opts in.
 - Once per clone: `python3 scripts/install_git_hooks.py` (blocks system-tracker edits on `task/*` branches; runs `scripts/run_tests.py`).
 - **Branch gate:** follow [ADR 005](docs/adr/005-branch-gate.md#decision) for task branches, direct-to-main documentation and tracker edits and hook checks.
-- **Closing a thread:** after the `done` skill's green bar and before `thread-cleanup`, run `python3 scripts/ship_branch.py sweep`. Treat reported code strays or leftover worktrees as gaps unless the owner accepted them. Tracker or docs-only strays may be merged with `--merge-docs-only` when that matches the owner's intent; never auto-merge code.
+- **Closing a thread:** after the `done` skill's green bar and before `thread-cleanup`, run `python3 scripts/ship_branch.py sweep`. Use [one local ownership inventory](docs/agents/parallel-task-wave.md#other-worktrees-at-close) to separate this scope from other work. Preserve/report unrelated or unknown work as a separate gap; it does not block closing completed work here. Tracker or docs-only strays may be merged with `--merge-docs-only` when that matches the owner's intent; never auto-merge code.
 
 ## Read when needed
 

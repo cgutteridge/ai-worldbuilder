@@ -446,6 +446,49 @@ describe("task reads and status changes", () => {
       assert.equal((await showTask(directory, 1)).claimedBy, "claude")
     })
 
+    it("records chat ownership, preserves legacy retries, transfers and clears it", async () => {
+      const directory = await tracker([task(1, { odd: { preserved: true } })])
+      const owner = { app: "codex", workingIn: "/tmp/task-1", chatId: " chat-one " }
+      const started = await setTaskStatus(directory, 1, "doing", undefined, undefined, owner)
+      assert.equal(started.claimedChatId, "chat-one")
+      assert.deepEqual(started.odd, { preserved: true })
+      const beforeRetry = await contents(directory)
+      const legacyRetry = await setTaskStatus(directory, 1, "doing", undefined, undefined,
+        { app: owner.app, workingIn: owner.workingIn })
+      assert.equal(legacyRetry.claimedChatId, "chat-one")
+      assert.equal(await contents(directory), beforeRetry)
+      const transferred = await setTaskStatus(directory, 1, "doing", undefined, undefined,
+        { ...owner, chatId: "chat-two" })
+      assert.equal(transferred.claimedChatId, "chat-two")
+      assert.equal((await showTask(directory, 1)).claimedChatId, "chat-two")
+      const unknownOwner = await setTaskStatus(directory, 1, "doing", undefined, undefined,
+        { app: "cursor", workingIn: "/tmp/task-1-new" })
+      assert.equal(unknownOwner.claimedChatId, undefined)
+      await setTaskStatus(directory, 1, "doing", undefined, undefined, owner)
+      const cancelled = await setTaskStatus(directory, 1, "todo", "Stopped before next trial")
+      assert.equal(cancelled.claimedChatId, undefined)
+      assert.equal(cancelled.claimedBy, undefined)
+      assert.equal(cancelled.workingIn, undefined)
+      assert.deepEqual(cancelled.odd, { preserved: true })
+      assert.deepEqual((await showTask(directory, 1)).odd, { preserved: true })
+    })
+
+    it("validates and accepts --chat-id through the real CLI without requiring legacy callers to supply it", async () => {
+      const directory = await tracker([task(1)])
+      const before = await contents(directory)
+      for (const chatId of ["", "   ", "x".repeat(201)]) {
+        const result = run(directory, ["status", "1", "doing", ...claimArgs, "--chat-id", chatId])
+        assert.equal(result.status, 2)
+        assert.equal(await contents(directory), before)
+      }
+      assert.equal(run(directory, ["status", "1", "doing", ...claimArgs,
+        "--chat-id", "codex-chat-1"]).status, 0)
+      assert.equal((await showTask(directory, 1)).claimedChatId, "codex-chat-1")
+      assert.equal(run(directory, ["status", "1", "todo", "--reason", "Done with fixture"]).status, 0)
+      assert.equal((await showTask(directory, 1)).claimedChatId, undefined)
+      assert.equal(run(directory, ["status", "1", "doing", ...claimArgs]).status, 0)
+    })
+
     it("uses predictable CLI exit codes without printing raw contents or stack traces", async () => {
       const directory = await tracker([], [])
       assert.equal(run(directory, ["show", "1"]).status, 3)
@@ -774,7 +817,7 @@ describe("task closure", () => {
 
   it("moves once, preserves unrelated bytes and unblocks only resolved dependencies", async () => {
     const directory = await fixture([
-      task(1, { notes: "Existing notes", builderTask: true, custom: { retained: true } }),
+      task(1, { notes: "Existing notes", builderTask: true, claimedChatId: "owner-chat", custom: { retained: true } }),
       task(2, { status: "blocked", blockedBy: [1] }),
       task(4, { status: "blocked", blockedBy: [1, 8] }),
       task(5, { notes: "Unrelated", blockedBy: [] }),
@@ -807,6 +850,7 @@ describe("task closure", () => {
     assert.equal(done.tasks[1].id, 1)
     assert.equal(done.tasks[1].status, "done")
     assert.equal(done.tasks[1].builderTask, true)
+    assert.equal(done.tasks[1].claimedChatId, "owner-chat")
     assert.deepEqual(done.tasks[1].custom, { retained: true })
     assert.ok(
       done.tasks[1].notes.includes(
