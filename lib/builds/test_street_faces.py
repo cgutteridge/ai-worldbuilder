@@ -667,6 +667,8 @@ class StreetFaceBuildTest(unittest.TestCase):
         cases = (
             ('north street', street(((-30, 10), (50, 10))), 'facing=south'),
             ('west street', street(((0, -30), (0, 50))), 'facing=east'),
+            ('south street', street(((-30, 40), (50, 40))), 'facing=north'),
+            ('east street', street(((40, -30), (40, 50))), 'facing=west'),
         )
         for label, road, facing in cases:
             with self.subTest(label):

@@ -59,12 +59,32 @@ def entrance_approach(door, front, *, approach_cells=(), base_y=None, generated=
     }
 
 
+INWARD_LOOKAHEAD = 3     # a squared shop line stands up to MAX_SHOP_STEP (2) cells off the footprint, plus the wall
+
+
+def _footprint_distance(fp: set, cell: tuple, face: str) -> int:
+    """Cells from ``cell`` to the first footprint column in direction ``face`` (beyond the lookahead: large).
+
+    @param fp: footprint ``(x, z)`` columns
+    @param cell: door column
+    @param face: direction letter
+    @returns: ``1..INWARD_LOOKAHEAD``, or ``INWARD_LOOKAHEAD + 1`` when none is reached
+    """
+    dx, dz = DIRS[face]
+    for k in range(1, INWARD_LOOKAHEAD + 1):
+        if (cell[0] + dx * k, cell[1] + dz * k) in fp:
+            return k
+    return INWARD_LOOKAHEAD + 1
+
+
 def entrances_from_blocks(blocks, footprint=()):
     """Reconstruct entrances from a landed plan's blocks (read-only; legacy builds with no recorded door).
 
     A lower door leaf marks the door; its ``facing`` is outward, except a shop door (#513), which faces
-    into the building so its panel sits on the street edge: when ``footprint`` shows the facing points
-    into the building and its opposite does not, the entrance is the opposite side. Feature-generated steps/landing are
+    into the building so its panel sits on the street edge. A door in a footprint column faces inward
+    when the next column ahead is footprint and the one behind is not; a door off the footprint (a
+    squared shop line, up to ``INWARD_LOOKAHEAD`` cells out) faces inward when the footprint is reached
+    sooner ahead than behind. The entrance is then the opposite side. Feature-generated steps/landing are
     the consecutive outward columns (outside ``footprint``) that hold a block between the door's floor
     and ``SCAN_DOWN`` below it. Two leaves of one double door give one entrance. The block list cannot
     say whether the door came from evidence, so every result is ``generated`` (never verified).
@@ -85,9 +105,9 @@ def entrances_from_blocks(blocks, footprint=()):
         f = re.search(r'facing=(\w+)', m.group(2))
         if f and f.group(1) in FACING_FACE:
             face = FACING_FACE[f.group(1)]
-            ahead = (x + DIRS[face][0], z + DIRS[face][1])
-            behind = (x - DIRS[face][0], z - DIRS[face][1])
-            if ahead in fp and behind not in fp:
+            ahead = _footprint_distance(fp, (x, z), face)
+            behind = _footprint_distance(fp, (x, z), OPP[face])
+            if ((x, z) in fp and ahead == 1 and behind != 1) or ((x, z) not in fp and ahead < behind):
                 face = OPP[face]
             doors.append(((x, z), y, face))
     doors.sort()

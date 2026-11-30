@@ -31,6 +31,20 @@ class EntrancesFromBlocksTest(unittest.TestCase):
         self.assertEqual(a['connection']['cell'], [6, 3])
         (outside,) = ea.entrances_from_blocks(b, footprint={(6, 6), (6, 7)})       # door on a squared line off the footprint
         self.assertEqual(outside['approach'], [[6, 4]])
+        (two_off,) = ea.entrances_from_blocks(b, footprint={(6, 7), (6, 8)})       # two cells of fill between (MAX_SHOP_STEP)
+        self.assertEqual(two_off['approach'], [[6, 4]])
+
+    def test_an_outward_door_is_never_flipped_by_a_far_wing_or_an_internal_wall(self):
+        b = {(6, 65, 5): DOOR.replace('south', 'north'), (6, 64, 4): 'smooth_stone'}     # outward, building to the south
+        (plain,) = ea.entrances_from_blocks(b, footprint={(6, 5), (6, 6)})
+        self.assertEqual(plain['approach'], [[6, 4]])
+        (wing,) = ea.entrances_from_blocks(b, footprint={(6, 5), (6, 6), (6, 2)})        # another wing across a courtyard
+        self.assertEqual(wing['approach'], [[6, 4]])
+        (lone,) = ea.entrances_from_blocks(b, footprint={(6, 5), (6, 3)})                # own cell only, a neighbour across the approach
+        self.assertEqual(lone['approach'], [[6, 4]])
+        inside = {(6, 65, 5): DOOR}                                                      # internal door: both sides in
+        (mid,) = ea.entrances_from_blocks(inside, footprint={(6, 4), (6, 5), (6, 6)})
+        self.assertEqual(mid['connection']['cell'], [6, 6])
 
     def test_double_door_is_one_entrance(self):
         b = blocks_with_steps()
