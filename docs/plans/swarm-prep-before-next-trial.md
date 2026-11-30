@@ -14,11 +14,21 @@ here; routine implementation and test progress stays in chat.
 
 | Task | Branch / worktree | State |
 | --- | --- | --- |
-| #468 | `task/468-suite-wait`, `.worktrees/task-468-suite-wait` | Claimed; implementing |
-| #508 | To create after #468 | Todo |
-| #509 | To create after #508; depends on #468 | Todo |
+| #468 | `task/468-suite-wait`, worktree removed by gate | Merged and archived |
+| #508 | `task/508-lib-test-map`, `.worktrees/task-508-lib-test-map` | Focused checks passed; full hook running |
+| #509 | `task/509-run-metrics`, `.worktrees/task-509-run-metrics` | Claimed; implementing |
 | #510 | To create after #509 | Todo |
 
 Acceptance: bounded flock wait and timeout fixtures; library test-selection
 fixtures; opt-in local timings/suite counts/lock waits and explicit unknown
 tokens; accurate rules with recorded chat ownership and bounded cleanup.
+
+## #468 landed
+
+Codex reviewer `prep_review468` approved
+`0be565f0f91959847d5c069d34f13e8e8c9f14b4`, no blockers/nits. Local merge:
+`3ba2eca92cc983443c6b2194408af58bdfd73d07`. Focused checks and full commit,
+tip and main suites passed. Logs: `/tmp/prep-468-{focused,commit,merge}.log`.
+#508 implementation began from approved #468 while its gates ran; the #508
+hook queued through the new wait rather than manual lock polling. Implementation
+remains single-owner and serial; test gates can overlap subsequent coding.
