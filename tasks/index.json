@@ -213,13 +213,13 @@
     {
       "id": 508,
       "title": "Ship branch: map library changes to focused tests",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Authorized prep pass before the next swarm trial. Extend ship_branch.map_changed_paths_to_modules to recognize colocated lib/<category>/test_*.py and matching tests for library source changes. Preserve full-suite forcing for runner/hooks/ship_branch, fallback when no tests map, default bakeoff exclusion, and all full commit/main checks. Synthetic temporary-layout and mixed scripts/lib fixtures. No live world/model build work. Independent Codex review; merge locally, stop before starting any trial.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-508-lib-test-map"},
     {
       "id": 509,
       "title": "Engineering runs: lightweight timing, suite and token measurements",
