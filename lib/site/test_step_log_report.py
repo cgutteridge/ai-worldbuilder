@@ -282,8 +282,11 @@ class ReportTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 mod.main()
         path = TOOL_ROOT / 'shims/aerial_mosaic.py'
+        provider = mock.Mock()
+        provider.main.side_effect = SystemExit(6)
         with mock.patch.object(script_env, 'prepend_world_activation', return_value=self.root), \
-             mock.patch.object(world_provider, 'run_world_provider', side_effect=SystemExit(6)), \
+             mock.patch.object(world_provider, 'load_world_provider', return_value=provider), \
+             mock.patch('aerial_mosaic_guard.guard_provider', side_effect=lambda module: module), \
              mock.patch.object(sys, 'argv', [str(path), '--world', 'synthetic', '--fixture']):
             with self.assertRaises(SystemExit):
                 runpy.run_path(str(path), run_name='__main__')

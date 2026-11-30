@@ -148,7 +148,8 @@ class DownloadAuthorizationTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def test_direct_fetch_without_authorization_never_opens_network(self):
+    @mock.patch('imagery_download.DOWNLOAD_LIMIT_BYTES', 1)
+    def test_direct_fetch_above_limit_without_authorization_never_opens_network(self):
         with mock.patch.object(ga.urllib.request, 'urlopen') as network:
             with self.assertRaisesRegex(PermissionError, '--download-authorized'):
                 ga.fetch_tile(0, 0, 20)
@@ -162,6 +163,7 @@ class DownloadAuthorizationTest(unittest.TestCase):
         self.assertEqual(im.getpixel((0, 0)), (0, 0, 255))
         self.assertEqual(network.call_args.args[0].full_url, ga.tile_url(0, 1, 20))
 
+    @mock.patch('imagery_download.DOWNLOAD_LIMIT_BYTES', 1)
     def test_render_and_write_refuse_before_fetching_or_creating_output(self):
         with mock.patch.object(ga, 'fetch_tile') as fetch:
             with self.assertRaises(PermissionError):
@@ -171,6 +173,7 @@ class DownloadAuthorizationTest(unittest.TestCase):
         fetch.assert_not_called()
         self.assertFalse(self.sheets.exists())
 
+    @mock.patch('imagery_download.DOWNLOAD_LIMIT_BYTES', 1)
     def test_cli_requires_authorization_before_reading_overlays_or_downloading(self):
         with mock.patch.object(ga.urllib.request, 'urlopen') as network, mock.patch.object(
             ga, 'osm_outlines', side_effect=AssertionError('must refuse before reading outlines'),
@@ -189,7 +192,7 @@ class DownloadAuthorizationTest(unittest.TestCase):
                 code = ga.main(['sheet', '--at', '40,40', '--dry-run', '--outlines', '--marks', 'missing.json', *flags])
             self.assertEqual(code, 0)
             plan = json.loads(out.getvalue())
-            self.assertEqual(plan['source'], ga.BASE)
+            self.assertEqual(plan['source'], 'google-satellite')
             self.assertEqual(plan['output'], str(self.sheets / 'at_40_40_osm_marks.png'))
             self.assertEqual(plan['tile_count'], 4)
             self.assertEqual(plan['estimated_bytes'], 4 * 256 * 256 * 3)

@@ -37,12 +37,14 @@ class WindowAuthorizationTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def test_window_api_refuses_without_authorization(self):
+    @mock.patch('imagery_download.DOWNLOAD_LIMIT_BYTES', 1)
+    def test_window_api_refuses_above_limit_without_authorization(self):
         with mock.patch.object(ga.urllib.request, 'urlopen') as network:
             with self.assertRaisesRegex(PermissionError, '--download-authorized'):
                 gw.window_image(40, 40, 10, 10, 1, lambda *_: None)
         network.assert_not_called()
 
+    @mock.patch('imagery_download.DOWNLOAD_LIMIT_BYTES', 1)
     def test_both_modes_refuse_before_reading_plan_or_creating_output(self):
         for mode in ('crop', 'plan'):
             with self.subTest(mode=mode), mock.patch.object(ga.urllib.request, 'urlopen') as network, mock.patch(
@@ -64,7 +66,7 @@ class WindowAuthorizationTest(unittest.TestCase):
             self.assertEqual(code, 0)
             plan = json.loads(out.getvalue())
             self.assertEqual(plan['output'], str(self.sheets / f'{prefix}_40_40.png'))
-            self.assertEqual(plan['source'], ga.BASE)
+            self.assertEqual(plan['source'], 'google-satellite')
             self.assertEqual(plan['tile_count'], 4)
             self.assertGreater(plan['estimated_bytes'], 0)
             network.assert_not_called()

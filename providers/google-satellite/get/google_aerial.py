@@ -11,7 +11,8 @@ kept under the world's ``reference/aerial/`` as a fixed comparison image; that i
 Aerial lean: a tall roof sits a few blocks off its ground footprint.
 
 Run ``sheet --dry-run`` first to state the source, output filename and size estimate.
-Add ``--download-authorized`` only after the owner authorizes that download in chat.
+Downloads below 100 MB need no flag; larger downloads need ``--download-authorized``.
+Explicit unattended runs authorize through the shared run-mode helper.
 Neither ``--dry-run`` nor ``url`` downloads anything; preparation never grants authorization.
 
   python3 shims/google_aerial.py sheet --cell 49,-42            # whole cell, z19
@@ -36,6 +37,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from script_env import ROOT  # noqa: E402
+from imagery_download import (download_plan as imagery_plan, planned_download, report_download,
+                              require_download_authorization)
 
 from cellmath import cell_bbox  # noqa: E402
 from world_frame import mc_batch_to_wgs84, tile_float  # noqa: E402
@@ -69,18 +72,6 @@ def tile_url(x: int, y: int, zoom: int) -> str:
     return f'{BASE}&x={x}&y={y}&z={zoom}'
 
 
-def require_download_authorization(download_authorized: bool) -> None:
-    """Refuse network access unless this download was explicitly authorized.
-
-    @param download_authorized: caller confirms the owner's authorization
-    @raises PermissionError: when authorization is absent
-    """
-    if not download_authorized:
-        raise PermissionError('Aerial download requires owner authorization: state the source, '
-                              'filename and size with --dry-run, then pass --download-authorized '
-                              'only after the owner approves the download in chat.')
-
-
 def fetch_tile(x: int, y: int, zoom: int, *, download_authorized: bool = False) -> Image.Image:
     """Download one satellite tile as an RGB image.
 
@@ -90,7 +81,9 @@ def fetch_tile(x: int, y: int, zoom: int, *, download_authorized: bool = False) 
     @param download_authorized: caller confirms the owner's authorization
     @returns: 256×256 RGB image
     """
-    require_download_authorization(download_authorized)
+    plan = imagery_plan('google-satellite', [BASE], zoom=zoom, tile_count=1,
+                        estimated_bytes=TILE * TILE * 3)
+    report_download(plan, download_authorized=download_authorized)
     req = urllib.request.Request(tile_url(x, y, zoom), headers=HDR)
     raw = urllib.request.urlopen(req, timeout=30).read()
     return Image.open(io.BytesIO(raw)).convert('RGB')
@@ -113,7 +106,7 @@ def tile_range(bbox: tuple[int, int, int, int], zoom: int) -> tuple[int, int, in
     return tx0, ty0, tx1, ty1
 
 
-def download_plan(bbox: tuple[int, int, int, int], zoom: int, output: Path) -> dict:
+def download_plan(bbox: tuple[int, int, int, int], zoom: int, output: Path | None = None) -> dict:
     """Describe a proposed download without network access or filesystem writes.
 
     @param bbox: MC x0, z0, x1, z1
@@ -123,15 +116,9 @@ def download_plan(bbox: tuple[int, int, int, int], zoom: int, output: Path) -> d
     """
     tx0, ty0, tx1, ty1 = tile_range(bbox, zoom)
     count = (tx1 - tx0 + 1) * (ty1 - ty0 + 1)
-    return {
-        'source': BASE,
-        'output': str(output),
-        'bbox': bbox,
-        'zoom': zoom,
-        'tile_count': count,
-        'estimated_bytes': count * TILE * TILE * 3,
-        'size_note': 'Uncompressed RGB tiles; compressed download and output PNG sizes vary.',
-    }
+    return imagery_plan('google-satellite', [BASE], zoom=zoom, tile_count=count,
+                        estimated_bytes=count * TILE * TILE * 3,
+                        bbox=bbox, **({'output': str(output)} if output is not None else {}))
 
 
 def grid_lines(bbox: tuple[int, int, int, int]) -> list[dict]:
@@ -199,17 +186,19 @@ def sheet_image(bbox: tuple[int, int, int, int], zoom: int, scale: float = 1.0,
     @param download_authorized: caller confirms the owner's authorization
     @returns: RGB image
     """
-    require_download_authorization(download_authorized)
+    plan = download_plan(bbox, zoom)
+    download_authorized = report_download(plan, download_authorized=download_authorized)
     tx0, ty0, tx1, ty1 = tile_range(bbox, zoom)
     s = max(1, int(round(TILE * scale)))
     w, h = (tx1 - tx0 + 1) * s, (ty1 - ty0 + 1) * s
     im = Image.new('RGBA', (w, h))
-    for y in range(ty0, ty1 + 1):
-        for x in range(tx0, tx1 + 1):
-            tile = fetch_tile(x, y, zoom, download_authorized=download_authorized)
-            if s != TILE:
-                tile = tile.resize((s, s), Image.Resampling.BILINEAR)
-            im.paste(tile, ((x - tx0) * s, (y - ty0) * s))
+    with planned_download(plan, download_authorized):
+        for y in range(ty0, ty1 + 1):
+            for x in range(tx0, tx1 + 1):
+                tile = fetch_tile(x, y, zoom, download_authorized=download_authorized)
+                if s != TILE:
+                    tile = tile.resize((s, s), Image.Resampling.BILINEAR)
+                im.paste(tile, ((x - tx0) * s, (y - ty0) * s))
 
     # Semi-transparent grid/marks need an overlay + alpha_composite; Draw on RGBA
     # alone overwrites and drops the aerial under the mark.
@@ -267,11 +256,13 @@ def write_sheet(name: str, bbox: tuple[int, int, int, int], zoom: int, scale: fl
     @param download_authorized: caller confirms the owner's authorization
     @returns: path to the PNG
     """
-    require_download_authorization(download_authorized)
+    plan = download_plan(bbox, zoom, SHEETS / f'{name}.png')
+    report_download(plan, download_authorized=download_authorized)
     SHEETS.mkdir(parents=True, exist_ok=True)
     out = SHEETS / f'{name}.png'
-    sheet_image(bbox, zoom, scale, outlines, marks,
-                download_authorized=download_authorized).save(out, format='PNG')
+    with planned_download(plan, download_authorized):
+        sheet_image(bbox, zoom, scale, outlines, marks,
+                    download_authorized=download_authorized).save(out, format='PNG')
     return out
 
 
@@ -306,7 +297,7 @@ def main(argv=None) -> int:
     ap.add_argument('--outlines', action='store_true', help='draw the OSM building outlines (red, way-id tail) on the sheet')
     ap.add_argument('--marks', help='JSON file [[x, z, "#rrggbb"], ...]: MC cells to colour on the sheet')
     ap.add_argument('--dry-run', action='store_true', help='describe source, filename and size without downloading')
-    ap.add_argument('--download-authorized', action='store_true', help='confirm the owner authorized this download in chat')
+    ap.add_argument('--download-authorized', action='store_true', help='authorize imagery downloads of 100 MB or more')
     a = ap.parse_args(argv)
     bbox, name, zoom = _bbox(a)
     if a.cmd == 'url':
@@ -316,14 +307,16 @@ def main(argv=None) -> int:
         return 0
     try:
         stem = name + ('_osm' if a.outlines else '') + ('_marks' if a.marks else '')
-        print(json.dumps(download_plan(bbox, zoom, SHEETS / f'{stem}.png')))
+        plan = download_plan(bbox, zoom, SHEETS / f'{stem}.png')
+        a.download_authorized = report_download(plan, download_authorized=a.download_authorized,
+                                                dry_run=a.dry_run)
         if a.dry_run:
             return 0
-        require_download_authorization(a.download_authorized)
-        outlines = osm_outlines(bbox) if a.outlines else None
-        marks = [tuple(m) for m in json.loads(Path(a.marks).read_text())] if a.marks else None
-        path = write_sheet(stem, bbox, zoom, a.scale, outlines, marks,
-                           download_authorized=a.download_authorized)
+        with planned_download(plan, a.download_authorized):
+            outlines = osm_outlines(bbox) if a.outlines else None
+            marks = [tuple(m) for m in json.loads(Path(a.marks).read_text())] if a.marks else None
+            path = write_sheet(stem, bbox, zoom, a.scale, outlines, marks,
+                               download_authorized=a.download_authorized)
     except (ValueError, PermissionError) as e:
         print(e, file=sys.stderr)
         return 2

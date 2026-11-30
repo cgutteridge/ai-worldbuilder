@@ -13,7 +13,8 @@ ahead of `scripts/` (where CLI wrappers with the same names live).
 | `layers/` | Ground / trees / decor passes; shared ownership, mask and probe helpers (`layer_common`); seeded ground dressing (`ground_dressing`); tree voxels, masks |
 | `builds/` | House builder; feature orchestration (`feature_build.py`), spec validation (`feature_spec.py`), roof zones (`feature_roof_zones.py`), doors (`feature_doors.py`), facades (`feature_facade.py`), details and PV (`feature_details.py`); shared roof geometry, door-stoop helpers (`stoop.py`), half-block-cell roof fit (`roof_octant.py`), pure railway corridor plans (`railway_plan.py`) and journalled railway feature integration (`railway_feature.py`) |
 | `site/` | site_kit (canonical `AIR_IDS`; callers name their own air extras/exclusions), lock, live apply wrapper (`site_apply.py`), review archiving, recover, status, cleanup |
-| `evidence/` | Evidence / contact sheets, registered aerials |
+| `evidence/` | Evidence / contact sheets, registered aerials, shared imagery download plans and size guard |
+| `runtime/` | Explicit unattended execution (`run_mode.is_unattended`) |
 | `audit/` | Floaters, roof lint, name / stale-term / documentation-path audits |
 
 Colocated `test_*.py` modules are discovered by `scripts/run_tests.py`.

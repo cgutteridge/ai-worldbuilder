@@ -9,7 +9,8 @@ import _provider_shim as _ps
 
 _ps.ensure_import_paths()
 
-from world_provider import load_world_provider, run_world_provider  # noqa: E402
+from world_provider import load_world_provider  # noqa: E402
+from aerial_mosaic_guard import guard_provider  # noqa: E402
 
 _ROLE = "aerial_mosaic"
 _FILE = "aerial_mosaic.py"
@@ -25,7 +26,8 @@ if __name__ == "__main__":
     from step_log import script_run
 
     with script_run(__file__, argv, root=root):
-        run_world_provider(_ROLE, _FILE)
+        _mod = guard_provider(load_world_provider(_ROLE, _FILE, '_aerial_mosaic_provider'))
+        raise SystemExit(_mod.main())
 else:
-    _mod = load_world_provider(_ROLE, _FILE, "aerial_mosaic")
-    globals().update({k: v for k, v in vars(_mod).items() if not k.startswith("__")})
+    _mod = guard_provider(load_world_provider(_ROLE, _FILE, '_aerial_mosaic_provider'))
+    sys.modules[__name__] = _mod

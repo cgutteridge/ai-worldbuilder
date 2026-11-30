@@ -87,7 +87,8 @@ def kartaview_frames(tgt: dict, out_dir: Path, *, query=None, fetch=None) -> lis
     if query is None:
         import kartaview_fetch as kv
         query = kv.query
-    if fetch is None:
+    default_fetch = fetch is None
+    if default_fetch:
         fetch = _kartaview_download
     face_x, face_z = tgt['x'] + tgt['fx'] * tgt['depth'], tgt['z'] + tgt['fz'] * tgt['depth']
     scored = []
@@ -105,28 +106,39 @@ def kartaview_frames(tgt: dict, out_dir: Path, *, query=None, fetch=None) -> lis
         if crop is None:
             continue
         scored.append((dist + 0.4 * abs(offset), str(row['id']), row, crop))
-    frames, used = [], []
+    frames, used, pending = [], [], []
     for _score, rid, row, crop in sorted(scored, key=lambda s: s[:2]):
         if any(math.hypot(row['mc'][0] - ux, row['mc'][1] - uz) < 4 for ux, uz in used):
             continue
         path = Path(out_dir) / f'kartaview-{rid}.jpg'
         if not path.is_file():
-            fetch(row, path)
+            pending.append((row, path))
         frames.append({'id': f'kartaview-{rid}', 'source': 'kartaview', 'path': path, 'crop': crop})
         used.append(row['mc'])
         if len(frames) == MAX_FRAMES:
             break
+    if default_fetch and pending:
+        import kartaview_fetch as kv
+        from imagery_download import photo_plan, report_download
+        pending = [(row if row.get('fileurlProc') else kv._json(f"{kv.API}{row['id']}")['result']['data'], path)
+                   for row, path in pending]
+        plan = photo_plan('kartaview', [kv.image_record(row) for row, _ in pending], output=str(out_dir))
+        report_download(plan)
+        from imagery_download import planned_download
+        with planned_download(plan):
+            for row, path in pending:
+                fetch(row, path)
+    else:
+        for row, path in pending:
+            fetch(row, path)
     return frames
 
 
 def _kartaview_download(row: dict, path: Path) -> None:
-    import urllib.request
-
     import kartaview_fetch as kv
-    url = row.get('fileurlProc') or kv._json(f"{kv.API}{row['id']}")['result']['data']['fileurlProc']
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with urllib.request.urlopen(urllib.request.Request(url, headers=kv.UA), timeout=60) as resp:
-        path.write_bytes(resp.read())
+    if not row.get('fileurlProc'):
+        row = kv._json(f"{kv.API}{row['id']}")['result']['data']
+    kv.download_photo(row, path)
 
 
 def streetview_frames(tgt: dict, out_dir: Path, *, fetch=None, to_latlon=None) -> list[dict]:
@@ -313,14 +325,17 @@ def main(argv=None) -> int:
     from build_roles import resolve_roles
     from script_env import ROOT
     parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument('--download-authorized', action='store_true', help='authorize large or unknown-size imagery')
     parser.add_argument('--way', required=True, help='map way id of the shop')
     parser.add_argument('--spec', type=Path, help='spec file to take the label from (read only)')
     parser.add_argument('--read-cache', type=Path, help='cache dir (default: the world instance/row-read-cache)')
     args = parser.parse_args(argv)
     buildings, streets = typology_spec.load_buildings(osm_footprints.OSMIndex(), way_ids=[args.way])
     cache = args.read_cache or Path(ROOT) / 'instance' / 'row-read-cache'
-    record = row_read.read_building(args.way, '', loader=lambda way: RR.load(way, (buildings, streets)),
-                                    role_id=resolve_roles().designer, cache_dir=cache, steps=[fascia_step])
+    from imagery_download import authorized_download
+    with authorized_download(args.download_authorized):
+        record = row_read.read_building(args.way, '', loader=lambda way: RR.load(way, (buildings, streets)),
+                                       role_id=resolve_roles().designer, cache_dir=cache, steps=[fascia_step])
     label = label_in_spec(json.loads(args.spec.read_text()), args.way) if args.spec else None
     value = (record['patch'].get('signs') or {}).get('fascia_colour')
     print(json.dumps({'way': args.way, 'label': label, 'fascia': record['fields'].get('fascia_colour'),

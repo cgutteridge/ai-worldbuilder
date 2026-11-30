@@ -1,0 +1,60 @@
+# Imagery download size guard
+
+Every imagery source follows the same rule, regardless of provider or catalogue
+home: below **100,000,000 bytes (100 MB)** of estimated uncompressed RGB pixels
+needs no flag. At or above that threshold, pass `--download-authorized` after
+reviewing the dry-run plan. The estimate covers the whole request before its
+first image fetch, rather than each tile separately. Transfer and saved-file
+sizes depend on compression and are not the threshold.
+
+`run_mode.is_unattended()` is the shared detector for explicit unattended runs.
+Its docstring defines the accepted `UNATTENDED` values. A manually run command
+is attended unless that variable is set; terminal state, scheduling and other
+environment variables do not authorize downloads. Unattended execution grants
+the same download authorization as the flag.
+
+Use `--dry-run` on `google_aerial sheet`, both `google_window` modes,
+`aerial_mosaic`, Street View `sample` / `keep` / `show`, and `kartaview_fetch get` /
+`commons_fetch get`. Dry runs do not download images. Both photo get commands may query photo
+metadata to discover the image URLs and dimensions. Each dry and real request
+prints its source name, actual image host, zoom (`null` for photos), tile/frame
+count, and uncompressed size. Those same fields are appended as `imagery` rows
+under the selected world's `steplog/world.jsonl`, including refused requests.
+Logging a dry run does not write image output.
+
+Unknown photo dimensions are reported as an unknown size and require
+authorization. `kartaview_fetch get --image-size WIDTHxHEIGHT` supplies an explicit
+per-image pixel estimate when its metadata omits dimensions. `commons_fetch` uses its
+returned thumbnail dimensions. Cached imagery may make the estimate conservative.
+`fascia_read --download-authorized` forwards authorization to its imagery sources.
+The generic `ref_fetch_agent --get` transport also accepts `--dry-run`,
+`--source`, `--image-size` and `--download-authorized`; its plan goes to stderr
+to preserve binary stdout. Provider calls forward their declared pixel plan
+through `planned_download`, including when using the localhost sidecar. Unknown
+standalone requests and connectivity probes require authorization too.
+
+Street View samples remain under gitignored `instance/streetview/`;
+never commit those frames. Other licence and retention restrictions in the
+provider catalogue continue to apply.
+
+## Provider API
+
+Provider code imports `download_plan` (or `photo_plan`), `report_download` and
+`authorized_download` from `imagery_download`. Describe the complete request
+with source, actual image URLs, zoom, count and estimated RGB byte size. Call
+`report_download(plan, download_authorized=..., dry_run=...)` before any image
+request or output creation. It prints/logs the plan and checks authorization;
+`dry_run=True` only describes it. Wrap nested fetches in
+`authorized_download(download_authorized)` to forward the explicit decision.
+Direct image APIs must also check their own plan. Imports have no file/network
+side effects; library calls without a selected world print/check without logging.
+Use `planned_download(plan, download_authorized)` when invoking the generic byte
+transport, so it inherits the checked source, host and size instead of treating
+the response size as unknown.
+
+The tool's `aerial_mosaic` shim adapts the world-owned mosaic interface using
+its declared `source_for_zoom`, `tile_url`, `TILE_PX`, `mosaic_offsets` and CLI
+geometry helpers. Both its aggregate stitch API and single-tile API are guarded.
+Missing metadata fails clearly rather than guessing a source or dimensions.
+New provider implementations should use the shared API directly. LiDAR-derived
+image downloads use the same API; raw point-cloud archives are not pixel images.
