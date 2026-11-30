@@ -5,12 +5,14 @@ No model chooses a design. A footprint of any orientation is taken as drawn
 (the builder fits it); a sliver or a multi-part shape comes back as needs-designer.
 House tags (terrace, semi-detached, detached, or a plain
 house whose shared walls make the row obvious) become one house_build spec.
-A terrace row uses the terrace recipe (#441): one roof per house (mode each),
-a domestic chimney on every party wall (explicit ``at`` sites from footprint
-adjacency), and roof families alternating per consecutive pair from the class
-``terrace_roofs`` palette when the appearance came from the class default and
-the form is pitched. A district profile keeps its single roof family. Semi and
-detached keep mode each.
+A terrace row uses the terrace recipe (#506): one shared roof (mode group) along
+each maximal run of consecutive houses with the same roof family and pitch and
+a shallow floor step (at most one storey of burial under the shared floor). A
+group of two or more houses uses chimney mode ``party_walls`` (stacks only on
+walls inside that group, so a wall between two groups gets none); a one-house
+group uses ``none``. Class-default rows keep one family per house from the row
+(no pair alternation from ``terrace_roofs``; that class field stays for other
+readers such as roof_read). Semi and detached keep mode each.
 Any other class the building's own tags name becomes a minimal feature_build
 spec, for example a shop with flats above. Missing tags, an odd footprint, or
 a class the tags do not name is reported with a reason and not guessed.
@@ -41,12 +43,14 @@ from pathlib import Path
 
 import land_use
 import terrace_body
-from house_build import footprint_party_walls
 from roof_material import load_catalogue, normalise_material, roof_blocks
 
 # house_build walls run six blocks, two storeys of three. It cannot say otherwise.
 HOUSE_STOREYS = 2
 STOREY_M = 3.0
+# Shared-floor burial limit for a terrace group (#506): one storey (3 blocks).
+# Deeper than that would hide a full storey of facade under the group's floor.
+TERRACE_FLOOR_SPREAD_MAX = 3
 # One storey of slack so a pitched roof's median lidar rise still agrees with building:levels.
 LIDAR_TOL_M = 4.0
 FRONT_REACH = 40.0
@@ -155,6 +159,9 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
     from build_evidence import generated_summary
     report['evidence_summary'] = [line for item in report['specs']
                                   for line in generated_summary(item['spec'], item['builder'])]
+    terrace_lines = [line for item in report['specs'] for line in item.get('group_summary') or []]
+    if terrace_lines:
+        report['terrace_summary'] = terrace_lines
     return report
 
 
@@ -824,8 +831,9 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
     if ordered[0]['path'] == 'house':
         pitch = PITCHED_RISE if ordered[0]['form'] in PITCHED_FORMS else FLAT_RISE
         if kind == 'terrace':
-            return [{'builder': 'house_build', 'spec': _terrace_spec(
-                name, note, ordered, ways, labels, front, pitch)}]
+            spec, summary = _terrace_spec(
+                name, note, ordered, ways, labels, front, pitch)
+            return [{'builder': 'house_build', 'spec': spec, 'group_summary': summary}]
         spec = {
             'name': name,
             'notes': note,
@@ -1029,48 +1037,121 @@ def _facade_plan(recipe: dict, storeys: int, front: str) -> dict:
 
 def _terrace_spec(
         name: str, note: str, ordered: list[dict], ways: dict, labels: list[str],
-        front: str, pitch: float) -> dict:
-    """House_build terrace recipe: per-house roofs, party-wall stacks, alternating colours (#441).
+        front: str, pitch: float, floor_y=None) -> tuple[dict, list[str]]:
+    """House_build terrace recipe: shared ridges along family/pitch/floor runs (#506).
 
-    Every house is its own roof unit (mode ``each``). Chimneys use the domestic
-    ``at`` list: one stack column on each party wall from
-    ``footprint_party_walls``. When the row's appearance came from the class
-    default and the form is pitched, roof families cycle the class
-    ``terrace_roofs`` palette per consecutive pair; a district profile, a flat
-    form, or a missing palette keeps the ordinary family for every house.
+    Each maximal consecutive run with the same roof family and pitch, and with
+    floor spread at most ``TERRACE_FLOOR_SPREAD_MAX`` blocks, is one ``mode:
+    group`` roof. Class-default rows keep each house's ordinary family (no pair
+    alternation from ``terrace_roofs``). Multi-house groups use chimney mode
+    ``party_walls`` (only walls inside the group); a one-house group uses
+    ``none``. Ridge jog from a staggered or bent union is out of scope here:
+    ``house_build`` already falls back from a rotated roof that would jog, and
+    predicting grid-distance jogs needs a planned roof.
+
+    @param floor_y: optional ``(row) -> int`` injector for tests; default is
+        ``floor_reference`` under the build name. A missing terrain cache means
+        no floor split and ``floor spread unknown`` lines.
+    @returns: house_build spec and dry-run group summary lines
     """
-    pitched = ordered[0]['form'] in PITCHED_FORMS
-    palette = (
-        land_use.terrace_roof_families(ordered[0]['cls'])
-        if pitched and ordered[0].get('section_source') == 'class' else None
-    )
-    families = palette or [ordered[0]['family']]
-    roofs = {}
-    for index, row in enumerate(ordered):
-        roofs[row['label']] = families[(index // 2) % len(families)]
+    pitches = {row['label']: _terrace_pitch(row, pitch) for row in ordered}
+    roofs = {row['label']: row['family'] for row in ordered}
+    floors, floor_known = _terrace_floors(name, ordered, floor_y)
+    runs = _terrace_runs(ordered, pitches, floors, floor_known)
+    groups = []
+    chimneys = {}
+    summary = []
+    for index, run in enumerate(runs, start=1):
+        nos = [row['label'] for row in run]
+        groups.append({'nos': nos, 'mode': 'group', 'front': front})
+        option = 'party_walls' if len(nos) >= 2 else 'none'
+        for label in nos:
+            chimneys[label] = option
+        summary.append(_terrace_group_line(index, run, floors, floor_known))
     return {
         'name': name,
         'notes': note,
         'ways': ways,
         'roofs': roofs,
-        'roof_pitch': {label: pitch for label in labels},
-        'groups': [{'nos': labels, 'mode': 'each', 'front': front}],
-        'chimneys': _terrace_chimneys(ordered),
-    }
+        'roof_pitch': pitches,
+        'groups': groups,
+        'chimneys': chimneys,
+    }, summary
 
 
-def _terrace_chimneys(ordered: list[dict]) -> dict:
-    """Per-label domestic chimney ``at`` lists: one stack on each party wall.
+def _terrace_pitch(row: dict, fallback: float) -> float:
+    """Per-house pitch from the row form; ``fallback`` when the form is unset."""
+    form = row.get('form')
+    if form in PITCHED_FORMS:
+        return PITCHED_RISE
+    if form == 'flat':
+        return FLAT_RISE
+    return fallback
 
+
+def _terrace_floors(name: str, ordered: list[dict], floor_y) -> tuple[dict, bool]:
+    """Median lidar floor Y per label, or unknown when terrain is missing.
+
+    @param name: build name passed to ``floor_reference``
     @param ordered: terrace houses left-to-right (or southwards)
-    @returns: chimneys map for house_build (``none`` when a house has no wall)
+    @param floor_y: optional ``(row) -> int``; default calls ``floor_reference``
+    @returns: ``{label: y}`` (empty when unknown) and whether floors are known
     """
-    sites = {row['label']: [] for row in ordered}
-    for i, j, wall in footprint_party_walls([row['cells'] for row in ordered]):
-        col = min(wall)
-        owner = ordered[i] if col in ordered[i]['cells'] else ordered[j]
-        sites[owner['label']].append({'at': [col[0], col[1]]})
-    return {label: entries if entries else 'none' for label, entries in sites.items()}
+    sample = floor_y
+    if sample is None:
+        from floor_reference import floor_reference
+
+        def sample(row):
+            return floor_reference(name, row['label'], row['cells'])
+
+    floors = {}
+    try:
+        for row in ordered:
+            floors[row['label']] = int(sample(row))
+    except SystemExit:
+        # Missing DTM cache (or other floor_reference refusal): lidar is advisory.
+        return {}, False
+    return floors, True
+
+
+def _terrace_runs(
+        ordered: list[dict], pitches: dict, floors: dict, floor_known: bool) -> list[list[dict]]:
+    """Split a terrace into maximal same-family, same-pitch, shallow-floor runs.
+
+    @param ordered: houses left-to-right (or southwards)
+    @param pitches: roof pitch per label
+    @param floors: floor Y per label when known
+    @param floor_known: False skips the burial split (lidar advisory)
+    @returns: non-empty runs of consecutive houses
+    """
+    runs = [[ordered[0]]]
+    for row in ordered[1:]:
+        prev = runs[-1][-1]
+        split = (
+            row['family'] != prev['family']
+            or pitches[row['label']] != pitches[prev['label']]
+        )
+        if not split and floor_known:
+            ys = [floors[item['label']] for item in runs[-1]] + [floors[row['label']]]
+            if max(ys) - min(ys) > TERRACE_FLOOR_SPREAD_MAX:
+                split = True
+        if split:
+            runs.append([row])
+        else:
+            runs[-1].append(row)
+    return runs
+
+
+def _terrace_group_line(
+        index: int, run: list[dict], floors: dict, floor_known: bool) -> str:
+    """One dry-run line: house count and floor spread for a terrace group."""
+    n = len(run)
+    houses = 'house' if n == 1 else 'houses'
+    if not floor_known:
+        return f'terrace group {index}: {n} {houses}, floor spread unknown'
+    ys = [floors[row['label']] for row in run]
+    lo, hi = min(ys), max(ys)
+    return f'terrace group {index}: {n} {houses}, floor y {lo}..{hi} (spread {hi - lo})'
 
 
 def _body_spec(name: str, note: str, ordered: list[dict], ways: dict, front: str) -> dict:

@@ -55,7 +55,11 @@ docstring):
   materials without a catalogue triad are refused with shared suggestions.
   `mode: group` labels must have equal effective pitches; the first label's
   material covers the shared roof, as before. Different pitches need `mode: each`.
-- `groups` — `[{nos, mode: each|group, front: N|S|E|W}]`
+- `groups` — `[{nos, mode: each|group, front: N|S|E|W}]`. For a hand terrace
+  spec, use `mode: group` for a connected run of houses that share roof family
+  and pitch (one ridge along that run). Start a new group where family or pitch
+  changes, or where the floor step under a shared floor would bury more than
+  one storey (3 blocks). Semi-detached and detached stay `mode: each`.
 - `modifies` — earlier builds this plan may overwrite (explicit list;
   `site_kit.apply` refuses cells owned by builds not listed here)
 - optional: `floor_min`, `step_max`, `ledge_stair`, `door_frame`, `keep_edits`,
@@ -79,14 +83,16 @@ planting DECOR.
   door (see lidar ground Y).
 - Door side alternates in pairs when the street photo shows it; label `hint`
   if unseen.
-- Per-house roof material from aerial colour (`roofs` in the spec), picked
-  from `config/roof-materials.json` using that flat(ish)/pitched rule.
-  Name the roof **type** first (`red_clay_tile`, `grey_slate`, `grey_tile`,
-  `brown_tile`, `weathered_copper`, `flat_deck`); `roof_type_blocks(<type>)` in
+- Roof material per house from the image read when that read names a family
+  (`roofs` in the spec); otherwise the class or district default. Name the roof
+  **type** first (`red_clay_tile`, `grey_slate`, `grey_tile`, `brown_tile`,
+  `weathered_copper`, `flat_deck`); `roof_type_blocks(<type>)` in
   `lib/builds/roof_material.py` gives the family and alternates (see
   `rules/feature-builds.md`). The catalogue maps a type to blocks by how they look:
   `red_clay_tile` is cinnabar brick (deep red), `weathered_copper` is the green
   oxidised copper. Copper is a choice from the aerial, never a default for a street.
+  A typology terrace does not invent pair alternation from the class
+  `terrace_roofs` list; that list stays for other readers.
 - Find terrace ends first: `.venv/bin/python scripts/aerial_annot.py x0,z0,x1,z1 out.png`.
 - Plot angle: `python3 scripts/geo.py slope --bearing …` or `--points x0,z0,x1,z1`
   (snaps via `geo.snap_slope`). Frontage pitch: `geo.py party --bbox …`.
