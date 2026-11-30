@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 510,
+  "nextTaskId": 511,
   "tasks": [
     {
       "id": 384,
@@ -231,6 +231,18 @@
       ],
       "builderTask": false,
       "notes": "Authorized prep pass before the next swarm trial. Add opt-in lightweight local engineering-run measurements without a selected world or external service: elapsed time, actual full-suite starts/completions, time waiting for the shared suite lock; record coordinator/worker/reviewer token usage when explicitly supplied, otherwise null/unknown with coverage made clear. Reuse small shared measurement code for run_tests and ship_branch; provide a simple record/report command for role summaries. Append safely across worktrees, preserve command failures/lock timeouts, avoid nested double counting, and keep full-suite checks unchanged. Synthetic fixtures only; do not start a trial. Independent Codex review and local gated merge.\n"
+    },
+    {
+      "id": 510,
+      "title": "Prep rules: explicit reviewers, concise checkpoints and chat ownership",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [
+        509
+      ],
+      "builderTask": false,
+      "notes": "Authorized prep pass before the next swarm trial. Tighten project agent rules and ship-branch skill: select reviewer model/host once at preflight respecting owner preference (this pass Codex), independent fresh read-only reviewers; retain builder-family/budget gates and all full checks. Restrict handoff updates to launch, meaningful landing/block/ownership transfer and close; keep immediate tracker commits. Record chat/session owner alongside task/app/worktree/branch in existing ownership records; add optional backwards-compatible --chat-id claim support if needed, preserving/clearing it with claim lifecycle and testing it. Bound unrelated-worktree ownership checks to one local inventory; preserve/report unknown work without open-ended cross-chat investigation or merging/deleting it. Document supported wait and measurement commands that exist after #468 and the measurements ticket, explicit unknown tokens, and stop before the next trial. Use writing-for-agents, regenerate/check skill stubs. No world/model build work. Independent Codex review, local merge only.\n"
     }
   ]
 }
