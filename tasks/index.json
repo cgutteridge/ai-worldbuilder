@@ -175,24 +175,15 @@
     {
       "id": 494,
       "title": "Aerial downloads: one shared size-threshold guard (no flag under 100 MB, flag above, auto in overnight mode) on every aerial tool",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.3), owner grill 2026-11-28. Today google_aerial and google_window refuse to download without --download-authorized, but shims/aerial_mosaic.py has no guard, and the rule in docs/agents/world-and-live-commands.md (line 7) asks for the owner's authorization every time. Owner verdict: the guard is an annoyance for small fetches. Make ONE shared guard used by every aerial download tool (aerial_mosaic, google_aerial, google_window and any other that fetches imagery): a download whose dry-run size is under 100 MB (read as megabytes; confirm with the owner if bits were meant) proceeds with no flag; at 100 MB or more it refuses without --download-authorized; in overnight/unattended mode the flag is passed automatically. The dry run and the real run always print source name, host, zoom, tile count and size (the cell 53,-41 failure was quoting the wrong source and size), and the run log records them. Update the rule text in docs/agents/world-and-live-commands.md and AGENTS wording to match. Synthetic tests: under threshold passes, at or above refuses, overnight passes, printed summary contains source and size.\n\nOwner decision (2026-11-28, review walk): the guard covers ALL imagery downloads, street-level as well as aerial (aerial_mosaic, google_aerial, google_window, streetview_sample, KartaView fetches and any other imagery fetcher), not aerials only. Under 100 MB no flag; at or above, refuse without --download-authorized; overnight/unattended runs pass it automatically. This replaces the owner's ask-first step for Street View frames, so update the crossing task #385 step 2 wording and the cell-orchestrator skill line 'aerial acquisition remain[s] explicit human-directed work' (the skill edit is done in #500, not here). Keep the licence rules: frames saved under instance/streetview/ are never committed (config/system-providers.json). The guard must stay provider-agnostic (a third-party's own lidar/aerial/street source follows the same guard by type, not by vendor). 'Unattended' is prose in the skill with no code flag today; coordinate the detection with #493 (see its notes) so there is one mechanism.\n\nOwner decision (2026-11-28, review walk): this task also lands the shared 'unattended run' helper that #493 reuses. Add one small module function (e.g. lib/... is_unattended()) reading an UNATTENDED environment variable (truthy values documented in one place), with a test; a person running a command by hand is never unattended unless they set it. The cell-orchestrator skill sets it for overnight runs (the skill wording is #500's edit). Overnight passes --download-authorized through this helper.\n\nOwner decision (2026-11-28, review walk): the threshold is 100 megabytes of the dry-run uncompressed size estimate. The 'confirm with the owner if bits were meant' line above is settled; ignore it."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-494-imagery-guard"},
     
-    {
-      "id": 496,
-      "title": "Build summaries report weak evidence per feature: no street photo, guessed doors, dropped windows, unverified front",
-      "status": "todo",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "From the cell 53,-41 swarm run review (docs/plans/cell-53-41-swarm-run-review-2026-11-25.md, 3.5 and 3.6), owner grill 2026-11-28. Verdict: a cell with no street photos and default walls, windows and doors is acceptable as done; weak evidence is reported, never a gate. Needed: each feature build summary (dry-run and apply output, and the line a builder hands back) states in plain words: whether any street-level photo was read; doors guessed or missing (count, which buildings); windows dropped by the fit rules (count per face, e.g. 'brick hall west face 2 of 17'); whether the front was checked against the aerial or taken from the dry-run output only; roof colour where the image read overrode the measured colour. The cell status lists the same per feature so the owner can pick what to look at. Also fix the brick hall dry-run label that printed '29 storeys' when the spec has two (3.5, never checked). Synthetic fixtures; no model use. Do not make any of these lines block ready.\n\nOwner decision (2026-11-28, review walk): this task also owns the dry-run warnings that were #501 items 1 and 2, because they are the same code as the summary lines: (a) the dry run must warn when a building has no door because there is no portal-register entry or photo (kindergarten, brick hall, one Welbeck house in cell 53,-41) instead of passing quietly; (b) house_build and typology tools drop many windows (corner pier or tread too short, jamb outside wall) while the dry run says ready: warn with counts per face. Same rule as the rest of this task: warnings are reported, never a gate; fixtures only."
-    },
+    
     
     
     

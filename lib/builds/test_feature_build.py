@@ -103,7 +103,7 @@ class BuildPlanTest(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             plan = F.build(spec, footprints={'A': self.cells}, world=LiveRim52(), zone_data=data)
-        self.assertIn('A b 54 ', output.getvalue())
+        self.assertIn('A: base Y=54; storeys=3;', output.getvalue())
         self.assertEqual(plan.cells[(12, 54, 22)], 'minecraft:smooth_stone')
 
     def test_three_storey_flat_roof_shell_height(self):

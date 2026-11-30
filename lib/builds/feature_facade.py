@@ -542,6 +542,7 @@ class FacadePlanning:
         """Resolve intended glazing as complete bounded openings before writing glass."""
         from floor_reference import outside_ground
         from window_openings import Window, choose_windows, report_lines
+        self.window_reports[f.no] = {}
         facades = facade_plan_mod.glazing_by_face(self.spec.get('facade_plan'), f.no)
         if not facades and self._suppress_window_grid(f):
             return  # an industrial or big-box street face replaces the unevidenced all-face storey grid
@@ -612,6 +613,8 @@ class FacadePlanning:
         for pos, state in writes.items():
             self.set(*pos, state)
         self._window_lines.extend(report_lines(f.no, report))
+        from build_evidence import window_fit_summary
+        self.window_reports[f.no] = window_fit_summary(candidates, writes, report)
 
     def _street_face_rule(self, f: Feature) -> dict | None:
         tags = self.building_tags.get(f.no, {})

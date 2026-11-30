@@ -1,0 +1,169 @@
+"""Report weak building evidence without changing readiness or placement.
+
+The spec records reads, not merely available files. The finished plan supplies
+door leaves and window-fit outcomes; apply stores these same lines in its journal.
+"""
+from __future__ import annotations
+
+
+FACE_NAMES = {'N': 'north', 'E': 'east', 'S': 'south', 'W': 'west'}
+
+
+def window_fit_summary(candidates, writes: dict, report: dict) -> dict:
+    """Count intended connected openings per face, alongside voxel fit outcomes.
+
+    An opening joins adjacent intended glazing along the face or vertically.
+    A partly clipped opening is distinct from an opening dropped in full.
+    """
+    faces = {}
+    for window in candidates:
+        faces.setdefault(window.face, set()).add(window.pos)
+    result = {}
+    for face, positions in faces.items():
+        remaining = set(positions)
+        total = dropped = partial = 0
+        dx, dz = (1, 0) if face in 'NS' else (0, 1)
+        offsets = ((dx, 0, dz), (-dx, 0, -dz), (0, 1, 0), (0, -1, 0))
+        while remaining:
+            todo = [remaining.pop()]
+            component = set(todo)
+            while todo:
+                x, y, z = todo.pop()
+                for ox, oy, oz in offsets:
+                    q = (x + ox, y + oy, z + oz)
+                    if q in remaining:
+                        remaining.remove(q)
+                        component.add(q)
+                        todo.append(q)
+            kept = sum(p in writes for p in component)
+            total += 1
+            dropped += int(kept == 0)
+            partial += int(0 < kept < len(component))
+        result[face] = {'outcomes': dict(report[face]), 'intended_openings': total,
+                        'dropped_openings': dropped, 'partial_openings': partial}
+    return result
+
+
+def validate_reads(spec: dict, path) -> None:
+    """Validate optional label-keyed evidence_reads; absent reads remain unknown."""
+    reads = spec.get('evidence_reads', {})
+    if not isinstance(reads, dict):
+        raise SystemExit(f'{path}: evidence_reads must be an object')
+    for label, row in reads.items():
+        if label not in spec['ways'].values() or not isinstance(row, dict):
+            raise SystemExit(f'{path}: evidence_reads[{label}] needs a known label and object')
+        if set(row) - {'street_photos', 'front_aerial', 'roof_colour_override'}:
+            raise SystemExit(f'{path}: unknown evidence_reads[{label}] field')
+        photos = row.get('street_photos', [])
+        if not isinstance(photos, list) or any(not isinstance(p, str) or not p.strip() for p in photos):
+            raise SystemExit(f'{path}: evidence_reads[{label}].street_photos needs read evidence ids')
+        if 'front_aerial' in row and (not isinstance(row['front_aerial'], str) or not row['front_aerial'].strip()):
+            raise SystemExit(f'{path}: evidence_reads[{label}].front_aerial needs checked aerial evidence id')
+        override = row.get('roof_colour_override')
+        if override is not None and (not isinstance(override, dict) or any(
+                not isinstance(override.get(k), str) or not override[k].strip()
+                for k in ('measured', 'image', 'reason'))):
+            raise SystemExit(f'{path}: roof_colour_override needs measured, image and reason')
+
+
+def _photo_reads(value) -> set[str]:
+    """Recognize existing photo-read provenance without treating availability as a read."""
+    if isinstance(value, dict):
+        prov = value.get('provenance') or {}
+        found = set(prov.get('evidence_ids') or []) if (
+            prov.get('source') == 'photo_read' and not prov.get('unresolved_reason')) else set()
+        for child in value.values():
+            found.update(_photo_reads(child))
+        return found
+    if isinstance(value, list):
+        return set().union(*(_photo_reads(v) for v in value)) if value else set()
+    return set()
+
+
+def read_parts(spec: dict, label: str) -> list[str]:
+    """Plain read statements, shared by generated specs and finished plans."""
+    reads = (spec.get('evidence_reads') or {}).get(label) or {}
+    photos = set(reads.get('street_photos') or [])
+    for key in ('facade_plan', 'details', 'signs'):
+        photos.update(_photo_reads((spec.get(key) or {}).get(label)))
+    if photos:
+        street = f'street photo read: {", ".join(sorted(photos))}'
+    elif 'street_photos' in reads:
+        street = 'street photo absent (none read)'
+    else:
+        street = 'street photo read unrecorded'
+    aerial = reads.get('front_aerial')
+    front = (f'front checked against aerial: {aerial}' if aerial else
+             'front unverified (dry-run output only; aerial check unrecorded)')
+    override = reads.get('roof_colour_override')
+    roof = (f'roof colour image override: measured {override["measured"]} -> '
+            f'{override["image"]} ({override["reason"]})' if override else
+            'roof colour image override: none recorded')
+    return [street, front, roof]
+
+
+def attach_summary(plan, spec: dict, buildings, window_reports: dict) -> list[str]:
+    """Attach and print one handback line per building, using finished geometry.
+
+    Door counts are leaves. Missing counts include unresolved/skipped specified
+    leaves, or one missing entrance when a building has no specified doors.
+    Window counts distinguish whole/partial openings and intended glass voxels
+    per face (shared corners count per face).
+    """
+    lines = []
+    for building in buildings:
+        label = building.no
+        if getattr(building, 'volume_of', None):
+            continue
+        rows = ((spec.get('facade_plan') or {}).get(label) or {}).get('entrances') or []
+        doors = {(x, z) for (x, y, z), state in plan.cells.items()
+                 if (x, z) in building.cells and state.split('[')[0].endswith('_door')
+                 and 'half=lower' in state}
+        evidence = getattr(building, 'door_provenance', {})
+        guessed = sum((evidence.get(c) or {}).get('source') not in
+                      ('register_entry', 'given_coordinate', 'photo_read') for c in doors)
+        placements = getattr(building, 'entrance_placements', {})
+        missing = (sum(max(0, (row.get('leaves') or 1) - len(doors & placements.get(i, set())))
+                       for i, row in enumerate(rows)) if rows else int(not doors))
+        door = f'doors guessed {guessed}, missing {missing} ({label}; {len(doors)} placed leaves)'
+        if not doors:
+            door += ('; WARNING: no door; no portal-register entry or photo entrance supplied'
+                     if not rows else '; WARNING: no door; supplied entrances unresolved or not fitted')
+        dropped = []
+        for face, fit in sorted(window_reports.get(label, {}).items()):
+            counts = fit['outcomes']
+            omitted = sum(n for reason, n in counts.items() if reason not in ('panes', 'solid-glass'))
+            if omitted:
+                reasons = ', '.join(f'{reason}={n}' for reason, n in sorted(counts.items())
+                                    if reason not in ('panes', 'solid-glass'))
+                dropped.append(f'{FACE_NAMES[face]} face {fit["dropped_openings"]} of '
+                               f'{fit["intended_openings"]} openings dropped, '
+                               f'{fit["partial_openings"]} partly dropped; '
+                               f'{omitted} of {sum(counts.values())} glass voxels dropped ({reasons})')
+        windows = ('WARNING: windows dropped: ' + ', '.join(dropped) if dropped else
+                   'windows dropped: 0 openings' if label in window_reports else 'window fit unrecorded')
+        parts = read_parts(spec, label)
+        parts[1:1] = [door, windows]
+        lines.append(f'{spec["name"]} / {label} evidence: ' + '; '.join(parts))
+    plan.evidence_summary = lines
+    for line in lines:
+        print(line)
+    return lines
+
+
+def generated_summary(spec: dict, builder: str) -> list[str]:
+    """Report read provenance before geometry is fitted by the named builder."""
+    lines = []
+    for label in sorted(set(spec['ways'].values())):
+        parts = read_parts(spec, label)
+        parts += [f'door placement and window fit not evaluated; run {builder} dry run for counts']
+        lines.append(f'{spec["name"]} / {label} evidence: ' + '; '.join(parts))
+    return lines
+
+
+def status_lines(registry, name: str) -> list[str]:
+    """Use only the latest live build's snapshot; never borrow an undone/older read."""
+    for entry in reversed(registry.entries(plan=name)):
+        if entry.kind == 'build' and entry.status == 'landed' and not entry.undone:
+            return entry.meta.get('evidence_summary') or ['evidence summary unrecorded']
+    return ['evidence summary unrecorded']

@@ -282,6 +282,7 @@ def make_step(sources=None, out_dir: Path | None = None):
             record['unsure'].append(f'fascia colour: designer ask failed ({str(exc)[:100]}): class default fascia')
             return
         used = [f['id'] for f in frames if f['id'] in (answer.get('frames') or [])] or [f['id'] for f in frames]
+        record['patch'].setdefault('evidence_reads', {})['street_photos'] = used
         evidence = f"{frames[0]['source']} frames {', '.join(used)}" + (f"; {answer['why']}" if answer.get('why') else '')
         if not answer.get('visible', True) or answer.get('confident') is False:
             record['unsure'].append(f'fascia colour: unsure from {", ".join(used)} '

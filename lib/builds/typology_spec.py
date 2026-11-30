@@ -140,6 +140,10 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
         specs.extend(_emit(group, axis, streets, reader, reads, plans))
     needs = [{'way_id': row['way_id'], 'reason': row['reason']}
              for row in prepared if row.get('reason')]
+    for item in specs:
+        table = item['spec'].setdefault('evidence_reads', {})
+        for label in item['spec']['ways'].values():
+            table.setdefault(label, {}).setdefault('street_photos', [])
     report = {
         'specs': sorted(specs, key=lambda item: item['spec']['name']),
         'needs_designer': sorted(needs, key=lambda item: (item['way_id'], item['reason'])),
@@ -148,6 +152,9 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
         import row_read
         report['reads'] = reads
         report['read_summary'] = [row_read.summary_line(rec) for rec in reads] + [_read_total(reads)]
+    from build_evidence import generated_summary
+    report['evidence_summary'] = [line for item in report['specs']
+                                  for line in generated_summary(item['spec'], item['builder'])]
     return report
 
 

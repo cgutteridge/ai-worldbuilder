@@ -276,7 +276,9 @@ class DoorPlanning:
         f.door = None
         f.rear = None
         f.door_cells = set()
-        for row in rows:
+        f.door_provenance = {}
+        f.entrance_placements = {}
+        for index, row in enumerate(rows):
             if not isinstance(row, dict):
                 continue
             eid = str(row.get('id') or '?')
@@ -329,6 +331,8 @@ class DoorPlanning:
                 self._set_door_leaf(cell, face, block, hinge, leaf_b)
                 placed.add(cell)
                 f.door_cells.add(cell)
+                f.door_provenance[cell] = row.get('provenance') or {}
+                f.entrance_placements.setdefault(index, set()).add(cell)
             cover = row.get('awning_like') or {}
             if cover.get('kind') in ('awning', 'covered_area', 'porch_roof'):
                 self._entrance_covers.append((f, eid, cover, face, cells, cover_y))
