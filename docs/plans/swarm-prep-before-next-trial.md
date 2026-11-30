@@ -16,8 +16,8 @@ here; routine implementation and test progress stays in chat.
 | --- | --- | --- |
 | #468 | `task/468-suite-wait`, worktree removed by gate | Merged and archived |
 | #508 | `task/508-lib-test-map`, worktree removed by gate | Merged and archived |
-| #509 | `task/509-run-metrics`, `.worktrees/task-509-run-metrics` | Scoped path-safety fix; full hook running |
-| #510 | To create after #509 | Todo |
+| #509 | `task/509-run-metrics`, worktree removed by gate | Merged and archived |
+| #510 | `task/510-prep-rules`, `.worktrees/task-510-prep-rules` | Claimed; implementing |
 
 Acceptance: bounded flock wait and timeout fixtures; library test-selection
 fixtures; opt-in local timings/suite counts/lock waits and explicit unknown
@@ -47,3 +47,11 @@ command. Fix round 1 guards resolution and tests that the runner still executes
 and preserves its failure. Focused checks passed; full hook and delta review
 are required before merge. Original logs: `/tmp/prep-509-{focused,commit}.log`;
 fix logs: `/tmp/prep-509-fix1-{focused,commit}.log`.
+
+## #509 landed
+
+Delta reviewer approved `6eb6b9c09395b6063fccbae8c21120308c077b7d`, no
+remaining findings. Main integration was conflict-free; full tip and main
+checks passed (`/tmp/prep-509-merge.log`). Local merge:
+`695be04180a691ec55a6b9a84a0ca2f3c7743821`. The task is archived and its
+branch/worktree removed. #510 now documents existing wait/measurement commands.
