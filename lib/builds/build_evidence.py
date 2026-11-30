@@ -123,7 +123,7 @@ def attach_summary(plan, spec: dict, buildings, window_reports: dict) -> list[st
         guessed = sum((evidence.get(c) or {}).get('source') not in
                       ('register_entry', 'given_coordinate', 'photo_read') for c in doors)
         placements = getattr(building, 'entrance_placements', {})
-        missing = (sum(max(0, row.get('leaves', 1) - len(doors & placements.get(i, set())))
+        missing = (sum(max(0, (row.get('leaves') or 1) - len(doors & placements.get(i, set())))
                        for i, row in enumerate(rows)) if rows else int(not doors))
         door = f'doors guessed {guessed}, missing {missing} ({label}; {len(doors)} placed leaves)'
         if not doors:

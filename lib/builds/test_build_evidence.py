@@ -103,6 +103,30 @@ class SummaryTest(unittest.TestCase):
 
 
 class BuilderOutputTest(unittest.TestCase):
+    def test_unresolved_door_with_null_or_absent_leaves_is_reported_in_dry_run_and_apply(self):
+        cells = {(x, z) for x in range(10, 15) for z in range(20, 25)}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'unresolved.json'
+            for leaf_fields in ({}, {'leaves': None}, {'leaves': 2}):
+                spec = build_spec(storeys=2)
+                spec['facade_plan'] = {'A': {'entrances': [{
+                    'id': 'unknown-door', **leaf_fields,
+                    'provenance': {'source': 'inference', 'confidence': 'low',
+                                   'evidence_ids': [], 'unresolved_reason': 'no portal or photo'},
+                }]}}
+                path.write_text(json.dumps(spec))
+                for apply in (False, True):
+                    with self.subTest(leaves=leaf_fields, apply=apply), redirect_stdout(io.StringIO()) as out, \
+                            mock.patch.object(F, 'apply') as writer, mock.patch.object(F, 'preview'), \
+                            mock.patch.object(F, 'landed_build_seqs', return_value=[]), \
+                            mock.patch('readiness_evidence.require_feature_ready'), \
+                            mock.patch('landmark_gate.require_landmark_street_check'):
+                        plan = F.run(path, do_apply=apply, footprints={'A': cells}, world=_StoneWorld())
+                    self.assertIn(f'missing {leaf_fields.get("leaves") or 1} (A;', out.getvalue())
+                    self.assertIn('WARNING: no door; supplied entrances unresolved or not fitted', out.getvalue())
+                    self.assertEqual(writer.call_args.kwargs['dry'], not apply)
+                    self.assertEqual(writer.call_args.kwargs['meta']['evidence_summary'], plan.evidence_summary)
+
     def test_feature_dry_run_and_apply_share_warnings_and_journal_snapshot(self):
         spec = build_spec(storeys=2)
         spec['evidence_reads'] = {'A': {'street_photos': []}}
