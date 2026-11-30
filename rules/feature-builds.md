@@ -26,6 +26,43 @@ invalid builders stop before undo; a failed rebuild after undo reports the
 remaining undone/partial state and recovery route.
 
 Dry run unless `--apply`; `--apply` refuses a plan that already has a landed build (`element_undo.py` it first, or `--overwrite`).
+
+Both builders print one `<plan> / <label> evidence: ...` handback line per building
+in dry runs and applies. Copy these lines into the builder handback. They report
+street photos read, guessed/missing door leaves, whole and partly dropped window
+openings plus glass voxel counts per face, the front's aerial check, and image
+overrides of measured roof colour. An opening is connected intended glazing
+along its face and vertically; a shared corner counts on each face that requested glass. A no-door or
+dropped-window warning is information for the owner and never blocks ready.
+Applied lines are saved with the build; `cell_registry.py status --cell ...`
+lists the latest live build's same lines per feature. Older builds say the summary
+is unrecorded; editing a spec alone does not change its landed summary.
+
+Record completed reads in optional `evidence_reads`, keyed by the same building
+labels as `ways` (supported by both feature and house specs):
+
+```json
+{"evidence_reads": {"hall": {
+  "street_photos": [],
+  "front_aerial": "aerial-sheet-1",
+  "roof_colour_override": {
+    "measured": "red clay tile",
+    "image": "brick",
+    "reason": "aerial-sheet-1 shows a brown roof"
+  }
+}}}
+```
+
+`street_photos` lists evidence/frame ids actually read; `[]` explicitly records
+none read. Existing resolved `photo_read` provenance in facade plans/details is
+also recognized. `front_aerial` cites the aerial used to check the chosen front;
+omit it when the front was taken from dry-run output only. Record
+`roof_colour_override` only when an image read overrode the measured colour,
+including both choices and the reason/evidence. Missing read fields remain
+unrecorded; a photo path or available source is no proof of a read. Typology
+generation lists read summaries but defers door/window counts to its named
+builder's dry run, which evaluates the geometry.
+
 This file is the spec reference; `lib/builds/feature_spec.py` validates these keys:
 
 - `name` — plan / cells-record name

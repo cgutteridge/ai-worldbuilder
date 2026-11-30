@@ -70,6 +70,8 @@ def load_spec(path) -> dict:
             f'(lib/builds/facade_plan.py)'
         )
     labels = set(spec['ways'].values())
+    from build_evidence import validate_reads
+    validate_reads(spec, path)
     for lab, n in spec['storeys'].items():
         if lab not in labels:
             raise SystemExit(f'{path}: storeys label {lab} has no way')

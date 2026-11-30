@@ -206,6 +206,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         self._volume_lines: list[str] = []
         self.volume_cols: set = set()
         self._window_lines: list[str] = []
+        self.window_reports = {}
         self._detail_clip_lines: list[str] = []
         self._pv_lines: list[str] = []
         self._entrance_covers: list[tuple] = []
@@ -951,10 +952,8 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         for line in self._roof_warnings:
             print(line)
         for f in self.features:
-            bits = [
-                f.no, 'b', f.b, 'storeys', f.storeys, 'cells', len(f.cells),
-                'door', getattr(f, 'door', None), 'rear', getattr(f, 'rear', None),
-            ]
+            bits = [f'{f.no}: base Y={f.b}; storeys={f.storeys}; cells={len(f.cells)};',
+                    'door', getattr(f, 'door', None), 'rear', getattr(f, 'rear', None)]
             if getattr(f, 'zone_roof', None):
                 bits.append(f'zones={sorted(set(f.zone_level.values()))}')
             print(*bits)
@@ -970,6 +969,8 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             print(line)
         for line in self.footprint_overlap_report():
             print(line)
+        from build_evidence import attach_summary
+        attach_summary(self.p, self.spec, self.features, self.window_reports)
         # Material warnings are listed here, beside the unknown-id check.
         # The spec is not rewritten; a pitched roof with no triad still
         # places the full block (pitched_roof_states).
@@ -1102,7 +1103,8 @@ def run(
     preview(plan, out, scale=4)
     print(json.dumps(plan.summary())[:600])
     apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']),
-          meta={'builder': builder_record('spec', spec_path), **provenance(FEATURE_BUILDER, spec_path)})      # ghost owners yield in the journal
+          meta={'builder': builder_record('spec', spec_path), **provenance(FEATURE_BUILDER, spec_path),
+                'evidence_summary': getattr(plan, 'evidence_summary', [])})      # ghost owners yield in the journal
     return plan
 
 

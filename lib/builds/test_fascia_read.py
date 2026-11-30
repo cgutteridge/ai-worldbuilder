@@ -60,7 +60,8 @@ class Step(unittest.TestCase):
 
     def test_the_answer_becomes_a_signs_patch_with_the_frame_ids_as_evidence(self):
         record, runner = read(self.step(frame_source(self.tmp.name)), answer(), self.tmp.name)
-        self.assertEqual(record['patch'], {'signs': {'fascia_colour': 'black'}})
+        self.assertEqual(record['patch'], {'signs': {'fascia_colour': 'black'},
+                                          'evidence_reads': {'street_photos': ['kartaview-1']}})
         field = record['fields']['fascia_colour']
         self.assertEqual((field['value'], field['rests_on']), ('black', 'street-level imagery'))
         self.assertIn('kartaview-1', field['evidence'])
@@ -77,7 +78,7 @@ class Step(unittest.TestCase):
 
     def test_no_frame_means_no_ask_and_the_class_default_is_said(self):
         record, runner = read(self.step(lambda *_a: []), answer(), self.tmp.name)
-        self.assertEqual((runner.calls, record['patch']), (0, {}))
+        self.assertEqual((runner.calls, record['patch']), (0, {'evidence_reads': {'street_photos': []}}))
         self.assertIn('class default fascia', ' '.join(record['unsure']))
 
     def test_a_failing_source_falls_to_the_next(self):
@@ -90,7 +91,9 @@ class Step(unittest.TestCase):
     def test_an_unsure_or_unseen_answer_keeps_the_class_default(self):
         for text in (answer(confident=False), answer(visible=False), 'no idea'):
             record, _runner = read(self.step(frame_source(self.tmp.name)), text, self.tmp.name)
-            self.assertEqual(record['patch'], {}, text)
+            self.assertNotIn('signs', record['patch'], text)
+            self.assertEqual(record['patch']['evidence_reads']['street_photos'],
+                             [] if text == 'no idea' else ['kartaview-1'])
             self.assertIn('class default fascia', ' '.join(record['unsure']), text)
 
     def test_a_name_outside_the_catalogue_maps_to_the_nearest_colour_and_says_so(self):
@@ -169,7 +172,8 @@ class OptIn(unittest.TestCase):
     def test_with_the_fascia_step_the_source_double_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             record, runner = read(FR.make_step([frame_source(tmp)], Path(tmp) / 'f'), answer(), tmp)
-        self.assertEqual(record['patch'], {'signs': {'fascia_colour': 'black'}})
+        self.assertEqual(record['patch'], {'signs': {'fascia_colour': 'black'},
+                                          'evidence_reads': {'street_photos': ['kartaview-1']}})
         self.assertEqual(runner.calls, 1)
 
 

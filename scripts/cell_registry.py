@@ -349,6 +349,8 @@ def _format_status(reg: CellRegistry, cid: str | None, *, policy=None) -> str:
     lines.append(f'  left: {", ".join(v.left) if v.left else "(nothing)"}')
     for f in v.features:
         lines.append(f'  feature {f.id}: {f.status}')
+        from build_evidence import status_lines
+        lines.extend(f'    {line}' for line in status_lines(reg, f.id))
     # #142 / #154: unbuilt footprint (incl. portals left inside a built outline)
     try:
         from site_status import cell_footprint, format_footprint

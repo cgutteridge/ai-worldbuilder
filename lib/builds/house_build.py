@@ -297,6 +297,8 @@ def load_spec(path):
         for no in g['nos']:
             if no not in labels or no not in spec['roofs']:
                 raise SystemExit(f'{path}: label {no} needs a way and a roof')
+    from build_evidence import validate_reads
+    validate_reads(spec, path)
     return spec
 
 
@@ -321,6 +323,7 @@ class Build:
         self.groups = spec['groups']
         self.keep = set()
         self.p = Plan(self.name)
+        self.window_reports = {}
         self.live = fresh_planning_world()
         idx = osm_footprints.OSMIndex()
         by_no = {}
@@ -585,6 +588,8 @@ class Build:
             return self.p.cells.get((x, y, z), 'minecraft:air')
         writes, report = choose_windows(candidates, block=block, walls=walls,
             exposed=exposed, outside_ground=ground)
+        from build_evidence import window_fit_summary
+        self.window_reports[h.no] = window_fit_summary(candidates, writes, report)
         for pos, state in writes.items():
             self.set(*pos, state)
         for line in report_lines(h.no, report):
@@ -880,6 +885,8 @@ class Build:
         guard_roof_jogs(self.p)
         for h in self.houses:
             print(h.no, 'b', h.b, 'cells', len(h.cells), 'door', getattr(h, 'door', None), 'rear', getattr(h, 'rear', None))
+        from build_evidence import attach_summary
+        attach_summary(self.p, self.spec, self.houses, self.window_reports)
         # Re-stamp from the finished geometry so roof overhangs into neighbours are
         # part of the plan identity apply will check (task 232).
         self.p.capture_inputs()
@@ -922,7 +929,8 @@ def run(spec_path, do_apply=False, overwrite=False):
     preview(plan, out, scale=4)
     print(json.dumps(plan.summary())[:600])
     result = apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']), strict=True,
-                   meta=provenance(HOUSE_BUILDER, spec_path))
+                   meta={**provenance(HOUSE_BUILDER, spec_path),
+                         'evidence_summary': getattr(plan, 'evidence_summary', [])})
     if result is not None:
         print(f'readback: {result["planned"]} planned, {result["mismatches"]} mismatches')
     return plan
