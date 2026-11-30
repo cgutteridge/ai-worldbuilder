@@ -204,13 +204,13 @@
     {
       "id": 511,
       "title": "Shop doors: stand flush with the shopfront glass, not one block back",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner snag 2026-11-30 after the live Papa John's rebuild (#461, plan w149814013): \"the door is inappropriately recessed when it's flush with the windows in real life\" (issue I-066 'Shopfront is built in front of the wall, not in place of it', snag S-143, picture attached). The fix in #471 removed the brick frame and the wall behind the glass, but the door leaf still stands one block back from the glass line while the real frontage has the door flush with the windows.\n\nFix the process, not the spec (owner rule): no hand edit of w149814013. Start with a synthetic fixture of the Papa John's shopfront (spec site/builds/w149814013.json: dry run says 'door (6516, -4571) rear None', zones 24, 25, 28) and find why the door sits behind the glass line. Suspects, code read only and not tested: lib/builds/feature_facade.py _dress_shop_front (door_block, _set_door_leaf at about line 990), _release_recessed_door and _shop_line_for_door, which move the door onto a recessed column when the front has a one-step notch.\n\nDone: a test that fails on the recessed door and passes when the door leaf shares the glass line (single-door and notched fronts, any shop class: generic, not Papa John's only); dry run of Papa John's shows the door on the glass line; readiness and clash counts unchanged otherwise. No live apply from a worker. The parade group rebuild (#461) waits on this and on the door-choice task.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-511-door-flush"},
     {
       "id": 512,
       "title": "Shop doors: pick each building's door from its own street-level evidence",
