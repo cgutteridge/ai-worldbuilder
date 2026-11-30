@@ -68,6 +68,20 @@ class RegistryCliTest(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(run('--root', self.root, *args)[0], 2)
 
+    def test_status_lists_landed_evidence_warnings_without_changing_readiness(self):
+        lines = ['q001_x / hall evidence: street photo absent (none read); '
+                 'doors guessed 0, missing 1; WARNING: no door; '
+                 'WARNING: windows dropped: west face 2 of 17; front unverified']
+        self.jw.build('q001_x', 'feature', {(3073, 60, -2815): 'minecraft:stone'},
+                      cell=(48, -44), meta={'evidence_summary': lines})
+        before = self.jw.reg.journal_path.read_bytes()
+        code, out = run('--root', self.root, 'status', '--cell', '48,-44')
+        self.assertEqual(code, 0)
+        self.assertIn('feature q001_x: built', out)
+        self.assertIn(lines[0], out)
+        self.assertNotIn('not complete: no door', out)
+        self.assertEqual(self.jw.reg.journal_path.read_bytes(), before)
+
     def test_hold_set_clear_are_journal_notes(self):
         self.assertEqual(run('--root', self.root, 'hold', 'set', '48,-44', '--reason', 'flood')[0], 0)
         self.assertEqual(self.view().hold, 'flood')

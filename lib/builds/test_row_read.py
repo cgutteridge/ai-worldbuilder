@@ -119,7 +119,8 @@ class ReadBuilding(unittest.TestCase):
         def boom(_way):
             raise SystemExit('not in the vector map')
         record = RW.read_building('1', 'bricks', loader=boom, role_id=ROLE)
-        self.assertEqual((record['status'], record['patch']), ('unread', {}))
+        self.assertEqual((record['status'], record['patch']),
+                         ('unread', {'evidence_reads': {'street_photos': []}}))
         self.assertIn('class default', record['unsure'][0])
 
     def test_roof_zones_need_lidar_mass_over_the_builder_threshold(self):

@@ -8,6 +8,10 @@ Read before any house or terrace build. Roof and fabric rules:
 Every house feature apply uses **`scripts/house_build.py`** with a JSON spec at
 `site/builds/<name>.json`. Dry run unless `--apply`. Non-house building masses
 (halls, sheds and other non-house masses) follow `rules/feature-builds.md`.
+Both builders accept the optional `evidence_reads` table and print evidence
+handback lines described in `rules/feature-builds.md`. House door positions are
+guessed by the house builder; reading a street photo does not make those generated
+positions measured. No-door and dropped-window warnings do not block ready.
 Spec keys (full list in the `house_build` module
 docstring):
 

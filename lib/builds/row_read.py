@@ -129,6 +129,13 @@ def roof_step(ctx: Ctx, record: dict) -> None:
             # the read's colour has no full, slab and stairs triad (a flat-roof material): use the class roof
             record['unsure'].append(f"roof material {roofs['material']} is not a pitched roof triad: class default")
             roofs = {**roofs, 'material': RR._family(defaults['roof']['pitched'])}
+    if (tr['colour']['rests_on'] == 'image' and tr['colour']['measured'] == 'disagree'
+            and roofs['material'] == proposal['roofs']['a']['material']):
+        record['patch'].setdefault('evidence_reads', {})['roof_colour_override'] = {
+            'measured': f'{main["colour_class"]} rgb={main["rgb"]}',
+            'image': roofs['material'],
+            'reason': _evidence_text(tr['colour']),
+        }
     record['fields'].update({
         'storeys': {'value': proposal['storeys']['a'], 'rests_on': tr['storeys']['rests_on'],
                     'flags': list(tr['flags']), 'evidence': _evidence_text(tr['storeys'])},
@@ -190,6 +197,8 @@ def roof_colour_step(ctx: Ctx, record: dict) -> None:
     flags.append('roof material rests on one aerial source (colour picks a family, not proof)')
     keep = before == pick['family'] or (pick['close'] and before == pick['runner_up'])
     chosen = before if keep else pick['family']
+    if not keep:
+        record['patch'].get('evidence_reads', {}).pop('roof_colour_override', None)
     why = (f"measured aerial rgb={mean}, nearest roof look {pick['family']} (distance {pick['distance']}"
            + (f"; weak, {pick['runner_up']} is nearly as near" if pick['close'] else '') + ')')
     if keep:
@@ -213,7 +222,8 @@ def read_building(way_id, wall, *, loader, role_id, cache_dir=None, runner=None,
     @param cache_dir: directory for cached asks, or None for no cache
     @returns: ``{way_id, status, fields, patch, unsure, asks, notes}``
     """
-    record = {'way_id': str(way_id), 'status': 'unread', 'fields': {}, 'patch': {}, 'unsure': [],
+    record = {'way_id': str(way_id), 'status': 'unread', 'fields': {},
+              'patch': {'evidence_reads': {'street_photos': []}}, 'unsure': [],
               'asks': [], 'notes': ''}
     try:
         loaded = loader(str(way_id))

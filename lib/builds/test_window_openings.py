@@ -178,6 +178,7 @@ class WindowPolicyTest(unittest.TestCase):
             h = H.House('A', cells, group)
             h.b = 50
             b.p, b.live = Plan('window_test'), world
+            b.window_reports = {}
             b.owner = {c: 0 for c in cells}
             b.houses, b.groups = [h], [group]
             b.spec = {'roofs': {'A': 'brick'}}
