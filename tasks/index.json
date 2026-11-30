@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 509,
+  "nextTaskId": 510,
   "tasks": [
     {
       "id": 384,
@@ -219,6 +219,18 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Authorized prep pass before the next swarm trial. Extend ship_branch.map_changed_paths_to_modules to recognize colocated lib/<category>/test_*.py and matching tests for library source changes. Preserve full-suite forcing for runner/hooks/ship_branch, fallback when no tests map, default bakeoff exclusion, and all full commit/main checks. Synthetic temporary-layout and mixed scripts/lib fixtures. No live world/model build work. Independent Codex review; merge locally, stop before starting any trial.\n"
+    },
+    {
+      "id": 509,
+      "title": "Engineering runs: lightweight timing, suite and token measurements",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [
+        468
+      ],
+      "builderTask": false,
+      "notes": "Authorized prep pass before the next swarm trial. Add opt-in lightweight local engineering-run measurements without a selected world or external service: elapsed time, actual full-suite starts/completions, time waiting for the shared suite lock; record coordinator/worker/reviewer token usage when explicitly supplied, otherwise null/unknown with coverage made clear. Reuse small shared measurement code for run_tests and ship_branch; provide a simple record/report command for role summaries. Append safely across worktrees, preserve command failures/lock timeouts, avoid nested double counting, and keep full-suite checks unchanged. Synthetic fixtures only; do not start a trial. Independent Codex review and local gated merge.\n"
     }
   ]
 }
