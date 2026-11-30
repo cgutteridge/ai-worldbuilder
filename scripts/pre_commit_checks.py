@@ -332,7 +332,7 @@ def run_unit_tests(repo_root: Path) -> int:
     @returns: process exit code from ``scripts/run_tests.py``
     """
     script = repo_root / 'scripts' / 'run_tests.py'
-    return subprocess.call([sys.executable, str(script)], cwd=repo_root)
+    return subprocess.call([sys.executable, str(script), '--wait'], cwd=repo_root)
 
 
 def run_pre_commit(repo_root: Path, *, skip_tests: bool = False) -> int:

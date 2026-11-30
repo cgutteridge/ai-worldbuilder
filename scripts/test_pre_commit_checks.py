@@ -12,6 +12,13 @@ from unittest import mock
 import pre_commit_checks as pcc
 
 
+class QueuedSuiteTest(unittest.TestCase):
+    def test_hook_uses_supported_wait_and_preserves_failure(self):
+        with mock.patch.object(pcc.subprocess, 'call', return_value=2) as call:
+            self.assertEqual(pcc.run_unit_tests(Path('/tmp/repo')), 2)
+        self.assertIn('--wait', call.call_args.args[0])
+
+
 class TrackerOwnershipTest(unittest.TestCase):
     def test_worker_branch_rejects_system_tracker_paths(self) -> None:
         forbidden = pcc.forbidden_tracker_paths(

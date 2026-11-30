@@ -16,8 +16,10 @@ as ``test_model_bakeoff``). An unknown stem fails with a clear error.
 
 Full discover (no ``--only``) takes a fail-fast advisory flock on
 ``<git-common-dir>/ai-worldbuilder-full-suite.lock`` (shared across worktrees).
-A second overlapping full run exits ``2`` immediately (no wait); real test
-failures still exit ``1``. ``--only`` never takes the lock.
+A second overlapping full run exits ``2`` immediately unless ``--wait`` is
+given. Waiting retries the flock for at most ``--timeout`` seconds (default
+1800); timeout also exits ``2``. Real test failures exit ``1``.
+``--only`` never takes the lock.
 When a parent already holds the lock (``--parent-holds-lock`` or env
 ``AI_WORLDBUILDER_FULL_SUITE_LOCK_HELD=1``), the child skips acquire so
 ``ship_branch`` can re-enter under the same lock.
@@ -36,8 +38,10 @@ import contextlib
 import fcntl
 import importlib.util
 import io
+import math
 import os
 import sys
+import time
 import unittest
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
@@ -50,6 +54,7 @@ from unit_test_world import unit_test_world
 PARENT_HOLDS_LOCK_ENV = 'AI_WORLDBUILDER_FULL_SUITE_LOCK_HELD'
 FULL_SUITE_LOCK_NAME = 'ai-worldbuilder-full-suite.lock'
 EXIT_LOCKED = 2
+DEFAULT_LOCK_TIMEOUT = 1800.0
 DEFAULT_TRACEBACK_LINES = pcc.DEFAULT_TRACEBACK_LINES
 
 
@@ -59,6 +64,14 @@ class UnknownTestModule(ValueError):
 
 class FullSuiteLocked(RuntimeError):
     """Raised when another process already holds the full-suite flock."""
+
+
+def positive_timeout(value: str) -> float:
+    """Parse a finite positive lock-wait timeout for command-line callers."""
+    number = float(value)
+    if not math.isfinite(number) or number <= 0:
+        raise argparse.ArgumentTypeError('timeout must be finite and greater than zero')
+    return number
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -106,6 +119,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             f'{FULL_SUITE_LOCK_NAME} (also set via {PARENT_HOLDS_LOCK_ENV}=1).'
         ),
     )
+    parser.add_argument('--wait', action='store_true',
+                        help='wait for the full-suite flock, with a bounded timeout')
+    parser.add_argument('--timeout', type=positive_timeout, default=DEFAULT_LOCK_TIMEOUT,
+                        metavar='SECS', help='maximum lock wait with --wait (default: 1800)')
     return parser.parse_args(list(argv) if argv is not None else None)
 
 
@@ -153,18 +170,24 @@ def full_suite_lock(
     repo_root: Path,
     *,
     parent_holds: bool = False,
+    wait: bool = False,
+    timeout: float = DEFAULT_LOCK_TIMEOUT,
 ) -> Iterator[int | None]:
-    """Hold the fail-fast advisory flock for a default full discover run.
+    """Hold the advisory flock; optionally wait with a monotonic deadline.
 
     Does nothing when ``parent_holds`` is True. Otherwise opens
-    :func:`full_suite_lock_path` and takes ``LOCK_EX|LOCK_NB``; raises
-    :class:`FullSuiteLocked` immediately if another holder exists.
+    :func:`full_suite_lock_path` and attempts ``LOCK_EX|LOCK_NB``. With wait,
+    retries only the flock until a bounded monotonic deadline.
 
     @param repo_root: repository root or linked worktree root
     @param parent_holds: skip acquire (parent already holds the flock)
+    @param wait: retry the flock itself until acquired or the timeout expires
+    @param timeout: maximum seconds spent waiting; finite and positive
     @yields: lock file descriptor, or None when skipped
-    @raises FullSuiteLocked: when the lock is busy (fail-fast, no wait)
+    @raises FullSuiteLocked: when busy without wait, or the wait times out
     """
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError('timeout must be finite and greater than zero')
     if parent_holds:
         yield None
         return
@@ -172,13 +195,28 @@ def full_suite_lock(
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise FullSuiteLocked(
-                f'full suite already running (lock {path}); '
-                'fail-fast, try again when free'
-            ) from exc
+        deadline = time.monotonic() + timeout
+        announced = False
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as exc:
+                if not wait:
+                    raise FullSuiteLocked(
+                        f'full suite already running (lock {path}); '
+                        'use --wait [--timeout SECS]'
+                    ) from exc
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise FullSuiteLocked(
+                        f'timed out after {timeout:g}s waiting for full-suite lock {path}'
+                    ) from exc
+                if not announced:
+                    print(f'run_tests: waiting up to {timeout:g}s for full-suite lock {path}',
+                          file=sys.stderr, flush=True)
+                    announced = True
+                time.sleep(min(0.1, remaining))
         try:
             yield fd
         finally:
@@ -404,7 +442,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parent_holds = parent_already_holds_lock(args)
     try:
-        with full_suite_lock(root, parent_holds=parent_holds):
+        with full_suite_lock(root, parent_holds=parent_holds,
+                             wait=args.wait, timeout=args.timeout):
             return _load_and_run()
     except FullSuiteLocked as exc:
         print(f'run_tests: {exc}', file=sys.stderr)

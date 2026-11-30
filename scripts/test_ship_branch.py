@@ -235,7 +235,8 @@ class ShipBranchMergeTest(unittest.TestCase):
         main_before = _git(self.root, 'rev-parse', 'HEAD')
         with run_tests.full_suite_lock(self.root):
             code = sb.merge_branch(
-                self.root, self.branch, run_tests=lambda _r: 0, push=False
+                self.root, self.branch, run_tests=lambda _r: 0, push=False,
+                lock_timeout=0.02,
             )
         self.assertEqual(code, 2)
         self.assertEqual(_git(self.root, 'rev-parse', 'HEAD'), main_before)
@@ -355,6 +356,9 @@ class TipTestPlanMappingTest(unittest.TestCase):
         self.assertIn('--only', opted)
         self.assertIn('test_model_bakeoff', opted)
         self.assertNotIn('--bakeoff', default)
+        self.assertIn('--wait', default)
+        self.assertIn('--timeout', default)
+        self.assertNotIn('--wait', opted)
 
 
 class ShipBranchSweepTest(unittest.TestCase):
