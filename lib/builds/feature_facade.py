@@ -933,7 +933,7 @@ class FacadePlanning:
                     f.door = line_cell
                 self._set_door_leaf(
                     line_cell, face, block, 'left',
-                    self._shop_floor(f, line_cell, face, rule['glass_height']),
+                    self._shop_floor(f, line_cell, face, rule['glass_height']), inward=True,
                 )
                 f.door_cells.add(line_cell)
             door_line.append(line_cell)
@@ -1024,7 +1024,7 @@ class FacadePlanning:
                         write(opened, y, 'air')
         if place_centre and door_cell is not None:
             floor = rows[door_cell][0]
-            self._set_door_leaf(door_cell, face_of[door_cell], door_block, 'left', floor)
+            self._set_door_leaf(door_cell, face_of[door_cell], door_block, 'left', floor, inward=True)
             f.door_cells.add(door_cell)
             if getattr(f, 'door', None) is None:
                 f.door = door_cell

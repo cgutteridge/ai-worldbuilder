@@ -661,6 +661,22 @@ class StreetFaceBuildTest(unittest.TestCase):
         glass = {(x, y, z) for (x, y, z), state in plan.cells.items() if state == 'minecraft:glass'}
         self.assertTrue(any((x, 51, z) in glass for x, z in front))
 
+    def test_shop_door_panel_sits_on_the_street_edge_so_it_faces_into_the_building(self):
+        # #513: a closed door panel hugs the block edge opposite its facing, so an outward-facing door sat
+        # 13/16 of a block behind the glass. The shop door faces inward; the panel is flush with the glass.
+        cases = (
+            ('north street', street(((-30, 10), (50, 10))), 'facing=south'),
+            ('west street', street(((0, -30), (0, 50))), 'facing=east'),
+            ('south street', street(((-30, 40), (50, 40))), 'facing=north'),
+            ('east street', street(((40, -30), (40, 50))), 'facing=west'),
+        )
+        for label, road, facing in cases:
+            with self.subTest(label):
+                _, plan = self._shop(shop='cafe', streets=[road])
+                lowers = [state for state in plan.cells.values() if '_door[' in state and 'half=lower' in state]
+                self.assertEqual(len(lowers), 1)
+                self.assertIn(facing, lowers[0])
+
     def test_shop_door_follows_the_spec_then_the_class_default(self):
         spec = fixtures.build_spec(storeys=2)
         spec['signs'] = {'A': {'door': 'spruce_door'}}

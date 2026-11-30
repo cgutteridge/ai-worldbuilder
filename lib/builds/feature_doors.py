@@ -7,7 +7,7 @@ import math
 
 import numpy as np
 
-from cellmath import DIRS
+from cellmath import DIRS, OPP
 from feature_spec import STOREY_H
 from roof_material import family_variants
 from site_kit import ground_scan_range
@@ -187,7 +187,7 @@ class DoorPlanning:
             return int(gy[cell])
         return f.b
 
-    def _set_door_leaf(self, cell, face: str, block: str, hinge: str, b: int):
+    def _set_door_leaf(self, cell, face: str, block: str, hinge: str, b: int, inward: bool = False):
         """Write one door leaf (lower+upper); clear outside stoop and inward vestibule.
 
         The inward clear (#143) stops ``door_to_wall`` when a storey floor sits at the
@@ -203,9 +203,14 @@ class DoorPlanning:
         @param block: door block id (e.g. ``iron_door``)
         @param hinge: ``left`` or ``right``
         @param b: floor y
+        @param inward: write the leaf facing into the building (#513). A closed door panel hugs the block
+            edge opposite its facing, so an outward-facing leaf sits 13/16 of a block behind the street
+            face of a glass front; an inward-facing leaf has its panel on the street edge, flush with it.
+            ``face`` still names the outward side for the stoop and the clear. Shop fronts pass True;
+            house and plan doors keep the recessed reveal.
         """
         dx, dz = DIRS[face]
-        face_name = FACE[face]
+        face_name = FACE[OPP[face]] if inward else FACE[face]
         for y, part in ((b + 1, 'lower'), (b + 2, 'upper')):
             self.set(cell[0], y, cell[1],
                      f'{block}[facing={face_name},half={part},hinge={hinge},open=false]')
