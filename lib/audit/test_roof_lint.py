@@ -4,9 +4,12 @@
   python3 scripts/run_tests.py --only test_roof_lint
 """
 import io
+import json
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 from roof_geometry import stair_shape_from_neighbours
@@ -16,6 +19,10 @@ from roof_lint import (
     main as lint_main,
     plan_vs_live_shapes,
     ridge_jogs,
+    report_plan,
+    roof_cells,
+    roof_gap_count,
+    roof_gaps,
     stair_shape_mismatches,
 )
 
@@ -264,6 +271,176 @@ class LiveStairAuditTest(unittest.TestCase):
                 mock.patch('site_kit.fresh_planning_world', return_value=fake), \
                 mock.patch.object(sys, 'argv', ['roof_lint.py', '--live', 'demo']), redirect_stdout(out):
             self.assertEqual(lint_main(), 0)
+
+
+class DryPlanLintTest(unittest.TestCase):
+    """Lint real Build plans with synthetic inputs; never require a recorded/live build."""
+
+    def setUp(self):
+        from feature_build_fixtures import start_lidar_fixture, stop_lidar_fixture
+        start_lidar_fixture()
+        self.addCleanup(stop_lidar_fixture)
+
+    def build(self):
+        from feature_build import Build
+        from feature_build_fixtures import _StoneWorld, build_spec
+        self.spec = build_spec(kind='pitched', material='deepslate_tile')
+        with redirect_stdout(io.StringIO()):
+            return Build(self.spec, footprints={'A': {(x, z) for x in range(9) for z in range(7)}},
+                         world=_StoneWorld(), aerial_rgb={}).build()
+
+    def test_reports_a_build_plan_before_any_apply(self):
+        plan = self.build()
+        out = io.StringIO()
+        with redirect_stdout(out), \
+                mock.patch('site_kit.apply', side_effect=AssertionError('apply')), \
+                mock.patch('roof_lint._load', side_effect=AssertionError('journal plan')):
+            self.assertFalse(report_plan(plan.name, plan.cells,
+                                         roof=roof_cells(plan.cells, self.spec['roofs'])))
+        self.assertIn('0 gap column(s) where stairs meet', out.getvalue())
+
+    def test_bad_dry_plan_uses_the_recorded_diagnostics_and_gap_detector(self):
+        plan = self.build()
+        plan.cells.update(gable(gable({}, 30, 0, 4, y=80), 32, 5, 9, y=80))
+        plan.cells.update({(60, 80, 0): _stair('east', mat='deepslate_tile'),
+                           (61, 80, 0): _stair('south', mat='deepslate_tile')})
+        # Back-to-back stairs leave a half-block slot inside a level layer.
+        slot = {(70, 80, 0): _stair('west', mat='deepslate_tile'),
+                (71, 80, 0): _stair('east', mat='deepslate_tile')}
+        plan.cells.update(slot)
+        self.assertEqual(roof_gaps(slot), {(70, 0), (71, 0)})
+        self.assertEqual(roof_gap_count(slot), 4)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertTrue(report_plan(plan.name, plan.cells,
+                                        roof=roof_cells(plan.cells, self.spec['roofs'])))
+        self.assertIn('1 ridge jog(s)', out.getvalue())
+        self.assertIn('1 stair-shape mismatch(es)', out.getvalue())
+        self.assertIn('facing=east planned=straight expected=outer_right', out.getvalue())
+        self.assertRegex(out.getvalue(), r'[1-9][0-9]* gap column\(s\) where stairs meet')
+
+    def test_spec_cli_constructs_build_from_saved_regions_without_apply_or_flush(self):
+        import feature_build
+        from feature_build_fixtures import _StoneWorld, valid_spec
+        real_build = feature_build.Build
+        spec = valid_spec()
+        spec['roofs']['A'] = {'kind': 'pitched', 'material': 'brick'}
+        made = []
+
+        def fixture_build(spec, *, world):
+            builder = real_build(spec, footprints={'A': {(x, z) for x in range(9) for z in range(7)}},
+                                 world=world, aerial_rgb={})
+            made.append(builder)
+            return builder
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'fixture.json'
+            path.write_text(json.dumps(spec))
+            out = io.StringIO()
+            with mock.patch('feature_build.Build', side_effect=fixture_build), \
+                    mock.patch('site_kit.planning_world', return_value=_StoneWorld()) as saved, \
+                    mock.patch('site_kit.fresh_planning_world', side_effect=AssertionError('flush')), \
+                    mock.patch('site_kit.apply', side_effect=AssertionError('apply')), \
+                    mock.patch('roof_lint._load', side_effect=AssertionError('recorded plan')), \
+                    mock.patch.object(sys, 'argv', ['roof_lint.py', '--spec', str(path)]), \
+                    redirect_stdout(out):
+                self.assertEqual(lint_main(), 0)
+        self.assertEqual(len(made), 1)
+        saved.assert_called_once_with()
+        self.assertIn('demo: 0 gap column(s)', out.getvalue())
+        self.assertIn('1 build(s): no ridge jogs, 0 stair-shape mismatches', out.getvalue())
+
+    def test_spec_cannot_silently_select_recorded_or_live_modes(self):
+        for args in (['--live'], ['--all'], ['recorded']):
+            with self.subTest(args=args), \
+                    mock.patch.object(sys, 'argv', ['roof_lint.py', '--spec', 'fixture.json', *args]), \
+                    mock.patch('roof_lint._load_spec') as load, \
+                    mock.patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit) as error:
+                lint_main()
+            self.assertEqual(error.exception.code, 2)
+            load.assert_not_called()
+
+    def test_repeatable_spec_reports_each_plan_and_fails_for_a_gap(self):
+        import roof_lint
+        plan = self.build()
+        slot = {(70, 80, 0): _stair('west'), (71, 80, 0): _stair('east')}
+        out = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['roof_lint.py', '--spec', 'a.json', '--spec', 'b.json']), \
+                mock.patch.object(roof_lint, '_load_spec', side_effect=[(plan, {}), (plan, slot)]) as load, \
+                redirect_stdout(out):
+            self.assertEqual(lint_main(), 1)
+        self.assertEqual(load.call_args_list, [mock.call('a.json'), mock.call('b.json')])
+        self.assertIn('0 gap column(s)', out.getvalue())
+        self.assertIn('2 gap column(s)', out.getvalue())
+
+    def test_spec_logging_keeps_the_feature_name_from_the_named_spec(self):
+        from step_log import route_args
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = root / 'site/builds/fixture.json'
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({'name': 'unit_feature'}))
+            target = route_args('roof_lint.py', ['--world', 'fixture', '--spec',
+                                               'site/builds/fixture.json'], root=root)
+        self.assertEqual(target['feature'], 'unit_feature')
+
+    def test_roof_selection_includes_overrides_and_excludes_other_materials(self):
+        cells = {(0, 0, 0): 'minecraft:bricks', (1, 0, 0): _stair('east', mat='stone_brick'),
+                 (2, 0, 0): 'minecraft:deepslate_tile_slab[type=bottom]',
+                 (3, 0, 0): 'minecraft:glass'}
+        roofs = {'A': {'material': 'brick', 'zone_materials': {'44': 'stone_brick'},
+                        'material_regions': [{'material': 'deepslate_tile'}]}}
+        self.assertEqual(set(roof_cells(cells, roofs)), set(cells) - {(3, 0, 0)})
+
+    def load_fixture(self, spec, footprints, zone_data):
+        """Exercise the spec loader and real Build with injected synthetic evidence."""
+        import feature_build
+        import roof_lint
+        from feature_build_fixtures import _StoneWorld
+        real_build = feature_build.Build
+
+        def fixture_build(spec, *, world):
+            return real_build(spec, footprints=footprints, world=world,
+                              zone_data=zone_data, aerial_rgb={})
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'fixture.json'
+            path.write_text(json.dumps(spec))
+            with mock.patch('feature_build.Build', side_effect=fixture_build), \
+                    mock.patch('site_kit.planning_world', return_value=_StoneWorld()), \
+                    mock.patch('site_kit.fresh_planning_world', side_effect=AssertionError('flush')), \
+                    mock.patch('feature_roof_zones.metres_aod_to_y', side_effect=int), \
+                    mock.patch('feature_volumes.y_to_metres_aod', side_effect=float), \
+                    redirect_stdout(io.StringIO()):
+                return roof_lint._load_spec(path)
+
+    def test_material_region_without_override_lints_a_real_build(self):
+        from feature_build_fixtures import PitchedZonesFixture
+        fixture = PitchedZonesFixture()
+        fixture.setUp()
+        spec = fixture._spec('pitched', [48], material='deepslate_tile')
+        spec['roofs']['A']['material_regions'] = [
+            {'level': 48, 'polygon': [[10, 20], [19, 20], [19, 25], [10, 25]]}]
+        plan, roof = self.load_fixture(spec, {'A': fixture.cells}, fixture.ridge_zone_data)
+        self.assertTrue(roof)
+        self.assertTrue(set(roof) <= set(plan.cells))
+        self.assertTrue(all('deepslate_tile' in state for state in roof.values()))
+
+    def test_spec_lint_includes_pitched_volume_override_material(self):
+        import numpy as np
+        from feature_build_fixtures import valid_spec
+        spec = valid_spec()
+        spec['volumes'] = {'A': [{'polygon': [[15, 21], [19, 21], [19, 24], [15, 24]],
+                                  'kind': 'pitched', 'storeys': 2, 'material': 'deepslate_tile'}]}
+        data = {'A.v1': {'dsm': np.full((7, 8), 52.5),
+                         'ground_y': np.full((7, 8), 50), 'x0': 13, 'z0': 19}}
+        plan, roof = self.load_fixture(
+            spec, {'A': {(x, z) for x in range(10, 15) for z in range(20, 25)}}, data)
+        volume_roof = {pos: state for pos, state in plan.cells.items() if 'deepslate_tile' in state}
+        self.assertTrue(volume_roof)
+        self.assertTrue(any('_stairs' in state for state in volume_roof.values()))
+        self.assertEqual({pos: state for pos, state in roof.items() if 'deepslate_tile' in state},
+                         volume_roof)
 
 
 if __name__ == '__main__':

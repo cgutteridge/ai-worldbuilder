@@ -17,6 +17,7 @@ write that same shape into the state; otherwise joins change after apply (#169).
   python3 scripts/roof_lint.py --world <world> <build> [<build> ...]   # recorded plans in the cell journal
   python3 scripts/roof_lint.py --world <world> --all
   python3 scripts/roof_lint.py --world <world> --live <build> [<build> ...]   # also read the live world
+  python3 scripts/roof_lint.py --world <world> --spec site/builds/<name>.json   # dry plan, saved regions only
 
 ``--live`` flushes and reads the open world around each recorded plan's stairs and reports
 (a) live stairs beside the plan's stairs whose shape disagrees with the neighbour rule on the live
@@ -306,24 +307,123 @@ def _load(name: str) -> dict:
     return got
 
 
-def main() -> int:
-    """CLI: report ridge jogs and stair-shape mismatches for recorded builds.
+def roof_cells(cells: dict, roofs: dict) -> dict:
+    """Select planned blocks in the spec's roof families for the gap check.
 
-    @returns: process exit code (1 if any jog or stair-shape mismatch was found)
+    Includes zone and material-region overrides. Details in those same materials
+    also count, as in the #472 dry-run measurement; this is not a sealing check.
+    """
+    from roof_material import family_variants
+    names = set()
+    for roof in roofs.values():
+        materials = {roof['material'], *(roof.get('zone_materials') or {}).values(),
+                     *(row['material'] for row in roof.get('material_regions') or []
+                       if row.get('material'))}
+        for material in materials:
+            names.update(full(name) for name in family_variants(material).values())
+    return {pos: state for pos, state in cells.items() if state.split('[', 1)[0] in names}
+
+
+def _gap_blocks(cells: dict) -> dict:
+    """Convert the roof's top states to the fitter's block tuples."""
+    blocks = {}
+    for (x, z), (y, state) in _tops(cells).items():
+        props = state_props(state)
+        fh = _stair_facing_half(state)
+        if fh and fh[1] == 'bottom':
+            block = ('stair', fh[0], props.get('shape', 'straight'))
+        elif '_slab' in state and props.get('type', 'bottom') == 'bottom':
+            block = ('slab',)
+        else:
+            block = ('full',)
+        blocks[x, y, z] = block
+    return blocks
+
+
+def roof_gaps(cells: dict) -> set:
+    """Roof columns with a one/two-quarter slot, using the fitter's gap detector.
+
+    @param cells: roof-family blocks only, including lower layers
+    @returns: set of affected ``(x, z)`` block columns
+    """
+    from feature_roof_fit import grooves
+    return grooves(_gap_blocks(cells))
+
+
+def roof_gap_count(cells: dict) -> int:
+    """Count quarter-slot occurrences as in the #472 dry-run report.
+
+    @param cells: roof-family blocks only, including lower layers
+    @returns: occurrences, counting a crossing once for each affected axis
+    """
+    from feature_roof_fit import groove_quarters
+    return len(groove_quarters(_gap_blocks(cells)))
+
+
+def _load_spec(path):
+    """Plan a validated feature spec from saved regions and cached local evidence.
+
+    No apply, registry write, server flush, live readback or evidence download.
+    The regular build guard stays enabled elsewhere; lint reports its own jogs.
+    """
+    from builder_provenance import resolve_builder_path
+    from feature_build import Build, load_spec
+    from site_kit import planning_world
+    spec = load_spec(resolve_builder_path(path))
+    builder = Build(spec, world=planning_world())
+    plan = builder.build(check_roof_jogs=False)
+    return plan, roof_cells(plan.cells, {f.no: f.roof for f in builder.features})
+
+
+def report_plan(name: str, cells: dict, *, roof: dict | None = None) -> bool:
+    """Print shared planned-block diagnostics; return True if any check fails.
+
+    ``roof`` enables the gap metric with an explicit roof-family selection. Recorded
+    plans have no spec/material selection, so retain their existing checks/output.
+    """
+    jogs = ridge_jogs(cells)
+    shapes = stair_shape_mismatches(cells)
+    if jogs:
+        print(f'{name}: {len(jogs)} ridge jog(s)')
+        for j in jogs[:8]:
+            print(f"   ridge along {'z' if j['axis'] == 'x' else 'x'} row {j['row']}: "
+                  f"{j['axis']}={j['pos']:g} -> {j['next_pos']:g} (y{j['y']}, shift {j['shift']:+g})")
+    if shapes:
+        print(f'{name}: {len(shapes)} stair-shape mismatch(es)')
+        for m in shapes[:8]:
+            print(f"   ({m['x']},{m['y']},{m['z']}) facing={m['facing']} "
+                  f"planned={m['planned']} expected={m['expected']}")
+    gaps = roof_gaps(roof) if roof is not None else set()
+    if roof is not None:
+        print(f'{name}: {len(gaps)} gap column(s) where stairs meet')
+        print(f'{name}: {roof_gap_count(roof)} gap quarter occurrence(s) (#472 metric)')
+        for x, z in sorted(gaps)[:8]:
+            print(f'   ({x},{z})')
+    return bool(jogs or shapes or gaps)
+
+
+def main() -> int:
+    """CLI: lint recorded builds or dry plans from feature specs.
+
+    @returns: process exit code (1 if any jog, stair-shape mismatch or roof gap was found)
     """
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('builds', nargs='*')
     ap.add_argument('--all', action='store_true', help='every build recorded in the cell journal')
     ap.add_argument('--live', action='store_true',
                     help='also read the open world: live stair shapes against the rule and the plan')
+    ap.add_argument('--spec', action='append', default=[], metavar='PATH',
+                    help='lint a feature spec dry plan using saved regions and cached evidence; repeatable')
     a = ap.parse_args()
+    if a.spec and (a.builds or a.all or a.live):
+        ap.error('--spec cannot be combined with recorded builds, --all or --live')
     if a.all:
         from cell_registry import latest_entries, view_registry
         names = a.builds or [e.plan for e in latest_entries(view_registry())]
     else:
         names = a.builds
-    if not names:
-        ap.error('name a build or pass --all')
+    if not names and not a.spec:
+        ap.error('name a build, pass --all or pass --spec PATH')
     bad = 0
     block = prefetch = None
     if a.live:
@@ -332,8 +432,6 @@ def main() -> int:
         block, prefetch = world.block, getattr(world, 'prefetch', None)
     for n in names:
         cells = _load(n)
-        jogs = ridge_jogs(cells)
-        shapes = stair_shape_mismatches(cells)
         if block is not None:
             live = live_stair_cells(cells, block, prefetch=prefetch)
             drift = plan_vs_live_shapes(cells, live)
@@ -346,20 +444,12 @@ def main() -> int:
                 print(f"   live ({m['x']},{m['y']},{m['z']}) facing={m['facing']} "
                       f"live shape={m['planned']} rule says {m['expected']}")
             bad += bool(drift or seen)
-        if jogs or shapes:
-            bad += 1
-            if jogs:
-                print(f'{n}: {len(jogs)} ridge jog(s)')
-                for j in jogs[:8]:
-                    print(f"   ridge along {'z' if j['axis'] == 'x' else 'x'} row {j['row']}: "
-                          f"{j['axis']}={j['pos']:g} -> {j['next_pos']:g} (y{j['y']}, shift {j['shift']:+g})")
-            if shapes:
-                print(f'{n}: {len(shapes)} stair-shape mismatch(es)')
-                for m in shapes[:8]:
-                    print(f"   ({m['x']},{m['y']},{m['z']}) facing={m['facing']} "
-                          f"planned={m['planned']} expected={m['expected']}")
+        bad += report_plan(n, cells)
+    for path in a.spec:
+        plan, roof = _load_spec(path)
+        bad += report_plan(plan.name, plan.cells, roof=roof)
     if not bad:
-        print(f'{len(names)} build(s): no ridge jogs, 0 stair-shape mismatches')
+        print(f'{len(names) + len(a.spec)} build(s): no ridge jogs, 0 stair-shape mismatches')
     return 1 if bad else 0
 
 

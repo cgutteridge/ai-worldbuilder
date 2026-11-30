@@ -235,14 +235,14 @@ def _quarter_tops(blocks: dict) -> dict:
     return out
 
 
-def grooves(blocks: dict) -> set:
-    """Columns with a slot one or two quarters wide, lower than both sides along a line: a gap where stairs meet.
+def groove_quarters(blocks: dict) -> list:
+    """Quarter-slot occurrences lower than both sides along a line (#472 report metric).
 
     @param blocks: fitted blocks (``RoofFit.blocks``)
-    @returns: ``{(x, z)}``
+    @returns: list of half-block-grid ``(a, b)`` positions; a crossing counts on each axis
     """
     q = _quarter_tops(blocks)
-    out = set()
+    out = []
     for (a, b), h in q.items():
         for da, db in ((1, 0), (0, 1)):
             before = q.get((a - da, b - db))
@@ -250,10 +250,19 @@ def grooves(blocks: dict) -> set:
                 continue
             after = q.get((a + da, b + db))
             if after is not None and after > h:
-                out.add((a // 2, b // 2))
+                out.append((a, b))
             elif after == h and q.get((a + 2 * da, b + 2 * db), h) > h:
-                out.update({(a // 2, b // 2), ((a + da) // 2, (b + db) // 2)})
+                out.extend([(a, b), (a + da, b + db)])
     return out
+
+
+def grooves(blocks: dict) -> set:
+    """Columns with a slot one or two quarters wide, lower than both sides along a line.
+
+    @param blocks: fitted blocks (``RoofFit.blocks``)
+    @returns: ``{(x, z)}`` where stairs meet with a gap
+    """
+    return {(a // 2, b // 2) for a, b in groove_quarters(blocks)}
 
 
 def _fill_grooves(grid: dict, options_for, level=frozenset(), passes: int = 8) -> None:

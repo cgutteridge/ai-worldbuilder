@@ -424,6 +424,35 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   fringe). Facades, doors, and roofs reuse the same label keys. Dry run
   prints `footprint osm=N readable=M pad=P cover=C%`.
 
+Before applying a roof change, lint the feature's dry plan:
+
+```sh
+python3 scripts/roof_lint.py --world <world> --spec site/builds/<name>.json
+```
+
+Repeat `--spec PATH` to check several specs. This runs `feature_build.Build` against the saved region
+files and local evidence caches, without applying, writing the registry, flushing the server, reading
+live blocks or downloading evidence. Save the world separately when the saved regions need updating.
+The normal build keeps its ridge-jog guard; this lint path defers that guard so it can report the jogs.
+It prints the same ridge-jog and stair-shape diagnostics as recorded-plan lint, plus
+`<name>: <n> gap column(s) where stairs meet` and
+`<name>: <n> gap quarter occurrence(s) (#472 metric)`. Exit status is 1 for any finding, 0 when clean.
+
+The column count is the fitter's `feature_roof_fit.grooves` metric: roof columns containing a slot
+one or two half-block cells wide, lower than both sides along a row or column. It uses the highest
+block per column in the built features' roof families, including accepted volumes, zone/material-region
+overrides and any details in those same materials. The quarter count reproduces the #472 harness:
+each low half-block-grid position is counted for each affected axis, including both positions of a
+two-quarter slot. Several occurrences can belong to one column. Both counts use the fitter's shared
+detector. They are geometric slot counts, not proof of a sealed roof. Shape checks use
+all planned stairs and their same-height neighbours; they report the stair's facing and expected shape.
+There is no separate fitted-surface facing or isolated-interior-step detector in roof lint.
+
+For a recorded build, keep `python3 scripts/roof_lint.py --world <world> <name>` (or `--all`).
+`--live <name>` additionally compares live stair shapes with the recorded plan and neighbour rule.
+`--spec` cannot be combined with those recorded/live modes. A dry-plan check does not need an earlier
+recorded build or a live readback.
+
 Write the spec from **this** run's evidence (footprint ways, lidar storeys/roof,
 Street View / aerial). Do not copy a peer spec or a per-run build script. Do
 not extend `house_build` for odd shapes. Prefer `zones` over a custom

@@ -493,6 +493,13 @@ class OfflineGuardsTest(unittest.TestCase):
                 F.build(self.spec(True), footprints={'A': self.cells}, world=_StoneWorld())
         self.assertIn('roof ridge(s) jog sideways', str(ctx.exception))
 
+    def test_only_lint_can_defer_the_roof_jog_guard_to_its_report(self):
+        builder = F.Build(self.spec(True), footprints={'A': self.cells}, world=_StoneWorld())
+        with mock.patch('roof_lint.ridge_jogs', side_effect=AssertionError('build guard')), \
+                redirect_stdout(io.StringIO()):
+            plan = builder.build(check_roof_jogs=False)
+        self.assertTrue(plan.cells)
+
 
 class ReapplyGuardTest(unittest.TestCase):
     """Seam: a live run() refuses a plan with a landed build unless overwrite is set."""

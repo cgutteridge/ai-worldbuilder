@@ -198,11 +198,20 @@ def route_args(script, argv, *, root=None):
     Relative specs belong to the explicit world root, as in feature_build.
     Missing or malformed specs fall back to their filename without affecting
     command execution. Explicit feature/plan options always take precedence.
+    Roof lint runs spanning distinct spec features belong to the world log.
     """
     feature = _option(argv, '--feature') or _option(argv, '--plan')
     cells = set()
     cell_options = {'--cell'}
     script_name = Path(script).name
+    roof_specs = []
+    if script_name == 'roof_lint.py':
+        for i, arg in enumerate(argv):
+            if arg.startswith('--spec='):
+                roof_specs.append(arg.split('=', 1)[1])
+            elif arg == '--spec' and i + 1 < len(argv):
+                roof_specs.append(argv[i + 1])
+    spec_features = {}
     if script_name == 'cell_marker.py':
         cell_options.update(('--raise', '--clear', '--stray-clear', '--adopt'))
     for i, arg in enumerate(argv):
@@ -212,14 +221,16 @@ def route_args(script, argv, *, root=None):
             if re.fullmatch(r'-?\d+,-?\d+', value):
                 cells.add(_cell_id(value))
     layer = None
-    for arg in [str(script), *argv]:
+    for arg in [str(script), *argv, *roof_specs]:
         name = Path(arg).name
         if name in [f'{x}_layer.py' for x in LAYERS] or name == 'road_labels.py':
             layer = 'label' if name == 'road_labels.py' else name.removesuffix('_layer.py')
-        # site_apply wraps an explicit world-owned feature build command.
-        if feature is None and re.search(r'(?:^|/)site/builds/[^/]+\.(?:py|json)$', arg):
+        # site_apply wraps world builds; roof_lint can target several specs.
+        if feature is None and (arg in roof_specs if roof_specs else
+                               re.search(r'(?:^|/)site/builds/[^/]+\.(?:py|json)$', arg)):
             path = Path(arg)
-            feature = path.stem
+            inferred_feature = path.stem
+            identity = ('path', str((Path(root) / path if root is not None else path).resolve()))
             if path.suffix == '.json' and root is not None:
                 try:
                     path = (path if path.is_absolute() else Path(root) / path).resolve()
@@ -227,9 +238,16 @@ def route_args(script, argv, *, root=None):
                         spec = json.loads(path.read_text())
                         name = spec.get('name') if isinstance(spec, dict) else None
                         if isinstance(name, str) and name and name not in ('.', '..'):
-                            feature = name
+                            inferred_feature = name
+                            identity = ('feature', name)
                 except (OSError, ValueError):
                     pass
+            if roof_specs:
+                spec_features[identity] = inferred_feature
+            else:
+                feature = inferred_feature
+    if roof_specs and feature is None and len(spec_features) == 1:
+        feature = next(iter(spec_features.values()))
     # Only known positional-target commands can supply bare coordinates.
     # In particular, next --exclude-cell names a filter, not the charged target.
     if script_name == 'cell_registry.py' and _subcommand(script, argv) in {
@@ -247,7 +265,7 @@ def route_args(script, argv, *, root=None):
             elif not positional_only and arg.startswith('--') and '=' not in arg and arg != '--fix':
                 skip = True
     cell = next(iter(cells)) if len(cells) == 1 else None
-    if Path(script).name == 'roof_lint.py' and feature is None:
+    if script_name == 'roof_lint.py' and feature is None and not roof_specs:
         skip = False
         builds = []
         for arg in argv:
