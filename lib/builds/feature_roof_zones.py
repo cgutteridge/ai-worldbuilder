@@ -924,6 +924,8 @@ def roof_colour_choice_text(mean, roof, level=None) -> str:
     if used:
         same = normalise_material(str(used)) == pick['family']
         text += f"; spec uses {used}" + (' (agrees)' if same else ' (differs)')
+        if not same:
+            text += ': the spec material stands, the measured colour only flags it'
     return text + '; one aerial source, colour picks a family and is not proof'
 
 

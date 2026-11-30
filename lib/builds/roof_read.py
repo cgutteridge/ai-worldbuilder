@@ -68,6 +68,11 @@ SHADOW_RATIO = 0.6      # mean luminance below this share of the local roofs is 
 FLAT_SPREAD_M = 1.5     # a flat volume whose lidar spreads more than this is not read as a roof
 ROW_AGREE_M = 1.0       # the two neighbours must agree this well to speak
 ROW_MATCH_M = 1.5       # a volume's top within this of the row agrees with it
+GROUND_RISE_M = 0.3     # a column this close to the ground is road, pavement or yard: the neutral reference
+CAST_MIN_PIXELS = 40    # fewer neutral ground pixels than this and the aerial's colour cast is not corrected
+CAST_SPREAD_MAX = 0.18  # a ground pixel whose channels spread more than this is not neutral (grass, red tarmac)
+CAST_LUM = (0.2, 0.8)   # neutral ground pixels outside this luminance are shadow or paint, not the reference
+CAST_GAIN = (0.7, 1.4)  # per-channel gain limits: a correction beyond this is a bad reference, not a cast
 MIN_REGION_COLUMNS = 3  # a proposed zone region needs this many footprint columns with lidar mass
 FORMS = ('flat', 'gable_across', 'gable_along', 'mono_along', 'mono_across', 'hip')
 FRONTS = ('bay', 'dormer', 'none')
@@ -211,7 +216,9 @@ class Volume:
     rough_n: int = 0
     green: float | None = None
     lum_ratio: float | None = None
-    rgb: tuple | None = None
+    rgb: tuple | None = None          # mean aerial colour, cast-corrected when the crop has neutral ground
+    rgb_raw: tuple | None = None      # the mean as the aerial shows it
+    cast_gain: tuple | None = None    # per-channel gain applied (None: no neutral ground, nothing corrected)
     colour_class: str | None = None
     row: dict | None = None
 
@@ -531,7 +538,51 @@ def roughness(ev: Evidence, vol: Volume) -> tuple[float | None, int]:
     return round(float(np.mean(vals)), 3), len(vals)
 
 
-def row_read(ev: Evidence, vol: Volume) -> dict | None:
+def cast_gain(ev: Evidence) -> tuple | None:
+    """Per-channel gain that makes the crop's neutral ground grey (the aerial's colour cast, #483).
+
+    Aerials differ in season, light and haze: the Portswood Road crop reads blue-purple over every roof.
+    Road, pavement and yards in the same image are grey in life, so the median of the bare-ground pixels
+    that are not leaf, not in shadow and not tinted shows the cast. Ground is a lidar cell within
+    ``GROUND_RISE_M`` of the surface at the pixel's position.
+
+    @returns: ``(r, g, b)`` gains, or None when fewer than ``CAST_MIN_PIXELS`` neutral pixels exist or the
+        correction would need a gain outside ``CAST_GAIN`` (the reference is not a neutral surface)
+    """
+    if ev.img is None or ev.img.size == 0:
+        return None
+    bare = np.isfinite(ev.h) & (ev.h < GROUND_RISE_M)
+    padded = np.pad(bare, 1, constant_values=False)
+    # eroded by one lidar cell: the profile grid is coarser than the crop, so a ground cell's edge pixels
+    # may belong to the wall or roof next to it
+    bare = np.all([padded[1 + a:1 + a + bare.shape[0], 1 + b:1 + b + bare.shape[1]]
+                   for a in (-1, 0, 1) for b in (-1, 0, 1)], axis=0)
+    rows = np.clip(np.searchsorted(ev.s, ev.img_s), 0, len(ev.s) - 1)
+    cols = np.clip(np.searchsorted(ev.t, ev.img_t), 0, len(ev.t) - 1)
+    px = ev.img[bare[np.ix_(rows, cols)] & np.all(np.isfinite(ev.img), axis=2)]
+    if len(px) == 0:
+        return None
+    lum = px.mean(1)
+    exg = 2 * px[:, 1] - px[:, 0] - px[:, 2]
+    keep = ((px.max(1) - px.min(1) <= CAST_SPREAD_MAX) & (exg <= GREEN_EXG)
+            & (lum >= CAST_LUM[0]) & (lum <= CAST_LUM[1]))
+    if int(keep.sum()) < CAST_MIN_PIXELS:
+        return None
+    med = np.median(px[keep], axis=0)
+    gain = med.mean() / np.maximum(med, 1e-6)
+    if gain.min() < CAST_GAIN[0] or gain.max() > CAST_GAIN[1]:
+        return None
+    return tuple(round(float(g), 3) for g in gain)
+
+
+def _corrected(rgb, gain) -> tuple:
+    """``rgb`` (0..1 per channel) scaled by the cast gain and held inside 0..1."""
+    if gain is None:
+        return tuple(rgb)
+    return tuple(float(min(1.0, max(0.0, c * g))) for c, g in zip(rgb, gain))
+
+
+def row_read(ev: Evidence, vol: Volume, gain: tuple | None = None) -> dict | None:
     """The row neighbours at the same position: both side bands read the same way.
 
     @returns: ``{eave_m, top_m, form, colour_class, sides}`` when both sides have mass over the volume's rows
@@ -552,7 +603,7 @@ def row_read(ev: Evidence, vol: Volume) -> dict | None:
         form, _rms, eave, top = heights(s, t, h)
         rgb = _pixels(ev, vol.s0, vol.s1, float(ev.t[cols].min()) - 0.5, float(ev.t[cols].max()) + 0.5)
         reads[name] = {'eave_m': eave, 'top_m': top, 'form': form,
-                       'colour_class': colour_class(tuple(rgb.mean(0))) if len(rgb) else None}
+                       'colour_class': colour_class(_corrected(rgb.mean(0), gain)) if len(rgb) else None}
     left, right = reads['left'], reads['right']
     if left is None or right is None:
         return {'silent': 'no mass on ' + ' and '.join(k for k, v in reads.items() if v is None)}
@@ -571,6 +622,7 @@ def measure(ev: Evidence, vols: list[Volume]) -> list[Volume]:
     ref = roof_luminance(ev)
     classes = classify_rows(ev)
     steps = {i for i, k in enumerate(classes) if k == 'step'}
+    gain = cast_gain(ev)
     for vol in vols:
         s, t, h = _volume_cells(ev, vol, ev.band, skip=steps)      # the wall step blurs the roof's own shape
         if len(h) == 0:
@@ -589,11 +641,13 @@ def measure(ev: Evidence, vols: list[Volume]) -> list[Volume]:
         if len(px):
             exg = 2 * px[:, 1] - px[:, 0] - px[:, 2]
             vol.green = round(float((exg > GREEN_EXG).mean()), 3)
-            vol.rgb = tuple(round(float(c), 3) for c in px.mean(0))
+            vol.rgb_raw = tuple(round(float(c), 3) for c in px.mean(0))
+            vol.cast_gain = gain
+            vol.rgb = tuple(round(c, 3) for c in _corrected(vol.rgb_raw, gain))
             vol.colour_class = colour_class(vol.rgb)
             if ref:
                 vol.lum_ratio = round(float(px.mean()) / ref, 2)
-        vol.row = row_read(ev, vol)
+        vol.row = row_read(ev, vol, gain)
     return vols
 
 
