@@ -1096,8 +1096,14 @@ def reset_to_base(build, records):
 
 
 def door_frame_issues(plan, block):
-    """Doors in a plan that are not framed: a lower door half whose two side cells (along the wall) or whose lintel
-    (the cell above the upper half) is air at either door height (user, 2026-10-16: a door set in a stepped corner had no jamb).
+    """Doors in a plan that are not framed: a lower door half with no frame on a side (along the wall) at either
+    door height, or whose lintel (the cell above the upper half) is air (user, 2026-10-16: a door set in a stepped
+    corner had no jamb).
+
+    A side is framed (user rule, 2026-11-30) by a non-air block directly beside the door or by the non-air diagonal
+    block on the panel's side: a closed door panel hugs the edge opposite its ``facing``, so that diagonal is the
+    beside cell moved one block against the facing. A forward pane of a stepped shopfront frames the door that way
+    and the inside-corner block beside the door can stay empty.
 
     @param plan: Plan to check
     @param block: callable (x, y, z) -> block id/state or None, used for cells the plan does not set (the live world)
@@ -1109,22 +1115,24 @@ def door_frame_issues(plan, block):
             st = block(x, y, z)
         return bool(st) and bid(st)[10:] not in AIR_IDS
 
+    toward = {'north': (0, -1), 'south': (0, 1), 'west': (-1, 0), 'east': (1, 0)}
     out = []
     for (x, y, z), st in plan.cells.items():
         n = bid(st)[10:]
         if not n.endswith('_door') or 'half=lower' not in st:
             continue
         face = st.split('facing=')[1].split(',')[0].rstrip(']')
+        fx, fz = toward[face]
         sides = ((1, 0), (-1, 0)) if face in ('north', 'south') else ((0, 1), (0, -1))
         for dx, dz in sides:
             for dy in (0, 1):
-                if not solid(x + dx, y + dy, z + dz):
+                beside = solid(x + dx, y + dy, z + dz)
+                diagonal = solid(x + dx - fx, y + dy, z + dz - fz)
+                if not (beside or diagonal):
                     out.append((x, y + dy, z, f'jamb {"east" if dx > 0 else "west" if dx < 0 else "south" if dz > 0 else "north"}'))
         if not solid(x, y + 2, z):
             out.append((x, y + 2, z, 'lintel'))
     return out
-
-
 
 
 def guard_door_frames(plan, block):
