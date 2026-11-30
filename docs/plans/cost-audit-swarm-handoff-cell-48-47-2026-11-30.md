@@ -81,7 +81,7 @@ Stop point: **the whole cell**, plus the two special runs below.
    and size stated and the owner's yes (`docs/agents/world-and-live-commands.md`).
 2. **Pick the two features with the owner:** one small house (the small houses along Burgess Road are
    candidates) and one small non-house feature (the Highfield campus has several buildings, one under
-   construction; OSM also lists small items such as a seating area). Neither should be large.
+   construction; the map evidence also lists small items such as a seating area). Neither should be large.
    Record the pick and why in the report.
 3. Raise the marker, then designer (evidence table, spec, dry run) and builder (readiness check, apply,
    readback 0, per-cell patrol after each apply) per the workflow. Then ground, trees, decor and label.

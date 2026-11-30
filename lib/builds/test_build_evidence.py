@@ -67,6 +67,16 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(plan.cells, before)
         self.assertEqual(plan.evidence_summary, lines)
 
+    def test_a_shop_door_on_the_squared_line_outside_the_footprint_still_counts(self):
+        # #511: a squared front puts its door on the line, which can be one block outside the footprint
+        plan = Plan('shop')
+        plan.set(5, 1, 0, 'oxidized_copper_door[half=lower]')
+        shop = SimpleNamespace(no='shop', cells={(6, 0), (7, 0)}, door_cells={(5, 0)})
+        with redirect_stdout(io.StringIO()):
+            lines = E.attach_summary(plan, {'name': 'shop', 'ways': {'1': 'shop'}}, [shop], {'shop': {}})
+        self.assertIn('doors guessed 1, missing 0 (shop; 1 placed leaves)', lines[0])
+        self.assertNotIn('WARNING: no door', lines[0])
+
     def test_six_glass_voxels_are_one_window_and_partial_loss_is_distinct(self):
         from window_openings import Window
         candidates = [Window((x, y, 0), 'N') for x in range(3) for y in range(2)]

@@ -94,6 +94,24 @@ class StraightRunTest(unittest.TestCase):
         self.assertEqual({cell for run in steep_runs for cell in run['line']}, set(steep))
         self.assertEqual([run['face'] for run in steep_runs], ['N'] * len(steep))
 
+    def test_a_short_front_with_one_step_squares_so_the_door_is_flush_with_the_glass(self):
+        # Papa John's (#511): three columns, the end one a block forward. About 28° by the row angle,
+        # but one shopfront: glass and door share one line instead of the door standing a block back.
+        fronts = {(10, 20): 'N', (11, 21): 'N', (12, 21): 'N'}
+        self.assertGreater(FF.front_row_angle(set(fronts)), FF.SHOP_SQUARE_MAX_ANGLE)
+        runs = FF.fit_straight_runs(fronts)
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(sorted(runs[0]['line']), [(10, 20), (11, 20), (12, 20)])
+        self.assertEqual(runs[0]['fill'], {(11, 20), (12, 20)})
+
+    def test_a_short_front_two_steps_deep_or_longer_than_four_columns_keeps_its_steps(self):
+        stair = {(0, 0): 'N', (1, 1): 'N', (2, 2): 'N'}
+        drift = {(i, i // 3): 'N' for i in range(5)}
+        for fronts in (stair, drift):
+            runs = FF.fit_straight_runs(fronts)
+            self.assertEqual(sum(len(run['fill']) for run in runs), 0, fronts)
+            self.assertEqual({cell for run in runs for cell in run['line']}, set(fronts))
+
     def test_a_long_diagonal_keeps_each_wall_step(self):
         # 45° is the steep end of the Portswood parade band (36.7°–44.9°).
         fronts = {(i, i): 'W' if i % 2 else 'N' for i in range(9)}
@@ -608,6 +626,16 @@ class StreetFaceBuildTest(unittest.TestCase):
             cells = base - gone
             _, plan = self._shop(shop='books', cells=cells)
             self._sealed_at(plan, cells, (51, 52))
+
+    def test_a_three_column_front_with_one_step_has_door_and_glass_on_one_line(self):
+        # The Papa John's shape (#511): the end column of the front stands a block forward of the other two.
+        cells = {(x, z) for x in range(10, 13) for z in range(20, 30) if z >= (20 if x == 10 else 21)}
+        _, plan = self._shop(shop='cafe', cells=cells)
+        lowers = [pos for pos, state in plan.cells.items() if '_door[' in state and 'half=lower' in state]
+        self.assertEqual(len(lowers), 1)
+        glass = {(x, y, z) for (x, y, z), state in plan.cells.items() if state == 'minecraft:glass'}
+        front_z = {z for x, y, z in glass if y == 51} | {lowers[0][2]}
+        self.assertEqual(len(front_z), 1, f'door and glass on different lines: {sorted(front_z)}')
 
     def test_a_stepped_front_has_no_brick_riser_or_jamb_at_glass_height(self):
         cells = {(x, z) for x in range(10, 30) for z in range(10, 30) if 30 <= x + z <= 43}
