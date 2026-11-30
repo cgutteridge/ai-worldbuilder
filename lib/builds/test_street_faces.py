@@ -191,12 +191,12 @@ class StreetFaceDefaultsTest(unittest.TestCase):
         self.assertEqual(rule('commercial', 'retail', height=18)['kind'], 'big_box')
         shop = rule('commercial', 'retail')
         self.assertEqual(shop['kind'], 'shop')
-        self.assertFalse(shop['awning'])
+        self.assertNotIn('awning', shop)
         self.assertIsNone(rule('commercial', 'office', height=30))
         self.assertIsNone(rule('residential', 'house', columns=3000))
         self.assertIsNone(rule('unknown', 'yes', columns=3000))
 
-    def test_awning_follows_shop_kind(self):
+    def test_shop_kinds_select_amenities_without_an_awning_flag(self):
         def rule(**tags):
             tags.setdefault('building', 'retail')
             return L.street_face_defaults('commercial', tags, columns=80, height=6)
@@ -204,10 +204,13 @@ class StreetFaceDefaultsTest(unittest.TestCase):
             with self.subTest(kind=kind):
                 dressed = rule(shop=kind)
                 self.assertEqual(dressed['shop_kind'], kind)
-                self.assertTrue(dressed['awning'])
-        self.assertTrue(rule(building='yes', amenity='cafe')['awning'])
-        self.assertFalse(rule(shop='books')['awning'])
-        self.assertFalse(rule(shop='newsagent')['awning'])
+                self.assertNotIn('awning', dressed)
+                amenity = rule(building='yes', amenity=kind)
+                self.assertEqual(amenity['shop_kind'], kind)
+                self.assertNotIn('awning', amenity)
+        self.assertEqual(rule(shop='books')['shop_kind'], 'books')
+        self.assertEqual(rule(shop='newsagent')['shop_kind'], 'newsagent')
+        self.assertIsNone(rule(building='yes', amenity='library'))
         self.assertIsNone(L.street_face_defaults(
             'commercial', {'building': 'yes'}, columns=80, height=6))
         self.assertIsNone(L.street_face_defaults(
@@ -231,16 +234,21 @@ class StreetFaceDefaultsTest(unittest.TestCase):
             with self.subTest(cls=cls, recipe=recipe), self.assertRaises(L.TableError):
                 L.validate_table(doc)
 
-    def test_table_refuses_a_shop_recipe_that_is_not_keyed_by_kind(self):
+    def test_table_refuses_invalid_shop_defaults(self):
         doc = json.loads(L.TABLE_PATH.read_text())
         commercial = next(r for r in doc['classes'] if r['id'] == 'commercial')
         industrial = next(r for r in doc['classes'] if r['id'] == 'industrial')
         bad_shop = {'glass_height': 2, 'door': 'oak_door', 'sign_wrap': 15,
-                    'kinds': {'High Street': {'awning': True}}}
+                    'kinds': ['High Street']}
         cases = [
             ('place name', commercial, bad_shop),
             ('unknown door', commercial, {**commercial['street_face']['shop'], 'door': 'teak_door'}),
             ('glass height', commercial, {**commercial['street_face']['shop'], 'glass_height': True}),
+            ('empty kinds', commercial, {**commercial['street_face']['shop'], 'kinds': []}),
+            ('blank kind', commercial, {**commercial['street_face']['shop'], 'kinds': ['']}),
+            ('non-string kind', commercial, {**commercial['street_face']['shop'], 'kinds': [None]}),
+            ('legacy flags', commercial, {**commercial['street_face']['shop'],
+                                          'kinds': {'cafe': {'awning': True}}}),
             ('industrial shop', industrial, commercial['street_face']['shop']),
         ]
         for label, row, shop in cases:
