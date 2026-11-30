@@ -206,7 +206,7 @@
     {
       "id": 510,
       "title": "Prep rules: explicit reviewers, concise checkpoints and chat ownership",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [
@@ -214,6 +214,6 @@
       ],
       "builderTask": false,
       "notes": "Authorized prep pass before the next swarm trial. Tighten project agent rules and ship-branch skill: select reviewer model/host once at preflight respecting owner preference (this pass Codex), independent fresh read-only reviewers; retain builder-family/budget gates and all full checks. Restrict handoff updates to launch, meaningful landing/block/ownership transfer and close; keep immediate tracker commits. Record chat/session owner alongside task/app/worktree/branch in existing ownership records; add optional backwards-compatible --chat-id claim support if needed, preserving/clearing it with claim lifecycle and testing it. Bound unrelated-worktree ownership checks to one local inventory; preserve/report unknown work without open-ended cross-chat investigation or merging/deleting it. Document supported wait and measurement commands that exist after #468 and the measurements ticket, explicit unknown tokens, and stop before the next trial. Use writing-for-agents, regenerate/check skill stubs. No world/model build work. Independent Codex review, local merge only.\n"
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-510-prep-rules"}
   ]
 }
