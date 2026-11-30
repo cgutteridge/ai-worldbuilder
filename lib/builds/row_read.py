@@ -123,12 +123,14 @@ def roof_step(ctx: Ctx, record: dict) -> None:
     ctx.main_volume = main          # the colour step reads its measured aerial colour
     tr = main['trust']
     roofs = proposal['roofs']['a']
+    substituted = False
     if roofs['kind'] == 'pitched':
         from roof_material import roof_blocks
         if not roof_blocks(roofs['material'], 'pitched').get('ok'):
             # the read's colour has no full, slab and stairs triad (a flat-roof material): use the class roof
             record['unsure'].append(f"roof material {roofs['material']} is not a pitched roof triad: class default")
             roofs = {**roofs, 'material': RR._family(defaults['roof']['pitched'])}
+            substituted = True
     if (tr['colour']['rests_on'] == 'image' and tr['colour']['measured'] == 'disagree'
             and roofs['material'] == proposal['roofs']['a']['material']):
         record['patch'].setdefault('evidence_reads', {})['roof_colour_override'] = {
@@ -141,7 +143,8 @@ def roof_step(ctx: Ctx, record: dict) -> None:
                     'flags': list(tr['flags']), 'evidence': _evidence_text(tr['storeys'])},
         'roof_kind': {'value': roofs['kind'], 'rests_on': tr['form']['rests_on'],
                       'flags': list(tr['flags']), 'evidence': _evidence_text(tr['form'])},
-        'roof_material': {'value': roofs['material'], 'rests_on': tr['colour']['rests_on'],
+        'roof_material': {'value': roofs['material'],
+                          'rests_on': 'class default' if substituted else tr['colour']['rests_on'],
                           'flags': list(tr['flags']), 'evidence': _evidence_text(tr['colour'])},
     })
     record['unsure'] += [f'{flag}' for flag in tr['flags']]
@@ -166,14 +169,21 @@ def _zone_mass(ctx: Ctx) -> bool:
 
 
 def roof_colour_step(ctx: Ctx, record: dict) -> None:
-    """Roof material from the measured aerial colour of the main volume (#476); no extra ask.
+    """Measured aerial colour against the roof material of the main volume (#476, #483); no extra ask.
 
-    The mean colour over the building's roof pixels picks a family through
-    :func:`roof_material.pick_from_colour` (a wider palette: deepslate, blackstone, stone, brick, timber,
-    copper). It rests on one aerial source, whose season and light differ from the lidar's, so it picks a
-    family and is not proof. It overrides the type-derived material unless that already is the pick (or, for
-    a weak pick, its runner-up). Nothing is changed when there is no usable colour (no image, leaf cover or
-    deep shadow over the volume).
+    The mean colour over the building's roof pixels (cast-corrected against neutral ground in the same crop,
+    :func:`roof_read.cast_gain`) names the nearest family through :func:`roof_material.pick_from_colour`.
+    It rests on one aerial source, whose season and light differ from the lidar's, so it is not proof:
+
+    - when the designer's image read chose the family, that family stands. The measured colour only
+      confirms it (``agree``) or adds an unsure flag (``disagree``); it never replaces it;
+    - when nothing was read (lidar only, class default, or a read colour with no pitched triad), the
+      measured colour may replace the type-derived material unless that already is the pick (or, for a weak
+      pick, its runner-up).
+
+    Either way ``fields['roof_material']`` records the family, what it rests on, the measured colour and
+    whether the two agree. Nothing is changed when there is no usable colour (no image, leaf cover or deep
+    shadow over the volume).
     """
     main = ctx.main_volume
     roofs = record['patch'].get('roofs')
@@ -193,20 +203,38 @@ def roof_colour_step(ctx: Ctx, record: dict) -> None:
     slope = 'pitched' if roofs['kind'] == 'pitched' else 'flatish'
     pick = pick_from_colour(mean, slope)
     before = roofs.get('material')
-    flags = list(record['fields'].get('roof_material', {}).get('flags', []))
+    field = record['fields'].get('roof_material', {})
+    flags = list(field.get('flags', []))
+    agrees = before == pick['family'] or bool(pick['close'] and before == pick['runner_up'])
+    gain = main.get('cast_gain')
+    corrected = f" after cast correction {tuple(gain)}" if gain else ', no neutral ground to correct against'
+    seen = (f"measured aerial rgb={mean}{corrected}"
+            + f", nearest roof look {pick['family']} (distance {pick['distance']}"
+            + (f"; weak, {pick['runner_up']} is nearly as near" if pick['close'] else '') + ')')
+    if field.get('rests_on') == 'image' and before:
+        # the image read decided the family: the measured colour confirms it or flags the disagreement
+        agreement = 'agree' if agrees else 'disagree'
+        if agrees:
+            why = f"read {before} (image); {seen}; agrees"
+        else:
+            why = f"read {before} (image); {seen}; disagrees, the read stands"
+            flags.append(f'roof material: image read says {before}, measured aerial colour says {pick["family"]}'
+                         ' (one aerial source: the read stands)')
+            record['unsure'].append(f'roof material {before} (image read) differs from the measured aerial '
+                                    f'colour ({pick["family"]}): the read stands')
+        record['fields']['roof_material'] = {**field, 'value': before, 'rests_on': 'image', 'flags': flags,
+                                             'evidence': why, 'read': before, 'measured': pick['family'],
+                                             'measured_rgb': list(mean), 'agreement': agreement}
+        return
     flags.append('roof material rests on one aerial source (colour picks a family, not proof)')
-    keep = before == pick['family'] or (pick['close'] and before == pick['runner_up'])
-    chosen = before if keep else pick['family']
-    if not keep:
+    chosen = before if agrees else pick['family']
+    if not agrees:
         record['patch'].get('evidence_reads', {}).pop('roof_colour_override', None)
-    why = (f"measured aerial rgb={mean}, nearest roof look {pick['family']} (distance {pick['distance']}"
-           + (f"; weak, {pick['runner_up']} is nearly as near" if pick['close'] else '') + ')')
-    if keep:
-        why += f'; kept {before}'
-    elif before:
-        why += f'; replaces {before}'
-    record['fields']['roof_material'] = {'value': chosen, 'rests_on': 'image (measured colour)',
-                                         'flags': flags, 'evidence': why}
+    why = f"{seen}; " + ('kept ' + before if agrees else ('replaces ' + before if before else 'picked'))
+    record['fields']['roof_material'] = {
+        'value': chosen, 'rests_on': 'image (measured colour)', 'flags': flags, 'evidence': why,
+        'read': None, 'measured': pick['family'], 'measured_rgb': list(mean),
+        'agreement': 'agree' if agrees else 'no read: replaced'}
     record['patch']['roofs'] = {**roofs, 'material': chosen}
 
 
@@ -261,7 +289,11 @@ def summary_line(record: dict) -> str:
     for key in ('storeys', 'roof_kind', 'roof_material', 'fascia_colour'):
         field = record['fields'].get(key)
         if field:
-            parts.append(f"{key} {field['value']} ({field['rests_on']})")
+            extra = ''
+            if key == 'roof_material' and field.get('measured'):
+                extra = (f"; measured {field['measured']} rgb={tuple(field['measured_rgb'])}, "
+                         + (field['agreement'] if field.get('read') else 'no read'))
+            parts.append(f"{key} {field['value']} ({field['rests_on']}{extra})")
     c = cost(record)
     if c['asks']:
         models = ', '.join(dict.fromkeys(f"{a['model']} {a['effort']}" for a in record['asks']))

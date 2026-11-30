@@ -16,6 +16,7 @@ from test_typology_spec import STREET, building, rect
 
 ROLE = 'claude-opus-5-5-low'
 RETAIL = {'building': 'retail', 'building:levels': '1'}
+R_GROUND = 0.3     # lidar rise below this is bare ground in the synthetic scenes
 
 
 def flat_shop(s, t):
@@ -144,16 +145,56 @@ class ReadBuilding(unittest.TestCase):
         ev['evidence'] = TR.evidence(TR.shop, colour=lambda _s, _t, img: img * 0 + rgb)
         return ev
 
-    def test_measured_blue_grey_roof_picks_deepslate_and_writes_evidence(self):
-        record = self.read(self._coloured((98, 96, 130)), Runner(pitched_text()))
+    def _scene(self, roof255):
+        """Aerial of a shop whose roofs show ``roof255`` over neutral grey ground (so no cast to correct)."""
+        roof = np.array(roof255) / 255.0
+        ev = loaded(TR.shop)
+
+        def colour(gs, gt, img):
+            ground = TR.shop(gs, gt) < R_GROUND
+            return np.where(ground[..., None], np.array([0.45, 0.45, 0.45]), roof + 0 * img)
+        ev['evidence'] = TR.evidence(TR.shop, colour=colour)
+        return ev
+
+    def test_the_image_read_family_stands_when_the_measured_colour_disagrees(self):
+        # the read says grey (stone_brick); the aerial shows red clay: the read stands, flagged
+        record = self.read(self._scene((165, 100, 85)), Runner(pitched_text()))
         field = record['fields']['roof_material']
-        self.assertEqual(field['value'], 'deepslate_tile')
-        self.assertEqual(record['patch']['roofs']['material'], 'deepslate_tile')
-        self.assertEqual(record['patch']['roofs']['kind'], 'pitched')
-        self.assertIn('rgb=(98, 96, 130)', field['evidence'])
-        self.assertTrue(any('one aerial source' in f for f in field['flags']))
+        self.assertEqual((field['value'], field['rests_on']), ('stone_brick', 'image'))
+        self.assertEqual((field['read'], field['measured'], field['agreement']), ('stone_brick', 'brick', 'disagree'))
+        self.assertEqual(record['patch']['roofs']['material'], 'stone_brick')
         self.assertEqual(record['patch']['roofs']['stairs'], 'fit')     # the rest of the roof is kept
+        self.assertIn('rgb=(165, 100, 85)', field['evidence'])
+        self.assertIn('the read stands', field['evidence'])
+        self.assertTrue(any('differs from the measured aerial colour' in u for u in record['unsure']))
         self.assertEqual(len(record['asks']), 1)                          # no extra ask
+        self.assertIn('measured brick rgb=(165, 100, 85), disagree', RW.summary_line(record))
+
+    def test_the_image_read_family_is_confirmed_when_the_measured_colour_agrees(self):
+        record = self.read(self._scene((135, 133, 130)), Runner(pitched_text()))
+        field = record['fields']['roof_material']
+        self.assertEqual((field['value'], field['agreement']), ('stone_brick', 'agree'))
+        self.assertFalse(any('differs from the measured' in u for u in record['unsure']))
+
+    def test_the_measured_colour_decides_only_where_nothing_was_read(self):
+        record = self.read(self._scene((165, 100, 85)), Runner(fail=True))          # the ask fails: no read
+        field = record['fields']['roof_material']
+        self.assertEqual((record['status'], field['value']), ('lidar only', 'brick'))
+        self.assertEqual(field['agreement'], 'no read: replaced')
+        self.assertTrue(any('one aerial source' in f for f in field['flags']))
+
+    def test_a_tinted_aerial_is_corrected_against_the_ground_before_the_family_is_picked(self):
+        # clay roof (165, 100, 85) and grey ground, both seen through the same blue-purple cast
+        cast = np.array([0.88, 0.95, 1.15])
+        roof, ground = np.array([165, 100, 85]) / 255.0 * cast, np.array([0.45, 0.45, 0.45]) * cast
+        ev = loaded(TR.shop)
+
+        def colour(gs, gt, img):
+            return np.where((TR.shop(gs, gt) < R_GROUND)[..., None], ground, roof + 0 * img)
+        ev['evidence'] = TR.evidence(TR.shop, colour=colour)
+        field = self.read(ev, Runner(fail=True))['fields']['roof_material']
+        self.assertEqual(field['value'], 'brick')                         # uncorrected the same roof reads mud_brick
+        self.assertIn('after cast correction', field['evidence'])
 
     def test_a_roof_in_leaf_cover_keeps_the_type_material_and_says_so(self):
         from test_roof_read import LEAF
@@ -222,18 +263,25 @@ class Generator(unittest.TestCase):
         self.assertIn('read total: 2 building(s), 2 ask(s) (0 cached), 2110 tokens', report['read_summary'][-1])
         self.assertIn('own read', spec['notes'])
 
-    def test_the_measured_colour_reaches_each_shops_own_roof_material_in_the_spec(self):
+    def test_each_shops_read_family_reaches_the_spec_and_the_measured_colour_only_flags(self):
         def coloured(rgb255):
             ev = loaded(TR.shop)
-            ev['evidence'] = TR.evidence(TR.shop, colour=lambda _s, _t, img: img * 0 + np.array(rgb255) / 255.0)
+            roof = np.array(rgb255) / 255.0
+            ev['evidence'] = TR.evidence(TR.shop, colour=lambda gs, gt, img: np.where(
+                (TR.shop(gs, gt) < R_GROUND)[..., None], np.array([0.45, 0.45, 0.45]), roof + 0 * img))
             return ev
-        evidence = {'1': coloured((98, 96, 130)), '2': coloured((165, 100, 85))}
+        # the designer read grey (stone_brick) for both; the aerial shows blue-grey over one and clay over the other
+        evidence = {'1': coloured((105, 102, 128)), '2': coloured((165, 100, 85))}
         reader = RW.make_reader(loader=lambda way: evidence[way], role_id=ROLE, runner=Runner(pitched_text()))
         report = T.generate(self.row(), STREET, reader)
         spec = report['specs'][0]['spec']
-        self.assertEqual((spec['roofs']['a']['material'], spec['roofs']['b']['material']), ('deepslate_tile', 'brick'))
-        self.assertIn('rgb=(98, 96, 130)', report['reads'][0]['fields']['roof_material']['evidence'])
-        self.assertIn('roof_material deepslate_tile (image (measured colour))', report['read_summary'][0])
+        self.assertEqual((spec['roofs']['a']['material'], spec['roofs']['b']['material']),
+                         ('stone_brick', 'stone_brick'))
+        fields = [r['fields']['roof_material'] for r in report['reads']]
+        self.assertEqual([f['measured'] for f in fields], ['deepslate_tile', 'brick'])
+        self.assertEqual([f['agreement'] for f in fields], ['disagree', 'disagree'])
+        self.assertIn('roof_material stone_brick (image; measured deepslate_tile rgb=(105, 102, 128), disagree)',
+                      report['read_summary'][0])
 
     def test_the_roof_note_names_ways_that_were_not_read(self):
         def loader(way):

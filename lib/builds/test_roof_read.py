@@ -324,6 +324,40 @@ class ProposalTest(unittest.TestCase):
         self.assertTrue(plan.cells)
 
 
+class CastTest(unittest.TestCase):
+    """The aerial's colour cast is corrected against neutral ground in the same crop (#483)."""
+
+    def tinted(self, ground, roof):
+        return evidence(colour=lambda gs, gt, img: np.where((shop(gs, gt) < R.GROUND_RISE_M)[..., None],
+                                                            np.array(ground), np.array(roof) + 0 * img))
+
+    def main_volume(self, ev):
+        vols = R.measure(ev, R.segment(ev))
+        return max(vols, key=lambda v: v.top_m or 0)
+
+    def test_a_blue_purple_cast_is_removed_from_the_roof_colour(self):
+        cast = np.array([0.88, 0.95, 1.15])
+        clay = np.array([0.647, 0.392, 0.333])               # brick (165, 100, 85) as it is
+        vol = self.main_volume(self.tinted(np.array([0.45, 0.45, 0.45]) * cast, clay * cast))
+        self.assertTrue(all(abs(a - b) < 0.03 for a, b in zip(vol.rgb, clay)), vol.rgb)
+        self.assertNotEqual(vol.rgb, vol.rgb_raw)
+        self.assertEqual(R.colour_class(vol.rgb), R.colour_class(tuple(clay)))
+
+    def test_ground_that_is_not_neutral_corrects_nothing(self):
+        vol = self.main_volume(self.tinted([0.7, 0.25, 0.2], [0.5, 0.4, 0.4]))    # red tarmac only
+        self.assertIsNone(vol.cast_gain)
+        self.assertEqual(vol.rgb, vol.rgb_raw)
+
+    def test_leaf_and_shadow_ground_are_not_the_reference(self):
+        self.assertIsNone(R.cast_gain(self.tinted(LEAF, ROOF)))
+        self.assertIsNone(R.cast_gain(self.tinted([0.1, 0.1, 0.12], ROOF)))
+
+    def test_a_crop_with_no_image_corrects_nothing(self):
+        ev = evidence()
+        ev.img = None
+        self.assertIsNone(R.cast_gain(ev))
+
+
 class DesignerAskTest(unittest.TestCase):
     def test_role_id_splits_into_model_and_effort(self):
         self.assertEqual(A.role_model('claude-opus-5-5-low'), ('claude-opus-5-5', 'low'))
