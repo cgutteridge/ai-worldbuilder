@@ -9,7 +9,11 @@ import unittest
 from unittest import mock
 
 import barrier_vocab as bv
+import decor_layer as dl
+import decor_plan as dplan
 import garden_sources as gs
+from block_store import MemoryBlocks
+from site_kit import World
 
 
 class TestHedgeShareIgnoresCanopy(unittest.TestCase):
@@ -318,6 +322,33 @@ class TestGardenItemProvenance(unittest.TestCase):
                 mock.patch.object(gs, 'tree_canopy_columns', return_value=set()), \
                 mock.patch.object(gs, 'landed_approaches', return_value=[]):
             return gs.garden_barriers((0, 0), rgb={}, report=report), report
+
+    def test_stone_wall_block_override_resolves_plans_and_places_one_high(self):
+        boundary = {'type': 'brick_wall', 'block': 'stone_brick_wall', 'height': 1}
+        conv = {'front': boundary, 'evidence_ids': ['street-photo']}
+        spec = gs.role_spec(conv, '7', 'front')
+        self.assertEqual((spec['type'], spec['block'], spec['height']),
+                         ('brick_wall', 'stone_brick_wall', 1))
+
+        items, _ = self.garden(conv, share=0.0)
+        (item,) = items
+        self.assertEqual((item['kind'], item['block'], item['height']),
+                         ('brick_wall', 'stone_brick_wall', 1))
+        expected_columns = {tuple(c) for c in item['cells']}
+        self.assertTrue(expected_columns)
+        unplaced = []
+        columns = dplan.resolved_barriers({'items': items}, unplaced)
+        self.assertEqual(unplaced, [])
+        self.assertEqual(columns, {q: ('brick_wall', 'stone_brick_wall', 1) for q in expected_columns})
+
+        world = World(store=MemoryBlocks({(x, 64, z): 'grass_block' for x, z in expected_columns},
+                                         default='air'))
+        found, report, unplaced = dl.place_barriers_from_plan(
+            (0, 0), items, world, way=set(), near1=set(), owned=set(), masked=set())
+        self.assertEqual(unplaced, [])
+        self.assertEqual(found, {(x, 65, z): 'stone_brick_wall' for x, z in expected_columns})
+        self.assertEqual({(r['x'], r['z']) for r in report}, expected_columns)
+        self.assertTrue(all((r['block'], r['height']) == ('stone_brick_wall', 1) for r in report))
 
     def test_aerial_front_hedge_has_opening_after_straightening(self):
         items, report = self.garden()
