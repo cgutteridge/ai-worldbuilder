@@ -80,13 +80,13 @@
     {
       "id": 468,
       "title": "Test suite: supported wait for a busy full suite (stop endless agent wait loops)",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Agents waiting for a busy full suite wrote shell loops that never ended (some ran for days):\n- `until ! pgrep -f <pattern>` matched the loop's own zsh -c command line, so it always found itself.\n- `until [ ! -e .git/ai-worldbuilder-full-suite.lock ]` never ends: run_tests.py uses an advisory flock on a file that persists (it has existed since 27 Oct), so the file is never removed.\n\nFix:\n1. Add `run_tests.py --wait [--timeout SECS]`: block on the flock itself (not just fail fast), then run; exit non-zero with a clear message after the timeout. Default timeout is bounded (e.g. 30 min).\n2. Use it in ship_branch.py where it retries on \"already running\".\n3. One line in the agent docs (docs/agents/world-and-live-commands.md slow-command section, and the ship-branch / parallel-task-wave skills): never wait on pgrep or on lock-file existence; use `--wait`.\nDone when: tests cover wait-then-run and timeout, the docs line has landed, and ship_branch no longer needs its own retry loop.\n\n\nbuilderTask cleared: Pure test-runner and docs code (run_tests.py --wait, ship_branch retry, one doc line); no AI model interprets evidence, runs a representative build or judges a build in game."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-468-suite-wait"},
     
     
     
