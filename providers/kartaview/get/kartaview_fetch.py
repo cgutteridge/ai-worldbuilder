@@ -22,6 +22,7 @@ import urllib.request
 from pathlib import Path
 
 from script_env import ROOT  # noqa: E402
+from imagery_download import photo_plan, planned_download, report_download
 from world_frame import mc_to_wgs84, wgs84_batch_to_mc  # noqa: E402
 
 REF = ROOT / 'reference'
@@ -71,26 +72,51 @@ def cmd_list(a):
               f"{r['shotDate'][:10]}  d {r['d']:4.0f}{'  (on disk)' if r['id'] in have else ''}")
 
 
+def image_record(row, dimensions=None):
+    """Normalize image URL/dimensions from photo metadata without guessing size."""
+    width, height = dimensions or (row.get('width') or row.get('imageWidth'),
+                                   row.get('height') or row.get('imageHeight'))
+    return {'url': row['fileurlProc'], 'width': width, 'height': height}
+
+
+def download_photo(row, out, *, download_authorized=False, dimensions=None):
+    """Guard and download one processed photo; used by other imagery tools too."""
+    report_download(photo_plan('kartaview', [image_record(row, dimensions)], output=str(out)),
+                    download_authorized=download_authorized)
+    with urllib.request.urlopen(urllib.request.Request(row['fileurlProc'], headers=UA), timeout=60) as stream:
+        raw = stream.read()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(raw)
+
+
 def cmd_get(a):
     have = known()
+    rows = [_json(f'{API}{pid}')['result']['data']
+            for pid in a.ids.split(',') if pid not in have]
+    if not rows:
+        print('all requested photos are on disk')
+        return
+    dimensions = tuple(map(int, a.image_size.lower().split('x'))) if a.image_size else None
+    if dimensions is not None and (len(dimensions) != 2 or min(dimensions) <= 0):
+        raise ValueError('--image-size needs positive WIDTHxHEIGHT')
     d = REF / a.dir
-    d.mkdir(parents=True, exist_ok=True)
-    for pid in a.ids.split(','):
-        if pid in have:
-            print('on disk', pid)
-            continue
-        r = _json(f'{API}{pid}')['result']['data']
-        cx, cz = ll_to_mc([(float(r['lat']), float(r['lng']))])[0]
-        out = d / f'kartaview-{pid}.jpg'
-        with urllib.request.urlopen(urllib.request.Request(r['fileurlProc'], headers=UA), timeout=60) as s:
-            out.write_bytes(s.read())
-        notes = f"cam {cx},{cz} head {float(r.get('heading') or 0):.0f}" + (f'; {a.notes}' if a.notes else '')
-        subprocess.run([sys.executable, str(ROOT / 'scripts/ref_manifest.py'), 'add', str(out.relative_to(REF)),
-                        '--place', a.place, '--kind', 'street', '--source', 'kartaview',
-                        '--useful', a.useful, '--models', 'facade', '--at', f'{cx},{cz}',
-                        '--url', f'https://kartaview.org/details/{pid}', '--notes', notes], check=True,
-                       capture_output=True)
-        print('got', pid, out.relative_to(ROOT), notes)
+    plan = photo_plan('kartaview', [image_record(r, dimensions) for r in rows], output=str(d))
+    report_download(plan, download_authorized=a.download_authorized, dry_run=a.dry_run)
+    if a.dry_run:
+        return
+    with planned_download(plan, a.download_authorized):
+        for r in rows:
+            pid = str(r['id'])
+            cx, cz = ll_to_mc([(float(r['lat']), float(r['lng']))])[0]
+            out = d / f'kartaview-{pid}.jpg'
+            download_photo(r, out, dimensions=dimensions)
+            notes = f"cam {cx},{cz} head {float(r.get('heading') or 0):.0f}" + (f'; {a.notes}' if a.notes else '')
+            subprocess.run([sys.executable, str(ROOT / 'scripts/ref_manifest.py'), 'add', str(out.relative_to(REF)),
+                            '--place', a.place, '--kind', 'street', '--source', 'kartaview',
+                            '--useful', a.useful, '--models', 'facade', '--at', f'{cx},{cz}',
+                            '--url', f'https://kartaview.org/details/{pid}', '--notes', notes], check=True,
+                           capture_output=True)
+            print('got', pid, out.relative_to(ROOT), notes)
 
 
 def cmd_sheet(a):
@@ -113,7 +139,7 @@ def cmd_sheet(a):
     print('wrote', a.out, sheet.size)
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
     p = sub.add_parser('list')
@@ -127,14 +153,20 @@ def main():
     p.add_argument('--dir', required=True)
     p.add_argument('--useful', default='maybe', choices=('yes', 'maybe', 'no'))
     p.add_argument('--notes', default='')
+    p.add_argument('--dry-run', action='store_true', help='fetch metadata and describe images only')
+    p.add_argument('--download-authorized', action='store_true')
+    p.add_argument('--image-size', help='uncompressed WIDTHxHEIGHT per image when metadata omits dimensions')
     p.set_defaults(f=cmd_get)
     p = sub.add_parser('sheet')
     p.add_argument('paths')
     p.add_argument('out')
     p.add_argument('--cols', type=int, default=3)
     p.set_defaults(f=cmd_sheet)
-    a = ap.parse_args()
-    a.f(a)
+    a = ap.parse_args(argv)
+    try:
+        a.f(a)
+    except (ValueError, PermissionError) as exc:
+        ap.error(str(exc))
 
 
 if __name__ == '__main__':

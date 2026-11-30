@@ -121,6 +121,21 @@ def looks_like_sandbox_proxy_error(exc: BaseException) -> bool:
     return any(n in text for n in needles)
 
 
+
+def _imagery_guard(url):
+    """Check standalone requests; provider calls inherit their declared pixel plan."""
+    import script_env
+    script_env.ensure_import_paths()
+    from imagery_download import current_download_plan, photo_plan, report_download
+    plan = current_download_plan()
+    if plan is None:
+        plan = photo_plan('reference-imagery', [{'url': url}])
+        report_download(plan)
+    if urlparse(url).hostname not in plan['host'].split(','):
+        raise ValueError('imagery plan host does not match requested image host')
+    return plan
+
+
 def direct_fetch(url: str, headers: Mapping[str, str] | None, timeout: float) -> bytes:
     """Fetch url with the process network (no sidecar).
 
@@ -131,6 +146,7 @@ def direct_fetch(url: str, headers: Mapping[str, str] | None, timeout: float) ->
     """
     if not host_allowed(url):
         raise PermissionError(f'host not allowlisted: {urlparse(url).hostname}')
+    _imagery_guard(url)
     hdrs = {'User-Agent': DEFAULT_UA, 'Accept': '*/*'}
     if headers:
         hdrs.update(headers)
@@ -149,7 +165,10 @@ def sidecar_fetch(url: str, headers: Mapping[str, str] | None, timeout: float) -
     @param timeout: seconds
     @returns: response body
     """
-    payload = json.dumps({'url': url, 'headers': dict(headers or {})}).encode()
+    plan = _imagery_guard(url)
+    from imagery_download import download_is_authorized
+    payload = json.dumps({'url': url, 'headers': dict(headers or {}),
+                          'imagery_plan': plan, 'download_authorized': download_is_authorized()}).encode()
     req = urllib.request.Request(
         base_url() + '/v1/fetch',
         data=payload,
@@ -197,6 +216,7 @@ def fetch_bytes(
     if not host_allowed(url):
         raise PermissionError(f'host not allowlisted: {urlparse(url).hostname}')
 
+    _imagery_guard(url)
     sandboxish = bool(os.environ.get('CURSOR_SANDBOX') or os.environ.get('HTTPS_PROXY'))
     use_sidecar_first = prefer_sidecar if prefer_sidecar is not None else (
         sandboxish and sidecar_up()
@@ -295,7 +315,15 @@ class Handler(BaseHTTPRequestHandler):
             msg = json.loads(raw.decode() or '{}')
             url = msg['url']
             headers = msg.get('headers') or {}
-            data = direct_fetch(url, headers, timeout=60.0)
+            from imagery_download import planned_download
+            plan = msg.get('imagery_plan')
+            if plan is None:
+                data = direct_fetch(url, headers, timeout=60.0)
+            else:
+                from imagery_download import report_download
+                report_download(plan, download_authorized=bool(msg.get('download_authorized')))
+                with planned_download(plan, bool(msg.get('download_authorized'))):
+                    data = direct_fetch(url, headers, timeout=60.0)
         except Exception as exc:  # noqa: BLE001
             self._send(400, json.dumps({'ok': False, 'error': str(exc)}).encode(), 'application/json')
             return
@@ -348,6 +376,9 @@ def serve() -> int:
     port = listen_port()
     ok, detail = probe_host_network()
     if not ok:
+        if '--download-authorized' in detail:
+            print(detail, file=sys.stderr)
+            return 2
         print(
             'ERROR: this process cannot reach the configured fetch probe\n'
             f'  ({detail})\n'
@@ -392,12 +423,25 @@ def main(argv: list[str] | None = None) -> int:
         action='store_true',
         help='test whether THIS process can reach the configured fetch probe (no server)',
     )
+    p.add_argument('--dry-run', action='store_true', help='describe --get without fetching')
+    p.add_argument('--download-authorized', action='store_true')
+    p.add_argument('--source', default='reference-imagery', help='imagery source name for --get')
+    p.add_argument('--image-size', help='uncompressed WIDTHxHEIGHT for --get')
     p.add_argument('--get', metavar='URL', help='fetch URL (via sidecar if needed) to stdout or -o')
     p.add_argument('-o', '--output', help='write --get bytes to this path')
     p.add_argument('--direct', action='store_true', help='with --get, force process-direct fetch')
     p.add_argument('--port', type=int, help=f'override listen/client port (default {DEFAULT_PORT})')
     args = p.parse_args(argv)
+    if args.dry_run and not args.get:
+        p.error('--dry-run requires --get')
     script_env.activate_world_from_args(args)
+    from imagery_download import authorized_download
+    with authorized_download(args.download_authorized):
+        return _run_cli(args)
+
+
+def _run_cli(args):
+    """Run the selected sidecar action under the explicit download authorization."""
     if args.port:
         os.environ['REF_FETCH_PORT'] = str(args.port)
 
@@ -437,11 +481,23 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.get:
         try:
-            data = (
-                direct_fetch(args.get, None, 60.0)
-                if args.direct
-                else fetch_bytes(args.get, timeout=60.0)
-            )
+            from imagery_download import photo_plan, planned_download, report_download
+            dimensions = tuple(map(int, args.image_size.lower().split('x'))) if args.image_size else None
+            if dimensions is not None and (len(dimensions) != 2 or min(dimensions) <= 0):
+                raise ValueError('--image-size needs positive WIDTHxHEIGHT')
+            plan = photo_plan(args.source, [{'url': args.get}], dimensions=dimensions, output=args.output)
+            # Keep binary stdout usable when no output filename is requested.
+            from contextlib import redirect_stdout
+            with redirect_stdout(sys.stderr):
+                report_download(plan, download_authorized=args.download_authorized, dry_run=args.dry_run)
+            if args.dry_run:
+                return 0
+            with planned_download(plan, args.download_authorized):
+                data = (
+                    direct_fetch(args.get, None, 60.0)
+                    if args.direct
+                    else fetch_bytes(args.get, timeout=60.0)
+                )
         except Exception as exc:  # noqa: BLE001
             print(exc, file=sys.stderr)
             return 2

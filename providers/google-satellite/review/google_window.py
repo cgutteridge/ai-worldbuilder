@@ -6,7 +6,7 @@ pixels to the MC grid), draws a 5-block grid, writes a PNG under ``instance/goog
 the PNG — no browser. Do not commit these files into ``reference/``.
 
 Use ``--dry-run`` to state the source, filename and size estimate. Pass
-``--download-authorized`` only after the owner approves this download in chat.
+``--download-authorized`` for downloads of 100 MB or more.
 
   python3 shims/google_window.py crop --at 6240,-5664 --half 32x16 --ppb 13        # reading window
   python3 shims/google_window.py crop --at 6240,-5664 --half 32x16 --outlines      # + OSM building outlines
@@ -53,17 +53,19 @@ def window_image(cx: int, cz: int, hx: int, hz: int, ppb: int,
     @param download_authorized: caller confirms the owner's authorization
     @returns: RGB image
     """
-    G.require_download_authorization(download_authorized)
+    plan = G.download_plan((cx - hx, cz - hz, cx + hx, cz + hz), ZOOM)
+    download_authorized = G.report_download(plan, download_authorized=download_authorized)
     x0, z0, x1, z1 = cx - hx, cz - hz, cx + hx, cz + hz
     w, h = 2 * hx * ppb, 2 * hz * ppb
     tx0, ty0, tx1, ty1 = G.tile_range((x0, z0, x1, z1), ZOOM)
     s = 256
     tw, th = (tx1 - tx0 + 1) * s, (ty1 - ty0 + 1) * s
     tiles = Image.new('RGB', (tw, th))
-    for y in range(ty0, ty1 + 1):
-        for x in range(tx0, tx1 + 1):
-            tiles.paste(G.fetch_tile(x, y, ZOOM, download_authorized=download_authorized),
-                        ((x - tx0) * s, (y - ty0) * s))
+    with G.planned_download(plan, download_authorized):
+        for y in range(ty0, ty1 + 1):
+            for x in range(tx0, tx1 + 1):
+                tiles.paste(G.fetch_tile(x, y, ZOOM, download_authorized=download_authorized),
+                            ((x - tx0) * s, (y - ty0) * s))
 
     # Window corners in tile-pixel space → affine window→tile for PIL Image.transform.
     p = [((fx - tx0) * s, (fy - ty0) * s) for fx, fy in G.mc_to_tile([(x0, z0), (x1, z0), (x0, z1)], ZOOM)]
@@ -139,16 +141,16 @@ def main(argv=None) -> int:
     ap.add_argument('--outlines', action='store_true')
     ap.add_argument('--plan', help='JSON {"trees": [[x, z, r, kind]], "skipped": [[x, z, r, why]]} (trees_replan.py writes it)')
     ap.add_argument('--dry-run', action='store_true', help='describe source, filename and size without downloading')
-    ap.add_argument('--download-authorized', action='store_true', help='confirm the owner authorized this download in chat')
+    ap.add_argument('--download-authorized', action='store_true', help='authorize imagery downloads of 100 MB or more')
     a = ap.parse_args(argv)
     cx, cz = (int(v) for v in a.at.split(','))
     hx, hz = (int(v) for v in a.half.split('x'))
     out = G.SHEETS / f'{"p" if a.mode == "plan" else "w"}_{cx}_{cz}.png'
     try:
-        print(json.dumps(G.download_plan((cx - hx, cz - hz, cx + hx, cz + hz), ZOOM, out)))
+        plan = G.download_plan((cx - hx, cz - hz, cx + hx, cz + hz), ZOOM, out)
+        a.download_authorized = G.report_download(plan, download_authorized=a.download_authorized, dry_run=a.dry_run)
         if a.dry_run:
             return 0
-        G.require_download_authorization(a.download_authorized)
     except (ValueError, PermissionError) as e:
         ap.error(str(e))
     if a.mode == 'plan':
@@ -158,8 +160,9 @@ def main(argv=None) -> int:
     else:
         fn = lambda *_a: None  # noqa: E731
     G.SHEETS.mkdir(parents=True, exist_ok=True)
-    window_image(cx, cz, hx, hz, a.ppb, fn,
-                 download_authorized=a.download_authorized).save(out, format='PNG')
+    with G.planned_download(plan, a.download_authorized):
+        window_image(cx, cz, hx, hz, a.ppb, fn,
+                     download_authorized=a.download_authorized).save(out, format='PNG')
     print(f'Read: {out}  x {cx - hx}..{cx + hx} z {cz - hz}..{cz + hz}  {a.ppb} px/block')
     return 0
 

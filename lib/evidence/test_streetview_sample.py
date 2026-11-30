@@ -41,7 +41,7 @@ class TestContactSheet(unittest.TestCase):
         import shutil
         import tempfile
 
-        frames = [{'id': 'g00-y0', 'x': 1, 'z': 2, 'yaw': 0, 'url': 'http://example/w=900&h=600'}]
+        frames = [{'id': 'g00-y0', 'x': 1, 'z': 2, 'yaw': 0, 'url': 'http://example/?w=900&h=600'}]
         solid = Image.new('RGB', (sv.THUMB_W, sv.THUMB_H), (10, 20, 30))
         buf = io.BytesIO()
         solid.save(buf, format='JPEG')

@@ -46,11 +46,18 @@ class TestProviderRoles(unittest.TestCase):
                            ('tpo_fetch', 'tree_preservation'), ('aerial_mosaic', 'aerial_mosaic')]:
             with self.subTest(shim=name):
                 self.row['role'] = role
-                (self.package / f'{name}.py').write_text(f'print({role!r})\n')
+                code = f'print({role!r})\n' if name != 'aerial_mosaic' else f'def main(): print({role!r}); return 0\n'
+                (self.package / f'{name}.py').write_text(code)
                 out = io.StringIO()
-                with mock.patch.object(script_env, 'prepend_world_activation', return_value=self.root), \
+                with mock.patch('aerial_mosaic_guard.guard_provider', side_effect=lambda module: module), \
+                        mock.patch.object(script_env, 'prepend_world_activation', return_value=self.root), \
                         mock.patch.object(sys, 'argv', [name]), contextlib.redirect_stdout(out):
-                    runpy.run_path(str(shims / f'{name}.py'), run_name='__main__')
+                    if name == 'aerial_mosaic':
+                        with self.assertRaises(SystemExit) as exc:
+                            runpy.run_path(str(shims / f'{name}.py'), run_name='__main__')
+                        self.assertEqual(exc.exception.code, 0)
+                    else:
+                        runpy.run_path(str(shims / f'{name}.py'), run_name='__main__')
                 self.assertEqual(out.getvalue().strip(), role)
 
     def test_system_home_is_respected_even_when_world_package_exists(self):

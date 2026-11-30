@@ -29,12 +29,14 @@ import math
 import re
 import sys
 import urllib.request
+from urllib.parse import parse_qs, urlsplit
 from datetime import date
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 from script_env import ROOT  # noqa: E402
+from imagery_download import authorized_download, photo_plan, planned_download, report_download
 
 from cellmath import cell_bbox  # noqa: E402
 from world_frame import osgb_batch_to_wgs84  # noqa: E402
@@ -98,9 +100,24 @@ def fetch_bytes(url: str) -> bytes:
     @param url: image URL
     @returns: raw response body
     """
+    query = parse_qs(urlsplit(url).query)
+    plan = photo_plan('google-streetview', [{'url': url,
+                      'width': query.get('w', [None])[0], 'height': query.get('h', [None])[0]}])
+    report_download(plan)
     req = urllib.request.Request(url, headers=HDR)
     return urllib.request.urlopen(req, timeout=30).read()
 
+
+
+def imagery_plan(frames, *, thumbnail=False, **details):
+    """Estimate actual request URLs, including custom frame pixel dimensions."""
+    records = []
+    for frame in frames:
+        url = thumb_url(frame['url']) if thumbnail else frame['url']
+        query = parse_qs(urlsplit(url).query)
+        records.append({'url': url, 'width': query.get('w', [None])[0],
+                        'height': query.get('h', [None])[0]})
+    return photo_plan('google-streetview', records, **details)
 
 def save_frame(tx: int, tz: int, f: dict, note: str) -> str:
     """Download one kept frame under reference/photos and log it in the manifest.
@@ -112,8 +129,9 @@ def save_frame(tx: int, tz: int, f: dict, note: str) -> str:
     @returns: path relative to reference/
     """
     dest = REF / 'photos' / 'streetview' / f'{tx}_{tz}' / f"{f['id']}.jpg"
+    raw = fetch_bytes(f['url'])
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(fetch_bytes(f['url']))
+    dest.write_bytes(raw)
     rel = str(dest.relative_to(REF))
     sha = sha256_file(dest)
     if not find_dup(load_manifest(), f['url'], sha):
@@ -201,8 +219,8 @@ def download_thumb(frame: dict, dest: Path) -> Image.Image:
     @param dest: jpeg path to write
     @returns: RGB image
     """
-    dest.parent.mkdir(parents=True, exist_ok=True)
     raw = fetch_bytes(thumb_url(frame['url']))
+    dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(raw)
     return Image.open(io.BytesIO(raw)).convert('RGB')
 
@@ -265,9 +283,12 @@ def write_sheet(tx: int, tz: int, frames: list[dict], stem: str,
     @param cache: when True, store thumbs under ``instance/streetview/<tx>_<tz>/``
     @returns: path of the written PNG
     """
+    plan = imagery_plan(frames, thumbnail=True, output=str(SHEETS / f'{stem}.png'))
+    report_download(plan)
     SHEETS.mkdir(parents=True, exist_ok=True)
     cache_dir = sample_dir(tx, tz) if cache else None
-    images = [load_frame_image(f, cache_dir) for f in frames]
+    with planned_download(plan):
+        images = [load_frame_image(f, cache_dir) for f in frames]
     out = SHEETS / f'{stem}.png'
     contact_sheet(frames, images).save(out, format='PNG')
     return out
@@ -282,7 +303,14 @@ def cmd_sample(a: argparse.Namespace) -> int:
     tx, tz = parse_cell(a.cell)
     yaws = [int(y) for y in a.yaws.split(',')]
     frames = build_frames(tx, tz, a.grid, yaws)
-    path = write_sheet(tx, tz, frames, f'{tx}_{tz}-sheet', cache=True)
+    plan = imagery_plan(frames, thumbnail=True, cell=a.cell, output=str(SHEETS / f'{tx}_{tz}-sheet.png'))
+    report_download(plan,
+                    download_authorized=getattr(a, 'download_authorized', False),
+                    dry_run=getattr(a, 'dry_run', False))
+    if getattr(a, 'dry_run', False):
+        return 0
+    with planned_download(plan, getattr(a, 'download_authorized', False)):
+        path = write_sheet(tx, tz, frames, f'{tx}_{tz}-sheet', cache=True)
     ids = ','.join(f['id'] for f in frames)
     print(f'{len(frames)} frames ({a.grid}x{a.grid} points x {len(yaws)} yaws)')
     print(f'Read: {path}')
@@ -300,13 +328,21 @@ def cmd_keep(a: argparse.Namespace) -> int:
     tx, tz = parse_cell(a.cell)
     yaws = [int(y) for y in a.yaws.split(',')]
     by_id = {f['id']: f for f in build_frames(tx, tz, a.grid, yaws)}
+    ids = [i for i in a.ids.split(',') if i]
+    if any(fid not in by_id for fid in ids):
+        raise ValueError('unknown id (use the same --grid/--yaws as sample)')
+    frames = [by_id[fid] for fid in ids]
+    plan = imagery_plan(frames, cell=a.cell)
+    report_download(plan,
+                    download_authorized=getattr(a, 'download_authorized', False),
+                    dry_run=getattr(a, 'dry_run', False))
+    if getattr(a, 'dry_run', False):
+        return 0
     kept = {f['id']: f for f in load_kept(tx, tz)}
-    for fid in [i for i in a.ids.split(',') if i]:
-        if fid not in by_id:
-            print(f'unknown id {fid} (use the same --grid/--yaws as sample)', file=sys.stderr)
-            return 2
-        path = save_frame(tx, tz, by_id[fid], a.note)
-        kept[fid] = {**by_id[fid], 'note': a.note, 'kept': date.today().isoformat(), 'method': CITE, 'path': path}
+    with planned_download(plan, getattr(a, 'download_authorized', False)):
+        for fid in ids:
+            path = save_frame(tx, tz, by_id[fid], a.note)
+            kept[fid] = {**by_id[fid], 'note': a.note, 'kept': date.today().isoformat(), 'method': CITE, 'path': path}
     p = kept_path(tx, tz)
     p.write_text(json.dumps({'cell': f'{tx},{tz}', 'frames': list(kept.values())}, indent=1) + '\n')
     print(f'{len(kept)} kept frames -> {p.relative_to(ROOT)}')
@@ -324,7 +360,14 @@ def cmd_show(a: argparse.Namespace) -> int:
     if not frames:
         print('no kept frames')
         return 1
-    path = write_sheet(tx, tz, frames, f'{tx}_{tz}-kept', cache=False)
+    plan = imagery_plan(frames, thumbnail=True, cell=a.cell)
+    report_download(plan,
+                    download_authorized=getattr(a, 'download_authorized', False),
+                    dry_run=getattr(a, 'dry_run', False))
+    if getattr(a, 'dry_run', False):
+        return 0
+    with planned_download(plan, getattr(a, 'download_authorized', False)):
+        path = write_sheet(tx, tz, frames, f'{tx}_{tz}-kept', cache=False)
     print(f'Read: {path}')
     return 0
 
@@ -341,7 +384,7 @@ def cmd_list(a: argparse.Namespace) -> int:
     return 0
 
 
-def main() -> int:
+def main(argv=None) -> int:
     """CLI entry point.
 
     @returns: exit code
@@ -351,14 +394,20 @@ def main() -> int:
     for name, fn in (('sample', cmd_sample), ('keep', cmd_keep), ('show', cmd_show), ('list', cmd_list)):
         p = sub.add_parser(name)
         p.add_argument('--cell', required=True)
+        p.add_argument('--dry-run', action='store_true', help='describe imagery without fetching')
+        p.add_argument('--download-authorized', action='store_true', help='authorize 100 MB or larger imagery')
         p.add_argument('--grid', type=int, default=3)
         p.add_argument('--yaws', default='0,90,180,270')
         if name == 'keep':
             p.add_argument('--ids', required=True)
             p.add_argument('--note', default='')
         p.set_defaults(fn=fn)
-    a = ap.parse_args()
-    return a.fn(a)
+    a = ap.parse_args(argv)
+    try:
+        with authorized_download(a.download_authorized):
+            return a.fn(a)
+    except (ValueError, PermissionError) as exc:
+        ap.error(str(exc))
 
 
 if __name__ == '__main__':

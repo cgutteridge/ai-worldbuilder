@@ -23,6 +23,7 @@ import urllib.request
 from pathlib import Path
 
 from script_env import ROOT  # noqa: E402
+from imagery_download import authorized_download, photo_plan, report_download
 from world_frame import mc_to_wgs84 as mc_to_ll, wgs84_batch_to_mc as ll_to_mc  # noqa: E402
 
 REF = ROOT / 'reference'
@@ -58,9 +59,20 @@ def cmd_list(a):
 def cmd_get(a):
     have = known()
     d = REF / a.dir
-    d.mkdir(parents=True, exist_ok=True)
     q = _get({'action': 'query', 'pageids': a.ids.replace(',', '|'), 'prop': 'imageinfo|coordinates',
-              'iiprop': 'url|extmetadata', 'iiurlwidth': 1280})['query']['pages']
+              'iiprop': 'url|extmetadata|size', 'iiurlwidth': 1280})['query']['pages']
+    frames = [{'url': pg['imageinfo'][0]['thumburl'],
+               'width': pg['imageinfo'][0].get('thumbwidth'),
+               'height': pg['imageinfo'][0].get('thumbheight')}
+              for pid, pg in q.items() if pid not in have]
+    if not frames:
+        print('all requested photos are on disk')
+        return
+    report_download(photo_plan('commons', frames, output=str(d)),
+                    download_authorized=a.download_authorized, dry_run=a.dry_run)
+    if a.dry_run:
+        return
+    d.mkdir(parents=True, exist_ok=True)
     for pid, pg in q.items():
         if pid in have:
             print('on disk', pid)
@@ -94,7 +106,7 @@ def cmd_get(a):
         print('got', pid, out.relative_to(ROOT), notes)
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
     p = sub.add_parser('list')
@@ -108,9 +120,15 @@ def main():
     p.add_argument('--dir', required=True)
     p.add_argument('--useful', default='maybe', choices=('yes', 'maybe', 'no'))
     p.add_argument('--notes', default='')
+    p.add_argument('--dry-run', action='store_true', help='fetch metadata and describe images only')
+    p.add_argument('--download-authorized', action='store_true')
     p.set_defaults(f=cmd_get)
-    a = ap.parse_args()
-    a.f(a)
+    a = ap.parse_args(argv)
+    try:
+        with authorized_download(getattr(a, 'download_authorized', False)):
+            a.f(a)
+    except (ValueError, PermissionError) as exc:
+        ap.error(str(exc))
 
 
 if __name__ == '__main__':
