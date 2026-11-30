@@ -211,8 +211,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   fascia beside it where a brick jamb used to be. A shop front (shop recipe) places no wall sign and no trapdoor
   awning (#470, owner decision: signs fixed to buildings look bad): its two
   rows above the glass are plain fascia in `fascia_colour`, so only that key and `door`
-  matters there; the per-kind `awning` flag in the land-use table is now
-  inert. Example:
+  matter there. Example:
 
   ```json
   "signs": {

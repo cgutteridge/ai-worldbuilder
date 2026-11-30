@@ -833,10 +833,10 @@ def sign_palette(cls: str) -> dict | None:
 
 
 def _validate_street_face(cid: str, face) -> None:
-    """Refuse a street-face recipe on the wrong class, or a shop recipe that is not keyed by kind.
+    """Refuse a street-face recipe on the wrong class, or invalid shop defaults.
 
     Industrial carries a shutter recipe. Commercial carries a big-box scale test plus a shop
-    recipe whose awning flag is per shop or amenity kind (UK-wide tokens, not a place name).
+    recipe listing eligible amenity kinds (UK-wide tokens, not a place name).
 
     @param cid: class id
     @param face: the ``street_face`` object, or None when the class has none
@@ -871,14 +871,11 @@ def _validate_street_face(cid: str, face) -> None:
             f'{cid}: street_face.shop door must be a door block of the target version, '
             'the default shop door that a spec overrides with signs[label].door (#471)')
     kinds = shop['kinds']
-    if not isinstance(kinds, dict) or not kinds:
+    if not isinstance(kinds, list) or not kinds:
         raise TableError(f'{cid}: street_face.shop kinds must list shop and amenity kinds')
-    for kind, spec in kinds.items():
+    for kind in kinds:
         if not isinstance(kind, str) or not kind or kind != kind.strip() or any(ch.isspace() for ch in kind):
             raise TableError(f'{cid}: shop kind {kind!r} must be a shop or amenity value')
-        if (not isinstance(spec, dict) or set(spec) != {'awning'}
-                or type(spec.get('awning')) is not bool):
-            raise TableError(f'{cid}: shop kind {kind!r} must be {{"awning": true or false}}')
 
 
 def _tag_token(tags: dict, key: str) -> str | None:
@@ -917,7 +914,7 @@ def _shop_recipe(table: dict | None, tags: dict) -> dict | None:
 
     Any ``shop`` value qualifies. An ``amenity`` qualifies only when that kind is listed
     on the recipe (cafe, restaurant, fast food, food). ``building=retail``, ``kiosk`` or
-    ``supermarket`` qualifies with no shop tag. The awning flag comes from the kind.
+    ``supermarket`` qualifies with no shop tag.
 
     @param table: ``street_face.shop`` object, or None
     @param tags: flattened building tags
@@ -927,7 +924,7 @@ def _shop_recipe(table: dict | None, tags: dict) -> dict | None:
         return None
     if tags.get('office') or tags.get('tourism'):
         return None
-    kinds = table.get('kinds') or {}
+    kinds = table.get('kinds') or []
     kind = _tag_token(tags, 'shop')
     if kind is None:
         amenity = _tag_token(tags, 'amenity')
@@ -935,14 +932,11 @@ def _shop_recipe(table: dict | None, tags: dict) -> dict | None:
             kind = amenity
     if kind is None and tags.get('building') not in ('retail', 'kiosk', 'supermarket'):
         return None
-    spec = kinds.get(kind) if isinstance(kind, str) else None
-    awning = bool(spec.get('awning')) if isinstance(spec, dict) else False
     return {
         'kind': 'shop',
         'glass_height': table['glass_height'],
         'door': table['door'],
         'sign_wrap': table['sign_wrap'],
-        'awning': awning,
         'shop_kind': kind,
     }
 
