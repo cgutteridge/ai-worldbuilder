@@ -26,8 +26,10 @@ tests, review, fix blockers (cap 3), then `python3 scripts/ship_branch.py merge 
 The orchestrator copies these worker rules into each worker's brief, because the
 generic skill's brief does not include them. Workers stay code-only and should use `python3 scripts/run_tests.py --only ...`
 for tip checks when the path map is non-empty. Full suites are single-flight
-(fail-fast lock under the git common dir): a second overlapping full run exits
-2, and `ship_branch merge` refuses while the lock is busy; retry when free.
+under the git common dir. Hooks and ship-branch queue on the flock with a bounded
+wait; direct full runs use `python3 scripts/run_tests.py --wait --timeout 1800`.
+Timeout exits 2 without running the blocked suite or merging. Wait on the flock,
+never on process-name matches or the persistent lock file's existence.
 Workers never review, never merge themselves, and never edit
 `tasks/index.json` or `tasks/done.json`. Tracker archive remains an
 orchestrator hop on `main` after the merge lands.

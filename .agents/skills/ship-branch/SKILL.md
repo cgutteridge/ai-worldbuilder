@@ -99,6 +99,12 @@ Done when that command exits 0. It merges into `main`, re-tests, cleans up the
 local branch, and pushes `main` to its upstream (or `origin`). Do not merge by
 hand. Use `--no-push` only when the owner asks to keep the merge local.
 
+Full suites and the merge lock use a bounded flock wait (default 1800 seconds;
+`merge --timeout SECS` changes it). For a direct suite use
+`python3 scripts/run_tests.py --wait --timeout 1800`. A timeout exits 2: report
+the lock path and timeout, then retry the real command when appropriate. Never wait
+on process-name matches or the persistent lock file's existence.
+
 ## Stop (cap or any halt)
 
 Leave the branch **unmerged**. Tell the owner the branch name, last verdict,

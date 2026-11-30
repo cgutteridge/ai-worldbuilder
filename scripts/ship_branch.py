@@ -12,8 +12,8 @@ code changed, or when the runner / pre-commit / ship_branch / git hooks
 changed). The full suite is default discovery and does not collect the
 frozen ``bakeoff/`` tests. When a mapped ``--only`` stem lives only under
 ``bakeoff/``, tip tests pass ``--bakeoff``. After tip tests pass it takes
-the full-suite flock; if busy it
-refuses the merge. Under the lock it merges ``--no-ff``, runs the full suite
+the full-suite flock, waiting up to a bounded timeout if busy.
+Under the lock it merges ``--no-ff``, runs the full suite
 on main with ``--parent-holds-lock``, then cleans up. After the lock releases,
 it pushes main to its upstream (or ``origin``). Main test failures leave the
 merge (no auto-revert). Use ``--no-push`` to keep the merge local only.
@@ -133,6 +133,7 @@ def run_unit_tests(
     only: Sequence[str] | None = None,
     parent_holds_lock: bool = False,
     include_bakeoff: bool = False,
+    lock_timeout: float = run_tests_mod.DEFAULT_LOCK_TIMEOUT,
 ) -> int:
     """Run ``scripts/run_tests.py`` in ``repo_root``.
 
@@ -144,6 +145,7 @@ def run_unit_tests(
     @param only: optional module stems for ``--only`` (repeatable)
     @param parent_holds_lock: pass ``--parent-holds-lock`` (merge under flock)
     @param include_bakeoff: pass ``--bakeoff`` so frozen bake-off tests load
+    @param lock_timeout: maximum seconds waiting for a full-suite lock
     @returns: process exit code (0 success)
     """
     script = repo_root / 'scripts' / 'run_tests.py'
@@ -161,6 +163,8 @@ def run_unit_tests(
             cmd.extend(['--only', stem])
     if parent_holds_lock:
         cmd.append('--parent-holds-lock')
+    elif not only:
+        cmd.extend(['--wait', '--timeout', str(lock_timeout)])
     return subprocess.call(cmd, cwd=repo_root)
 
 
@@ -459,6 +463,7 @@ def _run_tip_tests(
     main_branch: str,
     *,
     run_tests: RunTestsFn | None,
+    lock_timeout: float = run_tests_mod.DEFAULT_LOCK_TIMEOUT,
 ) -> int:
     """Run tip tests according to the path→module plan (or an injected runner).
 
@@ -466,6 +471,7 @@ def _run_tip_tests(
     @param branch: branch under test
     @param main_branch: integration branch (for ``main...branch`` diff)
     @param run_tests: optional injected runner (bypasses mapping; both tip+main)
+    @param lock_timeout: maximum wait for a full tip suite
     @returns: tip test exit code
     """
     if run_tests is not None:
@@ -491,7 +497,7 @@ def _run_tip_tests(
             include_bakeoff=plan.include_bakeoff,
         )
     print(f'ship_branch: tip tests on {branch!r} (full suite)')
-    return run_unit_tests(tip_checkout)
+    return run_unit_tests(tip_checkout, lock_timeout=lock_timeout)
 
 
 def merge_branch(
@@ -501,12 +507,13 @@ def merge_branch(
     main_branch: str = 'main',
     run_tests: RunTestsFn | None = None,
     push: bool = True,
+    lock_timeout: float = run_tests_mod.DEFAULT_LOCK_TIMEOUT,
 ) -> int:
     """Test ``branch``, merge into main under the full-suite lock, re-test, push.
 
     Tip tests prefer ``run_tests --only`` from the path map; see module
-    docstring. After tip green, acquires the full-suite flock (fail-fast); if
-    busy, refuses the merge. Under the lock: ``--no-ff`` merge, full suite on
+    docstring. After tip green, waits for the full-suite flock up to the
+    configured timeout. Under the lock: ``--no-ff`` merge, full suite on
     main with parent-holds-lock, cleanup. After the lock releases, pushes
     ``main_branch`` unless ``push`` is False. Main failures leave the merge.
 
@@ -516,7 +523,8 @@ def merge_branch(
     @param run_tests: optional test runner for tip and main (tests); default
         uses path mapping + ``scripts/run_tests.py``
     @param push: when True (default), push ``main_branch`` after a green merge
-    @returns: 0 on success, 1 on failure, 2 when the full-suite lock is busy
+    @param lock_timeout: maximum seconds waiting per full-suite acquisition
+    @returns: 0 on success, 1 on failure, 2 when the full-suite wait times out
     """
     root = repo_root.resolve()
 
@@ -561,7 +569,8 @@ def merge_branch(
         )
 
     tip_code = _run_tip_tests(
-        tip_checkout, branch, main_branch, run_tests=run_tests
+        tip_checkout, branch, main_branch, run_tests=run_tests,
+        lock_timeout=lock_timeout,
     )
     if tip_code != 0:
         print(
@@ -578,7 +587,7 @@ def merge_branch(
 
     removed: Path | None = None
     try:
-        with run_tests_mod.full_suite_lock(root):
+        with run_tests_mod.full_suite_lock(root, wait=True, timeout=lock_timeout):
             print(
                 f'ship_branch: merging {branch!r} into {main_branch!r} '
                 '(--no-ff)…'
@@ -621,8 +630,8 @@ def merge_branch(
                 return 1
     except run_tests_mod.FullSuiteLocked as exc:
         print(
-            f'ship_branch: full-suite lock busy; merge of {branch!r} refused. '
-            f'{exc}. Retry when no other full suite is running.',
+            f'ship_branch: full-suite lock wait failed; merge of {branch!r} refused. '
+            f'{exc}.',
             file=sys.stderr,
         )
         if switched_to_tip:
@@ -981,6 +990,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
     )
     merge_p.add_argument('branch', help='local branch to merge')
+    merge_p.add_argument('--timeout', type=run_tests_mod.positive_timeout,
+                         default=run_tests_mod.DEFAULT_LOCK_TIMEOUT, metavar='SECS',
+                         help='maximum wait per full-suite lock acquisition (default: 1800)')
     merge_p.add_argument(
         '--repo-root',
         type=Path,
@@ -1045,6 +1057,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.branch,
             main_branch=args.main_branch,
             push=not args.no_push,
+            lock_timeout=args.timeout,
         )
     if args.cmd == 'sweep':
         return sweep(

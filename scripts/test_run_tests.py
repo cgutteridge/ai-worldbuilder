@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import io
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -307,6 +309,62 @@ class FullSuiteLockTest(unittest.TestCase):
             with run_tests.full_suite_lock(root):
                 with run_tests.full_suite_lock(root, parent_holds=True):
                     pass  # must not raise
+
+    def test_wait_then_runs_after_owner_releases_persistent_lock(self) -> None:
+        with self._git_repo() as tmp:
+            root = Path(tmp)
+            path = run_tests.full_suite_lock_path(root)
+            with run_tests.full_suite_lock(root) as owner_fd:
+                attempted = threading.Event()
+                native_flock = fcntl.flock
+
+                def observed_flock(fd, operation):
+                    try:
+                        return native_flock(fd, operation)
+                    except BlockingIOError:
+                        attempted.set()
+                        raise
+
+                def release_owner():
+                    if attempted.wait(2):
+                        native_flock(owner_fd, fcntl.LOCK_UN)
+
+                release = threading.Thread(target=release_owner)
+                release.start()
+                try:
+                    with mock.patch.object(run_tests, 'full_suite_lock_path', return_value=path), \
+                            mock.patch.object(run_tests.fcntl, 'flock', side_effect=observed_flock), \
+                            mock.patch.dict(os.environ, {run_tests.PARENT_HOLDS_LOCK_ENV: '0'}), \
+                            mock.patch.object(run_tests, 'load_suite', return_value=unittest.TestSuite()), \
+                            mock.patch.object(run_tests, '_run_suite', return_value=0) as run, \
+                            contextlib.redirect_stderr(io.StringIO()) as err:
+                        self.assertEqual(run_tests.main(['--wait', '--timeout', '2']), 0)
+                        run.assert_called_once()
+                        self.assertIn('waiting', err.getvalue())
+                finally:
+                    release.join(timeout=2)
+            self.assertTrue(path.exists())
+
+    def test_wait_timeout_runs_no_tests_and_releases_descriptor(self) -> None:
+        with self._git_repo() as tmp:
+            root = Path(tmp)
+            path = run_tests.full_suite_lock_path(root)
+            with run_tests.full_suite_lock(root):
+                with mock.patch.object(run_tests, 'full_suite_lock_path', return_value=path), \
+                        mock.patch.dict(os.environ, {run_tests.PARENT_HOLDS_LOCK_ENV: '0'}), \
+                        mock.patch.object(run_tests, '_run_suite') as run, \
+                        contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(run_tests.main(['--wait', '--timeout', '0.02']), 2)
+                    run.assert_not_called()
+                    self.assertIn('timed out', err.getvalue())
+            with run_tests.full_suite_lock(root):
+                pass
+
+    def test_wait_rejects_unbounded_or_nonpositive_timeouts(self) -> None:
+        for value in ('nan', 'inf', '0', '-1'):
+            with self.subTest(value=value), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    run_tests.parse_args(['--wait', '--timeout', value])
 
     def test_only_mode_does_not_take_lock(self) -> None:
         with mock.patch.dict(os.environ, dict(os.environ), clear=True):
