@@ -13,7 +13,7 @@ from block_store import block_id
 from plan_refs import covered_by_plans, uncovered_candidates
 
 
-POLICY_VERSION = 1
+POLICY_VERSION = 2
 CLI = 'python3 scripts/cell_registry.py --world <world>'
 
 # Evidence a feature kind consumes (task 454). Map query coverage and the lidar cache are
@@ -349,7 +349,7 @@ class ReadinessPolicy:
         validations = self.reg.notes(cell, kinds=('readiness',))
         accepted = json.loads(validations[-1]['body']) if validations else None
         validated = bool(accepted and accepted.get('revision') == revision)
-        if validated:
+        if validated and not (inspect_candidates and accepted.get('deferred')):
             warnings += accepted.get('warnings', [])
         checks = self.reg.notes(cell, kinds=('readiness_evidence',))
         records = [p for p in ((accepted or {}).get('revision_parts'),
@@ -364,9 +364,11 @@ class ReadinessPolicy:
         elif require_validation and not validated:
             blockers.append(validation_staleness(accepted, parts) if accepted else 'validation required')
         candidates = []
-        if inspect_candidates and not validated:
+        deferred = list((accepted or {}).get('deferred', [])) if validated else []
+        if inspect_candidates and (not validated or deferred):
             try:
                 candidates = self.evidence.candidates(self.reg, cell)
+                deferred = getattr(self.evidence, 'deferred', lambda c: [])(cell)
                 accounted = planned_here(self.reg, cell)
                 elsewhere = planned_elsewhere(self.reg, cell)
                 covered = accounted | elsewhere
@@ -458,12 +460,12 @@ class ReadinessPolicy:
                 'journal_revision': self.reg.planning_revision([cell]),
                 'validated': validated, 'evidence_validated': evidence_validated,
                 'scope': 'evidence' if neighbour else 'full', 'operation': operation, 'ground': v.ground,
-                'candidates': candidates, 'next_actions': actions,
+                'candidates': candidates, 'deferred': deferred, 'next_actions': actions,
                 'trees_current': current['trees'], 'decor_current': current['decor'],
                 'blockers': blockers, 'clear_with': clear_with, 'warnings': warnings,
                 'ground_stale': stale['causes'] if stale else [], 'ground_redo': redo,
                 'ready': not blockers,
-                'complete': (validated and v.done and not blockers and not stale
+                'complete': (validated and v.done and not blockers and not stale and not deferred
                              and current['trees'] and current['decor'])}
 
     def plan_identity(self, cell):
@@ -477,11 +479,14 @@ class ReadinessPolicy:
         report = self.check(cell, require_validation=False, feature=feature)
         if not report['ready']:
             raise Refused('; '.join(report['blockers']), report)
-        if not report['validated']:
+        previous = self.reg.notes(cell, kinds=('readiness',))
+        accepted_deferred = json.loads(previous[-1]['body']).get('deferred', []) if previous else []
+        if not report['validated'] or accepted_deferred != report['deferred']:
             self.reg.change(Note(tuple(cell), 'readiness', json.dumps({'revision': report['revision'],
                                                                      'revision_parts': report['revision_parts'],
                                                                      'policy': POLICY_VERSION,
-                                                                     'warnings': report['warnings']})))
+                                                                     'warnings': report['warnings'],
+                                                                     'deferred': report['deferred']})))
         return self.check(cell, feature=feature)
 
     def validate_evidence(self, cell, *, feature=None):
@@ -617,9 +622,30 @@ class ReadinessPolicy:
         if expected_journal and expected_journal != journal_now:
             if expected_journal != self.reg.planning_revision():
                 raise Refused('stale plan: journal geometry or planning assumptions changed; re-plan')
+        deferred = [{'cell': r['cell'], **item} for r in reports for item in r.get('deferred', [])]
+        if deferred:
+            from cell_registry import deferred_group_lines
+            from run_mode import is_unattended
+            from step_log import record_deferred_groups
+            unattended = is_unattended()
+            for cell in sorted({item['cell'] for item in deferred}):
+                print(f'cell {cell}:')
+                for line in deferred_group_lines([item for item in deferred if item['cell'] == cell]):
+                    print(f'  {line}')
+            record_deferred_groups(deferred, unattended=unattended)
+            if unattended:
+                print('Unattended apply proceeds with these deferred groups recorded in the run log.')
+            else:
+                try:
+                    confirmed = input(f'Apply {build.pass_} with these groups deferred? [y/N] ').strip().lower()
+                except (EOFError, OSError):
+                    confirmed = ''
+                if confirmed not in ('y', 'yes'):
+                    raise Refused('apply cancelled: deferred groups need owner confirmation')
         revisions = {r['cell']: r['revision'] for r in reports}
         return {'readiness_revision': revisions[f'{primary[0]},{primary[1]}'],
-                'readiness_cells': revisions, **({'parent_feature': parent} if parent else {})}
+                'readiness_cells': revisions, **({'parent_feature': parent} if parent else {}),
+                **({'deferred_groups': deferred} if deferred else {})}
 
     def survey_feature(self, build, touched):
         """Read-only: every readiness gap across touched cells for a feature dry-run (task 479).
@@ -880,6 +906,8 @@ def format_readiness(report):
                          f"({coverage_fraction_text(covered, uncovered)})")
         else:
             lines.append(f"  aerial_coverage: {report['aerial_coverage']:.1%}")
+    from cell_registry import deferred_group_lines
+    lines += [f'  not complete: {line}' for line in deferred_group_lines(report.get('deferred', []))]
     for key in ('blockers', 'warnings', 'prepare_actions', 'next_actions'):
         lines += [f'  {key}: {item}' for item in report.get(key, [])]
     lines += [f'  clear: {b} -> {cmd}' for b, cmd in report.get('clear_with', {}).items()]

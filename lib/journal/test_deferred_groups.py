@@ -1,0 +1,174 @@
+"""Deferred candidate groups stay visible without forbidding an acknowledged apply."""
+from contextlib import redirect_stdout
+import io
+import json
+import os
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+import cell_registry as CR
+from cell_journal import Build, Note, Refused
+from cell_preparation import prepare_cell
+from cell_readiness import ReadinessPolicy, format_readiness
+from journal_testkit import JournalWorld
+from readiness_evidence import LocalEvidence
+from registry_next import next_task
+import step_log
+
+
+CELL = (0, 0)
+LEGACY = 'houses_welbeck_avenue'
+
+
+def houses(refs):
+    """A synthetic group whose name collides with the old street-wide plan."""
+    return {'kind': 'houses', 'street': 'Welbeck Avenue', 'label': 'Welbeck Avenue houses',
+            'refs': refs, 'area': len(refs), 'bbox': (0, 0, 1, 1)}
+
+
+GROUPS = [houses([f'w{n}' for n in range(start, end)])
+          for start, end in ((10, 15), (20, 24), (30, 35))]
+
+
+class DeferredGroupsTest(unittest.TestCase):
+    def setUp(self):
+        self.world = JournalWorld()
+        self.world.__enter__()
+        self.addCleanup(self.world.__exit__)
+        self.reg = self.world.reg
+        self.world.seed(CELL, features=(LEGACY,))
+        self.world.seed(CELL, ground=True)
+        self.evidence = LocalEvidence(self.world.root)
+        self.evidence._index = SimpleNamespace(areas=[], buildings=[], streets=[])
+        patches = [
+            mock.patch.object(self.evidence, 'facts', return_value={
+                'revision': 'synthetic', 'clip_coverage': 1., 'aerial_coverage': 1., 'lidar_missing': []}),
+            mock.patch.object(self.evidence, 'refresh'),
+            mock.patch('cell_features.footprint_progress', side_effect=lambda *a, **k: {'unbuilt': list(GROUPS)}),
+            mock.patch('cell_features.missing_water_bodies', return_value=[]),
+            mock.patch('railway_feature.proposal', return_value=[]),
+            mock.patch.dict(os.environ, {'UNATTENDED': ''}),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.policy = ReadinessPolicy(self.reg, self.evidence)
+
+    def prepare(self):
+        repairs = SimpleNamespace(preflight=lambda *a: {'inputs': [], 'blockers': []})
+        return prepare_cell(self.reg, self.evidence, CELL, apply=True, repairs=repairs,
+                            check_lock=lambda: None)
+
+    def layer(self, layer='ground'):
+        return Build(f'test_{layer}', layer, {(15, 65, 15): 'minecraft:stone'}, cell=CELL)
+
+    def test_prepare_and_status_name_every_deferred_group_without_planning_it(self):
+        report = self.prepare()
+        self.assertTrue(report['ready'])
+        self.assertTrue(report['validated'])
+        self.assertFalse(report['complete'])
+        self.assertEqual(report['candidates'], [])
+        self.assertEqual([len(row['refs']) for row in report['deferred']], [5, 4, 5])
+        self.assertEqual([f.id for f in self.reg.cell(CELL).features], [LEGACY])
+        for output in (format_readiness(report), CR._format_status(self.reg, '0,0', policy=self.policy)):
+            self.assertEqual(output.count('deferred, not planned'), 3)
+            self.assertIn('5 houses in Welbeck Avenue', output)
+            self.assertIn('4 houses in Welbeck Avenue', output)
+
+    def test_propose_lists_deferred_groups_even_when_recording_no_candidates(self):
+        out = io.StringIO()
+        with mock.patch.object(CR, 'activate_world_from_args', return_value=self.world.root), \
+                mock.patch.object(CR, 'view_registry', return_value=self.reg), \
+                mock.patch.object(CR, 'propose_feature_candidates', return_value=GROUPS), \
+                mock.patch('cell_features.clip_coverage', return_value=1.), redirect_stdout(out):
+            code = CR.main(['--world', 'unit-test', 'propose-features', '--cell', '0,0', '--record'])
+        self.assertEqual(code, 0)
+        self.assertEqual(out.getvalue().count('deferred, not planned'), 3)
+        self.assertNotIn('recorded plan_feature', out.getvalue())
+
+    def test_deferred_prevents_completion_and_queue_retains_the_reason_without_candidate_audit(self):
+        self.prepare()
+        self.reg.build_policy = self.policy.enforce
+        with mock.patch.dict(os.environ, {'UNATTENDED': '1'}), redirect_stdout(io.StringIO()):
+            for layer in ('trees', 'decor'):
+                self.reg.change(self.layer(layer), self.world.apply)
+        self.assertTrue(self.reg.cell(CELL).done)
+        with mock.patch.object(self.evidence, 'candidates', side_effect=AssertionError('queue audited')):
+            report = self.policy.check(CELL, inspect_candidates=False)
+            task = next_task(self.reg, policy=self.policy, cell=CELL)
+        self.assertFalse(report['complete'])
+        self.assertTrue(report['ready'])
+        self.assertEqual(task['kind'], 'needs-prep')
+        self.assertIn('deferred, not planned', task['reasons'][0])
+
+    def test_all_layer_applies_require_confirmation_before_writes(self):
+        self.prepare()
+        self.reg.build_policy = self.policy.enforce
+        for layer in ('ground', 'trees', 'decor'):
+            with self.subTest(layer=layer):
+                before = self.reg.journal_path.read_bytes()
+                out = io.StringIO()
+                with mock.patch('builtins.input', return_value='no') as prompt, redirect_stdout(out):
+                    with self.assertRaisesRegex(Refused, 'deferred groups need owner confirmation'):
+                        self.reg.change(self.layer(layer), self.world.apply)
+                prompt.assert_called_once()
+                self.assertIn(f'Apply {layer}', prompt.call_args.args[0])
+                self.assertEqual(before, self.reg.journal_path.read_bytes())
+                self.assertEqual(out.getvalue().count('deferred, not planned'), 3)
+
+    def test_missing_input_refuses_and_explicit_yes_allows_ground(self):
+        self.prepare()
+        self.reg.build_policy = self.policy.enforce
+        for error in (EOFError(), OSError('no input stream')):
+            with mock.patch('builtins.input', side_effect=error), redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(Refused, 'owner confirmation'):
+                    self.reg.change(self.layer(), self.world.apply)
+        with mock.patch('builtins.input', return_value='YES') as prompt, redirect_stdout(io.StringIO()):
+            receipt = self.reg.change(self.layer(), self.world.apply)
+        prompt.assert_called_once()
+        self.assertEqual(receipt.status, 'landed')
+        self.assertEqual(len(self.reg.entries()[-1].meta['deferred_groups']), 3)
+
+    def test_unattended_bypass_retains_group_list_in_run_log_and_journal(self):
+        self.prepare()
+        self.reg.build_policy = self.policy.enforce
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {'UNATTENDED': 'true'}), \
+                mock.patch('builtins.input', side_effect=AssertionError('unattended asked')), \
+                step_log.script_run('scripts/ground_layer.py', ['--cell', '0,0', '--apply'],
+                                    root=self.world.root), redirect_stdout(out):
+            self.reg.change(self.layer(), self.world.apply)
+        row = json.loads(step_log.log_path(self.world.root, layer='ground', cell=CELL).read_text())
+        self.assertTrue(row['unattended'])
+        self.assertEqual(len(row['deferred_groups']), 3)
+        self.assertEqual(sum(len(g['refs']) for g in row['deferred_groups']), 14)
+        self.assertEqual(row['deferred_groups'], self.reg.entries()[-1].meta['deferred_groups'])
+        self.assertIn('Unattended apply proceeds', out.getvalue())
+
+    def test_suffixed_legacy_collision_is_deferred_and_accounted_refs_are_not(self):
+        builds = self.world.root / 'site' / 'builds'
+        builds.mkdir(parents=True)
+        (builds / f'{LEGACY}.json').write_text(json.dumps({'ways': {'999': 'old house'}}))
+        self.reg.change(Note(CELL, 'plan_feature-dismiss', 'retire legacy', LEGACY))
+        suffix = LEGACY + '_w13'
+        self.reg.change(Note(CELL, 'plan_feature', 'another opaque legacy', suffix))
+        groups = CR.candidate_groups(self.reg, CELL, GROUPS)
+        self.assertEqual([g['refs'] for g in groups['deferred']], [GROUPS[0]['refs']])
+        self.assertEqual(groups['eligible'], GROUPS[1:])
+        (builds / f'{suffix}.json').write_text(json.dumps({'ways': {'13': 'covered'}}))
+        self.reg.change(Note(CELL, 'plan_feature-dismiss', 'covered house only', suffix))
+        groups = CR.candidate_groups(self.reg, CELL, GROUPS)
+        self.assertEqual(groups['deferred'], [])
+        self.assertEqual(groups['eligible'][0]['refs'], ['w10', 'w11', 'w12', 'w14'])
+
+    def test_explicit_prepare_refreshes_a_resolved_deferred_snapshot(self):
+        self.prepare()
+        builds = self.world.root / 'site' / 'builds'
+        builds.mkdir(parents=True)
+        refs = [ref for group in GROUPS for ref in group['refs']]
+        (builds / f'{LEGACY}.json').write_text(json.dumps({'ways': {ref[1:]: ref for ref in refs}}))
+        report = self.prepare()
+        self.assertTrue(report['ready'])
+        self.assertEqual(report['deferred'], [])
+        self.assertEqual(self.policy.check(CELL, inspect_candidates=False)['deferred'], [])

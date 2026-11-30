@@ -19,7 +19,22 @@ including interpolation edges, terrain state, unaccounted eligible candidates,
 validation identity, layer freshness and next actions. Map query coverage measures
 where the map was queried, not whether reality is fully mapped. Existing candidate
 thresholds and dismissals remain in force; ambiguous legacy street IDs with no
-readable handoff spec are flagged for audit.
+readable handoff spec are flagged for audit. `prepare`, `propose-features` and
+cell status list each suppressed group by name and house count as **deferred,
+not planned**. Valid plan coverage and deliberate ref-scoped dismissals remain
+accounted for, rather than deferred.
+
+Deferred groups do not block preparation or acknowledged layer work, but the cell
+cannot count as complete while any remain. The validation note retains their list,
+so `next` keeps this reason without generating candidates. Run `prepare --apply`
+again after auditing the legacy plans or supplying their handoff refs to refresh
+that list. The policy version change requires older validations to be prepared again.
+
+Before applying ground, features, trees or decor, the apply gate prints deferred
+groups and asks for an explicit `yes`; a missing answer cancels before journal
+begin or block writes. With the shared `UNATTENDED=1` run mode it proceeds without
+asking. The group list is retained in the build journal metadata and the command's
+step-log row (`deferred_groups`), including in unattended runs.
 
 Local mosaics may jointly cover a cell. Canonical `mosaic-zZ-NxM-centre-X-Y.png`
 and legacy northwest-tile names are supported. Exact black fill (including

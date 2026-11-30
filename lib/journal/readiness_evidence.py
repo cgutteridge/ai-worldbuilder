@@ -88,6 +88,7 @@ class LocalEvidence:
         self._index = None
         self._file_ids = {}
         self._warnings = {}
+        self._deferred = {}
         self._lidar_client = None
 
     def file_id(self, path):
@@ -144,6 +145,7 @@ class LocalEvidence:
         """Start a new content audit after a local extraction or preparation repair."""
         self._revision = self._settings = None
         self._facts, self._index, self._file_ids, self._warnings = {}, None, {}, {}
+        self._deferred = {}
         self._lidar_client = None
 
     def lidar_status(self, cell):
@@ -226,7 +228,7 @@ class LocalEvidence:
         """
         from cell_features import footprint_progress, missing_water_bodies
         from cell_registry import (ambiguous_legacy_house_plans, candidate_recorded,
-                                   covers_candidate, drop_unresolved_legacy_houses,
+                                   covers_candidate, candidate_groups,
                                    plan_ids_for_candidates)
         from coverage import osm_ref, scan_polygon
         from osm_footprints import OSMIndex, osm_tags
@@ -257,10 +259,16 @@ class LocalEvidence:
         # Specless house plans: warn on a genuine unresolved collision, and do not propose
         # another plan for that group (drop_covered / record do the same; #233).
         self._warnings[tuple(cell)] = ambiguous_legacy_house_plans(reg, cell, items)
-        items = drop_unresolved_legacy_houses(reg, cell, items)
+        groups = candidate_groups(reg, cell, items)
+        self._deferred[tuple(cell)] = groups['deferred']
+        items = groups['eligible']
         ids = plan_ids_for_candidates(reg, cell, items)
         return [{**item, 'id': fid} for item, fid in zip(items, ids)
                 if not candidate_recorded(reg, cell, item, fid)]
+
+    def deferred(self, cell):
+        """Groups suppressed by the most recent candidate audit, never silently covered."""
+        return self._deferred.get(tuple(cell), [])
 
     def warnings(self, cell):
         """Ambiguous legacy accounting found during candidate audit."""
