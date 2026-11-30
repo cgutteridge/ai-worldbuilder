@@ -1019,7 +1019,7 @@ class FacadePlanning:
     def _is_framing(self, cell: tuple[int, int], y: int) -> bool:
         """True when the plan holds a non-air block at ``cell`` and ``y`` (a framing block beside a door)."""
         state = self.p.cells.get((cell[0], y, cell[1]))
-        return bool(state) and state.replace('minecraft:', '') not in AIR_IDS and '_door[' not in state
+        return bool(state) and state.replace('minecraft:', '') not in AIR_IDS
 
     def _door_framed(self, cell: tuple[int, int], face: str, layers: tuple, inward: bool) -> list:
         """Sides (+1 or -1 along the front) of a shop door that have no frame at some door layer.
@@ -1045,7 +1045,12 @@ class FacadePlanning:
 
     def _glaze_beside(self, beside: tuple[int, int], layers: tuple, floor: int, fascia_y: int, fascia_top: int,
                       fascia: str) -> None:
-        """Glass at both door layers in line beside a door, a floor block under it and the fascia over it."""
+        """Glass at both door layers in line beside a door, a floor block under it and the fascia over it.
+
+        A cell that already holds a door leaf (the other leaf of a double door) is left alone.
+        """
+        if any('_door[' in self.p.cells.get((beside[0], y, beside[1]), '') for y in layers):
+            return
         for y in layers:
             self.set(beside[0], y, beside[1], 'glass')
         if not self._is_framing(beside, floor):
@@ -1076,8 +1081,9 @@ class FacadePlanning:
         for side in (1, -1):
             # a brick jamb the door builder added beside the door outside the walls is a frame of glass here
             beside = (cell[0] + lx * side, cell[1] + lz * side)
+            jamb = str(self.wall).replace('minecraft:', '')
             if beside not in f.cells and self._shop_column_ok(f, beside) and any(
-                    self._is_framing(beside, y) and self.p.cells[(beside[0], y, beside[1])] != 'minecraft:glass'
+                    self.p.cells.get((beside[0], y, beside[1]), '').replace('minecraft:', '').split('[')[0] == jamb
                     for y in layers):
                 self._glaze_beside(beside, layers, floor, fascia_y, fascia_top, fascia)
         street_gap = self._door_framed(cell, face, layers, True)

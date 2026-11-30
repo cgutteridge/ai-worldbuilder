@@ -665,6 +665,18 @@ class StreetFaceBuildTest(unittest.TestCase):
         self.assertTrue(self._glass_at(plan, 10, 22))
         self.assertTrue(self._empty_at(plan, 11, 22))
 
+    def test_a_double_door_keeps_both_leaves_on_a_straight_front(self):
+        # review of #514: each leaf is the other's frame; neither is glazed over
+        cells = {(x, z) for z in range(20, 27) for x in range(11, 25)}
+        spec = fixtures.build_spec(storeys=2)
+        spec['facade_plan'] = {'A': {'entrances': [facade_fixtures._entrance(face='W', at=[11, 22], leaves=2)]}}
+        _, plan = self._shop(shop='cafe', cells=cells, spec=spec, streets=[street(((0, -30), (0, 50)))])
+        leaves = sorted((z for (x, y, z), state in plan.cells.items() if '_door[' in state and 'half=lower' in state))
+        self.assertEqual(len(leaves), 2, leaves)
+        self.assertEqual(leaves[1] - leaves[0], 1)
+        self.assertFalse(any(state == 'minecraft:glass' for (x, y, z), state in plan.cells.items()
+                             if y in (51, 52) and z in leaves and x == 11))
+
     def test_every_inside_corner_of_a_stepped_front_is_empty(self):
         cells = {(x, z) for x in range(10, 30) for z in range(10, 30) if 30 <= x + z <= 43}
         streets = [street(((0, 20), (20, 0)), highway='pedestrian')]
@@ -944,20 +956,38 @@ class FrameShopDoorTest(unittest.TestCase):
         def _shop_column_ok(self, f, cell):
             return True
 
-    def run_rule(self, door, glass):
+    def run_rule(self, door, glass, extra_leaf=None, extra_block=None):
         """A west-facing front: ``door`` and ``glass`` are columns; the door leaf is written facing in."""
         cells = {}
         for y, half in ((51, 'lower'), (52, 'upper')):
             cells[(door[0], y, door[1])] = f'minecraft:oxidized_copper_door[facing=east,half={half},hinge=left,open=false]'
             for x, z in glass:
                 cells[(x, y, z)] = 'minecraft:glass'
+        if extra_leaf:
+            for y, half in ((51, 'lower'), (52, 'upper')):
+                cells[(extra_leaf[0], y, extra_leaf[1])] = f'minecraft:iron_door[facing=east,half={half},hinge=right,open=false]'
+        if extra_block:
+            for y in (51, 52):
+                cells[(extra_block[0][0], y, extra_block[0][1])] = f'minecraft:{extra_block[1]}'
         stub = self.Stub(cells)
+        stub.wall = 'bricks'
         f = type('F', (), {'no': 'A', 'cells': set(glass) | {door}})()
         stub._frame_shop_door(f, door, 'W', (50, 53, 54), 'purple_concrete', 'oxidized_copper_door')
         return stub.p.cells
 
     def facing(self, cells, door):
         return cells[(door[0], 51, door[1])].split('facing=')[1].split(',')[0]
+
+    def test_two_door_leaves_frame_each_other_and_are_never_glazed(self):
+        cells = self.run_rule((10, 21), [(10, 20), (10, 23)], extra_leaf=(10, 22))
+        for z in (21, 22):
+            self.assertIn('_door[', cells[(10, 51, z)])
+            self.assertEqual(self.facing(cells, (10, z)), 'east')
+        self.assertEqual(cells[(10, 51, 20)], 'minecraft:glass')
+
+    def test_a_stray_non_wall_block_beside_the_door_is_not_turned_to_glass(self):
+        cells = self.run_rule((10, 21), [(10, 22)], extra_block=((10, 20), 'oak_fence'))
+        self.assertEqual(cells[(10, 51, 20)], 'minecraft:oak_fence')
 
     def test_a_door_framed_in_line_keeps_the_street_edge_panel(self):
         cells = self.run_rule((10, 21), [(10, 20), (10, 22)])
