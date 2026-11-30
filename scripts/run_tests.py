@@ -49,6 +49,7 @@ from typing import TextIO
 
 from shared_git import git_output
 import pre_commit_checks as pcc
+import run_metrics
 from unit_test_world import unit_test_world
 
 PARENT_HOLDS_LOCK_ENV = 'AI_WORLDBUILDER_FULL_SUITE_LOCK_HELD'
@@ -172,6 +173,7 @@ def full_suite_lock(
     parent_holds: bool = False,
     wait: bool = False,
     timeout: float = DEFAULT_LOCK_TIMEOUT,
+    purpose: str = 'suite',
 ) -> Iterator[int | None]:
     """Hold the advisory flock; optionally wait with a monotonic deadline.
 
@@ -195,28 +197,32 @@ def full_suite_lock(
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        deadline = time.monotonic() + timeout
-        announced = False
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError as exc:
-                if not wait:
-                    raise FullSuiteLocked(
-                        f'full suite already running (lock {path}); '
-                        'use --wait [--timeout SECS]'
-                    ) from exc
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise FullSuiteLocked(
-                        f'timed out after {timeout:g}s waiting for full-suite lock {path}'
-                    ) from exc
-                if not announced:
-                    print(f'run_tests: waiting up to {timeout:g}s for full-suite lock {path}',
-                          file=sys.stderr, flush=True)
-                    announced = True
-                time.sleep(min(0.1, remaining))
+        with run_metrics.measure('lock', purpose=purpose) as measurement:
+            deadline = time.monotonic() + timeout
+            announced = False
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError as exc:
+                    if not wait:
+                        measurement.update(exit_code=2, outcome='busy')
+                        raise FullSuiteLocked(
+                            f'full suite already running (lock {path}); '
+                            'use --wait [--timeout SECS]'
+                        ) from exc
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        measurement.update(exit_code=2, outcome='timeout')
+                        raise FullSuiteLocked(
+                            f'timed out after {timeout:g}s waiting for full-suite lock {path}'
+                        ) from exc
+                    if not announced:
+                        print(f'run_tests: waiting up to {timeout:g}s for full-suite lock {path}',
+                              file=sys.stderr, flush=True)
+                        announced = True
+                    time.sleep(min(0.1, remaining))
+            measurement['outcome'] = 'acquired'
         try:
             yield fd
         finally:
@@ -421,7 +427,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for path in reversed(lib_dirs):
         _ensure_on_path(path)
 
-    def _load_and_run() -> int:
+    def _run_isolated() -> int:
         with unit_test_world():
             extras = discover_extra_dirs(
                 root, include_bakeoff=bool(args.bakeoff)
@@ -436,6 +442,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f'run_tests: {exc}', file=sys.stderr)
                 return 1
             return _run_suite(suite)
+
+    def _load_and_run() -> int:
+        with run_metrics.measure('suite', scope='focused' if args.only else 'full',
+                                 modules=args.only or []) as measurement, run_metrics.suspend():
+            code = _run_isolated()
+            measurement['exit_code'] = code
+            return code
 
     if args.only:
         return _load_and_run()
