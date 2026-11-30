@@ -29,6 +29,10 @@ This applies to the fixer defaults below too: a flagged task needs an eligible
 Claude runner, including confirmed external-model budget when hosted in Cursor.
 On refusal leave the branch unmerged and report the handoff needed.
 
+At preflight, select the reviewer using the project's
+[reviewer selection](../../../docs/agents/parallel-task-wave.md#reviewer-selection)
+and record that choice once. Reuse it for this loop.
+
 ## Loop
 
 Work in the branch worktree. Round counter starts at 0; each fixer dispatch
@@ -51,7 +55,7 @@ counts toward the cap.
 
 ### 2. Reviewer (fresh context, read-only)
 
-Dispatch a **read-only** subagent: Sonnet, high effort, new context. It must
+Dispatch a **read-only** subagent with the selected host/model/effort and fresh context. It must
 not edit files or run mutating git commands.
 
 **Fixed brief** (give all of this; do not invent a different checklist):
@@ -63,6 +67,8 @@ not edit files or run mutating git commands.
 5. Test coverage for the change (did `run_tests.py` exercise what landed?).
 
 **Return shape** (only):
+
+Include the exact reviewed SHA with the verdict.
 
 - `APPROVE` — no blockers; list any nonblocking **nits** once.
 - `CHANGES` — list blockers preventing merge, each tagged **blocker**.
@@ -97,7 +103,8 @@ python3 scripts/ship_branch.py merge <branch>
 
 Done when that command exits 0. It merges into `main`, re-tests, cleans up the
 local branch, and pushes `main` to its upstream (or `origin`). Do not merge by
-hand. Use `--no-push` only when the owner asks to keep the merge local.
+hand. Follow the owner's destination authorization before any push; without an
+explicitly authorized remote/action, use `--no-push` and finish locally.
 
 Full suites and the merge lock use a bounded flock wait (default 1800 seconds;
 `merge --timeout SECS` changes it). For a direct suite use
@@ -114,7 +121,7 @@ and what is left. Optional cues: `docs/agents/world-and-live-commands.md#sound-c
 
 | Role | Model / effort |
 | --- | --- |
-| Reviewer | Sonnet, high effort, read-only, fresh context |
+| Reviewer | Preflight selection, read-only, fresh context |
 | Fixer | Default model, normal effort, same worktree |
 | Opus / other high-cost | Ask the owner first |
 

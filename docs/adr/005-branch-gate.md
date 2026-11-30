@@ -13,7 +13,7 @@ clear merge ritual so “committed on a branch” is not mistaken for “on main
 
 1. **Code on `task/*`.** Tool code and tests land on `task/<id>-…` branches (or
    an equivalent task branch). They go through the **ship-branch** gate
-   (`.agents/skills/ship-branch/SKILL.md`): tests, optional Sonnet review,
+   (`.agents/skills/ship-branch/SKILL.md`): tests, independent review,
    blocker fixes (cap 3), then `python3 scripts/ship_branch.py merge <branch>`.
    The owner may opt out with `no review` / `skip review`, `leave on branch` /
    `don't merge`, or ticket field `review: skip`.
@@ -60,3 +60,14 @@ sweep-on-close rule now lives in AGENTS.md ("Closing a thread"), and the wave
 gate lives in `docs/agents/parallel-task-wave.md`, read by the generic
 `parallel-task-wave` skill installed from the `local-tasks` kit. The decision
 itself is unchanged.
+
+## Amendment (2026-11-30)
+
+Reviewer host/model/effort is selected once at preflight under the project wave
+settings: honor the owner, otherwise use the available host default at normal
+effort. This replaces the fixed Sonnet reviewer assumption while retaining a
+fresh, independent, read-only review and the existing builder-family/budget gates.
+Full commit, tip and main checks remain unchanged. Native bounded flock waiting
+queues contention; it never authorizes skipping a suite. Close inventory is
+bounded to local ownership evidence; unrelated gaps are preserved and reported
+without expanding a completed wave into another owner's work.

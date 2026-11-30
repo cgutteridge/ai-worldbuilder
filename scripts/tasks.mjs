@@ -82,6 +82,7 @@ function isValidTask(task) {
     optional(task.builderTask, (value) => typeof value === "boolean") &&
     optional(task.claimedBy, oneOf(claimApps)) &&
     optional(task.workingIn, (value) => typeof value === "string" && value.length > 0) &&
+    optional(task.claimedChatId, (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 200) &&
     optional(task.notes, isString)
   )
 }
@@ -400,8 +401,8 @@ export function checkTaskRunner(task, { tool, model, externalModelBudget } = {})
     throw new TaskError(`Task ${task.id}: Cursor external-model budget is ${externalModelBudget ?? "unknown"}; leave it pending.`, 2)
 }
 
-/** Require the claiming app and checkout path written onto a doing task. */
-export function checkTaskClaim({ app, workingIn } = {}) {
+/** Require app/path and validate optional owning-chat metadata for a doing task. */
+export function checkTaskClaim({ app, workingIn, chatId } = {}) {
   if (!claimApps.includes(app))
     throw new TaskError(
       "Starting a task needs --app cursor|claude|codex.",
@@ -412,7 +413,9 @@ export function checkTaskClaim({ app, workingIn } = {}) {
       "Starting a task needs a nonempty --working-in path (main checkout or worktree).",
       2,
     )
-  return { app, workingIn: workingIn.trim() }
+  if (chatId !== undefined && (typeof chatId !== "string" || !chatId.trim() || chatId.trim().length > 200))
+    throw new TaskError("--chat-id must be a nonempty chat/session identity of at most 200 characters.", 2)
+  return { app, workingIn: workingIn.trim(), chatId: chatId?.trim() }
 }
 
 /** Remove one object property, including its key, colon and neighbouring comma. */
@@ -580,7 +583,8 @@ export async function setTaskStatus(directory, id, status, reason, runner, claim
     if (
       task.status === "doing" &&
       task.claimedBy === claimed.app &&
-      task.workingIn === claimed.workingIn
+      task.workingIn === claimed.workingIn &&
+      (claimed.chatId === undefined || task.claimedChatId === claimed.chatId)
     )
       return task
   }
@@ -605,11 +609,16 @@ export async function setTaskStatus(directory, id, status, reason, runner, claim
     for (const [key, value] of [
       ["claimedBy", claimed.app],
       ["workingIn", claimed.workingIn],
+      ...(claimed.chatId === undefined ? [] : [["claimedChatId", claimed.chatId]]),
     ]) {
       const field = fields.get(key)
       if (field) edits.push({ span: field, text: JSON.stringify(value) })
       else missing.push(`${JSON.stringify(key)}: ${JSON.stringify(value)}`)
       result[key] = value
+    }
+    if (claimed.chatId === undefined && fields.has("claimedChatId")) {
+      edits.push(...removeProperties(snapshot.text, taskSpan, ["claimedChatId"]))
+      delete result.claimedChatId
     }
     if (missing.length)
       edits.push({
@@ -627,9 +636,10 @@ export async function setTaskStatus(directory, id, status, reason, runner, claim
         text: `, "notes": ${JSON.stringify(notes)}`,
       })
     result.notes = notes
-    edits.push(...removeProperties(snapshot.text, taskSpan, ["claimedBy", "workingIn"]))
+    edits.push(...removeProperties(snapshot.text, taskSpan, ["claimedBy", "workingIn", "claimedChatId"]))
     delete result.claimedBy
     delete result.workingIn
+    delete result.claimedChatId
   }
   await replaceTrackerFile(snapshot, editSpans(snapshot.text, edits))
   return result
@@ -964,7 +974,7 @@ const commands = {
   },
   status: {
     usage:
-      "status <id> doing --app cursor|claude|codex --working-in PATH [--tool claude-code|cursor] [--model MODEL] [--external-model-budget available|unavailable|unknown]\n       status <id> todo --reason TEXT [--branch BRANCH]",
+      "status <id> doing --app cursor|claude|codex --working-in PATH [--chat-id ID] [--tool claude-code|cursor] [--model MODEL] [--external-model-budget available|unavailable|unknown]\n       status <id> todo --reason TEXT [--branch BRANCH]",
     summary:
       "Start a task (doing) with claim app and working path, or return it to todo (clears the claim; optional --branch notes half-done work).",
     positional: ["id", "status"],
@@ -973,6 +983,7 @@ const commands = {
       "--reason",
       "--app",
       "--working-in",
+      "--chat-id",
       "--branch",
       "--tool",
       "--model",
@@ -1165,6 +1176,7 @@ async function run(request) {
       {
         app: request.options["--app"],
         workingIn: request.options["--working-in"],
+        chatId: request.options["--chat-id"],
         branch: request.options["--branch"],
       },
     )
