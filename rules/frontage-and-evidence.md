@@ -115,6 +115,13 @@ Synthetic format example (not a real profile):
   A role is null (no boundary) or `{type, block?, height?, density?}`; type is `none`, `hedge`,
   `fence`, `brick_wall` or `iron_bars`. Heights are integer blocks, 1–8. Missing block/height uses
   the same-kind material ladder, then existing builder defaults. Missing density is 1.
+- Name a low stone wall with the existing wall type and an explicit block override:
+  `{ "type": "brick_wall", "block": "stone_brick_wall", "height": 1 }`. This also works in
+  street conventions and per-house overrides under `site/gardens/<street>.json`. The plan keeps
+  kind `brick_wall` while placing the named wall block; adjacent wall blocks connect in game,
+  and decor joins separated runs across a one-column gap for the real wall blocks listed in
+  `street_furniture.REAL_WALL_BLOCKS`. Keep `stone_wall` out of the type vocabulary: it would
+  duplicate the existing wall behaviour when the block override already selects the material.
 - `density` is the share of whole property-role frontages, from 0 to 1. A stable hash of district,
   street, house number, class and role selects a frontage, so reruns agree. It never scatters holes
   along a boundary or removes a street/per-house boundary. A density miss supplies no boundary

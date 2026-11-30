@@ -49,7 +49,7 @@ import provenance as prov  # noqa: E402
 import street_furniture as sf  # noqa: E402
 
 
-JOINABLE = ('brick_wall', 'iron_bars', 'spruce_fence')
+JOINABLE = tuple(sorted(sf.REAL_WALL_BLOCKS)) + ('iron_bars', 'spruce_fence')
 NEIGHBOURS = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))
 # Ground kinds the barrier pass must not sit on (live surface, not only map way columns):
 # the carriageway (as for furniture). Paving and brick paths are fair ground for hedges and fences.
