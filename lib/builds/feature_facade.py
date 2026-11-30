@@ -71,7 +71,9 @@ MAX_SHOP_STEP = 2
 # shop long edges sit 36.7°–44.9° off the nearest axis (median 42.5°); the long
 # road run through the cell is 42.7°. 15° is under half that shallowest front.
 # A 1-in-5 drift measures about 11° and still squares; a 1-in-3 stair measures
-# about 18° and keeps its steps. A one-block notch on a straight row is about 0.4°.
+# about 18° and keeps its steps (a row of more than four columns; a short front with a one-block
+# drift squares whatever its angle, :data:`SHORT_FRONT_MAX_COLUMNS`). A one-block notch on a straight
+# row is about 0.4°.
 # A grid-aligned corner is not judged by that row angle: each arm is measured
 # on its own, so an L still squares when the whole front is about 45°, and a
 # one-block notch stays on the arm it steps off.
@@ -205,28 +207,37 @@ def _axis_aligned_corner(cells: set) -> bool:
     return front_row_angle(horizontal) <= limit and front_row_angle(vertical) <= limit
 
 
-def _short_stepped_front(cells: set) -> bool:
+def _short_stepped_front(cells: set, fronts: dict) -> bool:
     """True for a front of a few columns whose steps drift one block at most (#511).
 
+    A front that turns a corner (columns facing both along and across the street) is not one
+    shopfront with a step, so it keeps each column's own face.
+
     @param cells: one connected component of front columns
-    @returns: whether it has at most :data:`SHORT_FRONT_MAX_COLUMNS` columns and, across its
-        shorter extent, a drift of at most :data:`SHORT_FRONT_MAX_DRIFT`
+    @param fronts: face of every front column
+    @returns: whether it has at most :data:`SHORT_FRONT_MAX_COLUMNS` columns, all facing along one
+        axis (north and south, or east and west) and, across its shorter extent, a drift of at most
+        :data:`SHORT_FRONT_MAX_DRIFT`
     """
     if len(cells) < 2 or len(cells) > SHORT_FRONT_MAX_COLUMNS:
+        return False
+    faces = {fronts[cell] for cell in cells}
+    if not (faces <= set('NS') or faces <= set('EW')):
         return False
     xs = [cell[0] for cell in cells]
     zs = [cell[1] for cell in cells]
     return min(max(xs) - min(xs), max(zs) - min(zs)) <= SHORT_FRONT_MAX_DRIFT
 
 
-def _square_shop_row(cells: set) -> bool:
+def _square_shop_row(cells: set, fronts: dict) -> bool:
     """True when this connected front should snap onto straight runs.
 
     @param cells: one connected component of front columns
+    @param fronts: face of every front column
     @returns: whether the row is near a cardinal axis, is a grid-aligned corner, or is a short
         front with a one-block step
     """
-    if _axis_aligned_corner(cells) or _short_stepped_front(cells):
+    if _axis_aligned_corner(cells) or _short_stepped_front(cells, fronts):
         return True
     return front_row_angle(cells) <= SHOP_SQUARE_MAX_ANGLE
 
@@ -241,7 +252,9 @@ def fit_straight_runs(fronts: dict) -> list[dict]:
     between a recessed column and that edge is fill, so the fascia above the
     glass meets wall rather than a gap.
 
-    A steeper row is not squared. Each column stays a step with its own face
+    A steeper row is not squared, except a short front of at most
+    :data:`SHORT_FRONT_MAX_COLUMNS` columns on one axis whose steps drift one block
+    (:func:`_short_stepped_front`). Each column of a steeper row stays a step with its own face
     and no fill. The glass, the fascia and the door then sit on that step, one
     block outward along its face, so they still touch the wall.
 
@@ -270,7 +283,7 @@ def fit_straight_runs(fronts: dict) -> list[dict]:
                         remaining.remove(nxt)
                         comp.add(nxt)
                         todo.append(nxt)
-        if _square_shop_row(comp):
+        if _square_shop_row(comp, fronts):
             runs.extend(_runs_within_step(comp, fronts))
         else:
             runs.extend(_stepped_shop_runs(comp, fronts))
