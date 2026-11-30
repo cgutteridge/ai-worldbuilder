@@ -93,10 +93,27 @@ def tearDownModule():
     _lidar.stop()
 
 
+def terrace_ordered(count, family='brick', form='gable'):
+    """Synthetic left-to-right terrace rows for ``_terrace_spec`` (labels a, b, …)."""
+    families = [family] * count if isinstance(family, str) else list(family)
+    forms = [form] * count if isinstance(form, str) else list(form)
+    rows = []
+    for i in range(count):
+        rows.append({
+            'label': chr(ord('a') + i),
+            'way_id': str(i + 1),
+            'cells': rect(i * 5, 0, 5, 8),
+            'family': families[i],
+            'form': forms[i],
+            'cls': 'residential',
+        })
+    return rows
+
+
 class TypologySpecs(unittest.TestCase):
     """The three shapes the ticket names, plus a building the rules will not guess."""
 
-    def test_terrace_row_uses_per_house_roofs_and_party_wall_chimneys(self):
+    def test_terrace_row_uses_one_group_roof_and_party_wall_chimneys(self):
         for tag in ('house', 'terrace'):
             with self.subTest(tag=tag):
                 houses = house_row(tag, 3, profile=None)
@@ -106,25 +123,28 @@ class TypologySpecs(unittest.TestCase):
                 spec = item['spec']
                 self.assertEqual(item['builder'], 'house_build')
                 self.assertEqual(set(spec['ways']), {'1', '2', '3'})
-                self.assertEqual(spec['groups'], [{'nos': ['a', 'b', 'c'], 'mode': 'each', 'front': 'S'}])
-                # Odd leftover house still shares the second pair's colour slot.
-                self.assertEqual(spec['roofs']['a'], spec['roofs']['b'])
-                self.assertNotEqual(spec['roofs']['a'], spec['roofs']['c'])
+                self.assertEqual(spec['groups'], [
+                    {'nos': ['a', 'b', 'c'], 'mode': 'group', 'front': 'S'},
+                ])
+                self.assertEqual(set(spec['roofs'].values()), {spec['roofs']['a']})
                 self.assertEqual(
                     spec['roof_pitch'],
                     {'a': T.PITCHED_RISE, 'b': T.PITCHED_RISE, 'c': T.PITCHED_RISE},
                 )
                 self.assertGreater(T.PITCHED_RISE, 0.5)
+                self.assertEqual(spec['chimneys'], {
+                    'a': 'party_walls', 'b': 'party_walls', 'c': 'party_walls',
+                })
                 walls = H.footprint_party_walls([row['cells'] for row in houses])
                 self.assertEqual(len(walls), 2)
-                assert_chimneys_on_party_walls(spec, walls)
                 plan = plan_house(spec, {row['way_id']: row['cells'] for row in houses})
                 self.assertTrue(any('_stairs[' in state for state in plan.cells.values()))
                 pots = {(x, z) for (x, _y, z), state in plan.cells.items() if 'flower_pot' in state}
                 self.assertEqual(len(pots), 2)
                 self.assertTrue(pots <= party_wall_columns(walls))
+                self.assertTrue(report['terrace_summary'])
 
-    def test_long_terrace_alternates_pair_colours_and_stacks_every_party_wall(self):
+    def test_long_terrace_keeps_one_family_and_stacks_every_party_wall(self):
         houses = house_row('house', 20, profile=None)
         report = T.generate(houses, STREET)
         self.assertEqual(report['needs_designer'], [])
@@ -132,16 +152,13 @@ class TypologySpecs(unittest.TestCase):
         spec = report['specs'][0]['spec']
         self.assertEqual(spec['groups'], [{
             'nos': [chr(ord('a') + i) for i in range(20)],
-            'mode': 'each',
+            'mode': 'group',
             'front': 'S',
         }])
-        families = land_use.terrace_roof_families('residential')
-        self.assertEqual(len(families), 2)
-        for i, label in enumerate(spec['groups'][0]['nos']):
-            self.assertEqual(spec['roofs'][label], families[(i // 2) % 2], label)
+        self.assertEqual(set(spec['roofs'].values()), {spec['roofs']['a']})
+        self.assertTrue(land_use.terrace_roof_families('residential'))
         walls = H.footprint_party_walls([row['cells'] for row in houses])
         self.assertEqual(len(walls), 19)
-        assert_chimneys_on_party_walls(spec, walls)
         plan = plan_house(spec, {row['way_id']: row['cells'] for row in houses})
         pots = {(x, z) for (x, _y, z), state in plan.cells.items() if 'flower_pot' in state}
         self.assertEqual(len(pots), 19)
@@ -160,12 +177,11 @@ class TypologySpecs(unittest.TestCase):
         report = T.generate(houses, street)
         self.assertEqual(report['needs_designer'], [])
         spec = report['specs'][0]['spec']
-        self.assertEqual(spec['groups'][0]['mode'], 'each')
+        self.assertEqual(spec['groups'][0]['mode'], 'group')
         self.assertEqual(len(spec['groups'][0]['nos']), 20)
         self.assertIn(spec['groups'][0]['front'], 'NSEW')
         walls = H.footprint_party_walls([row['cells'] for row in houses])
         self.assertEqual(len(walls), 19)
-        assert_chimneys_on_party_walls(spec, walls)
         plan = plan_house(spec, {row['way_id']: row['cells'] for row in houses})
         pots = {(x, z) for (x, _y, z), state in plan.cells.items() if 'flower_pot' in state}
         self.assertEqual(len(pots), 19)
@@ -185,6 +201,75 @@ class TypologySpecs(unittest.TestCase):
         report = T.generate(houses, STREET)
         spec = report['specs'][0]['spec']
         self.assertEqual(set(spec['roofs'].values()), {'brick'})
+        self.assertEqual(spec['groups'][0]['mode'], 'group')
+
+    def test_terrace_family_change_starts_a_new_group(self):
+        ordered = terrace_ordered(4, family=['brick', 'brick', 'deepslate_brick', 'deepslate_brick'])
+        ways = {row['way_id']: row['label'] for row in ordered}
+        labels = [row['label'] for row in ordered]
+        spec, summary = T._terrace_spec(
+            't', 'n', ordered, ways, labels, 'S', T.PITCHED_RISE, floor_y=lambda _row: 40)
+        self.assertEqual(spec['groups'], [
+            {'nos': ['a', 'b'], 'mode': 'group', 'front': 'S'},
+            {'nos': ['c', 'd'], 'mode': 'group', 'front': 'S'},
+        ])
+        self.assertEqual(spec['chimneys']['a'], 'party_walls')
+        self.assertEqual(spec['chimneys']['c'], 'party_walls')
+        # Wall between b and c is between groups: no stack there.
+        footprints = {row['way_id']: row['cells'] for row in ordered}
+        plan = plan_house(spec, footprints)
+        pots = {(x, z) for (x, _y, z), state in plan.cells.items() if 'flower_pot' in state}
+        between = H.footprint_party_walls([ordered[1]['cells'], ordered[2]['cells']])
+        self.assertEqual(len(between), 1)
+        self.assertFalse(pots & between[0][2])
+        self.assertEqual(len(summary), 2)
+
+    def test_terrace_pitch_change_splits_groups(self):
+        ordered = terrace_ordered(3, form=['gable', 'gable', 'flat'])
+        ways = {row['way_id']: row['label'] for row in ordered}
+        labels = [row['label'] for row in ordered]
+        spec, _summary = T._terrace_spec(
+            't', 'n', ordered, ways, labels, 'S', T.PITCHED_RISE, floor_y=lambda _row: 40)
+        self.assertEqual(spec['groups'], [
+            {'nos': ['a', 'b'], 'mode': 'group', 'front': 'S'},
+            {'nos': ['c'], 'mode': 'group', 'front': 'S'},
+        ])
+        self.assertEqual(spec['roof_pitch']['a'], T.PITCHED_RISE)
+        self.assertEqual(spec['roof_pitch']['c'], T.FLAT_RISE)
+        self.assertEqual(spec['chimneys']['c'], 'none')
+
+    def test_terrace_burial_over_limit_splits_groups(self):
+        ordered = terrace_ordered(3)
+        ways = {row['way_id']: row['label'] for row in ordered}
+        labels = [row['label'] for row in ordered]
+        floors = {'a': 40, 'b': 41, 'c': 40 + T.TERRACE_FLOOR_SPREAD_MAX + 1}
+
+        def floor_y(row):
+            return floors[row['label']]
+
+        spec, summary = T._terrace_spec(
+            't', 'n', ordered, ways, labels, 'S', T.PITCHED_RISE, floor_y=floor_y)
+        self.assertEqual(spec['groups'], [
+            {'nos': ['a', 'b'], 'mode': 'group', 'front': 'S'},
+            {'nos': ['c'], 'mode': 'group', 'front': 'S'},
+        ])
+        self.assertIn('spread 1', summary[0])
+        self.assertEqual(spec['chimneys']['c'], 'none')
+
+    def test_terrace_floor_unknown_does_not_split_on_floor(self):
+        ordered = terrace_ordered(3)
+        ways = {row['way_id']: row['label'] for row in ordered}
+        labels = [row['label'] for row in ordered]
+
+        def floor_y(_row):
+            raise SystemExit('missing')
+
+        spec, summary = T._terrace_spec(
+            't', 'n', ordered, ways, labels, 'S', T.PITCHED_RISE, floor_y=floor_y)
+        self.assertEqual(spec['groups'], [
+            {'nos': ['a', 'b', 'c'], 'mode': 'group', 'front': 'S'},
+        ])
+        self.assertEqual(summary, ['terrace group 1: 3 houses, floor spread unknown'])
 
     def test_semi_detached_pair_keeps_separate_roofs(self):
         for tag in ('house', 'semidetached_house'):
@@ -662,24 +747,6 @@ def party_wall_columns(walls) -> set:
     for _i, _j, wall in walls:
         cols |= wall
     return cols
-
-
-def assert_chimneys_on_party_walls(spec, walls):
-    """Every party wall has exactly one domestic ``at`` site on its columns."""
-    ats = []
-    for opt in spec['chimneys'].values():
-        if opt == 'none':
-            continue
-        for row in opt:
-            at = row['at']
-            ats.append((int(at[0]), int(at[1] if len(at) == 2 else at[2])))
-    unittest.TestCase().assertEqual(len(ats), len(walls))
-    remaining = list(walls)
-    for col in ats:
-        match = next((item for item in remaining if col in item[2]), None)
-        unittest.TestCase().assertIsNotNone(match, col)
-        remaining.remove(match)
-    unittest.TestCase().assertEqual(remaining, [])
 
 
 def write_spec(spec) -> Path:
