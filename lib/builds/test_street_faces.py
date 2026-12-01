@@ -49,6 +49,25 @@ class FrontColumnsTest(unittest.TestCase):
         self.assertEqual(FP.front_columns(self.cells, streets, street_name='Trade Road'),
                          {(x, 20): 'N' for x in range(10, 25)})
 
+    def test_a_plot_at_the_outside_of_a_street_bend_faces_the_bend(self):
+        # no column has a perpendicular foot on either leg: the nearest street point is the bend (#517)
+        cells = {(x, z) for x in range(8, 21) for z in range(12, 23)}
+        bent = [street(((-30, 10), (5, 10), (5, -30)), highway='tertiary')]
+        front = FP.front_columns(cells, bent)
+        self.assertEqual(front, {(8, 12): 'W', (8, 13): 'W'})
+
+    def test_a_free_street_end_still_cannot_make_a_front(self):
+        # the same two legs mapped as two ways meet at free ends, never at a bend
+        cells = {(x, z) for x in range(8, 21) for z in range(12, 23)}
+        split = [street(((-30, 10), (5, 10)), highway='tertiary'),
+                 street(((5, 10), (5, -30)), highway='tertiary')]
+        self.assertEqual(FP.front_columns(cells, split), {})
+
+    def test_a_straight_street_with_a_bend_far_away_keeps_its_face(self):
+        bent = [street(((-30, 10), (50, 10), (50, -30)), highway='tertiary')]
+        straight = [street(((-30, 10), (50, 10)), highway='tertiary')]
+        self.assertEqual(FP.front_columns(self.cells, bent), FP.front_columns(self.cells, straight))
+
     def test_diagonal_front_and_pedestrian_street(self):
         cells = {(x, z) for x in range(10, 30) for z in range(10, 30)
                  if 30 <= x + z <= 43}

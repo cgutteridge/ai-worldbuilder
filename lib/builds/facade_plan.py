@@ -99,9 +99,13 @@ def front_columns(footprint: set, streets: Sequence, *, occupied=(), street_name
             if highway in _FRONT_HIGHWAYS and tags.get('service') not in
             ('alley', 'driveway', 'parking_aisle') and len(pts) > 1]
     named = [(pts, tags) for pts, tags in rows if street_name and tags.get('name') == street_name]
-    segments = [(a, b) for pts, _tags in (named or rows) for a, b in zip(pts, pts[1:]) if a != b]
+    chosen = named or rows
+    segments = [(a, b) for pts, _tags in chosen for a, b in zip(pts, pts[1:]) if a != b]
     if not segments:
         return {}
+    # A bend of the street (an interior vertex of a mapped line, never a free end) is a point of the
+    # street a plot at the corner can face (#517); a free end still cannot turn a side wall into a front.
+    bends = [pt for pts, _tags in chosen for pt in pts[1:-1]]
     blocked = set(occupied) | footprint
 
     def nearest(p):
@@ -112,6 +116,7 @@ def front_columns(footprint: set, streets: Sequence, *, occupied=(), street_name
             if 0 <= t <= 1:
                 q = (ax + t * dx, az + t * dz)
                 choices.append((math.dist(p, q), q))
+        choices.extend((math.dist(p, bend), tuple(bend)) for bend in bends)
         return min(choices, default=None)
 
     result = {}
