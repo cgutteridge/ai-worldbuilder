@@ -113,7 +113,8 @@ branches/worktrees, preserve other ownership, and release this wave's lock.
 ## Active wave launch checkpoint (2026-12-01)
 
 Coordinator: Codex chat `01a231dc-6e54-7833-b128-66a1331c0c16`; wave
-`non-builder-2026-12-01-01a231dc`, lock held by that chat. Ownership starts
+`non-builder-2026-12-01-01a231dc`, completed locally (close record below).
+The lock was acquired by that chat and released at close. Ownership starts
 after the predecessor's closed wave. Rechecked baseline `c341282`; another
 owner committed the initially observed unrelated tracker edits there. No
 unmerged branches or leftover worktrees were present before this launch.
@@ -134,7 +135,7 @@ Unknown role usage remains null; host aggregate is recorded once at close.
 | #522 | This chat; `/root/worker522` | `task/522-street-frame-picker` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/522-street-frame-picker` (removed) | Landed and archived; details below |
 | #520 | This chat; `/root/worker520` | `task/520-rear-extension` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/520-rear-extension` (removed) | Landed and archived; details below |
 | #523 | This chat; `/root/worker523` | `task/523-street-frame-acquisition` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/523-street-frame-acquisition` (removed) | Landed and archived; details below |
-| #524 | This chat; `/root/worker524` | `task/524-designer-street-frames` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/524-designer-street-frames` | Approved stretch; gate eligible; claim `988038d`; implementing |
+| #524 | This chat; `/root/worker524` | `task/524-designer-street-frames` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/524-designer-street-frames` (removed) | Landed and archived; details below |
 
 Implementation checkpoint: #520 worker returned
 `69f726f2289f3d45bf86a0c3d76a974d8cfcf6e3`; fresh reviewer `/root/review520`
@@ -179,13 +180,13 @@ regressions. Required hook and coordinator focused checks passed
 (`/tmp/520-round1-{focused,commit-hook}.log`, `/tmp/swarm520-fix1-tip.log`).
 Main sync was `b3bc5a6`; a further sync-only hop (round 2 of cap 3) is assigned
 because #523 landed meanwhile. No semantic conflict means the approved house
-code remains unchanged; ship gates still required.
+code remains unchanged; ship gates subsequently passed below.
 
 ### #520 landing
 
 Sync-only tip `e9da5d9f6314a1b6204db8547f73653c837aa8ae` incorporated #523
 with no conflicts; all five reviewed #520 files identical to approved `f7da1ea`.
-Local merge `590812a3ee6a10e33a4d9f873fc43e298b3c6849`; archived on main.
+Local merge `590812a3ee6a10e33a4d9f873fc43e298b3c6849`; archive `5c60eda`.
 Ship tip and full main checks passed (`/tmp/swarm520-merge.log`); branch and
 worktree removed. Supported first slice is one explicit flat rear extension
 per parent with 3/4-block wall height; other forms and uncertain evidence are
@@ -214,3 +215,61 @@ An interim host usage snapshot was captured while awaiting approvals
 (`/tmp/swarm-usage-report.json`); approvals then arrived before closure.
 It is a partial snapshot, not the completed wave total. Capture/report the
 completed family once at the actual close; do not add the interim snapshot.
+
+### Final close: all four tickets complete
+
+| Task | Final reviewed implementation/tip | Reviewer verdict | Local merge | Archive |
+| --- | --- | --- | --- | --- |
+| #522 | `d3681e55509faae8144cd79430ad89a6a219ec4a` | `/root/review522` APPROVE | `e2c8d2cd0bcbf550720b3b95872fb08279dffe56` | `78bc297` |
+| #523 | `271f924568ed14e7b1264a8c3428a738e06df61e` | `/root/review523` APPROVE after round 1 | `d34e1601db0c786d6a907082a1d0e2df446c6692` | `3244be4` |
+| #520 | `f7da1ea3f4ee16e739a2d55f629050c89401be11` (unchanged house files at sync tip `e9da5d9`) | `/root/review520` APPROVE after round 1; sync-only round 2 | `590812a3ee6a10e33a4d9f873fc43e298b3c6849` | `5c60eda` |
+| #524 | `44a5b1ade9a8f16a6336ee084a2849e52fde74ef` (implementation `a2474775a45cde1dc357ed2be691095d296ebe02`) | `/root/review524` APPROVE | `e809e4fe24c0ce75cc82fb05ef8454fbc2fe27b8` | `4e1675c` |
+
+#524 adds the opt-in `scripts/feature_designer.py` prepare/complete entrypoint
+to the existing manual feature-designer workflow. Eight synthetic/fake-designer
+fixtures, required full hook and post-sync/coordinator focused checks passed;
+ship tip and full main checks passed. Logs `/tmp/task524-commit-2.log`,
+`/tmp/task524-focused-post-sync.log`, `/tmp/swarm524-{tip,merge}.log`.
+No read is inferred from a frame being available, downloaded or attached.
+
+Close audit: all four records are absent from active tasks and archived in
+done; all reviewed SHAs are ancestors of main; implementation/fix commits
+do not edit trackers. Wave branches/worktrees are removed; sweep is clear.
+Main is clean. No remote push, imagery acquisition or live-world write occurred.
+The wave lock is released by its owning chat after this checkpoint commit.
+
+Unrelated ownership/gaps preserved: #461 remains doing, Claude, primary path,
+owning chat unknown. #465/#519 owner-review holds persist. #521/#525 now have
+their code dependencies resolved but remain unclaimed excluded builder trials;
+#384/#385/#432/#490 were not dispatched. Another owner committed #490 selections
+in `db4988e` during this wave; this record is preserved exactly. All other
+unrelated task records match the preflight baseline; only completed wave
+dependencies were removed from #521/#525. Nested world's unrelated work
+(975 dirty Git entries at close inventory, owner unknown) remains untouched.
+It is a separate gap and does not block closing this code wave.
+
+Measurement coverage: `/tmp/non-builder-swarm-01a231dc.jsonl` and
+`/tmp/swarm-metrics-final.json` report 12/12 full suites passing, 39 focused
+suite runs (30 passing, 9 development/regression failures followed by passing
+final checks), 12 acquired/completed lock waits, no incomplete suite spans or
+orphan ends. Full suites totaled 1,929.41 seconds; lock waits 593.65 seconds.
+Observed ledger span was about 3,181.64 seconds before final close operations;
+role elapsed times are unknown, and concurrent durations are not wall time.
+Earlier focused failures covered initial fixture/path/manifest expectations,
+main-roof/cross-cell regressions and the deliberately reproduced request-ID
+collision. Final relevant checks passed; the #522 first failure log was
+overwritten as noted above, while subsequent logs are retained.
+
+Final host capture/report: `/tmp/swarm-usage-final-capture.log`,
+`/tmp/swarm-usage-final-report.json`. Captured agent-family total 30,643,153
+tokens: input 30,524,183 (29,920,256 cached; 603,927 uncached), output 118,970
+(reasoning 27,032 included). Automatic approval usage is separate: 1,437,945
+tokens. Nine agent-role reports map this chat and the named four workers/four
+reviewers to host-supplied counters; per-role elapsed times stay null. The host
+aggregate is reported once, not added again to role totals or the interim
+snapshot. The final active coordinator turn's closing tail is outside this
+capture; automatic turn-completion capture reconciles it afterward. Missing
+rollouts/telemetry remain unknown; no monetary savings or billed cost claimed.
+
+No remaining implementation work in this wave. Future builder trials still
+need their own eligible runner, evidence/access/budget gates and owner scope.
