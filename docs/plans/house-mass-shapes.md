@@ -1,35 +1,34 @@
-# House mass shapes: proposal for owner review
+# House mass shapes: accepted first slice
 
-Task #503, 2026-12-01. **Proposed scope; the owner has not selected it.**
+Task #503, 2026-12-01. **Owner accepted the recommended first slice.**
 This is reusable UK-wide tool design, based on code and the written findings in
 [the run review, sections 3.5 and 5](cell-53-41-swarm-run-review-2026-11-25.md).
 No new place imagery, lidar interpretation, representative build or in-game
 judgement was performed. The evidence limits below are proposed acceptance
 rules, not a measured finding that current providers resolve these parts.
 
-## Recommendation and owner decisions
+## Accepted scope and deferred decisions
 
-Recommend an opt-in first slice: **evidence-backed single-storey rear extensions**,
-then a separate builder task to interpret evidence and trial that slice. Leave
-outriggers, broader dormers/bays and porches pending the result. Unknown parts
-should be omitted and reported. Existing specs should retain their behavior.
+On 2026-12-01, the owner accepted the recommendation: an opt-in first slice of
+**evidence-backed single-storey rear extensions**, followed by a separate builder
+task to interpret evidence and trial that slice. Unknown parts are omitted and
+reported. Existing specs retain their behavior and legacy detail defaults.
+Outriggers, broader dormers/bays and porches are deferred pending the trial.
 
-The owner still needs to choose:
+This accepts tool-support scope and the conservative evidence policy; it does
+not establish that current place evidence reliably resolves extensions. No model
+read new place evidence here. Evidence viability, example selection and visual
+judgement remain work for the separately gated builder evidence/trial task.
+File the rear-extension code and builder trial follow-ups only; this document
+implements neither and does not itself create tracker entries.
 
-1. First slice only (recommended), all five as an ordered backlog, or defer.
-   If all five: rear extensions → outriggers → dormers → bays → porches. This
-   order prioritizes shell shape before smaller frontage details; it is not a
-   claim about measured prevalence or visual benefit.
-2. Accept omission/reporting when evidence is insufficient? Approve opt-in
-   behavior with legacy detail defaults retained for unchanged specs? Changing
-   those defaults would be a separate compatibility decision and task.
-3. For any later dormer/bay work, retain the existing simplified forms initially,
-   or commission additional forms? For porches, begin with an open canopy and
-   posts, or require enclosed porch masses? The latter needs a different scope.
-
-These decisions and the evidence review with the owner remain open. This
-proposal does not authorize implementation, file follow-up tickets, or claim
-that #503's owner-dependent acceptance is complete.
+For later work, the proposed order remains outriggers → dormers → bays → porches,
+subject to the trial and a new owner decision. This prioritizes shell shape
+before smaller frontage details; it is not a measured prevalence or benefit claim.
+The owner has not selected these later shapes or their forms: existing simplified
+dormers/bays versus additional forms, and open porch canopies versus enclosed
+porch masses, remain open. Changing legacy defaults also needs a separate
+compatibility decision and task.
 
 ## What exists and where to extend it
 
@@ -103,18 +102,19 @@ justified by this design inspection.
 
 ## Candidate follow-up ticket drafts
 
-**Drafts only.** File only the scope the owner accepts. Each code ticket is a
+**Ticket drafts.** The rear-extension code and builder trial are the accepted
+follow-up scope; the other four drafts are deferred reference. Each code ticket is a
 separately shippable, opt-in tool change verified with synthetic inputs; it must
 not interpret place evidence, run a representative build or judge a world.
 If that scope changes, reassess `builderTask` before doing the extra work.
 
 | Draft title | builderTask | Scope and acceptance | Dependency |
 | --- | --- | --- | --- |
-| House rear extensions: opt-in single-storey partition support | false | Add the proposed part seam for one attached lower rear mass, inside or outside the way. Synthetic cases cover an in-way L shape, outside-way attachment, unchanged main ridge/floor, joined shell, neighbouring ownership, missing/conflicting height context, overlap/detachment refusal, cross-cell inputs and unchanged legacy plans. Document dry-run omissions and supported roof forms; no inference or default changes. | Owner accepts first slice and evidence policy. |
-| House outriggers: explicit attached rear-wing geometry | false | Extend the part seam with a separately directed pitched rear wing and explicit height parameters. Synthetic cases cover wing/main roof joins, narrow wings, party-wall ownership and unsupported intersections; reject unsupported forms visibly. No automatic wing detection. | Rear-extension seam; owner selects supported roof joins. |
-| House dormers: explicit placement for the existing flush form | false | Add opt-in evidenced count/positions and per-part handback to the existing flush front dormer planner. Synthetic cases cover roof clearance, rotated/unsupported frontage refusal, overlap and requested-versus-built counts. In this mode attic rise alone adds none; legacy recipes remain unchanged. New dormer forms are excluded. | Owner selects this limited form; no dependency on rear-extension release. |
-| House bays: explicit placement for the existing upper square form | false | Add opt-in position/storey and evidence reporting around existing upper square bay geometry. Synthetic cases cover neighbour collisions, wall opening/support and accepted/refused counts; no bay from wall-storey count in this mode. Ground-floor, canted and two-storey bays are excluded. | Owner selects this limited form; no dependency on rear-extension release. |
-| House porches: explicit entrance canopy with posts | false | Add an opt-in open canopy over an explicit entrance anchor, reusing cover geometry where possible. Synthetic cases cover post support, door/approach clearance, collisions and missing-anchor refusal. Enclosed porches and guessed anchors are excluded. | Owner chooses open canopy scope; no full entrance-system rewrite. |
+| House rear extensions: opt-in single-storey partition support | false | Add the proposed part seam for one attached lower rear mass, inside or outside the way. Synthetic cases cover an in-way L shape, outside-way attachment, unchanged main ridge/floor, joined shell, neighbouring ownership, missing/conflicting height context, overlap/detachment refusal, cross-cell inputs and unchanged legacy plans. Document dry-run omissions and supported roof forms; no inference or default changes. | Scope and evidence policy accepted; synthetic verification only. |
+| Deferred — House outriggers: explicit attached rear-wing geometry | false | Extend the part seam with a separately directed pitched rear wing and explicit height parameters. Synthetic cases cover wing/main roof joins, narrow wings, party-wall ownership and unsupported intersections; reject unsupported forms visibly. No automatic wing detection. | Rear-extension seam; owner selects supported roof joins. |
+| Deferred — House dormers: explicit placement for the existing flush form | false | Add opt-in evidenced count/positions and per-part handback to the existing flush front dormer planner. Synthetic cases cover roof clearance, rotated/unsupported frontage refusal, overlap and requested-versus-built counts. In this mode attic rise alone adds none; legacy recipes remain unchanged. New dormer forms are excluded. | Owner selects this limited form; no dependency on rear-extension release. |
+| Deferred — House bays: explicit placement for the existing upper square form | false | Add opt-in position/storey and evidence reporting around existing upper square bay geometry. Synthetic cases cover neighbour collisions, wall opening/support and accepted/refused counts; no bay from wall-storey count in this mode. Ground-floor, canted and two-storey bays are excluded. | Owner selects this limited form; no dependency on rear-extension release. |
+| Deferred — House porches: explicit entrance canopy with posts | false | Add an opt-in open canopy over an explicit entrance anchor, reusing cover geometry where possible. Synthetic cases cover post support, door/approach clearance, collisions and missing-anchor refusal. Enclosed porches and guessed anchors are excluded. | Owner chooses open canopy scope; no full entrance-system rewrite. |
 | Rear-extension evidence and representative build trial | true | With the owner, inspect chosen evidence for a clear extension, an in-way extension and an ambiguous/occluded case. Record supported/unknown attributes; author only justified part specs. Trial the approved support through normal dry-run/apply and visual judgement, check main-roof preservation and passage, and report omissions/failures and whether to continue. Keep all place artifacts in the world repo. A failed evidence case is a valid finding, not permission to guess. | Rear-extension code landed; owner supplies/approves trial scope and world. |
 
 The last ticket requires the normal eligible builder model/access/budget gate
