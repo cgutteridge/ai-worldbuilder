@@ -1,6 +1,8 @@
-# Roof-read slicing: conservative improvement, original cases unresolved
+# Roof-read slicing: diagnosis and resolution
 
-Task #502, 2026-12-01. Baseline tool commit:
+Task #502, 2026-12-01. The initial partial delivery below was resumed after the
+owner challenged leaving the original cases unresolved. See the resolution section
+for current results. Initial baseline tool commit:
 `84b256387a1a38bbb33aa4510396db45db5d4440`.
 No model builder, live apply, world spec edit or terrain change was used.
 
@@ -50,7 +52,7 @@ zone-level count are reported separately: separate regions can share one level.
 Additional regressions preserve a short real flat deck (two regions) that a global
 fit alone would trim away, and roofs across an empty yard (two volumes).
 
-## Cached real-world dry runs: still unresolved
+## Initial cached real-world dry runs: unresolved at the partial delivery
 
 Read-only `roof_read.load` used the existing `southampton-build` vector-map/lidar/aerial
 cache, with downloads disabled by the loader. The open save was identified as
@@ -67,6 +69,7 @@ median cross profile has two peaks. This patch deliberately does not force these
 inputs into one gable. **The two original cached cases remain unsolved; #502 must
 not be closed as having repaired those cases.** Further evidence reconciliation
 or a richer segmentation model is needed before proposing their replacement specs.
+That initial handoff is superseded by the resumed diagnosis below.
 
 ## Checks and downstream impact
 
@@ -89,3 +92,76 @@ feature/house plans do not call `roof_read`; their numerical paths are unchanged
 by this patch. Historical #465 counts were not remeasured, and concurrent #462
 changes must not be attributed to this upstream proposal change. New proposals
 can change geometry through their region count, as demonstrated above.
+
+## Resumed diagnosis: the original cases
+
+Resume baseline: `9718ce1` (tracker-only resume commit: `88c36a3`). The deterministic
+original-input loop failed with 7 kindergarten regions and 8 hall regions. Reducing
+it to the height profile alone reproduced eight measurement volumes per building,
+excluding image decisions and proposal formatting as the source. Masking samples
+to the footprint did not fix it (12/9 volumes).
+
+The cached numerical profiles have a long roof spine with projecting wings and
+several intersecting ridges. They are not one rectangular gable, which explains why
+forcing a single clean surface fit failed. The damaging operation was assigning
+each full-width strip its own eave. Those levels (30/31/32 m for the kindergarten
+and 20/23/24/25 m for the hall) then cap the preceding strip's ridge rise at the next
+plateau. A continuous-region numerical experiment isolated that effect.
+
+The reader now retains all measurements and labels but records which belong to one
+continuous roof for zoning. It compares extrapolated roof heights at boundaries,
+using a one-sided continuation where the other window samples yard. Known fitted
+flat/mono roofs and image/row-supported flat/mono choices stay separate; rough
+canopy does not establish continuity.
+
+A regression exposed another trap: segmentation can absorb a blurred real wall
+inside a measurement volume. A second detector checks short steep runs, fitting
+roofs outside the blur and requiring a coherent same-direction jump on at least
+70% of shared mass columns. Confirmed wall positions split zoning even inside a
+volume and replace nearby strip boundaries instead of creating thin third regions.
+The read JSON carries `roof_region` per volume and `roof_steps`; the generated
+feature spec uses existing region polygons, with no new spec key.
+
+### Original cached inputs: fixed zoning
+
+| Building | Measurement volumes before → after | Regions before → after | Flat columns before → after | Positive ridge-rise columns before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Kindergarten, way 175427579 | 8 → 8 | 7 → 1 | 452 → 0 | 161 → 535 |
+| Brick hall, way 176492029 | 8 → 8 | 8 → 1 | 200 → 8 | 248 → 454 |
+
+There are 685/587 readable native roof columns. Flat means the actual
+`zone_ridge_half_steps(..., flat_out=...)` result; positive-rise counts need not
+sum with flat counts because pitched toes can have zero rise. The final region
+uses a common eave of 31/24 m. Its intersecting ridges still fail a single clean
+surface fit, so the existing fitter correctly retains raw float DSM. These
+complex roofs have not been forced into one invented straight ridge.
+
+Production CLI runs with cached footprint/lidar/aerial and normal class defaults
+also produce one region each, retaining all eight measurement records:
+
+```sh
+python3 scripts/roof_read.py --world southampton-build --way 175427579 --out /tmp/502-kindergarten-final
+python3 scripts/roof_read.py --world southampton-build --way 176492029 --out /tmp/502-hall-final
+```
+
+Neither uses `--ask` or applies a proposal. Logs: `/tmp/502-kindergarten-final.log`,
+`/tmp/502-hall-final.log`. The numerical comparison uses `assign_roof_zones`,
+`fit_clean_heights`, `ridge_clip_levels` and `zone_ridge_half_steps` against cached
+native DSM/DTM. Harness: `/tmp/502-zoning-probe.py`; baseline/final logs:
+`/tmp/502-zoning-probe.log`, `/tmp/502-zoning-final.log`. Fast captured-input loop:
+`python3 /tmp/502-original-repro.py --tool-root <checkout>`.
+
+### Regression and scope checks
+
+New synthetic three/four-wing cases failed with 7/6 regions before this change.
+They now produce one region through the real zoning path, with each ridge higher
+than both slopes. Tests preserve distinct gables across a wall step, including
+0.5/1.5 m blur and a quarter-metre offset, and a flat front meeting a gable without
+a wall step. Historical short-deck, yard, shop, canopy and CLI cases still pass.
+Focused stems: `test_roof_read`, `test_feature_roof_zones`, `test_roof_surface`.
+
+The original simple-gable fixtures retain one fitted ridge and two slopes. No
+roof geometry, builder defaults, live world, world spec, journal or provider
+changed. Existing #465/#462 plans do not call the reader, so their existing-spec
+numerical paths are unchanged; new reader proposals get repaired zoning.
+Independent review and normal ship-branch checks precede closing #502.
