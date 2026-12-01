@@ -132,7 +132,7 @@ Unknown role usage remains null; host aggregate is recorded once at close.
 | Task | Owner/worker | Branch | Absolute worktree | State |
 | --- | --- | --- | --- | --- |
 | #522 | This chat; `/root/worker522` | `task/522-street-frame-picker` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/522-street-frame-picker` (removed) | Landed and archived; details below |
-| #520 | This chat; `/root/worker520` | `task/520-rear-extension` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/520-rear-extension` | Reviewed fix approved; syncing main before ship |
+| #520 | This chat; `/root/worker520` | `task/520-rear-extension` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/520-rear-extension` (removed) | Landed and archived; details below |
 | #523 | This chat; `/root/worker523` | `task/523-street-frame-acquisition` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/523-street-frame-acquisition` (removed) | Landed and archived; details below |
 | #524 | This chat; `/root/worker524` | `task/524-designer-street-frames` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/524-designer-street-frames` | Approved stretch; gate eligible; claim `988038d`; implementing |
 
@@ -180,6 +180,17 @@ regressions. Required hook and coordinator focused checks passed
 Main sync was `b3bc5a6`; a further sync-only hop (round 2 of cap 3) is assigned
 because #523 landed meanwhile. No semantic conflict means the approved house
 code remains unchanged; ship gates still required.
+
+### #520 landing
+
+Sync-only tip `e9da5d9f6314a1b6204db8547f73653c837aa8ae` incorporated #523
+with no conflicts; all five reviewed #520 files identical to approved `f7da1ea`.
+Local merge `590812a3ee6a10e33a4d9f873fc43e298b3c6849`; archived on main.
+Ship tip and full main checks passed (`/tmp/swarm520-merge.log`); branch and
+worktree removed. Supported first slice is one explicit flat rear extension
+per parent with 3/4-block wall height; other forms and uncertain evidence are
+omitted/reported. No default inference or live trial was performed; #521 is
+still excluded despite its code dependency now being resolved.
 
 Open save identified read-only as `southampton-build` / `SouthamptonAI`.
 This wave performs no place operation, imagery acquisition, live-world write
