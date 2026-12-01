@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 518,
+  "nextTaskId": 520,
   "tasks": [
     {
       "id": 384,
@@ -164,6 +164,26 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "Owner snag 2026-11-30 (issue I-066, snag S-144, with the earlier S-124 and S-129 about copper doors): on Papa John's the green door 'matches the frontage colours' but 'other buildings need appropriate doors'. Today every shop door comes from the spec's signs[label].door or the class rule (rule['door'] in lib/builds/feature_facade.py _dress_shop_front), so a matching door is luck. Each building's door (material, colour and whether it is glazed or solid) should be read from its own evidence and written to its spec by the generator, like fascia colour (#475).\n\nPlan: extend the street-level read (lib/builds/fascia_read.py, opt-in --fascia-read, needs the owner's OK before it fetches frames) so the same frames also answer the door: what it is made of and its colour, picked from the builder's door catalogue, with an unsure flag when no frame shows it and the class default kept then. Generic by land-use class (shop, takeaway, pub and so on) and not Southampton-only. Builder task: the designer model reads photos, so it uses the normal build-role models; record models, tokens and elapsed time. Follows the non-builder task 'Shop doors: stand flush with the shopfront glass' (do not run both on the same file at once).\n\nDone: with cached reads, regenerating the Muse-to-Admiral and hotpot rows gives doors that match each shopfront in the street photos, an unsure line where no frame shows the door; tests with read doubles where the photo and the class default disagree; the owner reviews doors in game on Papa John's and one other shop.\n\n\nAdded 2026-12-01 (owner look at Chaiiwala, I-075 S-147): the same street-level read should also give each shopfront's glass-to-fascia proportion (Chaiiwala looks like 3 glass to 1 fascia in the real photo; the build has two fascia rows). Per building from its own frames, class default where no frame shows it; the owner does not want a global one-row rule.\n\nAdded 2026-12-01 (owner look at the hotpot, I-077 S-149 and I-066 S-150): the same per-building street-level read should also say whether the ground floor has a brick base under the glass (the hotpot photo shows about one block of brick, then glass; the build glazes from the floor) and which door the shop really has (the class copper door looks wrong on the hotpot). Per building from its own frames; class default where no frame shows it; no global rule.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/recursing-haibt-f0db1e"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/recursing-haibt-f0db1e"},
+    {
+      "id": 518,
+      "title": "Shop fascia band: fall back to one fascia row when two do not fit under a low eave, instead of skipping the shopfront",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found 2026-12-01 overnight diagnosing the parade shops that print 'street face shop: shell too low for a fascia band; left the window grid' (w122706809 hairdresser-row shop with deepslate_tile roof, w122707380 e-cigarette-row shop). Spy on _shop_band_fits (lib/builds/feature_facade.py) shows the front columns are NOT carpet cells and have floor 31-32, glass_height 2, band_top 34-35 (roof_y - 1 on a low eave or raw-lidar region), so floor + glass + 2 fascia rows = 35-36 > band_top and every front column fails; with one fascia row (floor + 2 + 1 = 34-35) they would fit. Fix direction: _shop_band_fits and the band writer take as many fascia rows as fit up to the class count (2 today), minimum 1, and the shop is skipped only when even one row does not fit; keep the carpet-deck rule (rows = 1 on carpet cells). Not a global one-row rule: two rows stay wherever they fit. Overlap: #512 (street-photo read, per-building glass height and fascia rows) edits the same functions _shop_band_fits and _dress_shop_front: do this after #512 merges, or fold it into #512's per-building row count. Acceptance: synthetic low-eave shell dresses with one row, a tall shell still gets two, w122706809 and w122707380 dry runs dress their fronts, other parade specs unchanged; owner re-checks in game."
+    },
+    {
+      "id": 519,
+      "title": "Street face: stair-slope walls at 1:2 (cos 26.6 = 0.894) fail the 0.9 alignment cut, so diagonal fronts lose most columns",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found 2026-12-01 overnight. front_columns (lib/builds/facade_plan.py) rejects a column when max(alignment, cardinal) < 0.9; a lattice staircase at a 1:2 slope scores exactly 2/sqrt(5) = 0.894, so the whole wall is dropped. Parade cases: w122706807 (fast-food shop, footprint 86 cells, addr:street Portswood Road): 10 of its 11 street-facing columns score 0.894, only 1 front column survives; the hotpot (w122706803) lost the two end columns of its diagonal the same way (after #517 it has 5). w122706815 (hairdresser, 30 cells) has 1 column with alignment 0.79 (needs a look: may be a real small diagonal). A first attempt to lower the cut to 0.88 (on branch task/517, abandoned) broke test_diagonal_front_and_pedestrian_street in lib/builds/test_street_faces.py: a pure 45 degree street then admits the inner staircase corner columns (x + z == 31) as fronts. Fix direction: keep the 45 degree behaviour (one column per step, no inner corners) but accept the 1:2 staircase: for example judge a column by the averaged normal of its run of exposed walls and by whether it is an outer corner of the step, not by a single threshold; or make the cut depend on the step ratio of the local wall. Generic by street geometry, no shop-specific rule. Acceptance: synthetic 1:2 and 1:1 diagonal streets with footprints give one front column per step on both, existing tests green, the 14 parade specs: only w122706807 (and the hotpot ends, and maybe w122706815) change; owner re-checks in game after a rebuild."
+    }
   ]
 }
