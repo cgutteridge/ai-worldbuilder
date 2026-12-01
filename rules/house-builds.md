@@ -34,10 +34,16 @@ docstring):
   bottom stair (four facings, five shapes) by cells matched. A stair's corner shape comes
   from the same-height neighbour rule inside the fit, whatever the stair material, so
   corners come out of the design. Only the rim (the outermost overhanging columns, with an
-  open side) is limited to one slab or stair with nothing under it; columns in a notch of a
+  open side) is limited to one block layer with nothing under it; full blocks are allowed when
+  closest to the designed surface, alongside bottom-half slabs and stairs; columns in a notch of a
   rotated outline are fitted freely. It needs `roof_pitch` above 0.5 and `mode: each`. A
   footprint that is not close to a rectangle, or a fitted ridge that would jog, falls back
   to `columns` with a printed note. The dry run prints how many half-block cells it missed.
+  Column roofs also use the slope stair rule by default (#462): on rectangular hips an interior
+  stair must face uphill on the designed continuous surface, before half-height snapping. This removes
+  terrace stairs that face across a level or downhill plane. Rim stairs stay; irregular footprints
+  without a rectangular fit retain their heightfield stairs. Flatish roofs at pitch 0.5 or below stay
+  unchanged.
 - `roof_pitch` — optional `{label: rise_per_run}`, finite numbers from 0 to 1.
   Missing labels default to 0.5. At or below 0.5 the existing half-block slab
   rings remain unchanged; above 0.5 the roof rises inward at the supplied ratio,

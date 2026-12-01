@@ -10,7 +10,7 @@ it from same-height neighbouring stairs, so the fit evaluates every stair with t
 facings until that settles. A stair is a stair whatever its material.
 
 The rim (eave columns outside the footprint with an open side) is held to one first-layer block that
-is air, a bottom slab or a stair, so the roof edge is never a thick full-block lip (#414); columns
+is air, a full block, a bottom slab or a stair, whichever best fits the surface (#462); columns
 elsewhere, including notches of a staircase outline, are fitted freely.
 
 Cell patterns, per block, for a bottom stair facing ``f`` (the tall side is the ``f`` side):
@@ -40,8 +40,8 @@ OPTIONS = ((('air',), frozenset()), (('full',), FULL),
            (('slab', 'bottom'), BOTTOM), (('slab', 'top'), TOP),
            *((('stair', face), None) for face in DIRS))
 STATIC_CELLS = {state: cells for state, cells in OPTIONS if cells is not None}
-# The rim of the roof (its outermost overhanging columns) is one slab or stair thick with nothing under it (#414).
-RIM_OPTIONS = tuple(o for o in OPTIONS if o[0][0] in ('air', 'stair') or o[0] == ('slab', 'bottom'))
+# The overhang stays one layer thick. A full block is allowed when the design fills it (#462).
+RIM_OPTIONS = tuple(o for o in OPTIONS if o[0] != ('slab', 'top'))
 # Feature roofs (#472): a top slab never sits over air, so the fit does not offer one.
 FEATURE_OPTIONS = tuple(o for o in OPTIONS if o[0] != ('slab', 'top'))
 

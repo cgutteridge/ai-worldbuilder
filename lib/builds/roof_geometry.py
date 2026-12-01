@@ -349,42 +349,33 @@ def roof_ridge_runs(
 
 
 class SlopeStairRule:
-    """Stairs only on the roof rim or on a real fitted slope (feature roofs, ``stairs: "slope"``, #434).
+    """Keep rim stairs and stairs climbing a fitted slope; level flat layers and volume steps.
 
-    Use as ``pitched_roof_states(..., stair_ok=rule)``. A column the heightfield rules would make
-    a stair keeps it when, in this order:
+    The slope threshold tests the gradient magnitude, while the facing must point uphill.
+    This keeps gentle diagonal slopes whose individual cardinal components fall below the
+    threshold. A fitted slope can continue across a volume seam when both sides have fitted
+    slopes; a seam into an unfitted or flat volume remains a step. Without a fit, interior
+    stairs are kept except on known flat layers and volume steps.
 
-    1. it is on the rim: an N4 neighbour is not a column of this roof (the edge of a roof layer);
-    2. otherwise it is a full block when it is in a flat layer (``flat``);
-    3. or when the column it faces is in another roof volume (a step between volumes);
-    4. it keeps the stair when it has no fitted surface (raw heights: nothing to read);
-    5. otherwise it keeps the stair only when the fitted surface rises toward its facing by at
-       least ``min_rise`` metres per block (a real slope; a gable or plane at an angle to the grid
-       rises toward both of its cardinal components, so diagonal steps keep their stairs).
-
-    The decision reads the fitted shape, not the neighbouring blocks: a neighbour-only test calls
-    every diagonal step of a rotated gable an isolated stair.
-
-    @ivar counts: ``Counter`` of the reason for each decision (``rim``, ``slope``,
-        ``no fitted surface`` kept; ``flat layer``, ``step between volumes``, ``no fitted slope`` made blocks)
+    @ivar counts: decision reasons for stairs kept or made level blocks
     """
 
     KEPT = ('rim', 'slope', 'no fitted surface')
 
-    def __init__(self, roof, flat=None, volume=None, rise=None, min_rise: float = 0.15):
+    def __init__(self, roof, flat=None, volume=None, gradient=None, min_rise: float = 0.15):
         """
         @param roof: every ``(x, z)`` column of this roof
         @param flat: columns of flat roof layers
         @param volume: ``{(x, z): volume id}``; columns without one count as one volume
-        @param rise: ``rise((x, z), facing) -> metres per block or None`` from the fitted
-            surface (None when the column has no fitted surface)
-        @param min_rise: least fitted rise per block toward the facing that counts as a slope
+        @param gradient: ``gradient((x, z)) -> (gx, gz) or None`` from the continuous
+            surface; None when the column has no fitted surface
+        @param min_rise: least gradient magnitude in metres per block that counts as a slope
         """
         from collections import Counter
         self.roof = set(roof)
         self.flat = set(flat or ())
         self.volume = volume or {}
-        self.rise = rise
+        self.gradient = gradient
         self.min_rise = min_rise
         self.counts = Counter()
 
@@ -396,12 +387,18 @@ class SlopeStairRule:
         if c in self.flat:
             return 'flat layer'
         dx, dz = ROOF_DELTA[facing]
-        if self.volume.get((x + dx, z + dz)) != self.volume.get(c):
-            return 'step between volumes'
-        rise = self.rise(c, facing) if self.rise is not None else None
-        if rise is None:
+        n = (x + dx, z + dz)
+        gradient = self.gradient(c) if self.gradient is not None else None
+        sloped = (gradient is not None and math.hypot(*gradient) >= self.min_rise
+                  and gradient[0] * dx + gradient[1] * dz > 1e-9)
+        if self.volume.get(n) != self.volume.get(c):
+            other = self.gradient(n) if self.gradient is not None else None
+            if not (sloped and n not in self.flat and other is not None
+                    and math.hypot(*other) >= self.min_rise):
+                return 'step between volumes'
+        if gradient is None:
             return 'no fitted surface'
-        return 'slope' if rise >= self.min_rise else 'no fitted slope'
+        return 'slope' if sloped else 'no fitted slope'
 
     def __call__(self, c: tuple[int, int], facing: str) -> bool:
         why = self.reason(c, facing)
@@ -698,6 +695,33 @@ def fit_rotated_rectangle(own: set, min_angle: int = ROTATED_MIN_ANGLE) -> tuple
     if min(deg, 90 - deg) < ROTATED_MIN_ANGLE and fill < ROTATED_ALIGNED_FILL:
         return None
     return deg, u0, u1, v0, v1, fill
+
+
+def hip_roof_gradient(own: set, pitch: float):
+    """Gradient of the designed rectangular hip, before half-height snapping.
+
+    @param own: footprint columns
+    @param pitch: rise per run
+    @returns: ``gradient((x, z)) -> (gx, gz)``, or None for an irregular outline
+    """
+    fit = fit_rotated_rectangle(own, min_angle=0)
+    if fit is None:
+        return None
+    deg, u0, u1, v0, v1, _fill = fit
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+
+    def gradient(column):
+        x, z = column
+        u = (x + 0.5) * c + (z + 0.5) * s
+        v = -(x + 0.5) * s + (z + 0.5) * c
+        planes = ((u - u0, c, s), (u1 - u, -c, -s),
+                  (v - v0, -s, c), (v1 - v, s, -c))
+        nearest = min(d for d, _gx, _gz in planes)
+        # On a hip crease both uphill facings belong to the design; opposite ridge
+        # planes cancel at the crest. Avoid choosing an arbitrary tied plane.
+        normals = [(gx, gz) for d, gx, gz in planes if abs(d - nearest) < 1e-9]
+        return tuple(pitch * sum(n[i] for n in normals) / len(normals) for i in (0, 1))
+    return gradient
 
 
 def rotated_hip_depth(own: set, roof: set, pad: float = 1.0) -> dict[tuple[int, int], float] | None:

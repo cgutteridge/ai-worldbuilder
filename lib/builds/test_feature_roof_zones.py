@@ -1222,9 +1222,9 @@ class PitchedMaterialOwnershipTest(unittest.TestCase):
         c = (3, 7)
         self.assertEqual(f.zone_level[c], 45)
         self.assertEqual(f.roof_material_level[c], 47)
-        self.assertTrue(builder.p.cells[(c[0], f.zone_roof[c], c[1])].startswith(
-            'minecraft:brick_stairs[',
-        ))
+        # The default stair rule levels this known flat-layer step, while the
+        # explicit material-region membership still selects the brick family (#462).
+        self.assertEqual(builder.p.cells[(c[0], f.zone_roof[c], c[1])], 'minecraft:bricks')
         self.assertEqual(f.roof_material_level[(0, 7)], 45)
         self.assertIn('A material region 0: level 47 columns 135', builder._zone_pad_lines)
 

@@ -18,7 +18,7 @@ instead of a script copy:
   roof_fit       optional {"<label>": "columns"|"octant"} (default columns). octant designs a pitched
                  rectangular roof as half-block cells and fits slab/stair/full blocks to it (#415);
                  needs roof_pitch above 0.5 and mode each; only the rim of the eave is held to one
-                 slab or stair thick, notch columns of a rotated outline are fitted freely
+                 block thick (full, bottom-half slab or stair), with notch columns fitted freely
   groups         [{"nos": [labels], "mode": "each"|"group", "front": "N"|"S"|"E"|"W"}]
                  "group" = one roof over several houses sharing a floor level
   floor_min      minimum floor y (front pavement height) or null
@@ -54,7 +54,8 @@ from script_env import ROOT  # noqa: E402
 import place_config  # noqa: E402
 import osm_footprints  # noqa: E402
 from roof_geometry import (edge_distance_field, pitched_roof_states, roof_block_y,  # noqa: E402
-                           align_stair_shapes, rotated_hip_depth, stair_effect_lines, stair_shape_from_neighbours)
+                           SlopeStairRule, hip_roof_gradient, align_stair_shapes, rotated_hip_depth,
+                           stair_effect_lines, stair_shape_from_neighbours)
 from roof_octant import block_states, fit_octant_roof  # noqa: E402
 from roof_material import family_variants, roof_blocks, roof_class  # noqa: E402
 import terrace_body  # noqa: E402
@@ -771,17 +772,18 @@ class Build:
                 # start height (#414), and a rotated roof that would jog its ridge falls back to the
                 # grid field, so this never refuses a roof the grid field would plan.
                 materials = dict.fromkeys(dist, rm)
+                rule = SlopeStairRule(dist, gradient=hip_roof_gradient(own, pitch))
                 rotated = rotated_hip_depth(own, set(dist))
                 if rotated is not None:
                     half_heights = {c: 2 * (b + 6) - 1 + (0 if dist[c] == 0 else math.floor(2 * d * pitch + 1e-9))
                                     for c, d in rotated.items()}
-                    states = pitched_roof_states(half_heights, materials)
+                    states = pitched_roof_states(half_heights, materials, stair_ok=rule)
                     if self._ridge_jogs(half_heights, states):
                         rotated = None
                 if rotated is None:
                     half_heights = {c: 2 * (b + 6) - 1 + math.floor(2 * d * pitch)
                                     for c, d in dist.items()}
-                    states = pitched_roof_states(half_heights, materials)
+                    states = pitched_roof_states(half_heights, materials, stair_ok=rule)
             for c, d in dist.items():
                 if pitched:
                     y = roof_block_y(half_heights[c])
