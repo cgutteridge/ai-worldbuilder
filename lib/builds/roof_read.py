@@ -14,7 +14,9 @@ image alike), so every attribute of every volume is checked against more than on
    only when mass joins it to the way (a bin store, a rear extension), never across an empty yard.
    Adjacent slices join when one gable explains their combined surface and each slice, so small
    along-plot height variations cannot cut a ridge running along the plot into separate decks.
-   Each volume is then fitted with :func:`roof_surface.fit_surface` to name its form.
+    Each volume is then fitted with :func:`roof_surface.fit_surface` to name its form. Continuous
+    roof measurements share a zoning region even when intersecting ridges cannot fit one gable;
+    coherent wall steps remain boundaries, including steps absorbed inside a profile volume.
 3. **Decide.** One designer-model call per building (:mod:`designer_ask`): the rotated aerial crop with
    the volumes drawn and numbered, plus a short lidar table. It answers per volume: roof form, roof type
    (colour), hidden by trees or shadow, storeys if the image shows them; and bay or dormer at the front.
@@ -26,7 +28,7 @@ image alike), so every attribute of every volume is checked against more than on
    position, and speaks only when both neighbours agree. A smooth canopy passes the roughness test, so
    green over the volume plus a row disagreement also makes lidar suspect. When both lidar and the image
    are degraded, the value falls back to the row, then the land-use class default.
-5. **Propose.** A ``feature_build`` spec proposal: one zone region per volume inside the way with
+5. **Propose.** A ``feature_build`` spec proposal: one zone region per continuous roof inside the way with
    ``surface: "fit"``, ``stairs: "fit"`` on a pitched roof, ``finish: "carpet"`` for a flat volume on a
    zoned roof, and ``volumes`` for a volume beyond the way whose height rests on lidar. It is written
    beside the read, never over a world spec.
@@ -474,6 +476,79 @@ def _attached(vols: list[Volume], frame: PlotFrame) -> list[Volume]:
     return keep
 
 
+def _continuous_roof_boundary(ev: Evidence, left: Volume, right: Volume) -> bool:
+    """Whether a row-class boundary crosses a continuous roof rather than a wall step.
+
+    Extrapolate each side's local roof slope to the boundary. The remaining jump must fit the
+    lidar tolerance for most shared mass columns. Comparing levels alone mistakes a steep roof
+    slope for a wall, while joining only single fitted gables misses intersecting ridges.
+    """
+    if left.beyond or right.beyond or left.i1 + 1 != right.i0:
+        return False
+    for vol in (left, right):
+        if vol.form_basis == 'fit' and vol.form not in ('gable_along', 'gable_across'):
+            return False                         # a measured flat deck or monopitch remains its own region
+        if vol.rough_m is not None and vol.rough_m > ROUGH_MAX_M:
+            return False                         # canopy is not evidence of roof continuity
+    n = max(2, round(STEP_RUN_M / STEP_S))
+    i = right.i0
+    if i <= n or i + n >= len(ev.s):
+        return False
+    h = ev.h[:, ev.band]
+    before, after = h[i - 1], h[i]
+    # Leave the two samples nearest the seam out of the fits: bilinear lidar can blur a real
+    # wall step over those samples, making its middle look like a continuous steep slope.
+    left_slope = (h[i - 2] - h[i - 1 - n]) / ((n - 1) * STEP_S)
+    right_slope = (h[i + n] - h[i + 1]) / ((n - 1) * STEP_S)
+    # At a wing or footprint edge one side's farther samples may be yard. Use the other side's
+    # roof slope there, rather than extrapolating a ground-to-wall blend as a roof gradient.
+    left_mass = np.all(h[i - 1 - n:i - 1] >= MASS_M, axis=0)
+    right_mass = np.all(h[i + 1:i + n + 1] >= MASS_M, axis=0)
+    slope = (np.where(left_mass, left_slope, right_slope)
+             + np.where(right_mass, right_slope, left_slope)) / 2
+    one_sided = after - before - STEP_S * slope
+    offset = 1.5 * STEP_S
+    fitted_jump = h[i + 1] - offset * right_slope - h[i - 2] - offset * left_slope
+    jump = np.where(left_mass & right_mass, fitted_jump, one_sided)
+    shared = (np.isfinite(jump) & (before >= MASS_M) & (after >= MASS_M)
+              & (left_mass | right_mass))
+    if shared.sum() < 4:
+        return False
+    return bool(np.median(np.abs(jump[shared])) <= roof_surface.TRIM_M)
+
+
+def _roof_step_positions(ev: Evidence) -> list[float]:
+    """Wall-step positions supported by coherent height jumps across the plot's roof columns.
+
+    Segmentation can absorb a blurred wall into a longer profile volume. Check the original steep
+    rows as well as volume boundaries, extrapolating roofs from outside the blur. A short steep
+    run alone is insufficient: both sides need roof mass, and most columns must jump the same way.
+    """
+    h = ev.h[:, ev.band]
+    n = max(2, round(STEP_RUN_M / STEP_S))
+    cuts = []
+    for kind, start, end in _runs(classify_rows(ev)):
+        if kind != 'step' or (end - start + 1) * STEP_S > STEP_RUN_M:
+            continue
+        lo, hi = start - 1, end + 1
+        if lo < n or hi + n >= len(ev.s):
+            continue
+        centre = float((ev.s[start] + ev.s[end]) / 2)
+        if not ev.frame.s_min < centre < ev.frame.s_max:
+            continue
+        before = h[lo] + (centre - ev.s[lo]) * (h[lo] - h[lo - n]) / (n * STEP_S)
+        after = h[hi] + (centre - ev.s[hi]) * (h[hi + n] - h[hi]) / (n * STEP_S)
+        shared = (np.all(h[lo - n:lo + 1] >= MASS_M, axis=0)
+                  & np.all(h[hi:hi + n + 1] >= MASS_M, axis=0)
+                  & np.isfinite(before) & np.isfinite(after))
+        if shared.sum() < 4:
+            continue
+        jump = after[shared] - before[shared]
+        if max(np.mean(jump > roof_surface.TRIM_M), np.mean(jump < -roof_surface.TRIM_M)) >= roof_surface.MIN_KEPT:
+            cuts.append(centre)
+    return cuts
+
+
 # ---------------------------------------------------------------- per-volume measurements
 
 
@@ -915,7 +990,8 @@ def read(ev: Evidence, answer: dict | None, *, defaults: dict, tags: dict | None
          body: dict | None = None) -> dict:
     """Segment, measure and check one building; the model's ``answer`` (parsed) may be None.
 
-    @returns: ``{frame, volumes: [...], main, front_volume}`` (JSON-ready)
+    @returns: ``{frame, volumes: [...], main, front_volume, roof_steps}`` (JSON-ready). Each volume's
+        ``roof_region`` joins continuous roof measurements; ``roof_steps`` preserves blurred wall cuts.
     """
     vols = measure(ev, segment(ev))
     labels = (answer or {}).get('volumes', {})
@@ -940,8 +1016,18 @@ def read(ev: Evidence, answer: dict | None, *, defaults: dict, tags: dict | None
         data = asdict(vol)
         data.pop('row')
         rows.append({**data, 'beyond': vol.beyond, 'row': vol.row, 'label': label, 'trust': record})
+    # An image/row-supported flat or mono roof remains separate, even when lidar looks continuous.
+    protected = {r['id'] for r in rows if r['trust']['form']['rests_on'] in ('image', 'row')
+                 and r['trust']['form']['value'] not in ('gable_along', 'gable_across', 'hip')}
+    group = None
+    for k, (vol, row) in enumerate(zip(vols, rows)):
+        joins = (k > 0 and vol.id not in protected and vols[k - 1].id not in protected
+                 and _continuous_roof_boundary(ev, vols[k - 1], vol))
+        if not joins:
+            group = vol.id
+        row['roof_region'] = group
     return {'frame': asdict(ev.frame), 'volumes': rows, 'main': main.id if main else None,
-            'front_volume': front_vol}
+            'front_volume': front_vol, 'roof_steps': _roof_step_positions(ev)}
 
 
 def _family(type_name: str) -> str:
@@ -985,11 +1071,37 @@ def proposal(result: dict, *, name: str, way_id: str, front: str | None, wall: s
     t0, t1 = frame.t_min - 1.0, frame.t_max + 1.0
     if pitched:
         spans = []
+        previous_region = None
         for k, vol in enumerate(inside):
             s0 = frame.s_min - 1.0 if k == 0 else vol['s0']
             s1 = max(vol['s1'], frame.s_max + 1.0) if k == len(inside) - 1 else vol['s1']
-            spans.append([s0, s1, {vol['trust']['form']['value']}])
-        spans = _joined_spans(spans, frame, mass_cells)
+            form = vol['trust']['form']['value']
+            region = vol.get('roof_region')
+            if spans and region is not None and region == previous_region:
+                spans[-1][1] = s1
+                spans[-1][2].add(form)
+            else:
+                spans.append([s0, s1, {form}])
+            previous_region = region
+        # A blurred wall can lie inside a measured volume. Its measured position replaces a
+        # nearby row-class boundary, rather than inventing a thin third roof beside the wall.
+        steps = result.get('roof_steps', [])
+        for k in range(len(spans) - 1):
+            boundary = spans[k][1]
+            if not steps or abs(boundary - spans[k + 1][0]) > 1e-6:
+                continue
+            step = min(steps, key=lambda s: abs(s - boundary))
+            if abs(step - boundary) <= STEP_RUN_M + 1e-9:
+                spans[k][1] = spans[k + 1][0] = step
+        for k in range(len(spans) - 1, 0, -1):
+            if spans[k][1] <= spans[k][0]:
+                spans[k - 1][2].update(spans[k][2])
+                del spans[k]
+        divided = []
+        for s0, s1, forms in spans:
+            cuts = [s0, *[s for s in steps if s0 < s < s1], s1]
+            divided.extend([a, b, forms] for a, b in zip(cuts, cuts[1:]))
+        spans = _joined_spans(divided, frame, mass_cells)
         regions = [frame.polygon(s0, s1, t0, t1) for s0, s1, _forms in spans]
         spec['zones'] = {'a': {'from': 'lidar', 'levels': 'auto', 'bucket': 4, 'axis_deg': 'auto',
                                'regions': regions, 'surface': 'fit'}}

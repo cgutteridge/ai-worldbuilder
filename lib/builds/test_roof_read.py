@@ -133,6 +133,80 @@ def simple_pitched_building(length, width, *, turned=False, deck=False, yard=Fal
 
 
 class PitchedSegmentationTest(unittest.TestCase):
+    def test_two_gables_separated_by_a_real_height_step_keep_their_regions(self):
+        for blur in (0, 0.5, 1.5):
+            for offset in (0, 0.25):
+                with self.subTest(blur_m=blur, offset_m=offset):
+                    ev, cells, *_ = simple_pitched_building(40, 20)
+                    transition = ((ev.s >= offset).astype(float) if not blur else
+                                  np.clip((ev.s - offset + blur / 2) / blur, 0, 1))
+                    ev.h += np.where(ev.h >= R.MASS_M, 3 * transition[:, None], 0)
+                    result = run(ev)
+                    spec = R.proposal(result, name='unit', way_id='99', front=None,
+                                      wall='bricks', mass_cells=cells)
+                    regions = spec['zones']['a']['regions']
+                    self.assertEqual(len(regions), 2)
+                    boundary = R.PlotFrame(**result['frame']).plot(*regions[0][1])[0]
+                    self.assertAlmostEqual(boundary, offset, delta=R.STEP_S)
+
+    def test_a_flat_front_meeting_a_gable_without_a_wall_step_stays_separate(self):
+        def roof(s, t):
+            own = (s >= -9.5) & (s <= 9.5) & (np.abs(t) <= 2.5)
+            pitched = 6.625 - 0.5 * np.abs(s - 2.25)
+            return np.where(own, np.where(s < -5, 3.0, pitched), 0.0)
+
+        result = run(evidence(roof))
+        spec = R.proposal(result, name='unit', way_id='99', front=None,
+                          wall='bricks', mass_cells=CELLS)
+        self.assertEqual(len(spec['zones']['a']['regions']), 2)
+        self.assertEqual(result['volumes'][0]['form'], 'flat')
+        self.assertEqual(result['volumes'][0]['form_basis'], 'fit')
+
+    def test_connected_cross_gables_do_not_become_separate_flat_decks(self):
+        import feature_roof_zones as FZ
+        for peaks in ((-14, 0, 14), (-13, -4, 5, 14)):
+            with self.subTest(peaks=peaks):
+                cells = {(x, z) for x in range(40) for z in range(20)
+                         if z < 7 or min(abs(x + 0.5 - 20 - p) for p in peaks) < 4}
+                frame = R.plot_frame(cells, (-10, 5))
+                s, t, band = R.profile_axes(frame)
+
+                def heights(x, z):
+                    stem = 12 - 0.55 * np.abs(z - 3.5)
+                    wings = np.maximum.reduce([13 - 0.7 * np.abs(x - 20 - p) for p in peaks])
+                    return np.maximum(stem, wings)
+
+                ss, tt = np.meshgrid(s, t, indexing='ij')
+                wx, wz = frame.world(ss, tt)
+                own = np.array([(int(np.floor(x)), int(np.floor(z))) in cells
+                                for x, z in zip(wx.flat, wz.flat)]).reshape(ss.shape)
+                ev = R.Evidence(frame, s, t, np.where(own, heights(wx, wz), 0), band)
+                result = run(ev)
+                # These intersecting ridges cannot be represented by one fitted gable.
+                # Keep the measurements, but do not invent an eave at every row-class change.
+                self.assertGreater(len(result['volumes']), 1)
+                spec = R.proposal(result, name='unit', way_id='99', front=None,
+                                  wall='bricks', mass_cells=cells)
+                regions = spec['zones']['a']['regions']
+                self.assertEqual(len(regions), 1)
+                zz, xx = np.mgrid[0:20, 0:40]
+                outline = np.array([[(x, z) in cells for x in range(40)] for z in range(20)])
+                fine = heights(xx + 0.5, zz + 0.5)
+                fine = np.where(outline, fine, 0)
+                readable, zone, levels, axis, _ = FZ.assign_roof_zones(
+                    fine, outline, 'auto', xx, zz, regions=regions)
+                cleaned, _lines = FZ.fit_clean_heights(fine, zone, readable, xx, zz,
+                                                      axis, regions, 'a')
+                flat = np.zeros(outline.shape, dtype=bool)
+                half = FZ.zone_ridge_half_steps(
+                    FZ._win_nanmedian(cleaned, 3), zone, readable,
+                    levels=FZ.ridge_clip_levels('auto', regions, zone, readable, levels), flat_out=flat)
+                # In each wing, the ridge remains above both slopes through the real zoning path.
+                for p in peaks:
+                    ridge_x = int(20 + p)
+                    self.assertGreater(half[10, ridge_x], half[10, ridge_x - 3])
+                    self.assertGreater(half[10, ridge_x], half[10, ridge_x + 3])
+
     def test_school_and_hall_keep_one_longitudinal_ridge_through_zoning(self):
         import feature_roof_zones as FZ
         for name, length, width, turned in (('kindergarten', 40, 20, True), ('brick hall', 35, 22, False)):
