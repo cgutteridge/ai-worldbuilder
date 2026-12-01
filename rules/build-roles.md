@@ -44,6 +44,11 @@ Hand-off artefacts:
 The designer already reads aerial and street-level evidence before writing the
 hand-off. Fold these into that pass — they are not a separate step:
 
+For opt-in prepared feature frames, use the [feature designer brief and read
+handback](feature-builds.md#opt-in-prepared-street-frames-before-designing-a-feature)
+before spec writing, including manual specs, non-shops and multi-building features.
+Keep one primary and an explicit target identity/read outcome per building.
+
 - Storeys, wall material, openings and door type (as today)
 - **Facade plan with entrances** ([feature-builds.md](feature-builds.md)).
   Write `facade_plan` per label. The brief lists every portal on the footprint
