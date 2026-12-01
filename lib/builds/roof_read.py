@@ -947,7 +947,10 @@ def proposal(result: dict, *, name: str, way_id: str, front: str | None, wall: s
         spec['zones'] = {'a': {'from': 'lidar', 'levels': 'auto', 'bucket': 4, 'axis_deg': 'auto',
                                'regions': regions, 'surface': 'fit'}}
         roofs['stairs'] = 'fit'
-        if any(f == {'flat'} for _s0, _s1, f in spans):    # a flat volume that kept its own region
+        # a flat volume in the read, alone or joined to a neighbour region (#516): the builder lays the carpet
+        # only on the columns the surface fit finds flat, so a joined span costs nothing and a front that
+        # the fit finds flat still gets its carpet deck (and the one-row fascia that goes with it)
+        if any('flat' in f for _s0, _s1, f in spans):
             roofs['finish'] = 'carpet'
     extra = []
     for vol in beyond:
