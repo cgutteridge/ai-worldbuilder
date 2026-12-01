@@ -109,3 +109,28 @@ Capture host usage once before close and report actual checks/coverage.
 At close, record exact worker/review/merge SHAs, checks and remaining actions;
 verify claimed completions are archived and on main, clean this wave's merged
 branches/worktrees, preserve other ownership, and release this wave's lock.
+
+## Active wave launch checkpoint (2026-12-01)
+
+Coordinator: Codex chat `01a231dc-6e54-7833-b128-66a1331c0c16`; wave
+`non-builder-2026-12-01-01a231dc`, lock held by that chat. Ownership starts
+after the predecessor's closed wave. Rechecked baseline `c341282`; another
+owner committed the initially observed unrelated tracker edits there. No
+unmerged branches or leftover worktrees were present before this launch.
+
+Reviewer selection: Codex host default model (concrete model ID unknown),
+normal/medium effort, fresh read-only agent per implementation. No model or
+effort increase. Ledger: `/tmp/non-builder-swarm-01a231dc.jsonl`; this fresh
+chat and its nested worker/reviewer family define the measurement boundary.
+Unknown role usage remains null; host aggregate is recorded once at close.
+
+| Task | Owner/worker | Branch | Absolute worktree | State |
+| --- | --- | --- | --- | --- |
+| #522 | This chat; `/root/worker522` | `task/522-street-frame-picker` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/522-street-frame-picker` | Claimed (`a12042d`); actual Codex runner check-run eligible; implementing |
+| #520 | Unclaimed | — | — | Explicit stretch approval requested; pending |
+| #523 | Unclaimed | — | — | Waits for #522 archive and requested first-pass stretch approval |
+| #524 | Unclaimed | — | — | Waits for #522/#523 archives and requested first-pass stretch approval |
+
+Open save identified read-only as `southampton-build` / `SouthamptonAI`.
+This wave performs no place operation, imagery acquisition, live-world write
+or remote push. All preserved holds above remain in force.
