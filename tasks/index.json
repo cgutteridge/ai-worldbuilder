@@ -156,18 +156,7 @@
       "notes": "Follow-up from #503, owner accepted rear extensions first on 2026-12-01. Read docs/plans/house-mass-shapes.md and docs/agents/model-and-effort.md#task-model-requirement. Other shapes deferred pending this trial; no new place evidence was interpreted in the design task.\n\nScope and acceptance: With the owner, inspect chosen evidence for a clear extension, an in-way extension and an ambiguous/occluded case. Record supported/unknown attributes; author only justified part specs. Trial the approved support through normal dry-run/apply and visual judgement, check main-roof preservation and passage, and report omissions/failures and whether to continue. Keep all place artifacts in the world repo. A failed evidence case is a valid finding, not permission to guess.\n\nDependency/owner condition: Rear-extension code landed; owner supplies/approves trial scope and world.\n\nBuilder task: eligible configured Claude Sonnet/Opus access and current budget evidence required before dispatch. Owner must approve exact place/examples and attend visual review; no world is implicitly selected by this generic ticket. Report actual model/effort, elapsed time, tokens and measurement method; place artifacts belong in selected world repo.\n\nTrial safeguards: the clear, in-way and ambiguous examples test the general explicit-part contract; they do not define production rules. Add one ordinary house without a justified extension as an unaffected control, preserving its existing spec/plan. Report both benefits and limitations; an unresolved or rejected example is a valid result. No production code or global default/threshold changes belong to this trial. Any broader height, roof or detail correction must become a separately justified engineering task with contrasting cases. Actual example IDs/measurements and trial artifacts stay in the world repository.\n"
     },
     
-    {
-      "id": 523,
-      "title": "Print and execute one aggregate building street-frame request plan",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [
-        
-      ],
-      "builderTask": false,
-      "notes": "Follow-up from #507. Origin world issue I-073, \"Building walls read one storey too low, so the roof towers over them\". Read docs/plans/street-level-frames-for-designers.md and docs/agents/model-and-effort.md#task-model-requirement. Reuse completed #494 shared guard and #496 evidence reporting; do not rebuild them.\n\n`builderTask: false`; complexity s; depends on #522. #494 is already satisfied.\n\nImplement the proposed command and bounded acquisition from its plan. Print\nsource/actual hosts, target/front, candidate versus selected frames, URLs,\nmetadata and image request counts, cache misses, output paths and aggregate\nRGB bytes. Use the existing manifest/keep route and the shared guard directly;\npreserve attribution and gitignored images. Start with explicit Street View;\nother selected providers report metadata queries and unknown dimensions honestly.\n\nAcceptance: fixture-only dry run fetches no images; primary/extra/cache cases\nmatch printed counts; an aggregate >=100 MB or unknown estimate refuses before\nthe first image request without authorization. Below threshold and explicit\nunattended cases use #494 behavior. Source fallback cannot exceed the printed\nbudget, metadata querying is visible, and source failure preserves a reason.\nTest the integration; do not rebuild the shared guard or its existing tests.\n\nDependency IDs: #522.\n\nCompatibility acceptance: apply the acquisition plan only to the requested workflow. Resolve the explicitly selected source through the existing streetlevel catalogue/capability and package-home mechanisms; fixture-check system and local provider homes without adding provider infrastructure. Existing download callers, source ordering, thresholds, authorization semantics, cache behavior and fallback budgets stay unchanged. Include one unaffected existing-call fixture. Do not add a universal photo requirement, a second guard or global defaults to resolve a single example; wider changes need their own justified task.\n"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/523-street-frame-acquisition", "claimedChatId": "01a231dc-6e54-7833-b128-66a1331c0c16"},
+    
     {
       "id": 524,
       "title": "Pass prepared frames into feature designer briefs and existing reads",
@@ -176,7 +165,7 @@
       "complexity": "s",
       "blockedBy": [
         
-        523
+        
       ],
       "builderTask": false,
       "notes": "Follow-up from #507. Origin world issue I-073, \"Building walls read one storey too low, so the roof towers over them\". Read docs/plans/street-level-frames-for-designers.md and docs/agents/model-and-effort.md#task-model-requirement. Reuse completed #494 shared guard and #496 evidence reporting; do not rebuild them.\n\n`builderTask: false`; complexity s; depends on #522 and #523. #496's wording, schema,\nbuilder summaries and registry output are already satisfied.\n\nAttach prepared primary frames to the feature designer entry point before spec\nwriting, preserving per-building target identity, source ID/path and uncertainty.\nCarry the designer's explicit completed-read IDs into\n`evidence_reads.<label>.street_photos`; leave the existing summary renderer in\ncharge. This is the missing delivery/provenance adapter, not another no-photo\nreporting implementation.\n\nAcceptance: synthetic multi-building briefs contain one primary per building;\navailable/downloaded/attached-only frames never become completed reads. An\nattempt with no completed read writes `[]` and emits exactly\n`street photo absent (none read)` through #496. Legacy missing fields remain\nunrecorded. Missing front, unavailable source, identity rejection and failed\nread all preserve readiness and explain the reason. Tests use a fake designer;\nno model is asked to interpret place evidence.\n\nDependency IDs: #522, #523.\n\nCompatibility acceptance: when frame preparation is not requested, existing designer invocations and geometry generation remain unchanged. A representative legacy-call fixture must retain its behavior; mixed multi-building fixtures must preserve each target identity when only some targets have readable frames. Attaching a frame is not reading it, and missing/unknown evidence stays informational. Do not change storey, roof, palette, frontage or detail inference here. Any broader heuristic/default change requires a separate evidence-backed task.\n"
@@ -189,7 +178,7 @@
       "complexity": "s",
       "blockedBy": [
         
-        523,
+        
         524
       ],
       "builderTask": true,
