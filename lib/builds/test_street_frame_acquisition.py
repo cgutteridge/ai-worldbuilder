@@ -1,0 +1,238 @@
+"""Fixture-only aggregate acquisition and unchanged sampler compatibility."""
+import contextlib
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import street_frame_acquisition as acquisition
+import streetview_sample as legacy
+import cell_sources
+
+
+class Acquisition(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.fetches = []
+        self.provider = SimpleNamespace(
+            frame_url=lambda lat, lon, yaw: f'https://images.example/frame?w=900&h=600&yaw={yaw}&ll={lat},{lon}',
+            load_kept=lambda tx, tz: json.loads(self.kept(tx, tz).read_text())['frames'] if self.kept(tx, tz).exists() else [],
+            kept_path=self.kept, save_frame=self.save)
+        self.row = {'id': 'fixture-street', 'types': ['streetlevel'], 'home': 'world', 'licence': 'fixture attribution'}
+        self.resolve = patch.object(acquisition, 'selected_provider', return_value=(self.row, self.provider, None))
+        self.resolve.start()
+        self.addCleanup(self.resolve.stop)
+
+    def kept(self, tx, tz):
+        return self.root / 'site' / 'cells' / f'{tx}_{tz}-STREETVIEW.json'
+
+    def save(self, tx, tz, frame, note):
+        self.fetches.append(frame['url'])
+        rel = f"photos/streetview/{tx}_{tz}/{frame['id']}.jpg"
+        path = self.root / 'reference' / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(frame['url'].encode())
+        return rel
+
+    def buildings(self, n=2, **extra):
+        return [{'way_id': str(i), 'cells': {(i * 40 + x, z) for x in range(4) for z in range(3)}, 'front': 'N', **extra} for i in range(n)]
+
+    def plan(self, n=2, **extra):
+        return acquisition.prepare(self.buildings(n, **extra), source='fixture-street', root=self.root,
+                                   to_latlon=lambda x, z: (z / 100, x / 100))
+
+    def run_plan(self, plan, **args):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            result = acquisition.execute(plan, provider=self.provider, root=self.root, **args)
+        return result, out.getvalue()
+
+    def test_dry_run_prints_candidates_selections_hosts_paths_and_guard_counts(self):
+        plan = self.plan()
+        _, output = self.run_plan(plan, dry_run=True)
+        printed, guard = map(json.loads, output.splitlines())
+        self.assertEqual(printed['actual_hosts'], ['images.example'])
+        self.assertEqual((printed['metadata_requests'], printed['image_requests']), (0, 2))
+        self.assertEqual(guard['estimated_bytes'], 3_240_000)
+        self.assertIsNone(guard['zoom'])
+        self.assertEqual(len(printed['buildings'][0]['candidates']), 2)
+        self.assertEqual(len(printed['buildings'][0]['selected']), 1)
+        self.assertTrue(printed['buildings'][0]['selected'][0]['path'].startswith(str(self.root)))
+        self.assertEqual(self.fetches, [])
+        self.assertFalse((self.root / 'reference').exists())
+
+    def test_primary_extra_cache_target_identity_and_attribution(self):
+        plan = self.plan(disputed_detail='entrance occluded')
+        self.assertEqual(plan['image_requests'], 4)
+        self.assertEqual(plan['estimated_bytes'], 6_480_000)
+        result, _ = self.run_plan(plan)
+        self.assertEqual(len(self.fetches), 4)
+        frame = result['buildings'][0]['selected'][0]
+        self.assertEqual(frame['status'], 'available')
+        self.assertEqual(frame['attribution'], 'fixture attribution')
+        cached = self.plan(disputed_detail='entrance occluded')
+        self.assertEqual((cached['cached_count'], cached['image_requests'], cached['estimated_bytes']), (4, 0, 0))
+        # A nearby camera cannot silently prove that another target was covered.
+        kept = json.loads(self.kept(0, 0).read_text())
+        for f in kept['frames']:
+            f['target_way'] = 'another-way'
+        self.kept(0, 0).write_text(json.dumps(kept))
+        self.assertGreater(self.plan(disputed_detail='entrance occluded')['image_requests'], 0)
+
+    def test_rounded_aim_collision_keeps_distinct_requests_bytes_and_cache(self):
+        buildings = [{'way_id': str(width), 'cells': {(x, z) for x in range(width) for z in range(3)},
+                      'front': 'N'} for width in (3, 4)]
+
+        def prepare():
+            return acquisition.prepare(buildings, source='fixture-street', root=self.root,
+                                       to_latlon=lambda x, z: (z / 100, x / 100))
+
+        plan = prepare()
+        frames = [b['selected'][0] for b in plan['buildings']]
+        self.assertEqual(frames[0]['aim_id'], frames[1]['aim_id'])
+        self.assertNotEqual(frames[0]['url'], frames[1]['url'])
+        self.assertEqual(plan['image_requests'], 2)
+        self.assertEqual(plan['estimated_bytes'], 3_240_000)
+        self.assertNotEqual(frames[0]['id'], frames[1]['id'])
+        self.assertNotEqual(frames[0]['path'], frames[1]['path'])
+        self.run_plan(plan)
+        self.assertEqual(self.fetches, [f['url'] for f in frames])
+        kept = self.provider.load_kept(*frames[0]['cell'])
+        self.assertEqual(len(kept), 2)
+        for frame in frames:
+            self.assertEqual(frame['status'], 'available')
+            self.assertEqual(Path(frame['path']).read_bytes(), frame['url'].encode())
+            record = next(f for f in kept if f['target_way'] == frame['target_way'])
+            self.assertEqual(record['url'], frame['url'])
+            self.assertEqual(record['path'], frame['reference_path'])
+        cached = prepare()
+        self.assertEqual((cached['cached_count'], cached['image_requests']), (2, 0))
+        for before, after in zip(frames, [b['selected'][0] for b in cached['buildings']]):
+            self.assertEqual(after['path'], before['path'])
+            self.assertEqual(Path(after['path']).read_bytes(), after['url'].encode())
+
+    def test_identical_source_url_shares_one_request_across_cells_with_target_metadata(self):
+        self.provider.frame_url = lambda *_: 'https://images.example/shared?w=900&h=600'
+        buildings = self.buildings(1)
+        buildings.append({**buildings[0], 'way_id': 'another-target',
+                          'cells': {(x + 128, z) for x, z in buildings[0]['cells']}})
+
+        def prepare():
+            return acquisition.prepare(buildings, source='fixture-street', root=self.root,
+                                       to_latlon=lambda x, z: (z / 100, x / 100))
+
+        plan = prepare()
+        frames = [b['selected'][0] for b in plan['buildings']]
+        self.assertEqual(plan['image_requests'], 1)
+        self.assertEqual(plan['estimated_bytes'], 1_620_000)
+        self.assertNotEqual(frames[0]['cell'], frames[1]['cell'])
+        self.assertEqual(frames[0]['path'], frames[1]['path'])
+        self.run_plan(plan)
+        self.assertEqual(len(self.fetches), 1)
+        for frame in frames:
+            kept = self.provider.load_kept(*frame['cell'])
+            self.assertEqual(kept[0]['target_way'], frame['target_way'])
+            self.assertEqual(kept[0]['path'], frame['reference_path'])
+            self.assertEqual(Path(frame['path']).read_bytes(), frame['url'].encode())
+        cached = prepare()
+        self.assertEqual((cached['cached_count'], cached['image_requests']), (2, 0))
+
+    def test_shared_guard_refuses_whole_aggregate_before_first_fetch(self):
+        with patch.dict(os.environ, {'UNATTENDED': '0'}):
+            with self.assertRaises(PermissionError):
+                self.run_plan(self.plan(62))  # 100.44 MB
+        self.assertEqual(self.fetches, [])
+
+    def test_unknown_size_authorized_and_explicit_unattended_use_existing_guard(self):
+        self.provider.frame_url = lambda *_: 'https://images.example/unknown-size'
+        with patch.dict(os.environ, {'UNATTENDED': '0'}):
+            plan = self.plan(1)
+            self.assertIsNone(plan['estimated_bytes'])
+            with self.assertRaises(PermissionError):
+                self.run_plan(plan)
+            self.assertEqual(self.fetches, [])
+            self.run_plan(plan, download_authorized=True)
+        with patch.dict(os.environ, {'UNATTENDED': '1'}):
+            self.run_plan(self.plan(2))
+        self.assertEqual(len(self.fetches), 2)
+
+    def test_failure_never_expands_budget_and_preserves_reason(self):
+        def fail(*args):
+            self.fetches.append('failed-request')
+            raise OSError('fixture source unavailable')
+        self.provider.save_frame = fail
+        result, _ = self.run_plan(self.plan(1))
+        self.assertEqual(self.fetches, ['failed-request'])
+        self.assertEqual(result['buildings'][0]['selected'][0]['unavailable_reason'], 'fixture source unavailable')
+
+    def test_unsupported_source_no_listing_or_fallback(self):
+        self.resolve.stop()
+        with patch.object(cell_sources, 'provider_by_id', return_value=self.row), patch.object(cell_sources, 'provider_package_dir', return_value=None):
+            plan = acquisition.prepare(self.buildings(1), source='fixture-street', root=self.root,
+                                       to_latlon=lambda *_: (0, 0), catalogue={'providers': [self.row]})
+        self.assertEqual(plan['metadata_requests'], 0)
+        self.assertEqual(plan['metadata_discovery'], 'not performed')
+        self.assertIn('no directed-frame API', plan['unavailable_reason'])
+        self.assertEqual(plan['image_requests'], 0)
+
+    def test_system_and_local_package_homes_resolve_existing_loader(self):
+        self.resolve.stop()
+        for home in ('system', 'world'):
+            package = self.root / home / 'providers' / 'fixture-street'
+            module = package / 'get' / 'streetview_sample.py'
+            module.parent.mkdir(parents=True)
+            module.write_text('def frame_url(*a): pass\ndef save_frame(*a): pass\ndef load_kept(*a): pass\ndef kept_path(*a): pass\n')
+            data = {'providers': [{**self.row, 'package': 'providers/fixture-street', 'home': home}]}
+            import script_env
+            with patch.object(script_env, 'TOOL_ROOT', self.root / 'system'), patch.object(script_env, 'ROOT', self.root / 'world'):
+                row, provider, reason = acquisition.selected_provider('fixture-street', data)
+            self.assertEqual(row['home'], home)
+            self.assertIsNone(reason)
+            self.assertEqual(Path(provider.__file__), module.resolve())
+
+    def test_existing_saver_manifest_and_kept_metadata_route(self):
+        from functools import partial
+        import ref_manifest
+        manifest = self.root / 'reference' / 'manifest.jsonl'
+        # Use the real provider persistence, with only its byte transport faked.
+        with patch.object(legacy, 'REF', self.root / 'reference'), \
+             patch.object(legacy, 'CELLS', self.root / 'site' / 'cells'), \
+             patch.object(legacy, 'fetch_bytes', return_value=b'fixture bytes') as fetch, \
+             patch.object(legacy, 'load_manifest', partial(ref_manifest.load_manifest, manifest)), \
+             patch.object(legacy, 'append_manifest', lambda row: ref_manifest.append_manifest(row, manifest)):
+            self.resolve.return_value = (self.row, legacy, None)
+            plan = self.plan(1)
+            with contextlib.redirect_stdout(io.StringIO()):
+                acquisition.execute(plan, provider=legacy, root=self.root)
+            frame = plan['buildings'][0]['selected'][0]
+            self.assertEqual(frame['status'], 'available', frame.get('unavailable_reason'))
+            self.assertTrue(Path(frame['path']).is_file())
+            rows = ref_manifest.load_manifest(manifest)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]['url'], frame['url'])
+            self.assertEqual(rows[0]['bbox_mc'], [frame['x'], frame['z'], frame['x'], frame['z']])
+            self.assertEqual(self.plan(1)['image_requests'], 0)
+            self.assertEqual(fetch.call_count, 1)
+            legacy.save_frame(*frame['cell'], frame, 'duplicate fixture')
+            self.assertEqual(len(ref_manifest.load_manifest(manifest)), 1)
+
+    def test_unaffected_legacy_keep_still_fetches_all_explicit_ids(self):
+        frames = [{'id': 'one', 'url': 'https://images.example/frame?w=900&h=600'},
+                  {'id': 'two', 'url': 'https://images.example/frame?w=900&h=600'}]
+        args = SimpleNamespace(cell='0,0', yaws='0', grid=1, ids='one,two', note='legacy', download_authorized=False, dry_run=False)
+        with patch.object(legacy, 'build_frames', return_value=frames), patch.object(legacy, 'load_kept', return_value=[]), \
+             patch.object(legacy, 'save_frame', return_value='fixture.jpg') as save, \
+             patch.object(legacy, 'kept_path', return_value=self.root / 'legacy.json'), \
+             patch.object(legacy, 'ROOT', self.root), patch.object(legacy, 'report_download'), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(legacy.cmd_keep(args), 0)
+        self.assertEqual(save.call_count, 2)
+
+
+if __name__ == '__main__':
+    unittest.main()
