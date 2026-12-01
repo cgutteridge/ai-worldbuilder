@@ -85,6 +85,21 @@ def refused_line(vno: str, reason: str, cols: list) -> str:
     return f'{vno} volume refused {len(cols)} columns: {reason}: {shown}{more}'
 
 
+def feature_build_owners(name, positions):
+    """Return columns owned by another real feature build, excluding this plan."""
+    from cell_registry import view_registry
+    reg = view_registry()
+    owned = reg.owned(positions, exclude={name}, real_only=True)
+    is_feature: dict[str, bool] = {}
+    out: dict[tuple[int, int], str] = {}
+    for (x, _y, z), (plan, _state) in owned.items():
+        if plan not in is_feature:
+            is_feature[plan] = any(e.kind == 'build' and e.pass_ == 'feature' for e in reg.entries(plan=plan))
+        if is_feature[plan]:
+            out.setdefault((x, z), plan)
+    return out
+
+
 class VolumePlanning:
     """Add ``volumes[label]`` masses outside the map way; used by feature_build.Build."""
 
@@ -94,17 +109,7 @@ class VolumePlanning:
         @param positions: ``(x, y, z)`` to look up
         @returns: ``{(x, z): plan}``
         """
-        from cell_registry import view_registry
-        reg = view_registry()
-        owned = reg.owned(positions, exclude={self.name}, real_only=True)
-        is_feature: dict[str, bool] = {}
-        out: dict[tuple[int, int], str] = {}
-        for (x, _y, z), (plan, _state) in owned.items():
-            if plan not in is_feature:
-                is_feature[plan] = any(e.kind == 'build' and e.pass_ == 'feature' for e in reg.entries(plan=plan))
-            if is_feature[plan]:
-                out.setdefault((x, z), plan)
-        return out
+        return feature_build_owners(self.name, positions)
 
     def prepare_volumes(self) -> None:
         """Turn each ``volumes[label]`` polygon into a Feature of its own, refusing columns with reasons.
