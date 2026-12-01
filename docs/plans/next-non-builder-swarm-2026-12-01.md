@@ -118,19 +118,64 @@ after the predecessor's closed wave. Rechecked baseline `c341282`; another
 owner committed the initially observed unrelated tracker edits there. No
 unmerged branches or leftover worktrees were present before this launch.
 
-Reviewer selection: Codex host default model (concrete model ID unknown),
-normal/medium effort, fresh read-only agent per implementation. No model or
-effort increase. Ledger: `/tmp/non-builder-swarm-01a231dc.jsonl`; this fresh
+Reviewer selection: Codex `gpt-6.1-sol`, explicitly medium effort, fresh
+read-only agent per implementation. Initial concrete model ID was unknown;
+telemetry identified coordinator/#522 worker as inherited `gpt-6.1-sol/high`
+(no settings were raised). The initial `gpt-6.2` check-run label was corrected
+with an actual `gpt-6.1-sol` gate before merge. #522 reviewer telemetry confirms
+medium effort. Owner explicitly approved #520/#523/#524 at the current model
+and medium effort; all subsequent workers are explicitly dispatched that way.
+Ledger: `/tmp/non-builder-swarm-01a231dc.jsonl`; this fresh
 chat and its nested worker/reviewer family define the measurement boundary.
 Unknown role usage remains null; host aggregate is recorded once at close.
 
 | Task | Owner/worker | Branch | Absolute worktree | State |
 | --- | --- | --- | --- | --- |
-| #522 | This chat; `/root/worker522` | `task/522-street-frame-picker` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/522-street-frame-picker` | Claimed (`a12042d`); actual Codex runner check-run eligible; implementing |
-| #520 | Unclaimed | — | — | Explicit stretch approval requested; pending |
-| #523 | Unclaimed | — | — | Waits for #522 archive and requested first-pass stretch approval |
-| #524 | Unclaimed | — | — | Waits for #522/#523 archives and requested first-pass stretch approval |
+| #522 | This chat; `/root/worker522` | `task/522-street-frame-picker` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/522-street-frame-picker` (removed) | Landed and archived; details below |
+| #520 | This chat; `/root/worker520` | `task/520-rear-extension` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/520-rear-extension` | Approved stretch; eligible gate; claim `73e7650`; implementing |
+| #523 | This chat; `/root/worker523` | `task/523-street-frame-acquisition` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/523-street-frame-acquisition` | Approved stretch; eligible gate; claim `5e6b560`; implementing |
+| #524 | Unclaimed | — | — | Stretch approved; waits for #523 archive |
+
+Implementation checkpoint: #520 worker returned
+`69f726f2289f3d45bf86a0c3d76a974d8cfcf6e3`; fresh reviewer `/root/review520`
+returned CHANGES: the DSM adapter compared raw AOD heights with Minecraft Y,
+and default integer sampling erased missing pixels. Fix round 1 (cap 3) is
+assigned to the same medium-effort worker: offset-aware float sampling and
+provider-boundary fixtures for nonzero offsets/missing pixels, then re-review
+against the original SHA and affected behavior. 72 focused synthetic tests,
+standalone full suite and full
+commit hook passed. Logs `/tmp/520-focused-final4.log`,
+`/tmp/520-full-suite-escalated.log`, `/tmp/520-commit-hook.log`.
+
+#523 worker returned `b50f8c8d5ff265a6a61046fe7f80ce0d2fd5f7dc`;
+reviewer `/root/review523` returned CHANGES: distinct URLs could collide on a
+rounded frame ID, undercounting requests and misattributing cached bytes.
+Fix round 1 (cap 3) is assigned to the same medium-effort worker. Require
+source/URL request identity and collision coverage for counts, bytes, kept
+metadata and cache reuse; re-review against that SHA plus affected behavior.
+The original implementation passed focused, standalone full and full hook
+checks (`/tmp/task523-{focused-final-pass,picker,full-second,commit}.log`),
+which did not catch this collision. Branch remains unmerged; #524 stays held.
 
 Open save identified read-only as `southampton-build` / `SouthamptonAI`.
 This wave performs no place operation, imagery acquisition, live-world write
 or remote push. All preserved holds above remain in force.
+
+### #522 landing
+
+Implementation `d3681e55509faae8144cd79430ad89a6a219ec4a`; independent
+reviewer `/root/review522` approved that SHA without blockers. Merge
+`e2c8d2cd0bcbf550720b3b95872fb08279dffe56`; archive `78bc297`.
+26 existing fascia tests and 14 new fixtures passed, as did coordinator tip,
+full commit hook and ship tip/main checks. Logs:
+`/tmp/task522-{fascia-baseline,fascia-after,street-frames,commit}.log`,
+`/tmp/swarm522-{tip,merge}.log`. Initial fixture expectations failed in three
+assertions (yaw/crop/separation), corrected before the reviewed commit;
+passing reruns and full checks cover the correction. The initial failed log
+was overwritten by its passing rerun; failure details remain in worker tools.
+Worker made no tracker edits; reviewed SHA is on main; branch/worktree removed.
+
+An interim host usage snapshot was captured while awaiting approvals
+(`/tmp/swarm-usage-report.json`); approvals then arrived before closure.
+It is a partial snapshot, not the completed wave total. Capture/report the
+completed family once at the actual close; do not add the interim snapshot.

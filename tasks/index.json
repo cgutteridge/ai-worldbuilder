@@ -159,7 +159,7 @@
     {
       "id": 523,
       "title": "Print and execute one aggregate building street-frame request plan",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [
@@ -167,7 +167,7 @@
       ],
       "builderTask": false,
       "notes": "Follow-up from #507. Origin world issue I-073, \"Building walls read one storey too low, so the roof towers over them\". Read docs/plans/street-level-frames-for-designers.md and docs/agents/model-and-effort.md#task-model-requirement. Reuse completed #494 shared guard and #496 evidence reporting; do not rebuild them.\n\n`builderTask: false`; complexity s; depends on #522. #494 is already satisfied.\n\nImplement the proposed command and bounded acquisition from its plan. Print\nsource/actual hosts, target/front, candidate versus selected frames, URLs,\nmetadata and image request counts, cache misses, output paths and aggregate\nRGB bytes. Use the existing manifest/keep route and the shared guard directly;\npreserve attribution and gitignored images. Start with explicit Street View;\nother selected providers report metadata queries and unknown dimensions honestly.\n\nAcceptance: fixture-only dry run fetches no images; primary/extra/cache cases\nmatch printed counts; an aggregate >=100 MB or unknown estimate refuses before\nthe first image request without authorization. Below threshold and explicit\nunattended cases use #494 behavior. Source fallback cannot exceed the printed\nbudget, metadata querying is visible, and source failure preserves a reason.\nTest the integration; do not rebuild the shared guard or its existing tests.\n\nDependency IDs: #522.\n\nCompatibility acceptance: apply the acquisition plan only to the requested workflow. Resolve the explicitly selected source through the existing streetlevel catalogue/capability and package-home mechanisms; fixture-check system and local provider homes without adding provider infrastructure. Existing download callers, source ordering, thresholds, authorization semantics, cache behavior and fallback budgets stay unchanged. Include one unaffected existing-call fixture. Do not add a universal photo requirement, a second guard or global defaults to resolve a single example; wider changes need their own justified task.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/523-street-frame-acquisition", "claimedChatId": "01a231dc-6e54-7833-b128-66a1331c0c16"},
     {
       "id": 524,
       "title": "Pass prepared frames into feature designer briefs and existing reads",
