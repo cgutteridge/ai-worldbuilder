@@ -1015,6 +1015,48 @@ class FacadePlanning:
         for cell in door_line:
             if cell in rows:
                 self._frame_shop_door(f, cell, face_of[cell], rows[cell], fascia, door_block)
+        finish_cells = set(rows) | set(risers) | {cell for run in runs for cell in run['fill']}
+        for cell in door_line:
+            lx, lz = (1, 0) if face_of[cell] in 'NS' else (0, 1)
+            finish_cells.update((cell[0] + lx * side, cell[1] + lz * side) for side in (-1, 1))
+        self._finish_shop_fascia(f, finish_cells, fascia)
+
+    def _finish_shop_fascia(self, f: Feature, cells: set, fascia: str) -> None:
+        """Continue a roof carpet onto exposed fascia tops outside its footprint (#515).
+
+        Squared runs, risers and door frames can add fascia columns beyond the roof's
+        carpet map. Copy the adjacent finish without changing the band's row count.
+        A higher roof or an occupied top is left alone.
+
+        @param f: feature mass
+        @param cells: columns dressed by this shopfront, including door framing
+        @param fascia: fascia concrete block
+        """
+        carpets = dict(getattr(f, 'carpet_cells', None) or {})
+        if not carpets:
+            return
+        tops = {}
+        for (x, y, z), state in self.p.cells.items():
+            cell = (x, z)
+            if cell in cells and cell not in f.cells and state == bid(fascia):
+                tops[cell] = max(y, tops.get(cell, y))
+        for (x, z), top in sorted(tops.items()):
+            above = (x, top + 1, z)
+            held = self.p.cells.get(above)
+            if held is None:
+                held = self.live.block(*above)
+            if held not in _AIRS:
+                continue
+            for dx, dz in N8:
+                source = (x + dx, z + dz)
+                deck = carpets.get(source)
+                if deck is None or abs(deck - top) > 1:
+                    continue
+                carpet = self.p.cells.get((source[0], deck + 1, source[1]), '')
+                if carpet.endswith('_carpet'):
+                    self.set(*above, carpet)
+                    f.carpet_cells[(x, z)] = top
+                    break
 
     def _is_framing(self, cell: tuple[int, int], y: int) -> bool:
         """True when the plan holds a non-air block at ``cell`` and ``y`` (a framing block beside a door)."""
