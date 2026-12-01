@@ -1,0 +1,111 @@
+# Next non-builder swarm
+
+Handoff prepared 2026-12-01 for a fresh coordinator. Implement the four
+non-builder follow-ups below, following dependencies. This handoff does not
+start workers, claim tickets or transfer another owner's work.
+
+## Starting state
+
+Primary checkout: `/Users/cjg/Projects/ai-worldbuilder`, branch `main`.
+Inspection baseline: `fe48204`. The tool checkout was clean, with no other
+worktrees, unmerged branches or wave lock; main was 93 commits ahead of its
+upstream. Nothing was pushed. Recheck current Git and tracker state before
+dispatch; this is a checkpoint, not a snapshot to restore.
+
+Predecessor coordinator: Codex chat `01a230ed-28aa-7292-b3c2-89db58f9cdd6`.
+Its wave is closed and lock released. The fresh coordinator owns the next
+wave only after acquiring its own lock and recording its identity/claims.
+
+## Work and order
+
+| Task | Deliverable | Dispatch order |
+| --- | --- | --- |
+| #520 | Opt-in single-storey rear-extension partition support | Independent of the photo chain; complexity l and stretch gate applies. |
+| #522 | Pure building-directed street-frame picker with synthetic fixtures | Ready; can run alongside eligible #520. |
+| #523 | Aggregate frame request planning and bounded acquisition | After #522 is merged and archived. |
+| #524 | Prepared frames in designer briefs and completed-read provenance | After #522 and #523 are merged and archived. |
+
+All four currently have `builderTask: false` and status todo. Read their full
+current notes through the worldbuilder-tasks skill before every dispatch or
+retry; those notes are the source of truth for acceptance and dependencies.
+Continue through #523 and #524 as they unblock. Do not expand this wave into
+the builder trials or unrelated backlog items.
+
+Owner accepted rear extensions first, conservative omission/reporting and
+unchanged existing specs; other house shapes remain deferred. This is scope
+approval, not blanket approval for model/effort changes. The earlier explicit
+stretch approval named #465/#503/#507. A separate stretch dispatch go-ahead
+for new #520 has not been established; obtain it under the current model
+policy, while progressing eligible independent work. Assess first-pass work
+in #523/#524 against that policy too; small complexity alone is not an exemption.
+Do not increase model or effort silently.
+
+## Reviewed safeguards
+
+Two fresh independent reviewers approved the corrected briefs and safeguards
+(`/root/scope_standards`, `/root/scope_spec`). The corrections are committed:
+#520 `e96f740`, #521 `74dd6ad`, #522 `4ceecae`, #523 `044327b`,
+#524 `e43a9a4`, #525 `5cb0e2b`. These are task-design approvals;
+implementation still requires its own tests and independent code review.
+
+- Implement general behavior from explicit inputs. Example IDs, coordinates,
+  names and school measurements must not become production branches/constants.
+- Exercise contrasting synthetic cases, uncertain/refused cases and unchanged
+  controls. Tool tests must not read an active world's evidence or builds.
+- Preserve legacy house plans, fascia selections/frame budgets, existing
+  provider resolution, download authorization, designer calls and defaults
+  outside the explicit new workflow.
+- Reuse the existing imagery guard and evidence reporting. Missing photos
+  remain informational; attached/downloaded frames are not completed reads.
+- Any broader roof, storey, palette, frontage or other heuristic/default change
+  needs a separate justified task. Do not retune the system to pass one example.
+- Implement and test these code tickets with fixtures/fake providers. No place
+  imagery interpretation, representative build or live-world apply is included.
+
+Read the accepted [house design](house-mass-shapes.md) and
+[street-frame design](street-level-frames-for-designers.md). The latter's
+SCHOOL geometry transcript is an example, not a fixture or universal rule.
+Its separate documentation-placement concern is recorded in the
+[predecessor handoff](non-builder-wave-2026-12-01.md); do not make that relocation
+part of these implementation tickets.
+
+## Preserve holds and ownership
+
+- #461 is doing, owned by Claude in the primary checkout; owning chat unknown.
+  Do not take over its parade rebuild or owner review.
+- #465 waits for a fresh West/Kiddle rebuild and owner review establishing that
+  a defect remains. Its latest recorded builds predate later roof fixes.
+- #519's premise was corrected; it waits for an owner-observed under-glazed
+  frontage. Do not revive its abandoned global alignment-threshold changes.
+- #521 and #525 are builder trials and excluded, even after code dependencies
+  land. #384/#385/#432/#490 are also builder tasks and excluded.
+- Preserve the nested world's unrelated uncommitted work. No remote push,
+  imagery acquisition or live-world write is authorized by this handoff.
+
+## Execution and close
+
+Use the parallel-task-wave and worldbuilder-tasks skills with current
+`AGENTS.md`, `docs/agents/parallel-task-wave.md` and model policy. Acquire a
+unique wave lock before workers; record the new coordinator, worker IDs,
+task branches and absolute worktrees here as a launch checkpoint. Use isolated
+`task/<id>-...` branches. Workers implement/test/commit their ticket only;
+they never edit the tracker, merge, review themselves or push.
+
+Use the actual runner's `check-run` gate. Only the coordinator mutates tracker
+state on main through the project CLI, committing each mutation immediately.
+Reconcile against current HEAD/records; never restore an earlier whole tracker.
+
+Select the reviewer host/default model/normal effort once. Each implementation
+gets a fresh read-only reviewer and the fixed ship-branch checklist. Record
+reviewed SHA/verdict and run all required hooks, tip/main checks and blocker
+fix/re-review gates. Use `ship_branch.py merge ... --no-push`; archive only
+after the local merge. Full suites queue through the shared bounded flock.
+
+Choose a new run ledger and pass `AI_WORLDBUILDER_RUN_METRICS_FILE` to every
+participating command/session. Seed roles; unknown usage stays null. The old
+chat's usage covers earlier work and must not be counted as this fresh wave.
+Capture host usage once before close and report actual checks/coverage.
+
+At close, record exact worker/review/merge SHAs, checks and remaining actions;
+verify claimed completions are archived and on main, clean this wave's merged
+branches/worktrees, preserve other ownership, and release this wave's lock.
