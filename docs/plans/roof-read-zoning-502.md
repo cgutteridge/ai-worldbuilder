@@ -164,4 +164,7 @@ The original simple-gable fixtures retain one fitted ridge and two slopes. No
 roof geometry, builder defaults, live world, world spec, journal or provider
 changed. Existing #465/#462 plans do not call the reader, so their existing-spec
 numerical paths are unchanged; new reader proposals get repaired zoning.
-Independent review and normal ship-branch checks precede closing #502.
+Independent own-model review approved `4a169246451576e8c890e2887d1912607d40b7cf`.
+Ship-branch tip and full main checks passed; local merge:
+`5a1b51dcf3d1fe5d0b6dd7c3c05e18b0b2dfacd0`. The original-input assertion also
+passed on main. Task #502 is closed; no live rebuild or push was performed.
