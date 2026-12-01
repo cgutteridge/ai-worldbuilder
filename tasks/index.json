@@ -57,7 +57,7 @@
     {
       "id": 462,
       "title": "Roof stairs and blocks: make the #434 feature-roof rule the default, house roofs included",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [
@@ -65,7 +65,7 @@
       ],
       "builderTask": false,
       "notes": "Follow-up to #434 (owner decision, 2026-11-23). #434 builds its new stairs-and-blocks rule for feature roofs only, behind an opt-in spec key, so house roofs do not change. The owner also says the house roof rim rule (roof_octant.RIM_OPTIONS, #414) over-applies: stairs where full blocks belong on house roofs. This task decides, once #434 has landed and the owner has checked it in game on Papa John's, whether the same rule becomes the default for house_build roofs and for feature roofs.\n\nShared code: pitched_roof_states and align_stair_shapes (lib/builds/roof_geometry.py) are called from house_build.py (about lines 772, 778 and 871) and feature_build.py; roof_octant.py holds RIM_OPTIONS.\n\nNeeded: re-read #434's rule and the owner's verdict on it; apply it to house roofs (octant rim and the terrace-edge rule) and make it the default for feature roofs if the owner agrees; house_build tests and a dry run of at least one house plan and one feature roof, with stair, slab and block counts before and after. Non-builder: fixtures and dry runs, no live apply. Acceptance: tests, the dry-run counts, and the owner's in-game check on one house after a rebuild (a separate world step).\n\nHandoff: docs/plans/roof-and-frontage-swarm.md (section \"#434 scope\").\n\nFrom the #434 review (merged 6e01e17, 2026-11-23): two known weaknesses of the opt-in stairs \"slope\" rule to settle before making it the default. (1) The slope test compares the gradient component along the stair's facing with MIN_SLOPE 0.15 m/block, so a gentle roof at about 45 degrees to the grid (0.15 to 0.21 m/m, which passes the fit) has a component near 0.12 and every interior stair is levelled; compare the gradient magnitude or scale the threshold, and add a gentle rotated fixture. (2) 'Step between volumes' is checked before 'slope', so a real slope stair on a continuous roof cut by a region seam is flattened (one case on Papa John's, 6523,-4563 facing N, fitted rise 0.44 m/m); let a fitted rise win when both volumes are fitted, and add a seam fixture. Also: stairs \"slope\" does not require zones surface fit (only documented); consider a warning."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/462-roof-stair-defaults", "claimedChatId": "01a22ef9-f995-70b3-b55e-195a9d5e35a9"},
     {
       "id": 465,
       "title": "Roof edges on noisy lidar: terrace trim beside higher cells, multi and opposing drops, no backing, fallback for unfit zones (West, Kiddle)",
