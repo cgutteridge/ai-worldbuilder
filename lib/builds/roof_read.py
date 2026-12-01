@@ -12,6 +12,8 @@ image alike), so every attribute of every volume is checked against more than on
    the plot: a ridge parallel to the street), ``slope_along`` and ``cross`` (falls across the plot). A
    short ramp between two volumes is the wall step between them. A volume behind the map way is kept
    only when mass joins it to the way (a bin store, a rear extension), never across an empty yard.
+   Adjacent slices join when one gable explains their combined surface and each slice, so small
+   along-plot height variations cannot cut a ridge running along the plot into separate decks.
    Each volume is then fitted with :func:`roof_surface.fit_surface` to name its form.
 3. **Decide.** One designer-model call per building (:mod:`designer_ask`): the rotated aerial crop with
    the volumes drawn and numbered, plus a short lidar table. It answers per volume: roof form, roof type
@@ -85,7 +87,7 @@ MEASURED_TYPES = {'pitched': {'warm': 'red_clay_tile', 'grey': 'grey_tile', 'gre
                   'flat': {'warm': 'flat_deck', 'grey': 'flat_deck', 'green': 'flat_deck'}}
 # The profile kind's form, used when no clean surface fits (a noisy or hipped roof).
 PROFILE_FORMS = {'flat': 'flat', 'ridge_across': 'gable_across', 'slope_along': 'mono_along',
-                 'cross': 'mono_across', 'hip': 'hip'}
+                 'ridge_along': 'gable_along', 'cross': 'mono_across', 'hip': 'hip'}
 CROP_M_PER_PX = 0.25
 CROP_SCALE = 4
 
@@ -407,7 +409,52 @@ def segment(ev: Evidence) -> list[Volume]:
             continue
         kind = {'up': 'slope_along', 'down': 'slope_along'}.get(kind, kind)
         vols.append(Volume(0, kind, i0, i1, float(ev.s[i0] - STEP_S / 2), float(ev.s[i1] + STEP_S / 2)))
-    return _attached(vols, ev.frame)
+    return _attached(_join_pitched(ev, _attached(vols, ev.frame)), ev.frame)
+
+
+def _join_pitched(ev: Evidence, vols: list[Volume]) -> list[Volume]:
+    """Prefer one supported ridge over row-gradient slices of the same pitched surface.
+
+    A symmetric cross-profile has almost no linear cross slope. Small along-plot lidar variations
+    can therefore win the row classification and produce a sequence of false transverse ridges.
+    Fit the largest contiguous span first, in both ridge directions. Every constituent slice must
+    retain enough points and meet the fit's noise limit: a short real deck must not disappear just
+    because it is a small fraction of the combined roof. Never join across a yard or the way end.
+    """
+    samples = [_volume_cells(ev, vol, ev.band) for vol in vols]
+    out = []
+    k = 0
+    while k < len(vols):
+        end = k + 1
+        while (end < len(vols) and vols[end].i0 == vols[end - 1].i1 + 1
+               and vols[end].beyond == vols[k].beyond):
+            end += 1
+        joined = None
+        for stop in range(end, k + 1, -1):
+            parts = samples[k:stop]
+            if any(len(h) == 0 for _s, _t, h in parts):
+                continue
+            s, t, h = (np.concatenate(a) for a in zip(*parts))
+            surface = roof_surface.fit_surface(s, t, h)
+            if surface is None or surface.kind != 'gable':
+                continue
+            for ps, pt, ph in parts:
+                residual = ph - surface.height(ps, pt)
+                kept = np.abs(residual) <= roof_surface.TRIM_M
+                if (kept.sum() < roof_surface.MIN_KEPT * len(ph)
+                        or np.sqrt(np.mean(residual[kept] ** 2)) > roof_surface.ACCEPT_RMS_M):
+                    break
+            else:
+                first, last = vols[k], vols[stop - 1]
+                kind = 'ridge_across' if surface.ridge_across else 'ridge_along'
+                joined = Volume(0, kind, first.i0, last.i1, first.s0, last.s1)
+                k = stop
+                break
+        if joined is None:
+            joined = vols[k]
+            k += 1
+        out.append(joined)
+    return out
 
 
 def _attached(vols: list[Volume], frame: PlotFrame) -> list[Volume]:
