@@ -112,6 +112,7 @@ def resolve(row, *, cells, front, floor, eave, way_columns, blocked, owned, heig
 def surface_heights(columns):
     """Read cached DSM block heights only; missing context stays unknown."""
     import lidar_provider as lp
+    from world_frame import load_frame
     if not columns:
         return {}
     xs, zs = zip(*columns)
@@ -119,5 +120,7 @@ def surface_heights(columns):
     lidar = lp.tile_client(download=False)
     if lidar.missing('DSM', *lp.mc_box_en(x0, z0, x1, z1)):
         return {}
-    grid = lp.mc_heights(lidar, x0, z0, x1, z1)['dsm']
-    return {c: float(grid[c[0] - x0, c[1] - z0]) for c in columns}
+    # Require float sampling: tile presence does not guarantee valid DSM pixels.
+    grid = lp.mc_heights_float(lidar, x0, z0, x1, z1, geocraft=False)['dsm']
+    offset = load_frame().y_offset
+    return {c: float(grid[c[0] - x0, c[1] - z0]) + offset for c in columns}

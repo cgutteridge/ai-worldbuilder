@@ -6,6 +6,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 import tempfile
 import unittest
+import types
+
+import numpy as np
 from unittest import mock
 
 import house_build as H
@@ -100,6 +103,54 @@ class ResolveTest(unittest.TestCase):
         row = request(rect(2, 128, 6, 260), [[3, 127], [3, 128]])
         main = P.requested_columns({'polygon': rect(0, 118, 8, 128)})
         self.assertIn('home cell', self.resolve(row, main)['reason'])
+
+
+class SurfaceHeightTest(unittest.TestCase):
+    def sample(self, offset, *, missing_pixel=False):
+        """Exercise the real provider facade using only a synthetic cached tile."""
+        import lidar_provider as lp
+        main = P.requested_columns({'polygon': rect(0, 0, 8, 10)})
+        part = P.requested_columns(request())
+        columns = main | part
+        dsm = np.full((8, 14), 38.0 - offset)
+        for x, z in part:
+            dsm[x, z] = 33.0 - offset
+        if missing_pixel:
+            dsm[3, 11] = np.nan
+        tile = mock.Mock(missing=mock.Mock(return_value=False))
+        seen = []
+
+        def sample(client, x0, z0, x1, z1, *, geocraft=True):
+            seen.append(geocraft)
+            # Model the provider boundary: its default destroys per-pixel no-data.
+            return {'dsm': np.nan_to_num(dsm) if geocraft else dsm}
+
+        provider = types.SimpleNamespace(LidarTiles=mock.Mock(return_value=tile),
+                                         mc_heights=sample,
+                                         mc_box_en=mock.Mock(return_value=(0, 0, 8, 14)))
+        with mock.patch.object(lp, 'load_lidar_module', return_value=provider), \
+                mock.patch('world_frame.load_frame', return_value=types.SimpleNamespace(y_offset=offset)):
+            heights = P.surface_heights(columns)
+        provider.LidarTiles.assert_called_once_with(download=False)
+        tile.missing.assert_called_once_with('DSM', 0, 0, 8, 14)
+        self.assertEqual(seen, [False])
+        resolved = P.resolve(request(), cells=main, front='N', floor=30, eave=36,
+                             way_columns=main, blocked=set(), owned=set(), heights=heights)
+        return heights, resolved
+
+    def test_dsm_metres_aod_are_converted_to_minecraft_y(self):
+        for offset in (11, -9):
+            with self.subTest(offset=offset):
+                heights, resolved = self.sample(offset)
+                self.assertEqual(heights[3, 11], 33)
+                self.assertEqual(heights[3, 9], 38)
+                self.assertIsNone(resolved['reason'])
+
+    def test_cached_tile_with_missing_dsm_pixel_refuses_part(self):
+        # At offset 33, zero-filled no-data would masquerade as the requested roof.
+        heights, resolved = self.sample(33, missing_pixel=True)
+        self.assertTrue(np.isnan(heights[3, 11]))
+        self.assertEqual(resolved['reason'], P.MISSING_HEIGHT)
 
 
 class HouseIntegrationTest(unittest.TestCase):
