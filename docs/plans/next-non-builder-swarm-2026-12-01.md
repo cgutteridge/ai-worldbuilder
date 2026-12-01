@@ -253,7 +253,7 @@ Measurement coverage: `/tmp/non-builder-swarm-01a231dc.jsonl` and
 suite runs (30 passing, 9 development/regression failures followed by passing
 final checks), 12 acquired/completed lock waits, no incomplete suite spans or
 orphan ends. Full suites totaled 1,929.41 seconds; lock waits 593.65 seconds.
-Observed ledger span was about 3,181.64 seconds before final close operations;
+Observed ledger span was about 3,309.11 seconds before final close operations;
 role elapsed times are unknown, and concurrent durations are not wall time.
 Earlier focused failures covered initial fixture/path/manifest expectations,
 main-roof/cross-cell regressions and the deliberately reproduced request-ID
