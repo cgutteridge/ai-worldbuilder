@@ -157,7 +157,7 @@ class DoorAndFront(unittest.TestCase):
                 self.assertEqual(FR.rows_from_shares(*shares), rows)
 
     def test_shares_that_are_not_numbers_give_no_rows(self):
-        for shares in ((None, 1, 1), ('a', 1, 1), (-1, 1, 1), (0, 0, 0), (float('nan'), 1, 1)):
+        for shares in ((10 ** 400, 1, 1), (None, 1, 1), ('a', 1, 1), (-1, 1, 1), (0, 0, 0), (float('nan'), 1, 1)):
             with self.subTest(shares=shares):
                 self.assertIsNone(FR.rows_from_shares(*shares))
 
@@ -219,7 +219,7 @@ class DoorAndFront(unittest.TestCase):
         self.assertEqual(record['patch']['signs']['door'], 'iron_door')
 
     def test_a_door_outside_the_catalogue_is_refused_not_guessed(self):
-        for bad in ('glass_door', 'oak_trapdoor', 'teak_door', None, 7):
+        for bad in ('glass_door', 'oak_trapdoor', 'teak_door', None, 7, ['iron_door'], {'a': 1}):
             with self.subTest(door=bad):
                 record, _runner = self.read(front_answer(door=bad))
                 self.assertNotIn('door', record['patch']['signs'])

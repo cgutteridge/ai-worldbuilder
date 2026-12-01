@@ -800,6 +800,16 @@ class StreetFaceBuildTest(unittest.TestCase):
         self.assertEqual([col[y] for y in (51, 52)], ['glass', 'glass'])
         self.assertEqual([col[y] for y in (53, 54)], ['black_concrete'] * 2)
 
+    def test_an_opening_lower_than_the_door_never_cuts_the_door_in_half(self):
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_colour': 'black', 'glass_rows': 1, 'fascia_rows': 2}}   # not loaded: no validation
+        _, plan = self._shop(shop='books', spec=spec)
+        (door_x,) = {x for (x, y, z), s in plan.cells.items() if '_door[' in s and z == 20}
+        col = self._front(plan, door_x)
+        self.assertIn('_door[', plan.cells[(door_x, 51, 20)])
+        self.assertIn('_door[', plan.cells[(door_x, 52, 20)])
+        self.assertEqual(col[53], 'black_concrete')
+
     def test_the_band_fit_uses_the_buildings_own_fascia_rows(self):
         builder, _plan = self._shop(shop='books')
         f, cell = builder.features[0], (12, 20)

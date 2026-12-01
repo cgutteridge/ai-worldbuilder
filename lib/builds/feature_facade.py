@@ -644,6 +644,7 @@ class FacadePlanning:
         own = sign_options.label_sign_options(self.spec, f.no)
         base = own.get('base_rows', 0)
         glass = own.get('glass_rows', rule['glass_height'])
+        glass = max(glass, sign_options.SHOP_DOOR_ROWS - base)    # never under the door's own two rows
         return {**rule, 'base_rows': base, 'glass_rows': glass, 'glass_height': base + glass,
                 'fascia_rows': own.get('fascia_rows', SHOP_FASCIA_ROWS)}
 

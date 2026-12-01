@@ -300,8 +300,11 @@ def rows_from_shares(base, glass, fascia, total: int = SHOP_BAND_ROWS) -> tuple[
     @returns: None when a share is not a non-negative number or all are zero
     """
     shares = (base, glass, fascia)
-    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
-               for v in shares):
+    try:
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+                   for v in shares):
+            return None
+    except OverflowError:       # a huge JSON integer
         return None
     whole = sum(shares)
     if whole <= 0:
@@ -336,15 +339,15 @@ def _door_part(answer: dict, used: list[str], record: dict) -> None:
         record['unsure'].append(f'door: not visible in {", ".join(used)}: class default door')
         return
     block = part.get('block')
-    if block not in sign_options.door_catalogue():
+    if not isinstance(block, str) or block not in sign_options.door_catalogue():
         record['unsure'].append(f'door: {block!r} is not a catalogue door: class default door')
         return
     glazed = part.get('glazed')
     flags = _unsure_flag('door', part, used)
-    why = f"{'glazed' if glazed else 'solid'} door in the photo" + (f"; {part['why']}" if part.get('why') else '')
+    why = f"{'glazed' if glazed is True else 'solid'} door in the photo" + (f"; {part['why']}" if part.get('why') else '')
     record['fields']['door'] = {'value': block, 'rests_on': 'street-level imagery', 'flags': flags,
                                 'evidence': f'{", ".join(used)}; {why}',
-                                'glazed': bool(glazed)}
+                                'glazed': glazed is True}
     record['patch'].setdefault('signs', {})['door'] = block
     record['unsure'] += flags
 

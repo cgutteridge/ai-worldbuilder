@@ -129,6 +129,13 @@ class SignSpecValidationTest(unittest.TestCase):
                 FS.load_spec(self._write(signs={'A': {key: bad}}))
             self.assertIn(key, str(raised.exception))
 
+    def test_an_opening_lower_than_the_door_is_refused(self):
+        for row in ({'glass_rows': 1}, {'base_rows': 0, 'glass_rows': 1}):
+            with self.subTest(row=row), self.assertRaises(SystemExit) as raised:
+                FS.load_spec(self._write(signs={'A': row}))
+            self.assertIn('door', str(raised.exception))
+        FS.load_spec(self._write(signs={'A': {'base_rows': 1, 'glass_rows': 1}}))
+
     def test_label_sign_carries_the_front_rows_or_none(self):
         none = SO.resolve_label_sign({}, 'A', hash_key='A', hash_colour=lambda _k: 'cyan')
         self.assertEqual((none['base_rows'], none['glass_rows'], none['fascia_rows']), (None, None, None))
