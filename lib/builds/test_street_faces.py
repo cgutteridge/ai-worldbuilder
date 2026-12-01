@@ -10,6 +10,7 @@ import numpy as np
 import facade_plan as FP
 import feature_build as F
 import feature_facade as FF
+import feature_roof_zones as FZ
 import ground_sources as G
 import land_use as L
 import feature_build_fixtures as fixtures
@@ -893,6 +894,40 @@ class StreetFaceBuildTest(unittest.TestCase):
         self.assertEqual(doors, [(51, 20)])
         self.assertEqual(plan.signs, [])
         self.assertIn('carpet 150 cells on solid blocks; dropped 0', builder.output)
+
+    def test_forward_fascia_keeps_its_rows_and_continues_the_roof_carpet(self):
+        cells = {(x, z) for z, x0 in [(20, 12), (21, 11), (22, 10), (23, 11)]
+                 for x in range(x0, 25)}
+        spec = fixtures.build_spec(storeys=2, material='light_gray_concrete')
+        spec['roofs']['A']['finish'] = 'carpet'
+        spec['zones'] = {'A': {'from': 'lidar', 'levels': [54], 'bucket': 2, 'axis_deg': 0}}
+        data = {'A': {'ground_y': np.full((60, 60), 49), 'dsm': np.full((60, 60), 54.0),
+                      'x0': -10, 'z0': -10}}
+        with mock.patch.object(FZ, 'metres_aod_to_y', side_effect=lambda m: int(m)):
+            builder, plan = self._shop(shop='cafe', cells=cells, spec=spec, zone_data=data,
+                                       streets=[street(((0, -30), (0, 50)))])
+        self.assertNotIn((11, 20), cells, 'door framing stands forward of the roof footprint')
+        self.assertEqual([y for y in range(50, 57)
+                          if plan.cells.get((11, y, 20), '').endswith('_concrete')], [52, 53])
+        self.assertEqual(plan.cells[(11, 54, 20)], 'minecraft:light_gray_carpet')
+        self.assertEqual(builder.features[0].carpet_cells[(11, 20)], 53)
+        self.assertIn('dropped 0', builder.output)
+
+    def test_fascia_finish_preserves_occupied_tops_and_needs_a_nearby_carpet(self):
+        builder = F.Build(fixtures.build_spec(storeys=2), footprints={'A': self.cells},
+                          world=fixtures._StoneWorld())
+        f = builder.features[0]
+        source, extension = (17, 21), (17, 19)
+        f.carpet_cells[source] = 54
+        builder.set(17, 55, 21, 'gray_carpet')
+        builder.set(17, 54, 19, 'black_concrete')
+        builder._finish_shop_fascia(f, {extension}, 'black_concrete')
+        self.assertNotIn((17, 55, 19), builder.p.cells, 'a remote finish does not extend')
+        f.carpet_cells[(17, 20)] = 54
+        builder.set(17, 55, 20, 'gray_carpet')
+        builder.set(17, 55, 19, 'smooth_stone_slab[type=bottom]')
+        builder._finish_shop_fascia(f, {extension}, 'black_concrete')
+        self.assertEqual(builder.p.cells[(17, 55, 19)], 'minecraft:smooth_stone_slab[type=bottom]')
 
 
 class LoadingBayTest(unittest.TestCase):
