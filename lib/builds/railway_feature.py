@@ -16,7 +16,7 @@ import os
 from pathlib import Path
 
 import cellmath
-from railway_plan import (PLANNER_BOX, RAIL_CLEARANCE, deck_evidence, junction_gaps, plan_line,
+from railway_plan import (PLANNER_BOX, RAIL_CLEARANCE, deck_evidence, junction_corners, junction_gaps, plan_line,
                           share_footprints, validate_plan)
 from site_kit import Plan
 from tree_species import DEFAULT_LEAVES
@@ -421,6 +421,7 @@ def plan_feature(lines, ground, cell, *, reg=None, crossing_roads=None, road_sur
         # Lines that share rail columns: the main line keeps them, side tracks leave gaps.
         for i, side in junction_gaps(plans).items():
             plans[i] = plan_one(i, side)
+        junction_corners(plans)
     if len(plans) > 1 and not any(p['failures'] for p in plans):
         share_footprints(plans)
     for line, joins, p in zip(lines, joined, plans):
