@@ -104,6 +104,77 @@ def run(ev, ans=None, **kw):
     return R.read(ev, parsed, defaults=DEFAULTS, **kw)
 
 
+def simple_pitched_building(length, width, *, turned=False, deck=False, yard=False):
+    """Representative school/hall rectangles, a longitudinal ridge and small lidar strip noise.
+
+    The roof's absolute height is independent of a gently sloping ground surface. Local rises
+    include that ground slope, as the reader's evidence does. The 0.4 m strip variation is enough
+    to win the row-gradient classifier despite remaining within the surface fit's noise limit.
+    """
+    cells = {(z, x) if turned else (x, z) for x in range(length) for z in range(width)}
+    street = (width / 2, -10) if turned else (-10, width / 2)
+    frame = R.plot_frame(cells, street)
+    s, t, band = R.profile_axes(frame)
+    ss, tt = np.meshgrid(s, t, indexing='ij')
+
+    def roof(s, t):
+        return 49.0 - 0.45 * np.abs(t) + 0.4 * np.sin(np.pi * s / 2)
+
+    h = roof(ss, tt) - (40.0 + 0.01 * ss)
+    if deck:
+        h = np.where(ss >= length / 2 - 5, 3.0, h)
+    inside = (np.abs(ss) <= length / 2) & (np.abs(tt) <= width / 2)
+    if yard:
+        inside &= np.abs(ss) > 2
+    ev = R.Evidence(frame, s, t, np.where(inside, h, 0.0), band)
+    zz, xx = np.mgrid[0:max(z for x, z in cells) + 1, 0:max(x for x, z in cells) + 1]
+    cs, ct = frame.plot(xx + 0.5, zz + 0.5)
+    return ev, cells, xx, zz, roof(cs, ct)
+
+
+class PitchedSegmentationTest(unittest.TestCase):
+    def test_school_and_hall_keep_one_longitudinal_ridge_through_zoning(self):
+        import feature_roof_zones as FZ
+        for name, length, width, turned in (('kindergarten', 40, 20, True), ('brick hall', 35, 22, False)):
+            with self.subTest(building=name):
+                ev, cells, xx, zz, dsm = simple_pitched_building(length, width, turned=turned)
+                result = run(ev)
+                self.assertEqual(len(result['volumes']), 1)
+                self.assertEqual(result['volumes'][0]['trust']['form']['value'], 'gable_along')
+                spec = R.proposal(result, name='unit', way_id='99', front=None, wall='bricks', mass_cells=cells)
+                regions = spec['zones']['a']['regions']
+                self.assertEqual(len(regions), 1)
+                readable, zone, _levels, axis, _dropped = FZ.assign_roof_zones(
+                    dsm, np.ones(xx.shape, dtype=bool), 'auto', xx, zz, regions=regions)
+                self.assertEqual(len(set(zone[readable].tolist())), 1)
+                surfaces = {}
+                clean, lines = FZ.fit_clean_heights(dsm, zone, readable, xx, zz, axis, regions, 'a', surfaces)
+                self.assertEqual(len(lines), 1)
+                self.assertIn('surface gable ridge along the axis', lines[0])
+                surface = next(iter(surfaces.values()))[1]
+                self.assertGreater(surface.params[2], 0)       # two slopes meeting at one ridge
+                self.assertLess(surface.params[3], 0)
+                self.assertLess(float(np.ptp(clean, axis=0 if turned else 1).max()), 1e-8)
+
+    def test_a_short_real_flat_deck_is_not_trimmed_out_of_the_combined_fit(self):
+        ev, cells, *_grids = simple_pitched_building(40, 20, deck=True)
+        ss, tt = np.meshgrid(ev.s, ev.t[ev.band], indexing='ij')
+        h = ev.h[:, ev.band]
+        mass = h >= R.MASS_M
+        whole = R.roof_surface.fit_surface(ss[mass], tt[mass], h[mass])
+        self.assertEqual(whole.kind, 'gable')   # a global fit alone would discard the small deck
+        result = run(ev)
+        self.assertEqual([v['trust']['form']['value'] for v in result['volumes']], ['gable_along', 'flat'])
+        spec = R.proposal(result, name='unit', way_id='99', front=None, wall='bricks', mass_cells=cells)
+        self.assertEqual(len(spec['zones']['a']['regions']), 2)
+
+    def test_roofs_across_an_empty_yard_stay_separate(self):
+        ev, *_rest = simple_pitched_building(40, 20, yard=True)
+        result = run(ev)
+        self.assertEqual(len(result['volumes']), 2)
+        self.assertTrue(all(v['trust']['form']['value'] == 'gable_along' for v in result['volumes']))
+
+
 class FrameTest(unittest.TestCase):
     def test_axis_points_away_from_the_street(self):
         frame = R.plot_frame(CELLS, STREET)
