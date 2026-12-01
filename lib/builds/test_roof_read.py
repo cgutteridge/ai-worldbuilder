@@ -351,9 +351,19 @@ class ProposalTest(unittest.TestCase):
         mass = {c for c in CELLS if frame.plot(c[0] + 0.5, c[1] + 0.5)[0] >= -8.0}   # front flat unreadable
         spec = R.proposal(result, name='unit', way_id='99', front='W', wall='bricks', mass_cells=mass)
         self.assertEqual(len(spec['zones']['a']['regions']), 2)
-        self.assertNotIn('finish', spec['roofs']['a'])      # the flat front lost its own region
+        # the flat front lost its own region but the read still saw a flat volume (#516): the builder
+        # carpets only the columns the fit finds flat, so the finish stays on
+        self.assertEqual(spec['roofs']['a'].get('finish'), 'carpet')
         full = R.proposal(result, name='unit', way_id='99', front='W', wall='bricks', mass_cells=set(CELLS))
         self.assertEqual(len(full['zones']['a']['regions']), 3)
+
+    def test_no_flat_volume_in_the_read_means_no_carpet_finish(self):
+        result = run(evidence(), answer())
+        for vol, form in zip(result['volumes'], ('mono_across', 'gable_across', 'mono_across', 'gable_along')):
+            vol['trust']['form']['value'] = form
+        spec = R.proposal(result, name='unit', way_id='99', front='W', wall='bricks', mass_cells=set(CELLS))
+        self.assertEqual(spec['roofs']['a']['kind'], 'pitched')
+        self.assertNotIn('finish', spec['roofs']['a'])
 
     def test_an_unread_volume_beyond_the_way_is_not_proposed(self):
         ev = evidence(canopy(shop, 9.75, 16, t_reach=1.0), leaves(9.75, 16, t_reach=1.0))
