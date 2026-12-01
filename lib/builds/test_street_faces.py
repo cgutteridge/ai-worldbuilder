@@ -49,6 +49,33 @@ class FrontColumnsTest(unittest.TestCase):
         self.assertEqual(FP.front_columns(self.cells, streets, street_name='Trade Road'),
                          {(x, 20): 'N' for x in range(10, 25)})
 
+    def test_a_plot_at_the_outside_of_a_street_bend_faces_the_bend(self):
+        # no column has a perpendicular foot on either leg: the nearest street point is the bend (#517)
+        cells = {(x, z) for x in range(8, 21) for z in range(12, 23)}
+        bent = [street(((-30, 10), (5, 10), (5, -30)), highway='tertiary')]
+        front = FP.front_columns(cells, bent)
+        self.assertEqual(front, {(8, 12): 'W', (8, 13): 'W'})
+
+    def test_two_ways_meeting_at_a_corner_are_two_free_ends_not_a_bend(self):
+        # known limit: the same two legs mapped as two ways meet at free ends, never at a bend
+        cells = {(x, z) for x in range(8, 21) for z in range(12, 23)}
+        split = [street(((-30, 10), (5, 10)), highway='tertiary'),
+                 street(((5, 10), (5, -30)), highway='tertiary')]
+        self.assertEqual(FP.front_columns(cells, split), {})
+
+    def test_a_plot_past_the_dead_end_of_a_street_with_interior_vertices_gets_no_front(self):
+        # reviewer case (#517): an interior vertex far back along the street must not reach a plot at its end
+        cells = {(x, z) for x in range(34, 41) for z in range(5, 16)}
+        for pts in (((-30, 10), (5, 10), (30, 10)), ((-30, 10), (5, 10), (30, 12))):
+            with self.subTest(pts=pts):
+                self.assertEqual(FP.front_columns(cells, [street(pts, highway='tertiary', name='A')],
+                                                  street_name='A'), {})
+
+    def test_a_straight_street_with_a_bend_far_away_keeps_its_face(self):
+        bent = [street(((-30, 10), (50, 10), (50, -30)), highway='tertiary')]
+        straight = [street(((-30, 10), (50, 10)), highway='tertiary')]
+        self.assertEqual(FP.front_columns(self.cells, bent), FP.front_columns(self.cells, straight))
+
     def test_diagonal_front_and_pedestrian_street(self):
         cells = {(x, z) for x in range(10, 30) for z in range(10, 30)
                  if 30 <= x + z <= 43}

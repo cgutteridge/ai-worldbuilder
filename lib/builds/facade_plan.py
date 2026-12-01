@@ -86,7 +86,7 @@ def front_columns(footprint: set, streets: Sequence, *, occupied=(), street_name
 
     Street rows are ``(highway, points, flattened tags)``. Alleys, driveways and parking aisles
     cannot choose a frontage. A matching address street wins when present. Segment endpoints
-    cannot turn a side wall into a front, and the route to the line must clear all footprints.
+    cannot turn a side wall into a front (a bend between two segments of one line can, for a corner plot), and the route to the line must clear all footprints.
     Both step directions of a rotated frontage are supported; each column gets one outward face.
 
     @param footprint: building's columns
@@ -99,9 +99,17 @@ def front_columns(footprint: set, streets: Sequence, *, occupied=(), street_name
             if highway in _FRONT_HIGHWAYS and tags.get('service') not in
             ('alley', 'driveway', 'parking_aisle') and len(pts) > 1]
     named = [(pts, tags) for pts, tags in rows if street_name and tags.get('name') == street_name]
-    segments = [(a, b) for pts, _tags in (named or rows) for a, b in zip(pts, pts[1:]) if a != b]
+    chosen = named or rows
+    segments = [(a, b) for pts, _tags in chosen for a, b in zip(pts, pts[1:]) if a != b]
     if not segments:
         return {}
+    # A bend of the street (an interior vertex of a mapped line, never a free end) is a point of the
+    # street a plot at the corner can face (#517). It counts only for a column in the outer wedge of the
+    # bend, beyond the vertex along the leg before it and short of it along the leg after it, where the
+    # vertex is the true nearest point; a free end, or a vertex far down a straight street, still cannot
+    # turn a side wall into a front.
+    bends = [(a, v, b) for pts, _tags in chosen for a, v, b in zip(pts, pts[1:], pts[2:])
+             if a != v and v != b]
     blocked = set(occupied) | footprint
 
     def nearest(p):
@@ -112,6 +120,11 @@ def front_columns(footprint: set, streets: Sequence, *, occupied=(), street_name
             if 0 <= t <= 1:
                 q = (ax + t * dx, az + t * dz)
                 choices.append((math.dist(p, q), q))
+        for (ax, az), (vx, vz), (bx, bz) in bends:
+            before = ((p[0] - ax) * (vx - ax) + (p[1] - az) * (vz - az)) / ((vx - ax) ** 2 + (vz - az) ** 2)
+            after = ((p[0] - vx) * (bx - vx) + (p[1] - vz) * (bz - vz)) / ((bx - vx) ** 2 + (bz - vz) ** 2)
+            if before > 1 and after < 0:
+                choices.append((math.dist(p, (vx, vz)), (vx, vz)))
         return min(choices, default=None)
 
     result = {}
