@@ -158,7 +158,7 @@
     {
       "id": 522,
       "title": "Building-directed street-frame picker with offline fixtures",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [
@@ -166,7 +166,7 @@
       ],
       "builderTask": false,
       "notes": "Follow-up from #507. Origin world issue I-073, \"Building walls read one storey too low, so the roof towers over them\". Read docs/plans/street-level-frames-for-designers.md and docs/agents/model-and-effort.md#task-model-requirement. Reuse completed #494 shared guard and #496 evidence reporting; do not rebuild them.\n\n`builderTask: false`; complexity s; follows completed #507.\n\nExtract the pure geometry/ranking seam shared with fascia reads. Return target,\nfront source, supplied positioned-photo candidates and Street View aim/URL records,\nwithout fetching or calling a model. The default selection is one full exterior\nprimary; a second aim needs a named dispute. Keep fascia behavior compatible.\n\nAcceptance: deterministic fixtures cover rotated footprints and actual street\nvectors, absent/ambiguous fronts, wrong-side/off-heading/too-close/far positioned-photo\nrows, stable ranking/separation, candidate URLs and the one-primary budget.\nPure planning makes zero socket calls or world writes. Unknown coverage or\nocclusion remains unknown. No place fixture or photo interpretation is needed.\n\nDependency IDs: none (design #507 is complete).\n\nGenerality and compatibility acceptance: production selection depends on supplied footprint/street/source geometry and explicit inputs, never example IDs, coordinates, labels or the SCHOOL identity. Cover contrasting orientations/sizes, ambiguous corner or courtyard fronts, absent evidence and an unaffected control. A pre-existing fascia-selection fixture must retain selected IDs/order after extraction; preserve existing distance/FOV/ranking defaults and the fascia frame budget. The one-primary policy belongs to the new building-directed workflow. Do not retune shared constants to make the school example pass; propose any necessary wider change separately.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/522-street-frame-picker", "claimedChatId": "01a231dc-6e54-7833-b128-66a1331c0c16"},
     {
       "id": 523,
       "title": "Print and execute one aggregate building street-frame request plan",
