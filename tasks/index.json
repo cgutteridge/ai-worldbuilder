@@ -189,12 +189,12 @@
     {
       "id": 516,
       "title": "Roof finish carpet: a flat fitted front region gets carpet even when the read form is pitched (hotpot has no shopfront)",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found 2026-12-01 dry-running the hotpot (w122706803, Xionqi Hotpot) for #461. With the regenerated spec the builder prints 'street face shop: shell too low for a fascia band; left the window grid' and 'doors guessed 0, missing 1': no fascia, no door. Cause: lib/builds/roof_read.py (about line 950) sets roofs.finish carpet only when a span's read form is exactly flat; the hotpot's fit has flat regions (0 and 1: 26 and 22 columns) but its read form is pitched, so no carpet, so _shop_band_fits wants two fascia rows plus glass under the roof and the low front shell is 'too low' (lib/builds/feature_facade.py _shop_band_fits / _shop_front_fits). Evidence it is the cause: a scratch copy of the spec with roofs.a.finish carpet (never saved to the world) dressed the front (1 column, restaurant, fascia only), placed the door, laid 55 carpet cells, 2815 cells, no clashes. Owner expects the hotpot frontage as in the real photo: brick, glass, black fascia, carpet cover. Fix the generator, not the spec: decide carpet from the fitted surface of the region that sits behind the shop front (flat fit), by land-use class and not hotpot-only. Also check why the dressed front is only 1 column wide. Acceptance: regenerated hotpot spec carries finish carpet by the rule, dry run dresses the front and places a door, tests with a synthetic shell whose read form is pitched but front region fits flat; the other parade specs regenerate unchanged unless they have the same fit. Same file as #502 roof_read slicing (another session is working that): do not run both at once on roof_read.py."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/516-carpet-fitted-flat"}
   ]
 }
