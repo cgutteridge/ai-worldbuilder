@@ -11,8 +11,8 @@ No remote write is authorized; merges use `--no-push`.
 
 | Task | Worker | Branch / worktree | Scope and state |
 | --- | --- | --- | --- |
-| #503 | `/root/task_503` | `task/503-house-shape-design`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/503-house-shape-design` | Design proposal from existing written findings and code. Owner still chooses parts/order before follow-up implementation. |
-| #507 | `/root/task_507` | `task/507-street-frame-design`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/507-street-frame-design` | Design, offline school dry run, rules correction, follow-up drafts. No network or new image interpretation. |
+| #503 | `/root/task_503` | `task/503-house-shape-design`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/503-house-shape-design` | Merged and archived; branch/worktree removed by ship-branch. Accepted rear-extension-first design; follow-ups #520/#521. |
+| #507 | `/root/task_507` | `task/507-street-frame-design`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/507-street-frame-design` | Draft recovered by coordinator after worker credit failure. Committed and independently approved; local merge next. No network or new image interpretation. |
 | #465 | `/root/task_465` | `task/465-roof-preflight`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/465-roof-preflight` | Audit finished without changes. Returned to todo in `17b1187`; fresh rebuild/owner review required before a fix. |
 
 All three current tickets have `builderTask: false`; their Codex dispatch gates
@@ -54,3 +54,27 @@ leave I-019 S-024/S-068/S-069 unresolved, S-118 unreviewed, and I-048 S-088
 unresolved. They cannot establish the next rebuild's appearance. The #460
 counting script was never committed, so its old counts are not a current check.
 No live rebuild, new visual judgement, code or world changes were made.
+
+## House-shape design landed
+
+Owner accepted the recommended rear-extension-first scope, conservative
+omission/reporting and unchanged legacy specs; other shapes are deferred.
+Worker tip and reviewed SHA: `ea7a47ebbe62ecda3fcdea09e972d477fa2c15df`.
+Fresh reviewer `/root/review_503`: APPROVE. Link checks, whitespace, normal
+docs hooks and ship-branch main suite passed. Tip suite skipped by the
+documented docs-only policy. Merge: `90fedcae4ea64a0b7aab8a115e626d0ce8c4b93d`.
+Log: `/tmp/nonbuilder-503-merge.log`. Tracker archive: `fdc3bf1`.
+Follow-ups: #520 opt-in rear-extension code (non-builder), #521 dependent
+evidence/build trial (builder). Their implementation is a separate task scope;
+the design ticket explicitly files follow-ups rather than building them.
+
+## Street-photo recovery and review
+
+Worker `/root/task_507` stopped with a workspace-credit error after writing
+the plan and offline probe. Coordinator preserved and completed its patch.
+Commit/reviewed SHA: `6cbc0beac782dcb37de9011882ae464f098e3de0`.
+Fresh reviewer `/root/review_507`: APPROVE. Three links, whitespace and full
+normal commit hooks passed (`/tmp/task507-commit.log`). The provider audit keeps
+only four mandatory quoted endpoint URLs as legitimate baseline entries.
+No source listing, image download, new imagery interpretation or world write.
+The worker's usage remains unknown in the role ledger, preserving its seed.
