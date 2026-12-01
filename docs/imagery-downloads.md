@@ -58,3 +58,39 @@ geometry helpers. Both its aggregate stitch API and single-tile API are guarded.
 Missing metadata fails clearly rather than guessing a source or dimensions.
 New provider implementations should use the shared API directly. LiDAR-derived
 image downloads use the same API; raw point-cloud archives are not pixel images.
+
+## Building-directed street frames
+
+`python3 scripts/street_frames.py --world NAME --ways WAY1,WAY2 --source SOURCE_ID --dry-run`
+prints one aggregate request for the explicit catalogue source. The selected
+source must have `streetlevel` capability; its package resolves through the
+catalogue's system or world home. The first acquisition route uses the existing
+directed-frame API (`frame_url`, `save_frame`, `load_kept`, `kept_path`). Other
+packages return an unavailable reason, with metadata discovery explicitly not
+performed and zero network requests. There is no automatic listing or fallback.
+
+Remove `--dry-run` to execute the printed selection under the shared guard.
+`--extra WAY=DETAIL` selects a second frame only for that named dispute. The
+plan distinguishes candidate URLs from selected images, cache hits from remaining
+fetches, metadata requests from image requests, and unknown dimensions from a
+known aggregate RGB estimate. Dry runs append the normal imagery log when there
+are pending images but never fetch images. An extra view or different source
+requires another explicit plan.
+
+`lib/builds/street_frame_acquisition.py` supplies the delivery seam:
+`prepare(buildings, source=..., root=..., to_latlon=...)` accepts supplied
+footprints/front evidence and returns JSON-compatible `buildings` records.
+`execute(plan, provider=..., root=..., dry_run=..., download_authorized=...)`
+returns the same records with selected frames' `status` set to `available` or
+`unavailable`, preserving failure reasons. Each building has `way_id`, `target`,
+`front`, `candidates`, `selected` and uncertainty. Each selected frame has `id`,
+`role`, `reason`, `source`, `url`, absolute `path`, `reference_path`, `target_way`,
+`target`, `attribution`, `captured` (null if unknown) and `cached`.
+
+Cache reuse requires a kept record matching the target way, geometry and URL,
+plus an existing image. Manifest camera points are never treated as target
+coverage. Acquisition uses the existing saver/manifest deduplication and keep
+metadata under `site/cells/`; images remain in gitignored
+`reference/photos/streetview/`. Existing sampler calls retain their behavior.
+Available or attached frames do not establish target identity, prove coverage,
+or record completed designer reads.
