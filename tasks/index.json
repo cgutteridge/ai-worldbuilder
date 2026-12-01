@@ -179,12 +179,12 @@
     {
       "id": 515,
       "title": "Shop fascia: stepped-forward fascia top is bare, carpet finish must cover it (I-076)",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner snag S-148 on Chaiiwala (w122706795), 2026-12-01 after the live rebuild: the middle purple fascia block that stands a step forward of the wall shows two stacked purple rows with a bare purple top, while the flat roof behind it is grey carpet. Suspect: _band_top, _shop_band_fits and the carpet_cells lookup in lib/builds/feature_facade.py key on footprint columns, so a stepped-forward (off-footprint) fascia column gets two rows and no carpet on its top (the #455 deck-row-is-top-course rule does not apply). Fix the tool, never hand-edit the spec. Acceptance: synthetic fixture with a forward-stepped front shows no bare fascia top; Chaiiwala dry run agrees; owner re-checks in game via reapply. Related open question for the owner, not part of this task: the two-row fascia may be too tall (I-075 S-147); decide before changing the row count."
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/515-fascia-carpet", "claimedChatId": "01a22ef9-f995-70b3-b55e-195a9d5e35a9"}
   ]
 }
