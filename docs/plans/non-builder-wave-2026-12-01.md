@@ -131,3 +131,50 @@ The agent-only estimate is 67.84164 Standard-speed credit equivalents,
 is unknown because its model rates are unsupported. No aggregate was charged
 to multiple tasks or roles. The worker's earlier partial capture was idempotent;
 its report was not added to this aggregate.
+
+## Post-wave review of the six follow-up briefs
+
+The owner asked whether the tasks address general problems through examples,
+without changing the whole system to fit individual cases. Fresh independent
+reviewers `/root/scope_standards` and `/root/scope_spec` approved the proposed
+scope corrections and regression safeguards. Both reviewed the six corrected
+briefs, not implementation code. Their proposed-text review artifacts are
+`/tmp/nonbuilder-task-scope-corrections.md` and
+`/tmp/nonbuilder-task-scope-corrections.json`.
+
+The coordinator found and repaired its earlier filing error: #522–#525 had
+multi-section titles and #522–#524 had the wrong acceptance paragraph. Each
+now has its own intended scope and a one-line title. All six briefs explicitly
+protect general behavior: varied cases and unchanged controls, no example-ID
+branches, preserved shared defaults and existing callers, bounded opt-in
+changes, and separate justified tasks for broader heuristic changes. Trials
+may return unresolved/negative findings; the school does not predetermine a
+two-storey conclusion. Builder flags, dependencies and statuses are unchanged.
+
+Applied on main after the owner's editing handoff:
+
+| Task | Tracker commit |
+| --- | --- |
+| #520 | `e96f740` |
+| #521 | `74dd6ad` |
+| #522 | `4ceecae` |
+| #523 | `044327b` |
+| #524 | `e43a9a4` |
+| #525 | `5cb0e2b` |
+
+Every CLI update was committed immediately with normal tracker hooks. Before
+each mutation, current HEAD and task fields were checked; unrelated active
+records and the completed tracker remained unchanged. No production code,
+world files or external destinations changed. Implementation and its code
+review remain future work; these approvals establish task-brief quality only.
+
+The standards reviewer also raised a separate documentation-boundary concern:
+#507 requested the actual SCHOOL probe output in this system plan, while
+general placement rules put world dry-run history in the world repository.
+That tension remains recorded for separate reconciliation. This task-scope
+correction leaves those artifacts untouched.
+
+Review ledger: `/tmp/nonbuilder-task-scope-review-20261201.jsonl`. Host capture
+and report: `/tmp/nonbuilder-scope-review-host-capture.json` and
+`/tmp/nonbuilder-scope-review-host-report.json`. Host totals cover the whole
+chat family, including the earlier wave, rather than an isolated review total.
