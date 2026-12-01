@@ -26,62 +26,18 @@ import math
 import re
 from pathlib import Path
 
+import street_frames as SF
+from street_frames import KARTAVIEW_FOV, KARTAVIEW_RANGE_M, STANDOFF_M, COMPASS, bearing, crop_share, _wrap
+
 MAX_FRAMES = 3
 SHEET_H = 360                 # px height of each crop on the sheet
-KARTAVIEW_FOV = 70.0          # horizontal field of view assumed for a KartaView frame, degrees
-KARTAVIEW_RANGE_M = (6.0, 38.0)
-STANDOFF_M = 12.0             # Street View aim point: this far in front of the shop face
 SHOP_BAND_ROWS = 4            # rows of a shop's ground-floor band: the class recipe's 2 glass + 2 fascia
 MIN_BASE_ROWS = 0.5           # a wall base thinner than this many rows (of SHOP_BAND_ROWS) is no base
-COMPASS = {'N': (0.0, -1.0), 'S': (0.0, 1.0), 'E': (1.0, 0.0), 'W': (-1.0, 0.0)}
 
 
 def target(ctx) -> dict | None:
-    """Where the shop is and which way it faces, in block coordinates.
-
-    @returns: ``{x, z, fx, fz, half_width, depth}`` (``fx, fz`` the unit vector from the shop towards the
-        street), or None when the building has no front
-    """
-    cells = ctx.cells
-    if not cells:
-        return None
-    cx = sum(x + 0.5 for x, _z in cells) / len(cells)
-    cz = sum(z + 0.5 for _x, z in cells) / len(cells)
-    street = getattr(ctx, 'loaded', {}).get('street')
-    if street:
-        dx, dz = street[0] - cx, street[1] - cz
-        norm = math.hypot(dx, dz)
-        vec = (dx / norm, dz / norm) if norm > 1e-6 else None
-    else:
-        vec = COMPASS.get(ctx.front or '')
-    if vec is None:
-        return None
-    along = [(x + 0.5 - cx) * vec[0] + (z + 0.5 - cz) * vec[1] for x, z in cells]
-    across = [-(x + 0.5 - cx) * vec[1] + (z + 0.5 - cz) * vec[0] for x, z in cells]
-    return {'x': cx, 'z': cz, 'fx': vec[0], 'fz': vec[1],
-            'half_width': (max(across) - min(across)) / 2 + 0.5, 'depth': max(along) + 0.5}
-
-
-def bearing(from_x: float, from_z: float, to_x: float, to_z: float) -> float:
-    """Compass bearing in degrees (0 = north = -Z, clockwise)."""
-    return math.degrees(math.atan2(to_x - from_x, -(to_z - from_z))) % 360
-
-
-def _wrap(angle: float) -> float:
-    return (angle + 180) % 360 - 180
-
-
-def crop_share(offset_deg: float, half_angle_deg: float, fov_deg: float) -> tuple[float, float] | None:
-    """Left and right share of a rectilinear frame covering ``offset +- half_angle``; None when off-frame."""
-    half_fov = fov_deg / 2
-    lo, hi = offset_deg - half_angle_deg, offset_deg + half_angle_deg
-    if lo <= -half_fov or hi >= half_fov:
-        return None
-    scale = 2 * math.tan(math.radians(half_fov))
-
-    def share(deg):
-        return 0.5 + math.tan(math.radians(deg)) / scale
-    return round(share(lo), 4), round(share(hi), 4)
+    """Footprint target using the supplied street point before the cardinal front."""
+    return SF.target(ctx.cells, ctx.front, getattr(ctx, 'loaded', {}).get('street'))
 
 
 def kartaview_frames(tgt: dict, out_dir: Path, *, query=None, fetch=None) -> list[dict]:
@@ -98,32 +54,13 @@ def kartaview_frames(tgt: dict, out_dir: Path, *, query=None, fetch=None) -> lis
     if default_fetch:
         fetch = _kartaview_download
     face_x, face_z = tgt['x'] + tgt['fx'] * tgt['depth'], tgt['z'] + tgt['fz'] * tgt['depth']
-    scored = []
-    for row in query(face_x, face_z, int(KARTAVIEW_RANGE_M[1])):
-        cam_x, cam_z = row['mc']
-        dist = math.hypot(cam_x - tgt['x'], cam_z - tgt['z'])
-        if not KARTAVIEW_RANGE_M[0] <= dist <= KARTAVIEW_RANGE_M[1]:
-            continue
-        if (cam_x - tgt['x']) * tgt['fx'] + (cam_z - tgt['z']) * tgt['fz'] <= tgt['depth']:
-            continue                                     # the camera is not on the street side of the shop
-        heading = float(row.get('heading') or 0)
-        offset = _wrap(bearing(cam_x, cam_z, tgt['x'], tgt['z']) - heading)
-        half = math.degrees(math.atan2(tgt['half_width'] * 1.4, dist)) + 4
-        crop = crop_share(offset, half, KARTAVIEW_FOV)
-        if crop is None:
-            continue
-        scored.append((dist + 0.4 * abs(offset), str(row['id']), row, crop))
-    frames, used, pending = [], [], []
-    for _score, rid, row, crop in sorted(scored, key=lambda s: s[:2]):
-        if any(math.hypot(row['mc'][0] - ux, row['mc'][1] - uz) < 4 for ux, uz in used):
-            continue
-        path = Path(out_dir) / f'kartaview-{rid}.jpg'
+    frames, pending = [], []
+    rows = query(face_x, face_z, int(KARTAVIEW_RANGE_M[1]))
+    for candidate in SF.positioned_candidates(tgt, rows, limit=MAX_FRAMES):
+        path = Path(out_dir) / f"{candidate['id']}.jpg"
         if not path.is_file():
-            pending.append((row, path))
-        frames.append({'id': f'kartaview-{rid}', 'source': 'kartaview', 'path': path, 'crop': crop})
-        used.append(row['mc'])
-        if len(frames) == MAX_FRAMES:
-            break
+            pending.append((candidate['row'], path))
+        frames.append({'id': candidate['id'], 'source': 'kartaview', 'path': path, 'crop': candidate['crop']})
     if default_fetch and pending:
         import kartaview_fetch as kv
         from imagery_download import photo_plan, report_download
@@ -160,12 +97,9 @@ def streetview_frames(tgt: dict, out_dir: Path, *, fetch=None, to_latlon=None) -
     if to_latlon is None:
         from world_frame import mc_to_wgs84 as to_latlon
     frames = []
-    side = (-tgt['fz'], tgt['fx'])
-    for slide in (0.0, 9.0):
-        cam_x = tgt['x'] + tgt['fx'] * (tgt['depth'] + STANDOFF_M) + side[0] * slide
-        cam_z = tgt['z'] + tgt['fz'] * (tgt['depth'] + STANDOFF_M) + side[1] * slide
-        yaw = round(bearing(cam_x, cam_z, tgt['x'], tgt['z']))
-        fid = f'streetview-{round(cam_x)}_{round(cam_z)}-y{yaw}'
+    for aim in SF.streetview_aims(tgt):
+        cam_x, cam_z = aim['aim_mc']
+        yaw, fid = aim['yaw'], aim['id']
         path = Path(out_dir) / f'{fid}.jpg'
         if not path.is_file():
             lat, lon = to_latlon(cam_x, cam_z)
