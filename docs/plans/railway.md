@@ -186,6 +186,10 @@ None of these may be lost when the tickets are written. Each ticket should quote
     and a `where` coordinate listed in the feature metadata for a person. Specified in
     [feature-builds](../../rules/feature-builds.md) ("Railway line features"). Shared columns of three lines go to the
     best ranked; the planner fails loudly only when an overlap covers a box join or a line is wholly overlapped.
+    **Corner at the join (#480).** When the winning rail is the first or last cell of its own track (nothing beyond it),
+    the side track that ends next to it is its second neighbour: the rail becomes the corner joining both, an unpowered
+    rail with no torch, and the track profile records the joiner as `meets`. A cell with a neighbour on both sides, one
+    that two tracks join, or one on a slope keeps its through shape (a person finishes those).
 14. **Not filed yet:** decor sidings, yards and spurs. **Study area chosen by the owner (2026-11-22):** the yard around
     50.91436,-1.45871 (MC 1901,-3299, cell 23,-32), which also has the viaduct over rail (decision 15). Probe extracts
     are in the world repo under `reference/vector_map/rail_probe_complex/`. Note it in D's ticket as the next step and file it once D has

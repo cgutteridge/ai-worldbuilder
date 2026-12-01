@@ -141,8 +141,20 @@ def _direction(a, b):
     return next(word for word, offset in cellmath.FACING.items() if offset == vector)
 
 
-def _shape(path, levels, i, before=None, after=None):
+def _shape(path, levels, i, before=None, after=None, meets=None):
+    """Rail shape of ``path[i]`` from its neighbours.
+
+    ``before`` and ``after`` are the cells beyond the first and last column when
+    they belong to an earlier or later feature. ``meets`` maps a run-end index
+    to the cell of another track that joins there (:func:`junction_corners`);
+    it stands in for the missing neighbour, so the end cell turns toward it.
+    """
     p = path[i]
+    meets = meets or {}
+    if not i and before is None:
+        before = meets.get(0)
+    if i == len(path) - 1 and after is None:
+        after = meets.get(i)
     before = path[i - 1] if i else before or (2 * p[0] - path[1][0], 2 * p[1] - path[1][1])
     after = path[i + 1] if i + 1 < len(path) else after or (2 * p[0] - before[0], 2 * p[1] - before[1])
     directions = {_direction(p, before), _direction(p, after)}
@@ -153,6 +165,11 @@ def _shape(path, levels, i, before=None, after=None):
                 return 'ascending_' + _direction(p, path[j])
         return 'north_south' if before[0] == after[0] else 'east_west'
     return '_'.join(sorted(directions, key=lambda d: d in ('east', 'west')))
+
+
+def _meets(track) -> dict:
+    """``{run-end index: neighbour cell}`` recorded on a track profile by :func:`junction_corners`."""
+    return {int(m['index']): tuple(m['neighbour']) for m in track.get('meets', ())}
 
 
 def _nearest_indices(path, reference):
@@ -588,7 +605,7 @@ def _corridor(plan, ground, deck, supports, road_surfaces):
             plan['planting'].append([p[0], surface + 1, p[1], 'bush'])
 
 
-def rail_rows(path, formation_levels, *, before=None, after=None, omit=()):
+def rail_rows(path, formation_levels, *, before=None, after=None, omit=(), meets=None):
     """Rail, torch and support rows shared by the line and a crossing.
 
     ``formation_levels`` is the block under each rail. Straight and ascending
@@ -601,6 +618,7 @@ def rail_rows(path, formation_levels, *, before=None, after=None, omit=()):
     @param before: neighbour before the first column, when it is outside ``path``
     @param after: neighbour after the last column, when it is outside ``path``
     @param omit: path indices that stay empty
+    @param meets: run-end index -> cell of a track that joins there (see :func:`_shape`)
     @returns: (rails, torches, supports) in the planner's row shape
     """
     skip = set(omit)
@@ -608,7 +626,7 @@ def rail_rows(path, formation_levels, *, before=None, after=None, omit=()):
     for i, (p, level) in enumerate(zip(path, formation_levels)):
         if i in skip:
             continue
-        shape = _shape(path, formation_levels, i, before, after)
+        shape = _shape(path, formation_levels, i, before, after, meets)
         powered = shape in ('east_west', 'north_south') or shape.startswith('ascending_')
         block = (f'minecraft:powered_rail[shape={shape},powered=true]' if powered
                  else f'minecraft:rail[shape={shape}]')
@@ -927,6 +945,118 @@ def junction_gaps(plans: Sequence[Mapping]) -> dict:
     return result
 
 
+def _run_end_neighbour(track, index):
+    """The one real neighbour of a track's first or last column when nothing lies beyond it, else None."""
+    path = track['path']
+    if len(path) < 2:
+        return None
+    if index == 0 and track['before'] is None:
+        return tuple(path[1])
+    if index == len(path) - 1 and track['after'] is None:
+        return tuple(path[-2])
+    return None
+
+
+def junction_corners(plans: Sequence[Mapping]) -> None:
+    """Turn a run-end rail toward the side track that joins it, in place.
+
+    A side track's junction gap ends one cell short of the main line's rail. When
+    that rail is the first or last column of the main line's own track (nothing
+    beyond it, so :func:`_shape` would extrapolate a straight), the side track is
+    the cell's second neighbour: the rail becomes the corner that connects both,
+    unpowered like any corner (its torch and support go), and the track profile
+    records the joiner under ``meets`` so :func:`validate_plan` derives the same
+    shape. A cell with a neighbour on both sides keeps its through shape, as does
+    one that two tracks join (three directions), a slope, or one at another height.
+
+    @param plans: the final :func:`plan_line` results of one feature
+    """
+    held = {}
+    for plan in plans:
+        for track in plan['tracks']:
+            for i, q in enumerate(track['path']):
+                if not track['gap'][i]:
+                    held[tuple(q)] = plan, track, i
+    arrivals = {}
+    for plan in plans:
+        for gap in plan['gaps']:
+            for end in gap['ends']:
+                if end.get('from_join'):
+                    continue
+                at = tuple(end['at'])
+                offset = cellmath.FACING[end['direction']]
+                q = at[0] + offset[0], at[1] + offset[1]
+                if q in held and held[q][0] is not plan:
+                    arrivals.setdefault(q, {})[at] = end['level']
+    for q, joiners in arrivals.items():
+        plan, track, i = held[q]
+        own = _run_end_neighbour(track, i)
+        if own is None or len(joiners) != 1:
+            continue
+        (joiner, level), = joiners.items()
+        row = next(r for r in plan['rails'] if (r[0], r[2]) == q)
+        if (row[1] != level or row[3].startswith('ascending_')
+                or track['levels'][i + (1 if i == 0 else -1)] > track['levels'][i]):
+            continue
+        shape = _shape(track['path'], track['levels'], i, track['before'], track['after'], {i: joiner})
+        if shape == row[3]:
+            continue
+        row[3], row[4] = shape, f'minecraft:rail[shape={shape}]'
+        plan['torches'] = [t for t in plan['torches'] if tuple(t) != (q[0], row[1] - 2, q[1])]
+        plan['torch_supports'] = [t for t in plan['torch_supports'] if tuple(t) != (q[0], row[1] - 3, q[1])]
+        track['meets'] = [m for m in track.get('meets', ()) if int(m['index']) != i] + [
+            {'index': i, 'neighbour': list(joiner)}]
+
+
+def junction_misses(plans: Sequence[Mapping]) -> list:
+    """Rails whose shape leaves out a neighbour another track reaches them by.
+
+    A run-end rail has one neighbour in its own track. When another track of the
+    feature (in any plan, gap columns included) also passes next to it, the shape
+    must connect the own neighbour and one of those. Slopes are skipped.
+
+    @param plans: the plans of one feature, fresh or loaded from a spec
+    @returns: ``(x, rail_y, z, shape, wanted)`` per miss, where ``wanted`` is the shape that
+        joins the own neighbour to the first such neighbour in path order
+    """
+    around = {}
+    for plan in plans:
+        for track in plan['tracks']:
+            path = track['path']
+            for i, q in enumerate(path):
+                cells = around.setdefault(tuple(q), [])
+                for j in (i - 1, i + 1):
+                    if 0 <= j < len(path):
+                        cells.append((track, tuple(path[j])))
+                    else:
+                        beyond = track['before'] if j < 0 else track['after']
+                        if beyond is not None:
+                            cells.append((track, tuple(beyond)))
+    misses = []
+    for plan in plans:
+        for track in plan['tracks']:
+            for i, q in enumerate(track['path']):
+                q = tuple(q)
+                own = _run_end_neighbour(track, i)
+                if own is None or track['gap'][i]:
+                    continue
+                row = next((r for r in plan['rails'] if (r[0], r[2]) == q), None)
+                if row is None or row[3].startswith('ascending_'):
+                    continue
+                joiners = [c for t, c in around[q] if t is not track and c != own]
+                if not joiners:
+                    continue
+                connects = {_direction(q, own), *(_direction(q, c) for c in joiners)}
+                directions = set(row[3].split('_'))
+                if row[3] in ('north_south', 'east_west'):
+                    directions = {'north', 'south'} if row[3] == 'north_south' else {'east', 'west'}
+                if _direction(q, own) not in directions or not directions & {_direction(q, c) for c in joiners}:
+                    wanted = _shape(track['path'], track['levels'], i, track['before'], track['after'],
+                                    {i: joiners[0]})
+                    misses.append((row[0], row[1], row[2], row[3], wanted))
+    return misses
+
+
 def share_footprints(plans: Sequence[dict]) -> None:
     """Give each column that corridors claim differently to one owner, in place.
 
@@ -981,6 +1111,10 @@ def validate_plan(plan: Mapping) -> None:
     for track in plan['tracks']:
         path, levels, gaps = track['path'], track['levels'], track['gap']
         before, after = track['before'], track['after']
+        meets = _meets(track)
+        for index, joined in meets.items():
+            assert index == 0 and before is None or index == len(path) - 1 and after is None, 'meets is not at a run end'
+            assert (joined[0] - path[index][0], joined[1] - path[index][1]) in cellmath.N4, 'meets is not adjacent'
         if before is not None:
             assert (path[0][0] - before[0], path[0][1] - before[1]) in cellmath.N4
         if after is not None:
@@ -996,7 +1130,7 @@ def validate_plan(plan: Mapping) -> None:
                 if delta:
                     assert not gaps[i - 1] and not gaps[i], 'step inside gap'
                     low, high = (i - 1, i) if delta > 0 else (i, i - 1)
-                    assert _shape(path, levels, low, before, after) == 'ascending_' + _direction(path[low], path[high]), 'step on a corner'
+                    assert _shape(path, levels, low, before, after, meets) == 'ascending_' + _direction(path[low], path[high]), 'step on a corner'
                     if previous_step is not None:
                         assert i - previous_step >= plan['min_step_run'], 'steps too close'
                     else:
@@ -1008,7 +1142,7 @@ def validate_plan(plan: Mapping) -> None:
             expected.add(tuple(p))
             rail = rails[tuple(p)]
             assert rail[1] == levels[i] + 1
-            shape = _shape(path, levels, i, before, after)
+            shape = _shape(path, levels, i, before, after, meets)
             assert rail[3] == shape, 'shape does not connect neighbours'
             if shape in ('north_south', 'east_west') or shape.startswith('ascending_'):
                 assert rail[4] == f'minecraft:powered_rail[shape={shape},powered=true]'

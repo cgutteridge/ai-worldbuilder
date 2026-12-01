@@ -434,8 +434,8 @@ class TestRailwayDeckGap(unittest.TestCase):
             F.plan_feature(self.lines, low, self.cell, structures=evidence)
 
 
-class TestRailwayJunctions(unittest.TestCase):
-    """Lines that share rail columns: the main line keeps them, the side track leaves a gap (#452)."""
+class JunctionKit:
+    """Shared fixtures for the junction tests."""
 
     @staticmethod
     def L(line_id, *tracks):
@@ -461,6 +461,10 @@ class TestRailwayJunctions(unittest.TestCase):
         built = F.build(F.load_spec_dict(saved))
         self.assertTrue(built.cells)
         return built
+
+
+class TestRailwayJunctions(JunctionKit, unittest.TestCase):
+    """Lines that share rail columns: the main line keeps them, the side track leaves a gap (#452)."""
 
     def test_t_junction_keeps_the_double_track_main_and_gaps_the_side_track(self):
         main = self.L('main-line', [(10, 10), (90, 10)], [(10, 14), (90, 14)])
@@ -568,6 +572,112 @@ class TestRailwayJunctions(unittest.TestCase):
             owners = [p['line_id'] for p in raw['plans'] if column in {(r[0], r[1]) for r in p['columns']}]
             self.assertEqual(owners, ['c-line'])
         self.assert_resolved_round_trip(raw)
+
+
+class TestRailwayJunctionCorners(JunctionKit, unittest.TestCase):
+    """A run-end cell that another track joins is a corner, not a straight (#480)."""
+
+    ROWS = 51
+
+    def rail(self, plan, x, z):
+        return next(r for r in plan['rails'] if (r[0], r[2]) == (x, z))
+
+    def torches(self, plan, x, z):
+        return [t for t in plan['torches'] if (t[0], t[2]) == (x, z)]
+
+    def supports(self, plan, x, z):
+        return [t for t in plan['torch_supports'] if (t[0], t[2]) == (x, z)]
+
+    def assert_corner(self, raw, line_id, x, z, shape):
+        plan = self.by_id(raw)[line_id]
+        row = self.rail(plan, x, z)
+        self.assertEqual((row[3], row[4]), (shape, f'minecraft:rail[shape={shape}]'))
+        self.assertEqual((self.torches(plan, x, z), self.supports(plan, x, z)), ([], []))
+        self.assertEqual(R.junction_misses(raw['plans']), [])
+        self.assert_resolved_round_trip(raw)
+
+    def test_a_side_track_joining_the_start_of_the_main_line_from_the_west_gets_a_corner(self):
+        main = self.L('main-line', [(50, 10), (50, 60)])
+        side = self.L('side-line', [(10, 10), (50, 10)])
+        raw = self.plan(side, main)
+        self.assert_corner(raw, 'main-line', 50, 10, 'south_west')
+        alone = self.plan(main)['plans'][0]
+        mine = self.by_id(raw)['main-line']
+        # Only that one cell changed: the rest of the run is still powered straight rail.
+        self.assertEqual([r for r in mine['rails'] if r[:3] != [50, 31, 10]],
+                         [r for r in alone['rails'] if r[:3] != [50, 31, 10]])
+        self.assertEqual(len(mine['torches']), len(alone['torches']) - 1)
+
+    def test_a_side_track_joining_from_the_east_gets_the_mirror_corner(self):
+        raw = self.plan(self.L('side-line', [(90, 10), (50, 10)]), self.L('main-line', [(50, 10), (50, 60)]))
+        self.assert_corner(raw, 'main-line', 50, 10, 'south_east')
+
+    def test_a_side_track_joining_the_far_end_of_the_main_line_gets_a_corner_there(self):
+        main = self.L('main-line', [(50, 10), (50, 60)])
+        raw = self.plan(self.L('west', [(10, 60), (50, 60)]), main)
+        self.assert_corner(raw, 'main-line', 50, 60, 'north_west')
+
+    def test_a_side_track_arriving_in_line_with_the_run_end_keeps_the_powered_straight(self):
+        main = self.L('main-line', [(50, 10), (50, 60)])
+        raw = self.plan(self.L('side-line', [(50, -30), (50, 10)]), main)
+        row = self.rail(self.by_id(raw)['main-line'], 50, 10)
+        self.assertEqual((row[3], row[4]), ('north_south', 'minecraft:powered_rail[shape=north_south,powered=true]'))
+        self.assertEqual(R.junction_misses(raw['plans']), [])
+
+    def test_a_join_in_the_middle_of_the_main_line_leaves_its_straight(self):
+        main = self.L('main-line', [(10, 10), (90, 10)])
+        raw = self.plan(main, self.L('spur', [(50, 10), (50, 40)]))
+        row = self.rail(self.by_id(raw)['main-line'], 50, 10)
+        self.assertEqual(row[3], 'east_west')
+        self.assertEqual(R.junction_misses(raw['plans']), [])
+
+    def test_a_side_track_that_arrives_across_a_diagonal_step_uses_the_cell_it_really_ends_on(self):
+        main = self.L('main-line', [(50, 10), (50, 60)])
+        side = self.L('side-line', [(30, -10), (50, 10)])
+        raw = self.plan(side, main)
+        gap, = self.by_id(raw)['side-line']['gaps']
+        end, = gap['ends']
+        arrives = {'east': 'west', 'west': 'east', 'north': 'south', 'south': 'north'}[end['direction']]
+        row = self.rail(self.by_id(raw)['main-line'], 50, 10)
+        self.assertEqual(row[3], {'west': 'south_west', 'east': 'south_east', 'north': 'north_south'}[arrives])
+        self.assertEqual(R.junction_misses(raw['plans']), [])
+        self.assert_resolved_round_trip(raw)
+
+    def test_a_join_one_cell_before_a_bend_corners_both_cells(self):
+        main = self.L('main-line', [(50, 10), (50, 12), (110, 12)])
+        raw = self.plan(self.L('side-line', [(10, 10), (50, 10)]), main)
+        self.assert_corner(raw, 'main-line', 50, 10, 'south_west')
+        self.assertEqual(self.rail(self.by_id(raw)['main-line'], 50, 12)[3], 'north_east')
+
+    def test_two_joins_on_one_run_end_are_three_directions_and_leave_the_straight(self):
+        main = self.L('main-line', [(50, 10), (50, 60)])
+        raw = self.plan(self.L('west', [(10, 10), (50, 10)]), self.L('east', [(90, 10), (50, 10)]), main)
+        self.assertEqual(self.rail(self.by_id(raw)['main-line'], 50, 10)[3], 'north_south')
+        self.assert_resolved_round_trip(raw)
+
+    def test_a_run_end_that_climbs_to_its_neighbour_is_left_ascending(self):
+        main = self.L('main-line', [(50, 10), (50, 60)])
+        raw = json.loads(json.dumps(self.plan(self.L('side-line', [(10, 10), (50, 10)]), main)))
+        plan = self.by_id(raw)['main-line']
+        track = plan['tracks'][0]
+        track.pop('meets')
+        track['levels'][1] += 1
+        row = self.rail(plan, 50, 10)
+        row[3:] = ['ascending_south', 'minecraft:powered_rail[shape=ascending_south,powered=true]']
+        R.junction_corners(raw['plans'])
+        self.assertEqual((row[3], track.get('meets')), ('ascending_south', None))
+
+    def test_the_scan_finds_a_straight_where_a_corner_belongs_in_a_spec_without_the_fix(self):
+        main = self.L('main-line', [(50, 10), (50, 60)])
+        raw = json.loads(json.dumps(self.plan(self.L('side-line', [(10, 10), (50, 10)]), main)))
+        plan = self.by_id(raw)['main-line']
+        for track in plan['tracks']:
+            track.pop('meets', None)
+        row = self.rail(plan, 50, 10)
+        row[3:] = ['north_south', 'minecraft:powered_rail[shape=north_south,powered=true]']
+        plan['torches'].append([50, 29, 10])
+        plan['torch_supports'].append([50, 28, 10])
+        self.assertEqual(R.junction_misses(raw['plans']), [(50, 31, 10, 'north_south', 'south_west')])
 
 
 class TestRailwayApply(LiveApplyCase):
