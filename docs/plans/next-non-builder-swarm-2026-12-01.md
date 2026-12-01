@@ -136,6 +136,22 @@ Unknown role usage remains null; host aggregate is recorded once at close.
 | #523 | This chat; `/root/worker523` | `task/523-street-frame-acquisition` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/523-street-frame-acquisition` | Approved stretch; eligible gate; claim `5e6b560`; implementing |
 | #524 | Unclaimed | — | — | Stretch approved; waits for #523 archive |
 
+Implementation checkpoint: #520 worker returned
+`69f726f2289f3d45bf86a0c3d76a974d8cfcf6e3`; fresh reviewer `/root/review520`
+is reviewing. 72 focused synthetic tests, standalone full suite and full
+commit hook passed. Logs `/tmp/520-focused-final4.log`,
+`/tmp/520-full-suite-escalated.log`, `/tmp/520-commit-hook.log`.
+
+#523 worker returned `b50f8c8d5ff265a6a61046fe7f80ce0d2fd5f7dc`;
+reviewer `/root/review523` returned CHANGES: distinct URLs could collide on a
+rounded frame ID, undercounting requests and misattributing cached bytes.
+Fix round 1 (cap 3) is assigned to the same medium-effort worker. Require
+source/URL request identity and collision coverage for counts, bytes, kept
+metadata and cache reuse; re-review against that SHA plus affected behavior.
+The original implementation passed focused, standalone full and full hook
+checks (`/tmp/task523-{focused-final-pass,picker,full-second,commit}.log`),
+which did not catch this collision. Branch remains unmerged; #524 stays held.
+
 Open save identified read-only as `southampton-build` / `SouthamptonAI`.
 This wave performs no place operation, imagery acquisition, live-world write
 or remote push. All preserved holds above remain in force.
