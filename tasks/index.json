@@ -116,13 +116,13 @@
     {
       "id": 503,
       "title": "house_build mass shapes: decide which rear extensions, outriggers, dormers, bays and porches to build (design first)",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Split from #501 item 3 (owner decision 2026-11-28, review walk). Source: section 5 of docs/plans/cell-53-41-swarm-run-review-2026-11-25.md.\n\nProblem: house_build builds one mass per way: no rear extensions, outriggers, dormers, bays or porches, so real houses with those parts come out as plain boxes.\n\nThis is a design question first, not a code ticket. Step 1: with the owner, look at what the aerial and lidar can reliably show for those parts (which are evidence-backed and which would be guesses), and decide which, if any, are worth building and in what order. Output: a short plan in docs/plans/ and follow-up tasks, one per part (each sized to one branch); file them, do not build here. Any follow-up that has a model interpret evidence into a design, or judges the built result in game, is a builder task (set the flag per ticket). Generic, UK-wide, not Southampton or one cell. Non-builder for this design step if it uses existing evidence only; set the flag before any model reads place evidence.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/503-house-shape-design", "claimedChatId": "01a230ed-28aa-7292-b3c2-89db58f9cdd6"},
     
     
     
