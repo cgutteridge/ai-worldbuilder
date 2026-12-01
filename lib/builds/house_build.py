@@ -32,6 +32,8 @@ instead of a script copy:
                  bay_storey (default 1). Needs roof_pitch above 0.5 and
                  mode each. lib/builds/terrace_body.py derives the numbers from lidar eave and ridge and the class's
                  `body` recipe (config/land-use-classes.json) for the typology generator
+  parts          optional named rear-extension requests; see rules/house-builds.md.
+                 One explicit flat, single-storey rear mass per parent; no automatic parts.
   chimneys       optional {"<label>": "per_house"|"per_pair"|"party_walls"|"none"|[{"at": [x, z]|[x, y, z]}, ...]}
                  Domestic one-by-one brick stacks through the roof (WALL to ridge+2, flower_pot cap).
                  Default when omitted: one stack per roof unit (legacy). party_walls / per_pair read
@@ -59,6 +61,7 @@ from roof_geometry import (edge_distance_field, pitched_roof_states, roof_block_
 from roof_octant import block_states, fit_octant_roof  # noqa: E402
 from roof_material import family_variants, roof_blocks, roof_class  # noqa: E402
 import terrace_body  # noqa: E402
+import house_parts  # noqa: E402
 import stoop  # noqa: E402
 from stoop import FACE, GROUND, TOWARD, stair  # noqa: E402
 from site_kit import Plan, apply, fresh_planning_world, full, guard_door_frames, guard_roof_jogs, preview  # noqa: E402
@@ -298,6 +301,9 @@ def load_spec(path):
         for no in g['nos']:
             if no not in labels or no not in spec['roofs']:
                 raise SystemExit(f'{path}: label {no} needs a way and a roof')
+    parts = spec.get('parts', [])
+    if not isinstance(parts, list) or any(not isinstance(p, dict) for p in parts):
+        raise SystemExit(f'{path}: parts must be a list of named rear-extension objects')
     from build_evidence import validate_reads
     validate_reads(spec, path)
     return spec
@@ -343,10 +349,106 @@ class Build:
             for c in h.cells:
                 self.owner[c] = k
         self.by_no_all = by_no
+        self.part_reports = []
+        self.part_input_columns = set()
         # Stamp against footprint cells so unrelated neighbouring prepares do not
         # invalidate this plan while cross-cell geometry still counts (task 232).
         import cellmath
         self.p.capture_inputs({cellmath.cell_of(x, z) for cols in by_no.values() for x, z in cols})
+
+    def prepare_parts(self):
+        """Resolve explicit low parts before clearing; refuse whole ambiguous requests."""
+        from feature_volumes import feature_build_owners
+        rows = self.spec.get('parts', [])
+        by_label = {h.no: h for h in self.houses}
+        original = set(self.owner)
+        for row in rows:
+            label, name = row.get('parent'), row.get('name')
+            report = {'name': name, 'parent': label, 'status': 'refused',
+                      'evidence': row.get('evidence', []),
+                      'omitted': ['external entrance, windows and other unrequested details']}
+            self.part_reports.append(report)
+            try:
+                cols = house_parts.requested_columns(row)
+            except (ValueError, TypeError) as exc:
+                report['reason'] = str(exc)
+                continue
+            self.part_input_columns |= cols
+            h = by_label.get(label) if isinstance(label, str) else None
+            reason = None
+            overlapping = False
+            for other in rows:
+                if other is row:
+                    continue
+                try:
+                    overlapping |= bool(cols & house_parts.requested_columns(other))
+                except (ValueError, TypeError):
+                    pass
+            if overlapping:
+                reason = 'overlapping requested parts; omitted'
+            elif not isinstance(name, str) or not name.strip():
+                reason = 'explicit part name required'
+            elif h is None:
+                reason = 'missing parent house'
+            elif sum(r.get('parent') == label for r in rows) != 1:
+                reason = 'only one part per parent supported; overlap/ambiguity omitted'
+            elif sum(r.get('name') == name for r in rows) != 1:
+                reason = 'part name must be unique'
+            elif h.group['mode'] != 'each' or h.recipe:
+                reason = 'parts require mode each and no terrace body recipe'
+            if reason:
+                report['reason'] = reason
+                continue
+            context = dict(cells=h.cells, front=h.front, floor=h.b,
+                           eave=h.b + h.storeys * STOREY, way_columns=original,
+                           blocked=self.foreign | self.shared | (set(self.owner) - h.cells))
+            # Refuse unsupported/uncertain requests before reading any height context.
+            check = house_parts.resolve(row, **context, owned=set(), heights={})
+            if check['reason'] != house_parts.MISSING_HEIGHT:
+                report['reason'] = check['reason']
+                continue
+            positions = {(x, y, z) for x, z in cols
+                         for y in range(place_config.base_y(), h.b + max(TOP, h.storeys * STOREY + 14) + 1)}
+            owned = feature_build_owners(self.name, positions)
+            heights = house_parts.surface_heights(cols | h.cells)
+            result = house_parts.resolve(row, **context, owned=set(owned), heights=heights)
+            if result['reason']:
+                report['reason'] = result['reason']
+                continue
+            h.original_cells = set(h.cells)
+            h.part = result
+            h.cells = result['body'] | result['part']
+            h.body = result['body']
+            for c in h.cells:
+                self.owner[c] = self.houses.index(h)
+            report.update(status='accepted', columns=len(result['part']),
+                          floor=h.b, roof_y=h.b + result['height'], reason=None)
+        if rows:
+            import cellmath
+            self.p.capture_inputs({cellmath.cell_of(x, z)
+                                   for x, z in original | self.part_input_columns})
+        self.p.part_reports = self.part_reports
+        for report in self.part_reports:
+            print('house part', json.dumps(report, sort_keys=True))
+
+    def part_shells(self):
+        """Finish the low shell and open the explicit internal connection after details."""
+        for h in self.houses:
+            if not hasattr(h, 'part'):
+                continue
+            p, b = h.part, h.b
+            for x, z in p['part']:
+                for y in range(b, b + p['height']):
+                    self.set(x, y, z, WALL if (x, z) in h.walls else FLOOR if y == b else 'air')
+                self.set(x, b + p['height'], z, family_variants(p['material'])['full'])
+            # Close the upper main shell where the lower mass was partitioned out.
+            for x, z in p['upper']:
+                for y in range(b + p['height'], b + STOREY * h.storeys):
+                    self.set(x, y, z, WALL)
+            for x, z in p['connection']:
+                self.set(x, b, z, FLOOR)
+                for y in range(b + 1, b + p['height']):
+                    self.set(x, y, z, 'air')
 
     def set(self, x, y, z, s):
         self.p.set(x, y, z, s)
@@ -418,11 +520,14 @@ class Build:
         top = b + STOREY * h.storeys
         for x, z in h.walls:
             # a front strip's walls stop under its flat roof; the body's rise to the eave
-            for y in range(b, top if (x, z) in h.body else b + STOREY):
+            wall_top = (b + h.part['height'] if hasattr(h, 'part') and (x, z) in h.part['part']
+                        else top if (x, z) in h.body else b + STOREY)
+            for y in range(b, wall_top):
                 self.set(x, y, z, WALL)
         for x, z in h.inner:
             self.set(x, b, z, FLOOR)
-            storeys = 1 if (x, z) in h.strip else h.storeys
+            storeys = (1 if (x, z) in h.strip or (hasattr(h, 'part') and (x, z) in h.part['part'])
+                       else h.storeys)
             for y in range(b + 1, b + STOREY * storeys):
                 self.set(x, y, z, 'air')
             for s in range(1, storeys):
@@ -498,6 +603,10 @@ class Build:
                 self.set(c[0], b + 1 + i, c[1], stair('spruce', TOWARD[f]))
             for c in cells[:2]:
                 self.set(c[0], b + 3, c[1], 'air')
+        # Explicit parts never invent a new exterior entrance.
+        if hasattr(h, 'part'):
+            h.rear = None
+            return
         # rear door
         cand = [c for c in h.walls if self.exposed(c, r) and (c[0] - DIRS[r][0], c[1] - DIRS[r][1]) in h.inner]
         if cand:
@@ -579,7 +688,7 @@ class Build:
                 if (c[0] if face in 'NS' else c[1]) % 2:
                     continue
                 for dy in rows:
-                    if c in h.strip and dy >= STOREY:
+                    if (c in h.strip and dy >= STOREY) or (hasattr(h, 'part') and c in h.part['part']):
                         continue   # the front strip's walls stop under its flat roof: no wall to glaze above it
                     candidates.append(Window((c[0], h.b + dy, c[1]), face, stepped))
         positions = {(w.pos[0] + DIRS[w.face][0], w.pos[2] + DIRS[w.face][1])
@@ -728,7 +837,11 @@ class Build:
                 todo.extend(([h], h.body) for h in hs)
         chim = []
         for hs, own in todo:
-            dist = edge_distance_field(own, set(self.owner) | self.foreign | self.shared)
+            blocked = set(self.owner) | self.foreign | self.shared
+            if len(hs) == 1 and hasattr(hs[0], 'part'):
+                # The low roof must not shorten the main roof's eave ring or ridge.
+                blocked -= hs[0].part['part']
+            dist = edge_distance_field(own, blocked)
             # b + 6 is the eave everywhere below: shift b for a body of more or fewer than two storeys
             b = hs[0].b + STOREY * (hs[0].storeys - 2)
             rm = self.spec['roofs'][hs[0].no]
@@ -846,6 +959,7 @@ class Build:
                 bb = min(h.b for h in hs)
                 for h in hs:
                     h.b = bb
+        self.prepare_parts()
         self.clear()
         for k, h in enumerate(self.houses):
             self.shell(k, h)
@@ -857,6 +971,7 @@ class Build:
         for h in self.houses:
             if h.recipe:
                 self.body_details(h)
+        self.part_shells()
         for q, v in osm_footprints.guard(self.p.cells)['outside'].items():
             if 'slab' in v[0]:
                 del self.p.cells[q]
@@ -864,7 +979,9 @@ class Build:
         for q in list(self.p.cells):
             if (q[0], q[2]) not in own1 and 'leaves' in (self.live.block(*q) or ''):
                 del self.p.cells[q]
-        self.p.outside_footprint_ok = 'roof-overhang fringe; evidence: footprint-hits json'
+        self.p.outside_footprint_ok = ('explicit rear-extension polygons and roof-overhang fringe; see part_reports'
+                                       if any(r['status'] == 'accepted' for r in self.part_reports)
+                                       else 'roof-overhang fringe; evidence: footprint-hits json')
         from site_kit import interior_ground_clears
         self.keep.update(interior_ground_clears(
             self.p, {c: h.b for h in self.houses for c in h.inner}))
@@ -932,7 +1049,8 @@ def run(spec_path, do_apply=False, overwrite=False):
     print(json.dumps(plan.summary())[:600])
     result = apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']), strict=True,
                    meta={**provenance(HOUSE_BUILDER, spec_path),
-                         'evidence_summary': getattr(plan, 'evidence_summary', [])})
+                         'evidence_summary': getattr(plan, 'evidence_summary', []),
+                         **({'house_parts': plan.part_reports} if spec.get('parts') else {})})
     if result is not None:
         print(f'readback: {result["planned"]} planned, {result["mismatches"]} mismatches')
     return plan

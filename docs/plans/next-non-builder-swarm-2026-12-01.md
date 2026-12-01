@@ -132,9 +132,9 @@ Unknown role usage remains null; host aggregate is recorded once at close.
 | Task | Owner/worker | Branch | Absolute worktree | State |
 | --- | --- | --- | --- | --- |
 | #522 | This chat; `/root/worker522` | `task/522-street-frame-picker` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/522-street-frame-picker` (removed) | Landed and archived; details below |
-| #520 | This chat; `/root/worker520` | `task/520-rear-extension` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/520-rear-extension` | Approved stretch; eligible gate; claim `73e7650`; implementing |
-| #523 | This chat; `/root/worker523` | `task/523-street-frame-acquisition` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/523-street-frame-acquisition` | Approved stretch; eligible gate; claim `5e6b560`; implementing |
-| #524 | Unclaimed | — | — | Stretch approved; waits for #523 archive |
+| #520 | This chat; `/root/worker520` | `task/520-rear-extension` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/520-rear-extension` (removed) | Landed and archived; details below |
+| #523 | This chat; `/root/worker523` | `task/523-street-frame-acquisition` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/523-street-frame-acquisition` (removed) | Landed and archived; details below |
+| #524 | This chat; `/root/worker524` | `task/524-designer-street-frames` | `/Users/cjg/Projects/ai-worldbuilder/.worktrees/524-designer-street-frames` | Approved stretch; gate eligible; claim `988038d`; implementing |
 
 Implementation checkpoint: #520 worker returned
 `69f726f2289f3d45bf86a0c3d76a974d8cfcf6e3`; fresh reviewer `/root/review520`
@@ -155,7 +155,42 @@ source/URL request identity and collision coverage for counts, bytes, kept
 metadata and cache reuse; re-review against that SHA plus affected behavior.
 The original implementation passed focused, standalone full and full hook
 checks (`/tmp/task523-{focused-final-pass,picker,full-second,commit}.log`),
-which did not catch this collision. Branch remains unmerged; #524 stays held.
+which did not catch this collision. The blocker was fixed and landed below.
+
+### #523 landing and #524 launch
+
+#523 fix `271f924568ed14e7b1264a8c3428a738e06df61e` was independently
+APPROVEd by `/root/review523` against original `b50f8c8` plus affected behavior.
+Source/URL identity now distinguishes rounded-ID collisions and safely shares
+identical requests. Fixer synced main in `8ff9804`; no semantic conflict.
+Focused regression, full required hook and ship tip/main passed. Local merge
+`d34e1601db0c786d6a907082a1d0e2df446c6692`; archive `3244be4`.
+Logs `/tmp/task523-fix1-{regression-before,focused,commit,main-merge}.log`,
+`/tmp/swarm523-{fix1-tip,merge}.log`. Branch/worktree removed; no push.
+
+#524 dependencies are archived and actual Codex gate passed; owner medium
+stretch approval covers this launch. API preparation/execution records are
+documented in `docs/imagery-downloads.md`; the worker must keep completed reads
+separate from availability/attachment and use the existing #496 renderer.
+
+#520 fix `f7da1ea3f4ee16e739a2d55f629050c89401be11` was independently
+APPROVEd by `/root/review520` after offset-aware float sampling and missing-pixel
+regressions. Required hook and coordinator focused checks passed
+(`/tmp/520-round1-{focused,commit-hook}.log`, `/tmp/swarm520-fix1-tip.log`).
+Main sync was `b3bc5a6`; a further sync-only hop (round 2 of cap 3) is assigned
+because #523 landed meanwhile. No semantic conflict means the approved house
+code remains unchanged; ship gates still required.
+
+### #520 landing
+
+Sync-only tip `e9da5d9f6314a1b6204db8547f73653c837aa8ae` incorporated #523
+with no conflicts; all five reviewed #520 files identical to approved `f7da1ea`.
+Local merge `590812a3ee6a10e33a4d9f873fc43e298b3c6849`; archived on main.
+Ship tip and full main checks passed (`/tmp/swarm520-merge.log`); branch and
+worktree removed. Supported first slice is one explicit flat rear extension
+per parent with 3/4-block wall height; other forms and uncertain evidence are
+omitted/reported. No default inference or live trial was performed; #521 is
+still excluded despite its code dependency now being resolved.
 
 Open save identified read-only as `southampton-build` / `SouthamptonAI`.
 This wave performs no place operation, imagery acquisition, live-world write

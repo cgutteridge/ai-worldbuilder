@@ -104,6 +104,66 @@ planting DECOR.
   (snaps via `geo.snap_slope`). Frontage pitch: `geo.py party --bbox …`.
 - Pass every earlier build that touched the plots in `modifies`.
 
+## Explicit rear extension (opt-in)
+
+`parts` supports one named `rear_extension` per parent in `mode: each`, without
+an existing `body` recipe. It partitions in-way columns out of the main roof or
+adds outside-way columns. No part inference or legacy recipe/default changes.
+Only a **flat full-block roof**, with explicit material and `wall_height` 3 or 4
+blocks above the original parent floor, is supported. Pitched/lean-to joins,
+multiple parts, terrace-body combinations and ambiguous rear intersections are
+omitted with a refusal. The main roof uses the existing planner, material,
+pitch and fit on the resolved main body; its eave datum and parent floor do not
+change to the lower part's height.
+
+Synthetic coordinate example (not a place design):
+
+```json
+"parts": [{
+  "name": "rear", "parent": "A", "kind": "rear_extension",
+  "polygon": [[2,10], [6,10], [6,14], [2,14]],
+  "wall_height": 3, "roof": {"kind": "flat", "material": "brick"},
+  "connection": [[3,9], [3,10]],
+  "evidence": [{"source": "source identifier", "date": "source observation date",
+    "supports": ["outline", "height", "parent", "rear", "connection"]}],
+  "unresolved": []
+}]
+```
+
+The caller supplies an evidenced outline, parent, rear position, height and
+internal connection. References need source, date and supported attributes;
+nonempty `unresolved` means omit. The two connection columns are adjacent
+`[main, part]` columns crossing opposite the parent's `front`. Both need full
+interior clearance in the combined footprint. The part must lie
+behind the connection's rear plane and its centre must be behind the main
+body's centre. The main body may have other rear projections; this does not
+assume a rectangular or convex parent. Parts crossing forward of their
+connection are refused. Both resulting column sets must remain connected.
+
+Cached DSM must cover every part column within one block of the specified roof
+Y (whole-block sampling allowance), with the main connection column at least
+two blocks higher. The part roof must be below the main eave. Missing/nonfinite
+heights or conflicting heights refuse the whole request, rather than trimming
+an uncertain polygon. These checks validate supplied geometry; they do not
+establish that source evidence resolves an extension. A map outline alone is
+insufficient. No new imagery or live judgement is required by the tool tests.
+
+Neighbouring map ways/fringes, overlapping requests and other feature ownership
+refuse the whole part. Added columns must preserve the build's home cell.
+Original footprint and all requested part input cells are stamped, including
+refused cross-cell requests. Accepted geometry enters the same clearing,
+footprint, clash and `modifies`/apply/undo path under the original build name.
+Internal ground-storey shell faces are suppressed; the explicit connection is
+kept open, and upper main walls close above the lower roof. This mode adds no
+external extension door, windows or other details. Existing front-door planning
+continues; the guessed rear door is omitted when a part is accepted.
+
+Dry runs print each requested name, accepted/refused status, evidence,
+refusal reason and omitted details as `house part` JSON. The same reports are
+available on `plan.part_reports` and journal metadata `house_parts`. A refused
+part leaves the parent's legacy block plan intact. No `parts` retains the
+byte-equivalent legacy plan.
+
 If something looks wrong, fix the **spec** (or `house_build.py` if the bug is
 shared) and re-apply the same build name. Never stack `_b`/`_c` patch builds.
 
