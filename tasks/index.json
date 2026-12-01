@@ -113,16 +113,7 @@
     
     
     
-    {
-      "id": 503,
-      "title": "house_build mass shapes: decide which rear extensions, outriggers, dormers, bays and porches to build (design first)",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Split from #501 item 3 (owner decision 2026-11-28, review walk). Source: section 5 of docs/plans/cell-53-41-swarm-run-review-2026-11-25.md.\n\nProblem: house_build builds one mass per way: no rear extensions, outriggers, dormers, bays or porches, so real houses with those parts come out as plain boxes.\n\nThis is a design question first, not a code ticket. Step 1: with the owner, look at what the aerial and lidar can reliably show for those parts (which are evidence-backed and which would be guesses), and decide which, if any, are worth building and in what order. Output: a short plan in docs/plans/ and follow-up tasks, one per part (each sized to one branch); file them, do not build here. Any follow-up that has a model interpret evidence into a design, or judges the built result in game, is a builder task (set the flag per ticket). Generic, UK-wide, not Southampton or one cell. Non-builder for this design step if it uses existing evidence only; set the flag before any model reads place evidence.\n"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/503-house-shape-design", "claimedChatId": "01a230ed-28aa-7292-b3c2-89db58f9cdd6"},
+    
     
     
     
@@ -156,7 +147,7 @@
       "priority": "medium",
       "complexity": "l",
       "blockedBy": [
-        503
+        
       ],
       "builderTask": false,
       "notes": "Follow-up from #503, owner accepted rear extensions first on 2026-12-01. Read docs/plans/house-mass-shapes.md and docs/agents/model-and-effort.md#task-model-requirement. Other shapes deferred pending this trial; no new place evidence was interpreted in the design task.\n\nScope and acceptance: Add the proposed part seam for one attached lower rear mass, inside or outside the way. Synthetic cases cover an in-way L shape, outside-way attachment, unchanged main ridge/floor, joined shell, neighbouring ownership, missing/conflicting height context, overlap/detachment refusal, cross-cell inputs and unchanged legacy plans. Document dry-run omissions and supported roof forms; no inference or default changes.\n\nDependency/owner condition: Scope and evidence policy accepted; synthetic verification only.\n\nNon-builder: explicit opt-in geometry with synthetic fixtures only. Do not read place imagery into a design, run a representative build or judge in game here. Preserve unchanged specs and class detail defaults. Unknown parts are omitted and reported. No live apply in this code task.\n"
