@@ -37,7 +37,7 @@ class Acquisition(unittest.TestCase):
         rel = f"photos/streetview/{tx}_{tz}/{frame['id']}.jpg"
         path = self.root / 'reference' / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b'fixture-image')
+        path.write_bytes(frame['url'].encode())
         return rel
 
     def buildings(self, n=2, **extra):
@@ -83,6 +83,64 @@ class Acquisition(unittest.TestCase):
             f['target_way'] = 'another-way'
         self.kept(0, 0).write_text(json.dumps(kept))
         self.assertGreater(self.plan(disputed_detail='entrance occluded')['image_requests'], 0)
+
+    def test_rounded_aim_collision_keeps_distinct_requests_bytes_and_cache(self):
+        buildings = [{'way_id': str(width), 'cells': {(x, z) for x in range(width) for z in range(3)},
+                      'front': 'N'} for width in (3, 4)]
+
+        def prepare():
+            return acquisition.prepare(buildings, source='fixture-street', root=self.root,
+                                       to_latlon=lambda x, z: (z / 100, x / 100))
+
+        plan = prepare()
+        frames = [b['selected'][0] for b in plan['buildings']]
+        self.assertEqual(frames[0]['aim_id'], frames[1]['aim_id'])
+        self.assertNotEqual(frames[0]['url'], frames[1]['url'])
+        self.assertEqual(plan['image_requests'], 2)
+        self.assertEqual(plan['estimated_bytes'], 3_240_000)
+        self.assertNotEqual(frames[0]['id'], frames[1]['id'])
+        self.assertNotEqual(frames[0]['path'], frames[1]['path'])
+        self.run_plan(plan)
+        self.assertEqual(self.fetches, [f['url'] for f in frames])
+        kept = self.provider.load_kept(*frames[0]['cell'])
+        self.assertEqual(len(kept), 2)
+        for frame in frames:
+            self.assertEqual(frame['status'], 'available')
+            self.assertEqual(Path(frame['path']).read_bytes(), frame['url'].encode())
+            record = next(f for f in kept if f['target_way'] == frame['target_way'])
+            self.assertEqual(record['url'], frame['url'])
+            self.assertEqual(record['path'], frame['reference_path'])
+        cached = prepare()
+        self.assertEqual((cached['cached_count'], cached['image_requests']), (2, 0))
+        for before, after in zip(frames, [b['selected'][0] for b in cached['buildings']]):
+            self.assertEqual(after['path'], before['path'])
+            self.assertEqual(Path(after['path']).read_bytes(), after['url'].encode())
+
+    def test_identical_source_url_shares_one_request_across_cells_with_target_metadata(self):
+        self.provider.frame_url = lambda *_: 'https://images.example/shared?w=900&h=600'
+        buildings = self.buildings(1)
+        buildings.append({**buildings[0], 'way_id': 'another-target',
+                          'cells': {(x + 128, z) for x, z in buildings[0]['cells']}})
+
+        def prepare():
+            return acquisition.prepare(buildings, source='fixture-street', root=self.root,
+                                       to_latlon=lambda x, z: (z / 100, x / 100))
+
+        plan = prepare()
+        frames = [b['selected'][0] for b in plan['buildings']]
+        self.assertEqual(plan['image_requests'], 1)
+        self.assertEqual(plan['estimated_bytes'], 1_620_000)
+        self.assertNotEqual(frames[0]['cell'], frames[1]['cell'])
+        self.assertEqual(frames[0]['path'], frames[1]['path'])
+        self.run_plan(plan)
+        self.assertEqual(len(self.fetches), 1)
+        for frame in frames:
+            kept = self.provider.load_kept(*frame['cell'])
+            self.assertEqual(kept[0]['target_way'], frame['target_way'])
+            self.assertEqual(kept[0]['path'], frame['reference_path'])
+            self.assertEqual(Path(frame['path']).read_bytes(), frame['url'].encode())
+        cached = prepare()
+        self.assertEqual((cached['cached_count'], cached['image_requests']), (2, 0))
 
     def test_shared_guard_refuses_whole_aggregate_before_first_fetch(self):
         with patch.dict(os.environ, {'UNATTENDED': '0'}):

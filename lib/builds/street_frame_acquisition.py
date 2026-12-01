@@ -7,6 +7,7 @@ Only packages exposing the existing directed-frame persistence API are executabl
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import date
 from pathlib import Path
@@ -86,7 +87,10 @@ def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None
             url = provider.frame_url(lat, lon, aim['yaw'])
             query = parse_qs(urlsplit(url).query)
             x, z = aim['aim_mc']
-            frame = {**aim, 'source': row['id'], 'url': url, 'x': x, 'z': z,
+            # Rounded aim labels describe geometry, not exact image requests.
+            request_id = hashlib.sha256(json.dumps([row['id'], url]).encode()).hexdigest()
+            frame = {**aim, 'aim_id': aim['id'], 'id': f'street-frame-{request_id}',
+                     'source': row['id'], 'url': url, 'x': x, 'z': z,
                      'lat': lat, 'lon': lon, 'cell': [tx, tz], 'way_id': way,
                      'target': tgt, 'target_way': way,
                      'width': query.get('w', [None])[0], 'height': query.get('h', [None])[0],
@@ -97,7 +101,8 @@ def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None
                      'reason': 'full exterior primary' if i == 0 else detail,
                      'crop': None}
             rel = f"photos/streetview/{tx}_{tz}/{frame['id']}.jpg"
-            hit = next((f for f in kept if f.get('url') == frame['url'] and
+            hit = next((f for f in kept if f.get('source') == frame['source'] and
+                        f.get('url') == frame['url'] and
                         str(f.get('target_way')) == way and f.get('target') == tgt and
                         f.get('path') and (root / 'reference' / f['path']).is_file()), None)
             frame.update(path=str(root / 'reference' / (hit['path'] if hit else rel)),
@@ -109,7 +114,10 @@ def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None
             result['selected_count'] += 1
             result['cached_count'] += int(bool(hit))
             if not hit:
-                pending.setdefault((tx, tz, frame['id']), frame)
+                request = (frame['source'], frame['url'])
+                shared = pending.setdefault(request, frame)
+                # Identical requests share the first planned file even across cells.
+                frame.update(path=shared['path'], reference_path=shared['reference_path'])
     frames = list(pending.values())
     result['image_requests'] = len(frames)
     result['download'] = photo_plan(row['id'], frames) if frames else None
@@ -138,7 +146,7 @@ def execute(plan, *, provider, root, dry_run=False, download_authorized=False):
                 if frame['cached']:
                     continue
                 tx, tz = frame['cell']
-                key = (tx, tz, frame['id'])
+                key = (frame['source'], frame['url'])
                 if key not in done:
                     try:
                         rel = provider.save_frame(tx, tz, frame, frame['reason'])
