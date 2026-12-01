@@ -124,13 +124,13 @@
     {
       "id": 502,
       "title": "roof_read: stop slicing simple pitched roofs across the building depth into flat decks (kindergarten, brick hall)",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Split from #501 item 4 (owner decision 2026-11-28, review walk). Source: section 5 of docs/plans/cell-53-41-swarm-run-review-2026-11-25.md.\n\nProblem: roof_read slices across the building depth and calls every slice 'gable across'; roof zoning then broke simple pitched roofs into many flat decks (kindergarten and brick hall in cell 53,-41).\n\nNeeded: reproduce on those two buildings with synthetic fixtures (footprint, lidar heights or a recorded zone input as the tests already do; no live world), find why slicing across depth wins over the ridge direction, and fix it so a simple pitched roof gets one ridge and two slopes. Generic, no building-specific code. Show before/after zone counts on both buildings (dry run only, no live apply).\n\nRelated, separate: #465 and #462 change pitched_roof_states and roof_geometry (stairs and edge rules); this task is upstream of them in roof_read/zoning, so check whether their numbers move and say so in the findings. Non-builder: fixtures and dry runs.\n\n\nReturned to todo: Partial fix merged at bb849c6; reviewed 44770c4 APPROVE, all checks pass. Synthetic regions 10->1,11->1; cached kindergarten7/hall8 unresolved. Keep open: docs/plans/roof-read-zoning-502.md.\n\n[tasks CLI] Status update recorded; subject to human review."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/502-roof-read-originals", "claimedChatId": "01a22ef9-f995-70b3-b55e-195a9d5e35a9"},
     {
       "id": 503,
       "title": "house_build mass shapes: decide which rear extensions, outriggers, dormers, bays and porches to build (design first)",
