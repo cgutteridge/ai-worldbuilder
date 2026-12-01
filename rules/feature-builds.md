@@ -38,6 +38,58 @@ Applied lines are saved with the build; `cell_registry.py status --cell ...`
 lists the latest live build's same lines per feature. Older builds say the summary
 is unrecorded; editing a spec alone does not change its landed summary.
 
+### Opt-in prepared street frames before designing a feature
+
+For a manual, non-shop or multi-building feature, opt into the prepared-frame
+route **before writing the spec**. Acquire the explicitly selected ways/source
+with [street frames](../docs/imagery-downloads.md), then save its final JSON plan
+(the result of `street_frame_acquisition.prepare` / `execute`) as `frames.json`.
+This adapter performs no acquisition or model call.
+
+The input brief is JSON with `ways: {"101": "hall", "202": "shed"}` and the
+ordinary design instructions/evidence. Prepare it for the designer:
+
+```sh
+python3 scripts/feature_designer.py --world WORLD prepare \
+  --brief brief.json --frames frames.json > designer-brief.json
+```
+
+Give `designer-brief.json` to the feature designer before asking for the spec.
+Each target has its own way/label, footprint target, proposed front, one selected
+full exterior primary (when available), source ID, absolute local path, URL,
+attribution and capture date. Coverage and occlusion remain unknown unless
+supplied; a camera location does not prove building identity. Missing fronts,
+unavailable frames and mismatched target metadata retain their reasons. Do not
+attach extras implicitly or replace a full exterior with a fascia crop.
+
+The designer checks each photo against its target and writes a separate
+`reads.json` keyed by label. Only explicit `identity: "matched"` plus
+`status: "read"` records a completed read of that target's attached primary ID:
+
+```json
+{"hall": [{"id": "FRAME_ID", "identity": "matched", "status": "read", "reason": ""}],
+ "shed": [{"id": "OTHER_FRAME_ID", "identity": "rejected", "status": "unread",
+           "reason": "photo shows the neighbouring building"}]}
+```
+
+Use `identity: "unknown"` for unresolved identity and `status: "failed"` with a
+reason for failed reads. Downloaded, cached or attached alone never means read.
+After the designer writes `draft-spec.json`, reconcile the handback:
+
+```sh
+python3 scripts/feature_designer.py --world WORLD complete \
+  --brief designer-brief.json --spec draft-spec.json --reads reads.json > final-spec.json
+```
+
+This copies only completed primary IDs to `evidence_reads.<label>.street_photos`.
+A requested attempt without a completed read writes `[]`, preserving reasons in
+spec notes. The existing evidence renderer supplies the same informational
+no-photo wording below; readiness and geometry do not change. Omit `--frames`
+(or use the existing design route) to retain legacy missing/unrecorded fields.
+Programmatic feature designers can use `feature_designer.design` with the same
+brief/handback contract; its optional `prepared_frames` argument enables this
+route without altering legacy designer calls.
+
 Record completed reads in optional `evidence_reads`, keyed by the same building
 labels as `ways` (supported by both feature and house specs):
 
