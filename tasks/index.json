@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 516,
+  "nextTaskId": 517,
   "tasks": [
     {
       "id": 384,
@@ -185,6 +185,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner snag S-148 on Chaiiwala (w122706795), 2026-12-01 after the live rebuild: the middle purple fascia block that stands a step forward of the wall shows two stacked purple rows with a bare purple top, while the flat roof behind it is grey carpet. Suspect: _band_top, _shop_band_fits and the carpet_cells lookup in lib/builds/feature_facade.py key on footprint columns, so a stepped-forward (off-footprint) fascia column gets two rows and no carpet on its top (the #455 deck-row-is-top-course rule does not apply). Fix the tool, never hand-edit the spec. Acceptance: synthetic fixture with a forward-stepped front shows no bare fascia top; Chaiiwala dry run agrees; owner re-checks in game via reapply. Related open question for the owner, not part of this task: the two-row fascia may be too tall (I-075 S-147); decide before changing the row count."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/515-fascia-carpet", "claimedChatId": "01a22ef9-f995-70b3-b55e-195a9d5e35a9"}
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/515-fascia-carpet", "claimedChatId": "01a22ef9-f995-70b3-b55e-195a9d5e35a9"},
+    {
+      "id": 516,
+      "title": "Roof finish carpet: a flat fitted front region gets carpet even when the read form is pitched (hotpot has no shopfront)",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found 2026-12-01 dry-running the hotpot (w122706803, Xionqi Hotpot) for #461. With the regenerated spec the builder prints 'street face shop: shell too low for a fascia band; left the window grid' and 'doors guessed 0, missing 1': no fascia, no door. Cause: lib/builds/roof_read.py (about line 950) sets roofs.finish carpet only when a span's read form is exactly flat; the hotpot's fit has flat regions (0 and 1: 26 and 22 columns) but its read form is pitched, so no carpet, so _shop_band_fits wants two fascia rows plus glass under the roof and the low front shell is 'too low' (lib/builds/feature_facade.py _shop_band_fits / _shop_front_fits). Evidence it is the cause: a scratch copy of the spec with roofs.a.finish carpet (never saved to the world) dressed the front (1 column, restaurant, fascia only), placed the door, laid 55 carpet cells, 2815 cells, no clashes. Owner expects the hotpot frontage as in the real photo: brick, glass, black fascia, carpet cover. Fix the generator, not the spec: decide carpet from the fitted surface of the region that sits behind the shop front (flat fit), by land-use class and not hotpot-only. Also check why the dressed front is only 1 column wide. Acceptance: regenerated hotpot spec carries finish carpet by the rule, dry run dresses the front and places a door, tests with a synthetic shell whose read form is pitched but front region fits flat; the other parade specs regenerate unchanged unless they have the same fit. Same file as #502 roof_read slicing (another session is working that): do not run both at once on roof_read.py."
+    }
   ]
 }
