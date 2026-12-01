@@ -906,6 +906,24 @@ class StreetFaceBuildTest(unittest.TestCase):
         self.assertFalse(any('trapdoor' in state or '_door[' in state
                              for state in plan.cells.values()))
 
+    def test_low_eave_gives_one_fascia_row_only_to_a_shop_that_would_be_skipped(self):
+        builder, _ = self._shop(shop='cafe')
+        f = builder.features[0]
+        look = {'fascia_rows': 2, 'glass_height': 2}
+
+        def fits(max_rows):
+            return lambda _self, _f, _cell, _glass, floor=None, fascia_rows=None: (fascia_rows or 2) <= max_rows
+
+        for max_rows, rows, low in ((2, 2, False), (1, 1, True), (0, 2, False)):
+            with self.subTest(max_rows=max_rows), mock.patch.object(
+                    FF.FacadePlanning, '_shop_band_fits', fits(max_rows)):
+                result = builder._low_eave_look(f, dict(look))
+                self.assertEqual(result['fascia_rows'], rows)
+                self.assertEqual(bool(result.get('low_eave')), low)
+        one = {'fascia_rows': 1, 'glass_height': 2}
+        with mock.patch.object(FF.FacadePlanning, '_shop_band_fits', fits(0)):
+            self.assertEqual(builder._low_eave_look(f, dict(one)), one)
+
     def test_single_storey_shop_keeps_the_window_grid(self):
         builder, plan = self._shop(shop='cafe', storeys=1)
         self.assertIn('shell too low for a fascia band', builder.output)
