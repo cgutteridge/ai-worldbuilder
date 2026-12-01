@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 520,
+  "nextTaskId": 521,
   "tasks": [
     {
       "id": 384,
@@ -148,6 +148,18 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found 2026-12-01 overnight. front_columns (lib/builds/facade_plan.py) rejects a column when max(alignment, cardinal) < 0.9; a lattice staircase at a 1:2 slope scores exactly 2/sqrt(5) = 0.894, so the whole wall is dropped. Parade cases: w122706807 (fast-food shop, footprint 86 cells, addr:street Portswood Road): 10 of its 11 street-facing columns score 0.894, only 1 front column survives; the hotpot (w122706803) lost the two end columns of its diagonal the same way (after #517 it has 5). w122706815 (hairdresser, 30 cells) has 1 column with alignment 0.79 (needs a look: may be a real small diagonal). A first attempt to lower the cut to 0.88 (on branch task/517, abandoned) broke test_diagonal_front_and_pedestrian_street in lib/builds/test_street_faces.py: a pure 45 degree street then admits the inner staircase corner columns (x + z == 31) as fronts. Fix direction: keep the 45 degree behaviour (one column per step, no inner corners) but accept the 1:2 staircase: for example judge a column by the averaged normal of its run of exposed walls and by whether it is an outer corner of the step, not by a single threshold; or make the cut depend on the step ratio of the local wall. Generic by street geometry, no shop-specific rule. Acceptance: synthetic 1:2 and 1:1 diagonal streets with footprints give one front column per step on both, existing tests green, the 14 parade specs: only w122706807 (and the hotpot ends, and maybe w122706815) change; owner re-checks in game after a rebuild.\n\nCORRECTION 2026-12-01 (overnight, after trying it): the premise above is mostly wrong. For w122706807 only 2 of its 10 rejected columns are near the cut (alignment 0.894 and 0.882); the other 8 score alignment -0.47..0.17, i.e. they are real side walls facing away from the street, so its one-column front is largely correct. Trying the rule 'accept when cardinal >= 0.88 or alignment >= 0.9' kept every existing test green (including the 45 degree diagonal one) but changed only the hotpot, 5 -> 6 columns, and left w122706807 and w122706815 at 1. Not shipped (branch removed). The 0.894 end columns that matter are an averaged-normal value (al), not the cardinal one, so a cut change alone either does nothing or admits inner corners (the first attempt on branch 517). Reopen only if the owner sees a shop with a clearly under-glazed front; look at w122706807 in game first.\n\nReturned to todo: premise wrong: the fast-food shop front is mostly side walls; rule trial gave +1 hotpot column only, not shipped\n\n[tasks CLI] Status update recorded; subject to human review."
+    },
+    {
+      "id": 520,
+      "title": "House rear extensions: opt-in single-storey partition support",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "l",
+      "blockedBy": [
+        503
+      ],
+      "builderTask": false,
+      "notes": "Follow-up from #503, owner accepted rear extensions first on 2026-12-01. Read docs/plans/house-mass-shapes.md and docs/agents/model-and-effort.md#task-model-requirement. Other shapes deferred pending this trial; no new place evidence was interpreted in the design task.\n\nScope and acceptance: Add the proposed part seam for one attached lower rear mass, inside or outside the way. Synthetic cases cover an in-way L shape, outside-way attachment, unchanged main ridge/floor, joined shell, neighbouring ownership, missing/conflicting height context, overlap/detachment refusal, cross-cell inputs and unchanged legacy plans. Document dry-run omissions and supported roof forms; no inference or default changes.\n\nDependency/owner condition: Scope and evidence policy accepted; synthetic verification only.\n\nNon-builder: explicit opt-in geometry with synthetic fixtures only. Do not read place imagery into a design, run a representative build or judge in game here. Preserve unchanged specs and class detail defaults. Unknown parts are omitted and reported. No live apply in this code task.\n"
     }
   ]
 }
