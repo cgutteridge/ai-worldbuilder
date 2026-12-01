@@ -1,13 +1,18 @@
-"""Shop fascia colour read from street-level imagery (#475): a row-read step, one designer ask per shop.
+"""Shop front read from street-level imagery (#475, #512): a row-read step, one designer ask per shop.
 
-Today ``signs.<label>.fascia_colour`` is hand-written world data or the land-use class palette. This step
-finds street-level frames that look at the shop front (KartaView first, then Street View, the configured
-``streetlevel`` providers; no new host), crops each to the shop, tiles up to :data:`MAX_FRAMES` crops on one
-sheet, and asks the designer one question: which catalogue colour is this shop's fascia. The answer is
-mapped to the nearest ``config/sign-options.json`` fascia colour and written as
-``record['patch']['signs'] = {'fascia_colour': name}`` with the frame ids as evidence.
+Today ``signs.<label>.fascia_colour``, ``door`` and the ground-floor rows are hand-written world data or the
+land-use class recipe. This step finds street-level frames that look at the shop front (KartaView first, then
+Street View, the configured ``streetlevel`` providers; no new host), crops each to the shop, tiles up to
+:data:`MAX_FRAMES` crops on one sheet, and asks the designer one question with three answers about that shop:
 
-No frame, an unseen fascia, a failed ask or an unsure answer keeps the class default and says so on the record.
+* its fascia colour, mapped to the nearest ``config/sign-options.json`` fascia colour (#475);
+* its door, one block of the door catalogue in the same file, glazed or solid noted as evidence (#512);
+* the proportion of its ground floor, as shares of wall base under the glass, glass and fascia, turned into
+  whole block rows by :func:`rows_from_shares` (#512).
+
+They are written as ``record['patch']['signs'] = {'fascia_colour', 'door', 'base_rows', 'glass_rows',
+'fascia_rows'}`` with the frame ids as evidence. Each answer has its own sure/unsure flag: no frame, an unseen
+part, a failed ask or an unsure answer keeps the class default for that part and says so on the record.
 Frames are fetched into the world's gitignored ``instance/fascia-frames`` and never committed. Nothing here
 names a shop: the shop's own ``name`` tag is the only hint the designer gets.
 
@@ -26,6 +31,8 @@ SHEET_H = 360                 # px height of each crop on the sheet
 KARTAVIEW_FOV = 70.0          # horizontal field of view assumed for a KartaView frame, degrees
 KARTAVIEW_RANGE_M = (6.0, 38.0)
 STANDOFF_M = 12.0             # Street View aim point: this far in front of the shop face
+SHOP_BAND_ROWS = 4            # rows of a shop's ground-floor band: the class recipe's 2 glass + 2 fascia
+MIN_BASE_ROWS = 0.5           # a wall base thinner than this many rows (of SHOP_BAND_ROWS) is no base
 COMPASS = {'N': (0.0, -1.0), 'S': (0.0, 1.0), 'E': (1.0, 0.0), 'W': (-1.0, 0.0)}
 
 
@@ -199,18 +206,35 @@ def catalogue() -> dict:
     return {name: row['map_colour'] for name, row in sign_options.load_catalogue()['fascia_colours'].items()}
 
 
+def door_words() -> str:
+    """The door catalogue as one line of ``block (look)`` entries for the question."""
+    import sign_options
+    return '; '.join(f'{block} ({row["look"]})' for block, row in sign_options.door_catalogue().items())
+
+
 def prompt(tags: dict, frames: list[dict], names: list[str]) -> str:
-    """The one question for a shop: its fascia colour, in catalogue words, with honesty about doubt."""
+    """The one question for a shop: fascia colour, door and ground-floor proportion, with honesty about doubt."""
     shop = tags.get('name')
     which = f'the shop named "{shop}"' if shop else 'the shop in the middle of each crop'
     return (f"The image shows {len(frames)} street-level crop(s) side by side, captioned with frame ids. "
-            f'Each should show the front of {which}, centred. Look only at that shop\'s fascia: the board or band '
-            f'above its window that carries the shop sign (not the awning, window frames or neighbours). '
+            f'Each should show the front of {which}, centred. Look only at that shop, never its neighbours. '
+            f'Fascia: the board or band above its window that carries the shop sign (not the awning or window '
+            f'frames). Door: the shop\'s own customer door; choose the catalogue door whose colour and material '
+            f'is closest to the door\'s leaf and frame (a glass door takes the colour of its frame, '
+            f'and no catalogue door is glazed, so say glazed true when the leaf is mostly glass): '
+            f'{door_words()}. Front: split the height of the shop front, from the pavement to the top of the '
+            f'fascia board, into three shares that add up to 1: base = solid wall (brick, stone, tile or panel) '
+            f'under the window glass, 0 when the glass reaches the pavement; glass = the window and door zone; '
+            f'fascia = the sign board. '
             f'Answer with a JSON object and nothing else: '
             f'{{"visible": true|false, "fascia_colour": one of {json.dumps(names)}, "rgb": [r, g, b] 0-255 of '
-            f'the board itself, "confident": true|false, "frames": [ids you used], "why": "few words"}}. '
-            f'Say visible false when no crop shows that fascia clearly; say confident false when lighting, '
-            f'distance or a mixed fascia leaves the colour in doubt.')
+            f'the board itself, "confident": true|false, "frames": [ids you used], "why": "few words", '
+            f'"door": {{"visible": true|false, "block": one of the door blocks above, "glazed": true|false, '
+            f'"confident": true|false, "why": "few words"}}, '
+            f'"front": {{"visible": true|false, "base": share, "glass": share, "fascia": share, '
+            f'"confident": true|false, "why": "few words"}}}}. '
+            f'Say visible false for a part when no crop shows it clearly; say confident false when lighting, '
+            f'distance or a mixed look leaves it in doubt.')
 
 
 def parse_answer(text: str) -> dict:
@@ -248,12 +272,114 @@ def resolve(answer: dict, table: dict) -> tuple[str | None, str | None]:
     return None, f'answer names no catalogue colour ({name!r})'
 
 
+def _fascia_part(answer: dict, table: dict, used: list[str], evidence: str, record: dict) -> None:
+    """The fascia colour from its part of the answer; the class palette stays when unseen or unsure."""
+    if not answer.get('visible', True) or answer.get('confident') is False:
+        record['unsure'].append(f'fascia colour: unsure from {", ".join(used)} '
+                                f'({"fascia not visible" if not answer.get("visible", True) else "designer not confident"}): '
+                                f'class default fascia')
+        return
+    colour, note = resolve(answer, table)
+    if colour is None:
+        record['unsure'].append(f'fascia colour: {note}: class default fascia')
+        return
+    flags = [note] if note else []
+    record['fields']['fascia_colour'] = {'value': colour, 'rests_on': 'street-level imagery',
+                                         'flags': flags, 'evidence': evidence}
+    record['patch'].setdefault('signs', {})['fascia_colour'] = colour
+    record['unsure'] += [f'fascia colour: {flag}' for flag in flags]
+
+
+def rows_from_shares(base, glass, fascia, total: int = SHOP_BAND_ROWS) -> tuple[int, int, int] | None:
+    """Whole block rows ``(base, glass, fascia)`` of a shop band from the shares the designer read.
+
+    The shares are normalised and turned into rows of a ``total``-row band: a fascia is always at least one
+    row and at most two, a wall base is at most two (none when thinner than half a row), and glass keeps what
+    is left, never less than one row. Chaiiwala-like 0 / 0.75 / 0.25 gives 0 / 3 / 1; 0.25 / 0.5 / 0.25 gives 1 / 2 / 1.
+
+    @returns: None when a share is not a non-negative number or all are zero
+    """
+    shares = (base, glass, fascia)
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+               for v in shares):
+        return None
+    whole = sum(shares)
+    if whole <= 0:
+        return None
+    ideal_base, _ideal_glass, ideal_fascia = (v / whole * total for v in shares)
+    fascia_rows = min(2, max(1, math.floor(ideal_fascia + 0.5)))
+    base_rows = min(2, math.floor(ideal_base + 0.5)) if ideal_base >= MIN_BASE_ROWS else 0
+    glass_rows = total - base_rows - fascia_rows
+    if glass_rows < 1:
+        base_rows -= 1 - glass_rows
+        glass_rows = 1
+    return base_rows, glass_rows, fascia_rows
+
+
+def _unsure_flag(what: str, part: dict, used: list[str]) -> list[str]:
+    """The unsure flag of a seen part. A part the frames show is used even when the designer is not confident
+    (the class default is known to be wrong for most shops); the flag keeps the doubt on the record."""
+    if part.get('confident') is False:
+        return [f'{what}: unsure from {", ".join(used)} (designer not confident; the read is kept)'
+                + (f': {part["why"]}' if part.get('why') else '')]
+    return []
+
+
+def _door_part(answer: dict, used: list[str], record: dict) -> None:
+    """The shop's door from its part of the answer; the class door stays when it is unseen, unsure or unknown."""
+    import sign_options
+    part = answer.get('door')
+    if not isinstance(part, dict):
+        record['unsure'].append('door: no answer: class default door')
+        return
+    if not part.get('visible', True):
+        record['unsure'].append(f'door: not visible in {", ".join(used)}: class default door')
+        return
+    block = part.get('block')
+    if block not in sign_options.door_catalogue():
+        record['unsure'].append(f'door: {block!r} is not a catalogue door: class default door')
+        return
+    glazed = part.get('glazed')
+    flags = _unsure_flag('door', part, used)
+    why = f"{'glazed' if glazed else 'solid'} door in the photo" + (f"; {part['why']}" if part.get('why') else '')
+    record['fields']['door'] = {'value': block, 'rests_on': 'street-level imagery', 'flags': flags,
+                                'evidence': f'{", ".join(used)}; {why}',
+                                'glazed': bool(glazed)}
+    record['patch'].setdefault('signs', {})['door'] = block
+    record['unsure'] += flags
+
+
+def _front_part(answer: dict, used: list[str], record: dict) -> None:
+    """The shop's wall base, glass and fascia rows from its shares; the class recipe stays when unsure."""
+    part = answer.get('front')
+    if not isinstance(part, dict):
+        record['unsure'].append('shop front rows: no answer: class default rows')
+        return
+    if not part.get('visible', True):
+        record['unsure'].append(f'shop front rows: not visible in {", ".join(used)}: class default rows')
+        return
+    rows = rows_from_shares(part.get('base'), part.get('glass'), part.get('fascia'))
+    if rows is None:
+        record['unsure'].append(f'shop front rows: unusable shares {part.get("base")!r}/{part.get("glass")!r}/'
+                                f'{part.get("fascia")!r}: class default rows')
+        return
+    base_rows, glass_rows, fascia_rows = rows
+    value = {'base_rows': base_rows, 'glass_rows': glass_rows, 'fascia_rows': fascia_rows}
+    flags = _unsure_flag('shop front rows', part, used)
+    record['fields']['shop_front'] = {
+        'value': value, 'rests_on': 'street-level imagery', 'flags': flags,
+        'evidence': f'{", ".join(used)}; shares base {part["base"]} glass {part["glass"]} fascia {part["fascia"]}'
+                    + (f"; {part['why']}" if part.get('why') else '')}
+    record['patch'].setdefault('signs', {}).update(value)
+    record['unsure'] += flags
+
+
 def make_step(sources=None, out_dir: Path | None = None):
     """A row-read step ``step(ctx, record)``; ``sources`` and ``out_dir`` default to the world's providers."""
     def step(ctx, record):
         tgt = target(ctx)
         if tgt is None:
-            record['unsure'].append('fascia colour: no street front to look from: class default fascia')
+            record['unsure'].append('fascia colour: no street front to look from: class default fascia, door and rows')
             return
         frames_dir = out_dir
         frames = []
@@ -270,7 +396,7 @@ def make_step(sources=None, out_dir: Path | None = None):
             if frames:
                 break
         if not frames:
-            record['unsure'].append('fascia colour: no street-level frame of the shop front: class default fascia')
+            record['unsure'].append('fascia colour: no street-level frame of the shop front: class default fascia, door and rows')
             return
         table = catalogue()
         png = ctx.work_dir / f'{ctx.way_id}-fascia.png'
@@ -279,25 +405,14 @@ def make_step(sources=None, out_dir: Path | None = None):
             call = ctx.ask('fascia', png, prompt(ctx.tags, frames, sorted(table)))
             answer = parse_answer(call['text'])
         except (RuntimeError, ValueError) as exc:
-            record['unsure'].append(f'fascia colour: designer ask failed ({str(exc)[:100]}): class default fascia')
+            record['unsure'].append(f'fascia colour: designer ask failed ({str(exc)[:100]}): class default fascia, door and rows')
             return
         used = [f['id'] for f in frames if f['id'] in (answer.get('frames') or [])] or [f['id'] for f in frames]
         record['patch'].setdefault('evidence_reads', {})['street_photos'] = used
         evidence = f"{frames[0]['source']} frames {', '.join(used)}" + (f"; {answer['why']}" if answer.get('why') else '')
-        if not answer.get('visible', True) or answer.get('confident') is False:
-            record['unsure'].append(f'fascia colour: unsure from {", ".join(used)} '
-                                    f'({"fascia not visible" if not answer.get("visible", True) else "designer not confident"}): '
-                                    f'class default fascia')
-            return
-        colour, note = resolve(answer, table)
-        if colour is None:
-            record['unsure'].append(f'fascia colour: {note}: class default fascia')
-            return
-        flags = [note] if note else []
-        record['fields']['fascia_colour'] = {'value': colour, 'rests_on': 'street-level imagery',
-                                             'flags': flags, 'evidence': evidence}
-        record['patch'].setdefault('signs', {})['fascia_colour'] = colour
-        record['unsure'] += [f'fascia colour: {flag}' for flag in flags]
+        _fascia_part(answer, table, used, evidence, record)
+        _door_part(answer, used, record)
+        _front_part(answer, used, record)
     step.__name__ = 'fascia_step'
     return step
 
@@ -312,7 +427,7 @@ def label_in_spec(spec: dict, way_id: str) -> str | None:
 
 
 def main(argv=None) -> int:
-    """Read one shop's fascia colour and print the ``signs`` patch; never edits a spec.
+    """Read one shop's fascia colour, door and ground-floor rows and print the ``signs`` patch; never edits a spec.
 
     For a hand-specced shop: run it with ``--spec`` (a spec file, read only) to get the label-keyed patch to
     apply by hand or through the owner's spec edit.
@@ -338,8 +453,9 @@ def main(argv=None) -> int:
         record = row_read.read_building(args.way, '', loader=lambda way: RR.load(way, (buildings, streets)),
                                        role_id=resolve_roles().designer, cache_dir=cache, steps=[fascia_step])
     label = label_in_spec(json.loads(args.spec.read_text()), args.way) if args.spec else None
-    value = (record['patch'].get('signs') or {}).get('fascia_colour')
+    signs = record['patch'].get('signs')
     print(json.dumps({'way': args.way, 'label': label, 'fascia': record['fields'].get('fascia_colour'),
-                      'spec_patch': {'signs': {label or '<label>': {'fascia_colour': value}}} if value else None,
+                      'door': record['fields'].get('door'), 'shop_front': record['fields'].get('shop_front'),
+                      'spec_patch': {'signs': {label or '<label>': signs}} if signs else None,
                       'unsure': record['unsure'], 'asks': record['asks'], 'cost': row_read.cost(record)}, indent=2))
     return 0

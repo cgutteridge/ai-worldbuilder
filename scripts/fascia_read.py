@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read one shop's fascia colour from street-level imagery and print the signs patch (#475).
+"""Read one shop's fascia colour, door and ground-floor rows from street-level imagery and print the signs patch (#475, #512).
 
   python3 scripts/fascia_read.py --world <w> --way <map way id> [--spec <spec.json>]
 

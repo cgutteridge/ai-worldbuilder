@@ -209,9 +209,19 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   the fascia runs unbroken over the door; only the building's own corner keeps
   wall behind its end column. On a diagonal shell a door may carry an off-footprint glass cell and
   fascia beside it where a brick jamb used to be. A shop front (shop recipe) places no wall sign and no trapdoor
-  awning (#470, owner decision: signs fixed to buildings look bad): its two
-  rows above the glass are plain fascia in `fascia_colour`, so only that key and `door`
-  matter there. Example:
+  awning (#470, owner decision: signs fixed to buildings look bad): its rows
+  above the glass are plain fascia in `fascia_colour` (two rows unless the
+  building's own read says otherwise), so only that key, `door` and the row
+  keys below matter there. The row keys (#512) are per building, from its own
+  street-level frames, and each is optional (the class recipe, two glass and two
+  fascia rows with no wall base, stands where it is absent): `base_rows` 0..2 is a
+  wall-material base under the glass (never in the door's column), `glass_rows`
+  1..3 the glass above it, `fascia_rows` 1..2 the board; band fitting and window
+  planning use all three. `door`, the rows and `fascia_colour` are written by
+  the opt-in `typology_spec.py --fascia-read` (one designer ask per shop over
+  cropped street-level frames; door blocks come from the `doors` catalogue in
+  `config/sign-options.json`, and a glass door has no block so it takes its
+  frame's material). Example:
 
   ```json
   "signs": {
