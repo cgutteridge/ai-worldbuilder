@@ -64,6 +64,7 @@ def contrasting_sign_colour(fascia: str = '', *, wood: str = 'oak') -> str:
 
 # A one-step notch is filled; deeper recesses begin a separate facade run.
 MAX_SHOP_STEP = 2
+SHOP_FASCIA_ROWS = 2          # the class shopfront's fascia board height; a building's own read may say 1
 
 
 # Square a shop row only when it lies this close to a cardinal axis.
@@ -625,7 +626,27 @@ class FacadePlanning:
         cls = self.land_uses.get(f.no, land_use.classify_building(tags)['class'])
         roof = getattr(f, 'zone_roof', None)
         height = max(roof[c] - self._column_floor(f, c) for c in f.cells) if roof else f.storeys * STOREY_H
-        return land_use.street_face_defaults(cls, tags, columns=len(f.cells), height=height)
+        rule = land_use.street_face_defaults(cls, tags, columns=len(f.cells), height=height)
+        return self._own_shop_look(f, rule) if rule and rule['kind'] == 'shop' else rule
+
+    def _own_shop_look(self, f: Feature, rule: dict) -> dict:
+        """The class shop recipe with this building's own ground-floor look laid over it (#512).
+
+        ``signs[label]`` may carry ``base_rows`` (wall under the glass), ``glass_rows`` and ``fascia_rows``, read
+        from the building's own street-level frames. A key that is absent keeps the class recipe; there is no
+        look shared between buildings. ``glass_height`` is the whole opening from the shop floor to the underside
+        of the fascia, so base and glass together, which is what band fitting and window planning measure.
+
+        @param f: feature mass
+        @param rule: shop recipe from :func:`land_use.street_face_defaults`
+        @returns: the recipe with ``base_rows``, ``glass_rows``, ``fascia_rows`` and ``glass_height`` set
+        """
+        own = sign_options.label_sign_options(self.spec, f.no)
+        base = own.get('base_rows', 0)
+        glass = own.get('glass_rows', rule['glass_height'])
+        glass = max(glass, sign_options.SHOP_DOOR_ROWS - base)    # never under the door's own two rows
+        return {**rule, 'base_rows': base, 'glass_rows': glass, 'glass_height': base + glass,
+                'fascia_rows': own.get('fascia_rows', SHOP_FASCIA_ROWS)}
 
     def _fronts_for(self, f: Feature) -> dict:
         """Street-face columns for this feature, using the mapped address street when set.
@@ -640,20 +661,23 @@ class FacadePlanning:
 
     def _shop_band_fits(
         self, f: Feature, cell: tuple[int, int], glass_height: int, floor: int | None = None,
+        fascia_rows: int | None = None,
     ) -> bool:
-        """True when a column has room for glass and the two fascia rows under the roof.
+        """True when a column has room for the opening and the fascia rows under the roof.
 
         On a carpet-finished deck (#455) the deck row is the band's top course, and one fascia
         row is enough.
 
         @param f: feature mass
         @param cell: ``(x, z)``
-        @param glass_height: opening height in blocks from the shop recipe
+        @param glass_height: opening height in blocks from the shop recipe (base and glass rows)
         @param floor: band floor y; defaults to the column floor
+        @param fascia_rows: the building's own fascia rows (#512); the class two rows when None
         @returns: whether the fascia band fits below the roof
         """
         floor = self._column_floor(f, cell) if floor is None else floor
-        rows = 1 if cell in (getattr(f, 'carpet_cells', None) or {}) else 2
+        wanted = SHOP_FASCIA_ROWS if fascia_rows is None else fascia_rows
+        rows = 1 if cell in (getattr(f, 'carpet_cells', None) or {}) else wanted
         return floor + glass_height + rows <= self._band_top(f, cell)
 
     def _shop_front_fits(self, f: Feature, fronts: dict, rule: dict) -> bool:
@@ -664,7 +688,8 @@ class FacadePlanning:
         @param rule: shop recipe
         @returns: whether the shell is tall enough to dress
         """
-        return any(self._shop_band_fits(f, cell, rule['glass_height']) for cell in fronts)
+        return any(self._shop_band_fits(f, cell, rule['glass_height'], fascia_rows=rule.get('fascia_rows'))
+                   for cell in fronts)
 
     def _suppress_window_grid(self, f: Feature) -> bool:
         """Whether the unevidenced storey grid should stay off this shell.
@@ -718,9 +743,10 @@ class FacadePlanning:
             return {}
         fronts, rule = dressing
         glass_h = rule['glass_height']
+        rows = rule.get('fascia_rows', SHOP_FASCIA_ROWS)
         ground_top = f.b + STOREY_H - 1
         return {
-            cell: max(ground_top, self._shop_floor(f, cell, face, glass_h) + glass_h + 2)
+            cell: max(ground_top, self._shop_floor(f, cell, face, glass_h, rows) + glass_h + rows)
             for cell, face in fronts.items()
         }
 
@@ -771,7 +797,8 @@ class FacadePlanning:
                 if '_door[' in self.p.cells.get(pos, ''):
                     self.p.cells[pos] = self.wall
 
-    def _shop_floor(self, f: Feature, cell: tuple[int, int], face: str, glass_height: int) -> int:
+    def _shop_floor(self, f: Feature, cell: tuple[int, int], face: str, glass_height: int,
+                    fascia_rows: int | None = None) -> int:
         """Floor under a shopfront column: the pavement outside when it is above the column floor.
 
         A shop's floor is the median lidar ground of its footprint, so on a site that falls
@@ -785,6 +812,7 @@ class FacadePlanning:
         @param cell: front line ``(x, z)``
         @param face: street-facing letter
         @param glass_height: opening height in blocks from the shop recipe
+        @param fascia_rows: the building's own fascia rows (#512); the class two rows when None
         @returns: floor block y for the band and door on this column
         """
         floor = self._column_floor(f, cell)
@@ -792,7 +820,7 @@ class FacadePlanning:
             outside = self._outside_door_floor(f, cell, face, 0)
         except ValueError:
             return floor
-        if outside > floor and self._shop_band_fits(f, cell, glass_height, outside):
+        if outside > floor and self._shop_band_fits(f, cell, glass_height, outside, fascia_rows):
             return outside
         return floor
 
@@ -845,7 +873,7 @@ class FacadePlanning:
         return out
 
     def _dress_shop_front(self, f: Feature, fronts: dict, rule: dict, name: str) -> None:
-        """Glass, a pavement-level door and a two-row fascia band (#470: no awning, no wall sign).
+        """Glass, a pavement-level door and a fascia band (#470: no awning, no wall sign).
 
         The street-face storey 1 is glass and the door only, with the glass in place of the wall
         (#471): no brick jamb beside the door, no wall behind the glass, and the fascia runs
@@ -857,7 +885,9 @@ class FacadePlanning:
         Side, alley and party walls are not in ``fronts`` and stay shell, so a building corner
         still shows wall behind its end column. The band and the door stand on the pavement or
         the column floor, whichever is higher (:meth:`_shop_floor`). The door block is
-        ``signs[label].door`` or the class shop door.
+        ``signs[label].door`` or the class shop door. The rows are the class recipe (two glass, two fascia)
+        unless the building's own read set ``base_rows`` (wall under the glass, not in the door column),
+        ``glass_rows`` or ``fascia_rows`` (#512; see :meth:`_own_shop_look`).
 
         @param f: feature mass
         @param fronts: ``{(x, z): 'N'|'S'|'E'|'W'}`` from :func:`facade_plan.front_columns`
@@ -883,6 +913,8 @@ class FacadePlanning:
             self.spec, f.no, hash_key=name or f.no, hash_colour=fascia_colour,
         )
         door_block = sign['door'] or rule['door']
+        fascia_rows = rule.get('fascia_rows', SHOP_FASCIA_ROWS)
+        base_rows = rule.get('base_rows', 0)
         door_line = []
         for door in list(getattr(f, 'door_cells', ()) or ()):
             hit = self._shop_line_for_door(runs, door)
@@ -900,7 +932,7 @@ class FacadePlanning:
                     f.door = line_cell
                 self._set_door_leaf(
                     line_cell, face, block, 'left',
-                    self._shop_floor(f, line_cell, face, rule['glass_height']), inward=True,
+                    self._shop_floor(f, line_cell, face, rule['glass_height'], fascia_rows), inward=True,
                 )
                 f.door_cells.add(line_cell)
             door_line.append(line_cell)
@@ -913,11 +945,11 @@ class FacadePlanning:
         glass_h = rule['glass_height']
         rows = {}
         for cell in line_cells:
-            if not self._shop_band_fits(f, cell, glass_h):
+            if not self._shop_band_fits(f, cell, glass_h, fascia_rows=fascia_rows):
                 continue
-            floor = self._shop_floor(f, cell, face_of[cell], glass_h)
+            floor = self._shop_floor(f, cell, face_of[cell], glass_h, fascia_rows)
             top_y = floor + glass_h + 1
-            rows[cell] = (floor, top_y, min(top_y + 1, self._band_top(f, cell)))
+            rows[cell] = (floor, top_y, min(top_y + fascia_rows - 1, self._band_top(f, cell)))
         if door_cell not in rows:
             door_cell = None
         jambs = set()
@@ -963,7 +995,9 @@ class FacadePlanning:
                 # an inside-corner block is empty (#514): the forward pane is the frame, not more glass
                 state = 'air' if cell in risers and cell not in rows else 'glass'
                 for y in range(floor + 1, fascia_y):
-                    write(cell, y, state)
+                    # a wall base (#512) under the glass, never in the door's own column
+                    base = (y <= floor + base_rows and state == 'glass' and cell not in door_line)
+                    write(cell, y, self.wall if base else state)
         for run in runs:
             # Glass replaces the wall (#471): nothing stands directly behind it. A line cell that
             # was filled out to the run opens the fill and the recessed wall behind it; an
@@ -1014,7 +1048,7 @@ class FacadePlanning:
                     self.set(cell[0], y, cell[1], fascia)
         for cell in door_line:
             if cell in rows:
-                self._frame_shop_door(f, cell, face_of[cell], rows[cell], fascia, door_block)
+                self._frame_shop_door(f, cell, face_of[cell], rows[cell], fascia, door_block, base_rows)
         finish_cells = set(rows) | set(risers) | {cell for run in runs for cell in run['fill']}
         for cell in door_line:
             lx, lz = (1, 0) if face_of[cell] in 'NS' else (0, 1)
@@ -1086,22 +1120,25 @@ class FacadePlanning:
         return gap
 
     def _glaze_beside(self, beside: tuple[int, int], layers: tuple, floor: int, fascia_y: int, fascia_top: int,
-                      fascia: str) -> None:
-        """Glass at both door layers in line beside a door, a floor block under it and the fascia over it.
+                      fascia: str, base_rows: int = 0) -> None:
+        """Glass in line beside a door, a floor block under it and the fascia over it.
 
-        A cell that already holds a door leaf (the other leaf of a double door) is left alone.
+        The glass runs from the door's first layer up to the fascia, so an opening taller than the door (a
+        building's own tall glass, #512) has no gap above the door height; the building's wall base rows
+        under the glass are wall, as along the rest of its front. A cell that already holds a door leaf
+        (the other leaf of a double door) is left alone.
         """
         if any('_door[' in self.p.cells.get((beside[0], y, beside[1]), '') for y in layers):
             return
-        for y in layers:
-            self.set(beside[0], y, beside[1], 'glass')
+        for y in range(layers[0], fascia_y):
+            self.set(beside[0], y, beside[1], self.wall if y <= floor + base_rows else 'glass')
         if not self._is_framing(beside, floor):
             self.set(beside[0], floor, beside[1], 'smooth_stone')
         for y in range(fascia_y, fascia_top + 1):
             self.set(beside[0], y, beside[1], fascia)
 
     def _frame_shop_door(self, f: Feature, cell: tuple[int, int], face: str, row: tuple, fascia: str,
-                         door_block: str) -> None:
+                         door_block: str, base_rows: int = 0) -> None:
         """Put the door panel on the edge that frames it, and glaze a missing frame (#514).
 
         The owner's rule: a door needs a frame block on each side at both layers, beside it or on the
@@ -1116,6 +1153,7 @@ class FacadePlanning:
         @param row: ``(floor, fascia_y, fascia_top)`` of the door column
         @param fascia: fascia block
         @param door_block: door block id
+        @param base_rows: wall base rows under the glass (#512), 0 for the class front
         """
         floor, fascia_y, fascia_top = row
         layers = (floor + 1, floor + 2)
@@ -1127,7 +1165,7 @@ class FacadePlanning:
             if beside not in f.cells and self._shop_column_ok(f, beside) and any(
                     self.p.cells.get((beside[0], y, beside[1]), '').replace('minecraft:', '').split('[')[0] == jamb
                     for y in layers):
-                self._glaze_beside(beside, layers, floor, fascia_y, fascia_top, fascia)
+                self._glaze_beside(beside, layers, floor, fascia_y, fascia_top, fascia, base_rows)
         street_gap = self._door_framed(cell, face, layers, True)
         inner_framed = not self._door_framed(cell, face, layers, False)
         street_edge = not (street_gap and inner_framed)      # the inner edge only when it alone frames both sides
@@ -1143,7 +1181,7 @@ class FacadePlanning:
                 if not self._shop_column_ok(f, beside):
                     print(f'{f.no} shop door {cell}: no frame on one side and no room to add glass')
                     continue
-                self._glaze_beside(beside, layers, floor, fascia_y, fascia_top, fascia)
+                self._glaze_beside(beside, layers, floor, fascia_y, fascia_top, fascia, base_rows)
         dx, dz = DIRS[face]
         for y in layers:
             for ahead in ((cell[0] + dx, cell[1] + dz), (cell[0] - dx, cell[1] - dz)):

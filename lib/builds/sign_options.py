@@ -19,6 +19,9 @@ from script_env import TOOL_ROOT
 CATALOGUE_PATH = TOOL_ROOT / 'config' / 'sign-options.json'
 BLOCK_IDS_PATH = TOOL_ROOT / 'config' / 'minecraft-block-ids-26.2.txt'
 AUTO_TEXT_COLOURS = ('black', 'white')
+# a shop front's own ground-floor rows (#512): wall base under the glass, glass, fascia board
+SHOP_DOOR_ROWS = 2   # a shop door is two blocks tall: the opening under the fascia is never lower
+SHOP_ROW_RANGES = {'base_rows': (0, 2), 'glass_rows': (1, 3), 'fascia_rows': (1, 2)}
 
 _CACHE: dict[str, dict] = {}
 
@@ -38,6 +41,17 @@ def load_catalogue(path: Path | None = None) -> dict:
     _validate_catalogue(data, cfg_path)
     _CACHE[str(cfg_path)] = data
     return data
+
+
+def door_catalogue(*, catalogue: dict | None = None) -> dict[str, dict]:
+    """Shop door blocks a street-level read may pick, each with a few words on how it looks (#512).
+
+    A door block has no glazed variant: a glass door in a metal frame is read as the frame's material.
+
+    @param catalogue: optional loaded catalogue
+    @returns: ``{door block id: {'look': words}}``
+    """
+    return dict((catalogue or load_catalogue())['doors'])
 
 
 def clear_catalogue_cache() -> None:
@@ -244,7 +258,7 @@ def label_sign_options(spec: dict | None, label: str) -> dict:
 
     @param spec: feature build spec
     @param label: way label
-    @returns: ``{wood?, fascia_colour?, text_colour?, door?}`` (may be empty)
+    @returns: ``{wood?, fascia_colour?, text_colour?, door?, base_rows?, glass_rows?, fascia_rows?}`` (may be empty)
     """
     row = ((spec or {}).get('signs') or {}).get(label) or {}
     return dict(row) if isinstance(row, dict) else {}
@@ -265,8 +279,10 @@ def resolve_label_sign(
     @param hash_key: name/brand/label for hashed fascia when unset
     @param catalogue: optional loaded catalogue
     @param hash_colour: optional fascia hash callable
-    @returns: ``{wood, fascia_colour, text_colour, door, wall_sign, hanging_sign, wall_hanging_sign}``;
-        ``door`` is the spec's shop door block, or None to use the land-use class default (#471)
+    @returns: ``{wood, fascia_colour, text_colour, door, base_rows, glass_rows, fascia_rows, wall_sign,
+        hanging_sign, wall_hanging_sign}``; ``door`` is the spec's shop door block, or None to use the land-use
+        class default (#471). The three row counts are the shop front's own ground-floor look (#512): wall base
+        under the glass, glass, fascia; each None to use the class shop recipe
     """
     cat = catalogue or load_catalogue()
     opts = label_sign_options(spec, label)
@@ -281,6 +297,9 @@ def resolve_label_sign(
         'fascia_colour': fascia,
         'text_colour': text,
         'door': opts.get('door'),
+        'base_rows': opts.get('base_rows'),
+        'glass_rows': opts.get('glass_rows'),
+        'fascia_rows': opts.get('fascia_rows'),
         **blocks,
     }
 
@@ -326,8 +345,15 @@ def validate_sign_row(
         if (not isinstance(door, str) or not door.endswith('_door')
                 or not block_reference.known_block(door)):
             raise ValueError(f'{context}.door must be a door block id such as oxidized_copper_door')
+    for key, (low, high) in SHOP_ROW_RANGES.items():
+        if key in row:
+            value = row[key]
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError(f'{context}.{key} must be an integer {low}..{high}')
+    if 'glass_rows' in row and row.get('base_rows', 0) + row['glass_rows'] < SHOP_DOOR_ROWS:
+        raise ValueError(f'{context}: base_rows + glass_rows must be at least {SHOP_DOOR_ROWS}, the height of the door')
     if strict_keys:
-        unknown = set(row) - {'wood', 'fascia_colour', 'text_colour', 'door'}
+        unknown = set(row) - {'wood', 'fascia_colour', 'text_colour', 'door', *SHOP_ROW_RANGES}
         if unknown:
             raise ValueError(f'{context} unknown keys {sorted(unknown)}')
 
@@ -380,3 +406,11 @@ def _validate_catalogue(data: dict, path: Path) -> None:
     for colour in fascias:
         if f'{colour}_concrete' not in ids:
             raise ValueError(f'{path}: fascia colour {colour!r} has no {colour}_concrete block')
+    doors = data.get('doors')
+    if not isinstance(doors, dict) or not doors:
+        raise ValueError(f'{path}: doors must be a non-empty object')
+    for block, row in doors.items():
+        if not block.endswith('_door') or block not in ids:
+            raise ValueError(f'{path}: doors.{block} is not a door block in the block list')
+        if not isinstance(row, dict) or not isinstance(row.get('look'), str) or not row['look'].strip():
+            raise ValueError(f'{path}: doors.{block} needs a look in words')

@@ -287,7 +287,8 @@ def main(argv=None) -> int:
     parser.add_argument('--read-cache', type=Path,
                         help='directory for cached read asks (default: the world instance/row-read-cache)')
     parser.add_argument('--fascia-read', action='store_true',
-                        help='also read each shop fascia colour from street-level imagery (fetches up to two frames '
+                        help='also read each shop fascia colour, door and ground-floor proportion from street-level imagery '
+                             '(one designer ask per shop; fetches up to two frames '
                              'per shop from the street-level providers: needs the owner OK per the provider licence)')
     parser.add_argument('--replan', action='store_true',
                         help='write one spec per way a built feature plan already covers, named for that plan; '

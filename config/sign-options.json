@@ -50,5 +50,24 @@
     "green": {"map_colour": [102, 127, 51]},
     "red": {"map_colour": [153, 51, 51]},
     "black": {"map_colour": [25, 25, 25]}
+  },
+  "doors": {
+    "oak_door": {"look": "natural mid-brown wood"},
+    "spruce_door": {"look": "dark brown wood"},
+    "birch_door": {"look": "pale cream wood"},
+    "jungle_door": {"look": "reddish-brown wood"},
+    "acacia_door": {"look": "orange-brown wood"},
+    "dark_oak_door": {"look": "very dark brown: the nearest to a black or dark-framed door, including a dark metal frame round glass"},
+    "mangrove_door": {"look": "deep red-brown wood"},
+    "cherry_door": {"look": "pale pink-beige wood"},
+    "pale_oak_door": {"look": "off-white wood: the nearest to a white-painted door"},
+    "crimson_door": {"look": "dark red-purple wood"},
+    "warped_door": {"look": "teal-green wood"},
+    "bamboo_door": {"look": "yellow-green wood"},
+    "iron_door": {"look": "light grey metal: the nearest to a silver, white or grey aluminium or steel shop door, including a glass door in a light metal frame"},
+    "waxed_copper_door": {"look": "bright orange copper"},
+    "waxed_exposed_copper_door": {"look": "tan-brown copper"},
+    "waxed_weathered_copper_door": {"look": "teal-green copper"},
+    "oxidized_copper_door": {"look": "green-turquoise copper"}
   }
 }

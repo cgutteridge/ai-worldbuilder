@@ -124,6 +124,135 @@ class Step(unittest.TestCase):
         self.assertNotIn('the shop named', FR.prompt({}, [{'id': 'a'}], ['black']))
 
 
+def front_answer(door='iron_door', glazed=True, base=0.25, glass=0.5, fascia=0.25, **extra):
+    """The same answer as :func:`answer` plus the door and the ground-floor proportion."""
+    return json.dumps({
+        'visible': True, 'fascia_colour': 'black', 'rgb': [20, 20, 20], 'confident': True,
+        'frames': ['kartaview-1'], 'why': 'black board',
+        'door': {'visible': True, 'block': door, 'glazed': glazed, 'confident': True, 'why': 'grey frame'},
+        'front': {'visible': True, 'base': base, 'glass': glass, 'fascia': fascia, 'confident': True,
+                  'why': 'brick then glass'}, **extra})
+
+
+class DoorAndFront(unittest.TestCase):
+    """#512: the same frames, the same single ask, also give the door and the ground-floor proportion."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def read(self, text):
+        step = FR.make_step([frame_source(self.tmp.name)], Path(self.tmp.name) / 'frames')
+        return read(step, text, self.tmp.name)
+
+    def test_shares_become_whole_rows_of_the_four_row_shop_band(self):
+        for shares, rows in (((0.0, 0.75, 0.25), (0, 3, 1)),      # glass to fascia 3 to 1
+                             ((0.25, 0.5, 0.25), (1, 2, 1)),      # one brick, two glass, one fascia
+                             ((0.0, 0.5, 0.5), (0, 2, 2)),        # the class look
+                             ((0.0, 1.0, 0.0), (0, 3, 1)),        # a fascia is always there
+                             ((0.5, 0.5, 0.0), (2, 1, 1)),        # a base never eats the last glass row
+                             ((0.9, 0.05, 0.05), (2, 1, 1)),
+                             ((0.05, 0.5, 0.45), (0, 2, 2))):     # a sliver of base is no base row
+            with self.subTest(shares=shares):
+                self.assertEqual(FR.rows_from_shares(*shares), rows)
+
+    def test_shares_that_are_not_numbers_give_no_rows(self):
+        for shares in ((10 ** 400, 1, 1), (None, 1, 1), ('a', 1, 1), (-1, 1, 1), (0, 0, 0), (float('nan'), 1, 1)):
+            with self.subTest(shares=shares):
+                self.assertIsNone(FR.rows_from_shares(*shares))
+
+    def test_the_read_door_base_and_proportion_go_to_the_signs_patch_with_evidence(self):
+        record, runner = self.read(front_answer())
+        self.assertEqual(record['patch']['signs'], {
+            'fascia_colour': 'black', 'door': 'iron_door', 'base_rows': 1, 'glass_rows': 2, 'fascia_rows': 1})
+        self.assertEqual(runner.calls, 1, 'one ask per shop')
+        door, front = record['fields']['door'], record['fields']['shop_front']
+        self.assertEqual((door['value'], door['rests_on']), ('iron_door', 'street-level imagery'))
+        self.assertIn('glazed', door['evidence'])
+        self.assertIn('kartaview-1', door['evidence'])
+        self.assertEqual(front['value'], {'base_rows': 1, 'glass_rows': 2, 'fascia_rows': 1})
+        self.assertIn('kartaview-1', front['evidence'])
+
+    def test_a_chaiiwala_like_three_to_one_front_has_no_base(self):
+        record, _runner = self.read(front_answer(base=0.0, glass=0.75, fascia=0.25))
+        signs = record['patch']['signs']
+        self.assertEqual((signs['base_rows'], signs['glass_rows'], signs['fascia_rows']), (0, 3, 1))
+
+    def test_an_answer_with_no_door_or_front_keeps_both_class_defaults_and_says_so(self):
+        record, _runner = self.read(answer())
+        self.assertEqual(record['patch']['signs'], {'fascia_colour': 'black'})
+        text = ' '.join(record['unsure'])
+        self.assertIn('door: no answer', text)
+        self.assertIn('shop front rows: no answer', text)
+
+    def test_a_part_the_frames_show_is_used_when_unsure_and_carries_the_flag(self):
+        unsure = json.loads(front_answer())
+        unsure['door']['confident'] = False
+        unsure['front']['confident'] = False
+        record, _runner = self.read(json.dumps(unsure))
+        self.assertEqual(record['patch']['signs']['door'], 'iron_door')
+        self.assertEqual(record['patch']['signs']['base_rows'], 1)
+        self.assertTrue(record['fields']['door']['flags'])
+        self.assertTrue(record['fields']['shop_front']['flags'])
+        text = ' '.join(record['unsure'])
+        self.assertIn('door: unsure', text)
+        self.assertIn('shop front rows: unsure', text)
+
+    def test_a_part_no_frame_shows_keeps_its_class_default_and_the_others_still_count(self):
+        door_unseen = json.loads(front_answer())
+        door_unseen['door']['visible'] = False
+        record, _runner = self.read(json.dumps(door_unseen))
+        self.assertNotIn('door', record['patch']['signs'])
+        self.assertEqual(record['patch']['signs']['base_rows'], 1)
+        self.assertIn('class default door', ' '.join(record['unsure']))
+
+        front_unseen = json.loads(front_answer())
+        front_unseen['front']['visible'] = False
+        record, _runner = self.read(json.dumps(front_unseen))
+        self.assertEqual(record['patch']['signs'], {'fascia_colour': 'black', 'door': 'iron_door'})
+        self.assertIn('class default rows', ' '.join(record['unsure']))
+
+        fascia_unsure = json.loads(front_answer())
+        fascia_unsure['confident'] = False
+        record, _runner = self.read(json.dumps(fascia_unsure))
+        self.assertNotIn('fascia_colour', record['patch']['signs'])
+        self.assertEqual(record['patch']['signs']['door'], 'iron_door')
+
+    def test_a_door_outside_the_catalogue_is_refused_not_guessed(self):
+        for bad in ('glass_door', 'oak_trapdoor', 'teak_door', None, 7, ['iron_door'], {'a': 1}):
+            with self.subTest(door=bad):
+                record, _runner = self.read(front_answer(door=bad))
+                self.assertNotIn('door', record['patch']['signs'])
+                self.assertIn('class default door', ' '.join(record['unsure']))
+
+    def test_bad_shares_keep_the_class_rows(self):
+        record, _runner = self.read(front_answer(base='lots', glass=1, fascia=1))
+        self.assertNotIn('glass_rows', record['patch']['signs'])
+        self.assertIn('class default rows', ' '.join(record['unsure']))
+
+    def test_the_prompt_lists_the_door_catalogue_in_words_and_asks_for_shares(self):
+        text = FR.prompt({'name': 'Corner Cafe'}, [{'id': 'a'}], ['black'])
+        for needle in ('oxidized_copper_door', 'iron_door', 'glazed', 'base', 'fascia'):
+            self.assertIn(needle, text)
+        self.assertNotIn('Hotpot', text)
+
+    def test_the_whole_answer_loads_as_a_spec(self):
+        rows = [building(1, rect(0, 0, 8, 7), dict(RETAIL), lidar=4.0)]
+        evidence = {'1': loaded(TR.shop)}
+
+        def runner(cmd, stdin):
+            return Runner(front_answer() if 'fascia' in stdin.lower() else pitched_text())(cmd, stdin)
+        steps = [RW.roof_step, FR.make_step([frame_source(self.tmp.name)], Path(self.tmp.name) / 'f')]
+        reader = RW.make_reader(loader=lambda way: evidence[way], role_id=ROLE, runner=runner, steps=steps)
+        spec = T.generate(rows, STREET, reader)['specs'][0]['spec']
+        self.assertEqual(spec['signs']['a']['door'], 'iron_door')
+        self.assertEqual(spec['signs']['a']['glass_rows'], 2)
+        import feature_spec as FS
+        path = Path(self.tmp.name) / 'row.json'
+        path.write_text(json.dumps(spec))
+        FS.load_spec(path)
+
+
 class Frames(unittest.TestCase):
     TGT = {'x': 100.0, 'z': 100.0, 'fx': -1.0, 'fz': 0.0, 'half_width': 4.0, 'depth': 5.0}
 

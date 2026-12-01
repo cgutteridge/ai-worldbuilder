@@ -286,7 +286,7 @@ def cost(record: dict) -> dict:
 def summary_line(record: dict) -> str:
     """One dry-run line: the building, what was read and what it cost."""
     parts = [f"way {record['way_id']}: {record['status']}"]
-    for key in ('storeys', 'roof_kind', 'roof_material', 'fascia_colour'):
+    for key in ('storeys', 'roof_kind', 'roof_material', 'fascia_colour', 'door', 'shop_front'):
         field = record['fields'].get(key)
         if field:
             extra = ''

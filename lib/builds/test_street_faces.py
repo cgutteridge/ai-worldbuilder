@@ -761,6 +761,68 @@ class StreetFaceBuildTest(unittest.TestCase):
         doors = [state for state in plan.cells.values() if '_door[' in state and 'half=lower' in state]
         self.assertTrue(doors[0].startswith('minecraft:oxidized_copper_door['))
 
+    def _front(self, plan, x, z=20):
+        """The street-face column at ``x``: ``{y: block name}`` from the shop floor up."""
+        return {y: plan.cells.get((x, y, z), 'minecraft:air').removeprefix('minecraft:')
+                for y in range(50, 58)}
+
+    def test_a_brick_base_row_sits_under_the_glass_but_not_under_the_door(self):
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_colour': 'black', 'base_rows': 1, 'glass_rows': 2, 'fascia_rows': 1}}
+        _, plan = self._shop(shop='books', spec=spec)
+        doors = [(x, y) for (x, y, z), state in plan.cells.items()
+                 if '_door[' in state and 'half=lower' in state and z == 20]
+        (door_x, door_y), = doors
+        self.assertEqual(door_y, 51, 'the door still stands on the pavement')
+        for x in (10, 12, 24):
+            if abs(x - door_x) <= 1:
+                continue
+            col = self._front(plan, x)
+            self.assertEqual(col[51], 'bricks', x)
+            self.assertEqual((col[52], col[53]), ('glass', 'glass'), x)
+            self.assertEqual(col[54], 'black_concrete', x)
+            self.assertNotEqual(col[55], 'black_concrete', 'one fascia row only')
+
+    def test_a_per_building_glass_height_and_one_fascia_row_make_three_to_one(self):
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_colour': 'black', 'base_rows': 0, 'glass_rows': 3, 'fascia_rows': 1}}
+        _, plan = self._shop(shop='books', spec=spec)
+        col = self._front(plan, 12)
+        self.assertEqual([col[y] for y in (51, 52, 53)], ['glass'] * 3)
+        self.assertEqual(col[54], 'black_concrete')
+        self.assertNotEqual(col[55], 'black_concrete')
+
+    def test_a_building_without_the_keys_keeps_the_class_two_glass_two_fascia(self):
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_colour': 'black'}}
+        _, plan = self._shop(shop='books', spec=spec)
+        col = self._front(plan, 12)
+        self.assertEqual([col[y] for y in (51, 52)], ['glass', 'glass'])
+        self.assertEqual([col[y] for y in (53, 54)], ['black_concrete'] * 2)
+
+    def test_an_opening_lower_than_the_door_never_cuts_the_door_in_half(self):
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_colour': 'black', 'glass_rows': 1, 'fascia_rows': 2}}   # not loaded: no validation
+        _, plan = self._shop(shop='books', spec=spec)
+        (door_x,) = {x for (x, y, z), s in plan.cells.items() if '_door[' in s and z == 20}
+        col = self._front(plan, door_x)
+        self.assertIn('_door[', plan.cells[(door_x, 51, 20)])
+        self.assertIn('_door[', plan.cells[(door_x, 52, 20)])
+        self.assertEqual(col[53], 'black_concrete')
+
+    def test_the_band_fit_uses_the_buildings_own_fascia_rows(self):
+        builder, _plan = self._shop(shop='books')
+        f, cell = builder.features[0], (12, 20)
+        self.assertFalse(builder._shop_band_fits(f, cell, 4))
+        self.assertTrue(builder._shop_band_fits(f, cell, 4, fascia_rows=1))
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_colour': 'black', 'base_rows': 1, 'glass_rows': 3, 'fascia_rows': 1}}
+        builder, plan = self._shop(shop='books', spec=spec)
+        self.assertIn('street face shop:', builder.output)
+        self.assertEqual([self._front(plan, 12)[y] for y in (51, 52, 53, 54)],
+                         ['bricks', 'glass', 'glass', 'glass'])
+        self.assertEqual(self._front(plan, 12)[55], 'black_concrete')
+
     def _raised_pavement(self, **kwargs):
         """Shop whose footprint ground (49) sits one block under the pavement (50) (#436)."""
         ground = np.full((60, 60), 49)
@@ -1018,7 +1080,7 @@ class FrameShopDoorTest(unittest.TestCase):
         def _shop_column_ok(self, f, cell):
             return True
 
-    def run_rule(self, door, glass, extra_leaf=None, extra_block=None):
+    def run_rule(self, door, glass, extra_leaf=None, extra_block=None, row=(50, 53, 54), base_rows=0):
         """A west-facing front: ``door`` and ``glass`` are columns; the door leaf is written facing in."""
         cells = {}
         for y, half in ((51, 'lower'), (52, 'upper')):
@@ -1034,7 +1096,7 @@ class FrameShopDoorTest(unittest.TestCase):
         stub = self.Stub(cells)
         stub.wall = 'bricks'
         f = type('F', (), {'no': 'A', 'cells': set(glass) | {door}})()
-        stub._frame_shop_door(f, door, 'W', (50, 53, 54), 'purple_concrete', 'oxidized_copper_door')
+        stub._frame_shop_door(f, door, 'W', row, 'purple_concrete', 'oxidized_copper_door', base_rows)
         return stub.p.cells
 
     def facing(self, cells, door):
@@ -1071,6 +1133,15 @@ class FrameShopDoorTest(unittest.TestCase):
         self.assertEqual(self.facing(cells, (11, 21)), 'east')
         self.assertEqual([cells[(11, y, 20)] for y in (51, 52)], ['minecraft:glass'] * 2)
         self.assertIn('concrete', cells[(11, 53, 20)])                  # the fascia runs over it too
+
+    def test_glass_beside_a_door_fills_a_taller_opening_and_keeps_the_wall_base(self):
+        """A building's own tall opening (#512): no gap over the door height, wall under the glass."""
+        cells = self.run_rule((11, 21), [(12, 20), (10, 22)], row=(50, 54, 55))     # a three-row opening
+        self.assertEqual([cells[(11, y, 20)] for y in (51, 52, 53)], ['minecraft:glass'] * 3)
+        cells = self.run_rule((11, 21), [(12, 20), (10, 22)], row=(50, 54, 55), base_rows=1)
+        self.assertEqual([cells[(11, y, 20)] for y in (51, 52, 53)],
+                         ['minecraft:bricks', 'minecraft:glass', 'minecraft:glass'])
+        self.assertIn('concrete', cells[(11, 54, 20)])
 
 
 if __name__ == '__main__':
