@@ -265,6 +265,24 @@ class RoofGeometryTest(unittest.TestCase):
         self.assertLessEqual(refused['rotated'], refused['grid'])
         self.assertGreater(rotated_used, 40)     # the rotated heights are really used, not always the fallback
 
+    def test_column_terrace_stairs_must_climb_the_designed_hip(self):
+        from test_roof_geometry import rotated_rect
+        from roof_geometry import ROOF_DELTA, hip_roof_gradient
+        cells = rotated_rect(14, 8, 10)
+        with mock.patch.object(H, 'SlopeStairRule', side_effect=lambda roof, **kw: lambda c, f: True):
+            before = self.plan(parts=[cells], pitch=0.9, mode='each', chimneys='none')
+        after = self.plan(parts=[cells], pitch=0.9, mode='each', chimneys='none')
+        gradient = hip_roof_gradient(cells, 0.9)
+        removed = []
+        for pos, state in before.cells.items():
+            if '_stairs[' in state and '_stairs[' not in after.cells.get(pos, ''):
+                facing = state.split('facing=')[1].split(',')[0]
+                dx, dz = ROOF_DELTA[facing]
+                gx, gz = gradient((pos[0], pos[2]))
+                self.assertLessEqual(gx * dx + gz * dz, 1e-9)
+                removed.append(pos)
+        self.assertTrue(removed, 'the fixture must exercise interior terrace stairs')
+
     def test_octant_fit_option_builds_a_clean_rectangular_roof(self):
         """#415: roof_fit octant fits blocks to a half-block-cell design and keeps eave, lint and chimney."""
         from roof_lint import ridge_jogs, stair_shape_mismatches
@@ -286,9 +304,10 @@ class RoofGeometryTest(unittest.TestCase):
                 for x, z in rim:
                     column = {y: p.cells[qx, y, qz] for (qx, y, qz) in p.cells
                               if (qx, qz) == (x, z) and y >= 36 and p.cells[qx, y, qz] != 'minecraft:air'}
-                    if column:       # a slab or stair one block thick, nothing under it (#414)
+                    if column:       # one block layer, nothing under it (#414, #462)
                         self.assertEqual(set(column), {36}, (x, z))
-                        self.assertTrue('_stairs[' in column[36] or 'brick_slab[type=bottom' in column[36], column[36])
+                        self.assertTrue('_stairs[' in column[36] or 'brick_slab[type=bottom' in column[36]
+                                        or column[36] == 'minecraft:bricks', column[36])
                 self.assertTrue(any('_stairs[' in s for s in p.cells.values()))
 
     def test_octant_chimney_is_a_full_column_to_the_ridge_with_a_pot_above(self):
@@ -302,7 +321,8 @@ class RoofGeometryTest(unittest.TestCase):
         self.assertEqual([p.cells.get((px, y, pz)) for y in range(36, py)], ['minecraft:bricks'] * (py - 36))
         near = [y for (x, y, z), s in p.cells.items()
                 if abs(x - px) <= 1 and abs(z - pz) <= 1 and (x, z) != (px, pz) and 'brick' in s]
-        self.assertEqual(py, max(near) + 2)
+        # The fitted roof may have a one-block apex in the chimney's own column.
+        self.assertIn(py - max(near), (2, 3))
 
     def test_octant_falls_back_to_columns_when_the_fitted_ridge_would_jog(self):
         from test_roof_geometry import rotated_rect

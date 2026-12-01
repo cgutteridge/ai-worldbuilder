@@ -35,7 +35,7 @@ class FitTest(unittest.TestCase):
     def fit(self, own, pitch=0.75, **kw):
         return R.fit_octant_roof(own, ring(own), pitch, 36, **kw)
 
-    def test_an_axis_aligned_rectangle_gets_hip_faces_ridge_and_a_slab_or_stair_eave(self):
+    def test_an_axis_aligned_rectangle_gets_hip_faces_ridge_and_a_single_layer_eave(self):
         own = rect(9, 6)
         fitted = self.fit(own, pitch=1)
         self.assertIsNotNone(fitted)
@@ -45,7 +45,7 @@ class FitTest(unittest.TestCase):
         for (x, y, z), block in fitted.blocks.items():
             if (x, z) not in own:
                 self.assertEqual(y, 36)                     # the overhanging ring is one block thick
-                self.assertIn(block[0], ('slab', 'stair'))
+                self.assertIn(block[0], ('full', 'slab', 'stair'))
 
     def test_stair_shapes_agree_with_the_neighbour_rule_and_material_is_irrelevant(self):
         from test_roof_geometry import rotated_rect
@@ -59,7 +59,7 @@ class FitTest(unittest.TestCase):
                 self.assertLess(fitted.missed / fitted.wanted, 0.2)
 
     def test_the_rim_rule_does_not_reach_columns_inside_a_staircase_outline(self):
-        """#415: only the open edge of the roof is one slab or stair thick; notch columns are fitted freely."""
+        """#415: only the open edge of the roof is one block layer thick; notch columns are fitted freely."""
         from test_roof_geometry import rotated_rect
         own = rotated_rect(14, 8, 35)
         columns = ring(own)
@@ -73,7 +73,19 @@ class FitTest(unittest.TestCase):
         for (x, y, z), block in fitted.blocks.items():
             if (x, z) in rim:
                 self.assertEqual(y, 36)
-                self.assertIn(block[0], ('slab', 'stair'))
+                self.assertIn(block[0], ('full', 'slab', 'stair'))
+
+    def test_rim_fills_a_full_design_cell_instead_of_forcing_a_stair(self):
+        from test_roof_geometry import rotated_rect
+        own = rotated_rect(14, 8, 35)
+        columns = ring(own)
+        fitted = self.fit(own)
+        rim = {(x, z) for x, z in columns - own
+               if any((x + dx, z + dz) not in columns for dx, dz in R.DIRS.values())}
+        full = {p for p, b in fitted.blocks.items() if (p[0], p[2]) in rim and b == ('full',)}
+        self.assertTrue(full)
+        self.assertTrue(all(y == 36 for x, y, z in full))
+        self.assertNotIn((('slab', 'top'), R.TOP), R.RIM_OPTIONS)
 
     def test_every_stair_and_slab_in_an_owned_column_stands_on_a_block(self):
         from test_roof_geometry import rotated_rect

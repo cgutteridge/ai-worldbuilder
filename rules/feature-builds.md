@@ -345,18 +345,20 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   the default differ by two columns of 105); lower it only for a fitted plane or gable that rises less than
   1.5 m, which otherwise builds flat.
 
-  Optional `roofs[label].stairs: "slope"` (pitched roofs with `zones[label]` only; #434): stairs only on the
-  edge of the roof or on a real slope. Every column the heightfield would make a stair keeps it when it is on
-  the rim (a side neighbour is not a column of this roof); otherwise it becomes the level block of its height
-  (a full block, or a bottom slab on a half-block height) when it is in a flat layer, when the column it faces
-  is in another roof volume (a step between volumes: a fitted region, else a zone level), or when the fitted
-  surface rises less than 0.15 m per block toward its facing. Columns without a fitted surface keep their
-  stairs apart from those flat-layer and step cases, so use it with `surface: "fit"`. The test reads the fitted
-  shape, not the neighbouring blocks: on a gable at an angle to the grid the slope rises toward both cardinal
-  directions, so a diagonal step keeps its stair. Heights, walls and other blocks do not change; remaining
-  stairs take their shape from the stairs that stay. Off by default (existing builds and `house_build` roofs
-  are unchanged). Dry run prints `<label> roof stairs slope: kept <n> stair(s) (rim .., slope ..); <m> made
-  level blocks (flat layer .., step between volumes .., no fitted slope ..)`.
+  The default heightfield stair rule is `roofs[label].stairs: "slope"` (#462); an explicit `"fit"`
+  still selects the volume fit below. For pitched roofs with `zones[label]`, stairs stay on the rim
+  (a side neighbour is outside the roof) or where a fitted surface slopes uphill in the stair's facing.
+  Interior flat layers and steps into flat or unfitted volumes become level blocks (a full block, or a
+  bottom-half slab on a half height). A fitted slope can continue across a region seam when both sides
+  are fitted slopes. The slope threshold is the gradient magnitude, at least 0.15 m/m; a positive
+  cardinal component is enough to face uphill, so gentle rotated slopes retain their stairs.
+  Use `zones[label].surface: "fit"` to distinguish real slopes from raw lidar steps. Unfitted interior
+  columns retain heightfield stairs apart from known flat layers and volume steps, and dry run warns
+  when columns lack fitted surfaces. The surface fit remains opt-in. Unzoned rectangular hips use their
+  designed slope; irregular outlines keep the heightfield fallback. Heights and walls stay unchanged;
+  remaining stairs take their shape from the stairs that stay. Dry run prints
+  `<label> roof stairs slope: kept <n> stair(s) (rim .., slope ..); <m> made level blocks
+  (flat layer .., step between volumes .., no fitted slope ..)`.
 
   Optional `roofs[label].stairs: "fit"` (pitched roofs, with or without `zones[label]`; #472): design the
   roof as a half-block-cell volume and fit blocks to it, the octant fit house roofs use (`roof_fit: "octant"`,
@@ -370,7 +372,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   its roof volume so a step between volumes stays a step. Without zones the roof is a hip at 1 block per
   block: on the footprint's own rectangle when the rectangle follows the outline (as house roofs), else
   rising from every edge of the outline (an L, a rhombus); the outer overhang ring holds one layer at the
-  eave. Rules: no top slab is ever placed (it would sit over air); a stair faces only a way the surface
+  eave, allowing a full block where the design fills it. Rules: no top slab is ever placed (it would sit over air); a stair faces only a way the surface
   rises across its block, never off the roof; an owned column's first layer is never air; a slot one or two
   quarters wide between stairs (a gap where they meet) is filled by re-picking or raising the blocks
   around it. Blocks under a column's top that the roof shows (through a stair's open half, or over a

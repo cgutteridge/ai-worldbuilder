@@ -36,6 +36,7 @@ from roof_geometry import (
     SlopeStairRule,
     align_stair_shapes,
     edge_distance_field,
+    hip_roof_gradient,
     pitched_roof_states,
     regularise_roof_half_heights,
     roof_block_y,
@@ -388,13 +389,18 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             mats = {
                 c: roof_material_for_zone(f.roof, material_levels.get(c)) for c in halfs
             }
-            rule = self._slope_stair_rule(f) if f.roof.get('stairs') == 'slope' else None
+            rule = self._slope_stair_rule(f)
             pitched_states = pitched_roof_states(
                 halfs, mats, warnings=self._roof_warnings, levels=zl,
                 flat_cells=getattr(f, 'zone_flat_cells', None), stair_ok=rule,
             )
-            if rule is not None:
-                self._zone_pad_lines.append(rule.summary(f.no))
+            self._zone_pad_lines.append(rule.summary(f.no))
+            surfaces = getattr(f, 'zone_surface', None) or {}
+            flat = getattr(f, 'zone_flat_cells', None) or set()
+            if any(c not in surfaces and c not in flat for c in halfs):
+                self._roof_warnings.append(
+                    f'{f.no} roof stairs slope: unfitted columns use heightfield stairs; '
+                    'set zones surface "fit" to distinguish real slopes from lidar steps')
 
         def top_of(q: tuple[int, int]) -> int:
             return roof[q] if q in roof else gy.get(q, -999)
@@ -641,7 +647,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
 
     @staticmethod
     def _slope_stair_rule(f: Feature) -> SlopeStairRule:
-        """Stair rule for ``roofs[label].stairs: "slope"``: rim or fitted slope only (#434).
+        """Default heightfield stair rule: rim or fitted slope only (#434, #462).
 
         @param f: zoned pitched feature (``zone_roof``, ``zone_flat_cells``, ``zone_volume``,
             ``zone_surface`` filled by ``prepare_zones``)
@@ -650,17 +656,15 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         import roof_surface
         surfaces = getattr(f, 'zone_surface', None) or {}
 
-        def rise(c, facing):
+        def gradient(c):
             surface = surfaces.get(c)
             if surface is None:
                 return None
-            gx, gz = surface.gradient(*c)
-            dx, dz = ROOF_DELTA[facing]
-            return gx * dx + gz * dz
+            return surface.gradient(*c)
 
         return SlopeStairRule(
             f.zone_roof, flat=getattr(f, 'zone_flat_cells', None),
-            volume=getattr(f, 'zone_volume', None), rise=rise, min_rise=roof_surface.MIN_SLOPE,
+            volume=getattr(f, 'zone_volume', None), gradient=gradient, min_rise=roof_surface.MIN_SLOPE,
         )
 
     def _back_roof_stair_edges(self, roof: dict, states: dict) -> None:
@@ -770,6 +774,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         materials = {c: rm for c in dist}
         states = pitched_roof_states(
             half_heights, materials, warnings=self._roof_warnings,
+            stair_ok=SlopeStairRule(dist, gradient=hip_roof_gradient(own, 1.0)),
         )
         for (x, z), st in states.items():
             y = roof_block_y(half_heights[(x, z)])

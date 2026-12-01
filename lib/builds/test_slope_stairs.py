@@ -1,4 +1,4 @@
-"""Tests for the feature-roof stair rule ``roofs[label].stairs: "slope"`` (#434).
+"""Tests for the default feature-roof stair rule (#434, #462).
 
 Stairs only on the roof rim or on a real fitted slope; level blocks inside a flat layer and at a
 step between layers. Synthetic lidar grids only.
@@ -73,6 +73,13 @@ def _build(spec, cells, data):
     return builder, plan, out.getvalue()
 
 
+def _build_legacy(spec, cells, data):
+    """The pre-default heightfield rule, for before/after behaviour assertions."""
+    with mock.patch.object(F.Build, '_slope_stair_rule',
+                           side_effect=lambda f: RG.SlopeStairRule(f.zone_roof)):
+        return _build(spec, cells, data)
+
+
 def _roof_top(builder, plan):
     """``{(x, z): (y, state)}``: the roof membrane block of every roof column."""
     f = builder.features[0]
@@ -108,13 +115,15 @@ class TerracedRoofTest(unittest.TestCase):
                         [(16, 20), (22, 20), (22, 30), (16, 30)],
                         [(22, 20), (36, 20), (36, 30), (22, 30)]]
 
-    def test_without_the_key_steps_between_flat_layers_are_stairs(self):
+    def test_default_levels_steps_between_flat_layers(self):
         builder, plan, _out = _build(_spec(self.regions), self.cells, self.data)
         stairs = _stairs(_roof_top(builder, plan))
         # interior columns of each flat deck's high edge face the next layer up (a one-block step
         # from the low deck; the foot of the gable's wall from the high deck)
-        self.assertEqual({stairs.get((15, z)) for z in range(21, 29)}, {'east'})
-        self.assertEqual({stairs.get((21, z)) for z in range(21, 29)}, {'east'})
+        self.assertEqual({stairs.get((15, z)) for z in range(21, 29)}, {None})
+        self.assertEqual({stairs.get((21, z)) for z in range(21, 29)}, {None})
+        _b, explicit, _out = _build(_spec(self.regions, stairs='slope'), self.cells, self.data)
+        self.assertEqual(plan.cells, explicit.cells)
 
     def test_slope_rule_keeps_rim_and_slope_stairs_and_levels_the_steps(self):
         builder, plan, out = _build(_spec(self.regions, stairs='slope'), self.cells, self.data)
@@ -143,8 +152,15 @@ class TerracedRoofTest(unittest.TestCase):
         import roof_lint
         self.assertEqual(roof_lint.stair_shape_mismatches(plan.cells), [])
 
+    def test_default_warns_when_raw_lidar_has_no_fitted_slopes(self):
+        spec = _spec(self.regions)
+        spec['zones']['A'].pop('surface')
+        _builder, _plan, out = _build(spec, self.cells, self.data)
+        self.assertIn('unfitted columns use heightfield stairs', out)
+        self.assertIn('set zones surface "fit"', out)
+
     def test_rule_changes_nothing_but_stairs(self):
-        b0, p0, _ = _build(_spec(self.regions), self.cells, self.data)
+        b0, p0, _ = _build_legacy(_spec(self.regions), self.cells, self.data)
         b1, p1, _ = _build(_spec(self.regions, stairs='slope'), self.cells, self.data)
         t0, t1 = _roof_top(b0, p0), _roof_top(b1, p1)
         self.assertEqual({c: y for c, (y, _s) in t0.items()}, {c: y for c, (y, _s) in t1.items()})
@@ -152,10 +168,34 @@ class TerracedRoofTest(unittest.TestCase):
         self.assertTrue(all('_stairs[' in t0[c][1] for c in changed))
 
 
+class FittedSeamBuildTest(unittest.TestCase):
+    def test_default_keeps_a_real_slope_at_a_fitted_region_seam(self):
+        cells = {(x, z) for x in range(10, 36) for z in range(20, 30)}
+        regions = [[(10, 20), (22, 20), (22, 30), (10, 30)],
+                   [(22, 20), (36, 20), (36, 30), (22, 30)]]
+        data = _zone_data(cells, lambda x, z: 44.0 + 0.44 * (x - 10))
+        builder, plan, _out = _build(_spec(regions), cells, data)
+        f = builder.features[0]
+        stair_cells = _stairs(_roof_top(builder, plan))
+        seam = []
+        for c, facing in stair_cells.items():
+            if _rim(f.zone_roof, c):
+                continue
+            dx, dz = ROOF_DELTA[facing]
+            n = (c[0] + dx, c[1] + dz)
+            if f.zone_volume[c] != f.zone_volume[n]:
+                seam.append(c)
+                self.assertEqual(facing, 'east')
+                self.assertEqual(f.zone_surface[c].kind, 'plane')
+                self.assertEqual(f.zone_surface[n].kind, 'plane')
+        self.assertTrue(seam, 'fixture must put a stair on the fitted region seam')
+
+
 class RotatedGableTest(unittest.TestCase):
     """A clean gable on a footprint 34 degrees off the grid: diagonal steps are slope, not isolated."""
 
     ANGLE = 34.0
+    FLAT_TOL = 1.5
 
     def setUp(self):
         a = math.radians(self.ANGLE)
@@ -182,7 +222,9 @@ class RotatedGableTest(unittest.TestCase):
     def test_every_stair_kept_and_each_interior_stair_climbs_the_fitted_slope(self):
         spec_off = _spec(self.regions, axis_deg=self.ANGLE)
         spec_on = _spec(self.regions, stairs='slope', axis_deg=self.ANGLE)
-        b0, p0, _ = _build(spec_off, self.cells, self.data)
+        spec_off['roofs']['A']['flat_tol_m'] = self.FLAT_TOL
+        spec_on['roofs']['A']['flat_tol_m'] = self.FLAT_TOL
+        b0, p0, _ = _build_legacy(spec_off, self.cells, self.data)
         b1, p1, out = _build(spec_on, self.cells, self.data)
         self.assertIn('surface gable ridge across the axis', out)
         top = _roof_top(b1, p1)
@@ -207,6 +249,22 @@ class RotatedGableTest(unittest.TestCase):
         self.assertGreater(isolated_by_neighbours, 0)
 
 
+class GentleRotatedGableTest(RotatedGableTest):
+    """The complete Build path on a gentle diagonal gable (#462)."""
+
+    ANGLE = 45.0
+    FLAT_TOL = 0.3
+
+    def setUp(self):
+        super().setUp()
+        a = math.radians(self.ANGLE)
+        def height(x, z):
+            u = (x - self.centre[0]) * math.cos(a) + (z - self.centre[1]) * math.sin(a)
+            return 52.0 - 0.2 * abs(u)
+        self.data = _zone_data(self.cells, height)
+
+
+
 class SlopeStairRuleTest(unittest.TestCase):
     """The rule's decisions on a hand-made 5x5 roof."""
 
@@ -218,7 +276,7 @@ class SlopeStairRuleTest(unittest.TestCase):
         rule = RG.SlopeStairRule(
             self.roof, flat={(3, 1)},
             volume={c: ('b' if c[0] == 4 else 'a') for c in self.roof},
-            rise=lambda c, _f: rise.get(c),
+            gradient=lambda c: (rise[c], 0) if c in rise else None,
         )
         self.assertEqual(rule.reason((0, 2), 'east'), 'rim')
         self.assertEqual(rule.reason((3, 1), 'north'), 'flat layer')
@@ -229,6 +287,24 @@ class SlopeStairRuleTest(unittest.TestCase):
         self.assertTrue(rule((2, 2), 'east'))
         self.assertFalse(rule((1, 2), 'east'))
         self.assertIn('kept 1 stair(s) (slope 1); 1 made level blocks (no fitted slope 1)', rule.summary('A'))
+
+    def test_gentle_rotated_slope_uses_magnitude_but_still_faces_uphill(self):
+        # 0.18 m/m at 45 degrees: each cardinal component is below MIN_SLOPE.
+        g = 0.18 / math.sqrt(2)
+        rule = RG.SlopeStairRule(self.roof, gradient=lambda c: (g, g))
+        self.assertEqual(rule.reason((2, 2), 'east'), 'slope')
+        self.assertEqual(rule.reason((2, 2), 'south'), 'slope')
+        self.assertEqual(rule.reason((2, 2), 'west'), 'no fitted slope')
+        self.assertEqual(rule.reason((2, 2), 'north'), 'no fitted slope')
+
+    def test_fitted_slope_continues_across_volume_seam(self):
+        volumes = {c: int(c[0] > 2) for c in self.roof}
+        rule = RG.SlopeStairRule(self.roof, volume=volumes, gradient=lambda c: (0.44, 0))
+        self.assertEqual(rule.reason((2, 2), 'east'), 'slope')
+        for other in ((0, 0), None):
+            rule = RG.SlopeStairRule(self.roof, volume=volumes,
+                                    gradient=lambda c: (0.44, 0) if c[0] <= 2 else other)
+            self.assertEqual(rule.reason((2, 2), 'east'), 'step between volumes')
 
     def test_dropped_stair_takes_the_level_block_of_its_height(self):
         # a 3-column ramp 0, 2, 4 half-steps: the middle stair, when refused, is a full block;
