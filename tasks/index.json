@@ -150,13 +150,13 @@
     {
       "id": 518,
       "title": "Shop fascia band: fall back to one fascia row when two do not fit under a low eave, instead of skipping the shopfront",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found 2026-12-01 overnight diagnosing the parade shops that print 'street face shop: shell too low for a fascia band; left the window grid' (w122706809 hairdresser-row shop with deepslate_tile roof, w122707380 e-cigarette-row shop). Spy on _shop_band_fits (lib/builds/feature_facade.py) shows the front columns are NOT carpet cells and have floor 31-32, glass_height 2, band_top 34-35 (roof_y - 1 on a low eave or raw-lidar region), so floor + glass + 2 fascia rows = 35-36 > band_top and every front column fails; with one fascia row (floor + 2 + 1 = 34-35) they would fit. Fix direction: _shop_band_fits and the band writer take as many fascia rows as fit up to the class count (2 today), minimum 1, and the shop is skipped only when even one row does not fit; keep the carpet-deck rule (rows = 1 on carpet cells). Not a global one-row rule: two rows stay wherever they fit. Overlap: #512 (street-photo read, per-building glass height and fascia rows) edits the same functions _shop_band_fits and _dress_shop_front: do this after #512 merges, or fold it into #512's per-building row count. Acceptance: synthetic low-eave shell dresses with one row, a tall shell still gets two, w122706809 and w122707380 dry runs dress their fronts, other parade specs unchanged; owner re-checks in game."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/518-low-eave-fascia"},
     {
       "id": 519,
       "title": "Street face: stair-slope walls at 1:2 (cos 26.6 = 0.894) fail the 0.9 alignment cut, so diagonal fronts lose most columns",
