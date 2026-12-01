@@ -645,8 +645,31 @@ class FacadePlanning:
         base = own.get('base_rows', 0)
         glass = own.get('glass_rows', rule['glass_height'])
         glass = max(glass, sign_options.SHOP_DOOR_ROWS - base)    # never under the door's own two rows
-        return {**rule, 'base_rows': base, 'glass_rows': glass, 'glass_height': base + glass,
+        look = {**rule, 'base_rows': base, 'glass_rows': glass, 'glass_height': base + glass,
                 'fascia_rows': own.get('fascia_rows', SHOP_FASCIA_ROWS)}
+        return self._low_eave_look(f, look)
+
+    def _low_eave_look(self, f: Feature, look: dict) -> dict:
+        """One fascia row for a shop that would otherwise be skipped for a low eave (#518).
+
+        Only when no front column has room for the wanted fascia rows and at least one has room for a single
+        row; a shop that is dressed with its wanted rows is left exactly as it was.
+
+        @param f: feature mass
+        @param look: the recipe with this building's own look laid over it
+        @returns: ``look``, or a copy with ``fascia_rows`` 1 and ``low_eave`` set
+        """
+        wanted = look['fascia_rows']
+        if wanted <= 1:
+            return look
+        fronts = self._fronts_for(f)
+        if not fronts:
+            return look
+        if any(self._shop_band_fits(f, cell, look['glass_height'], fascia_rows=wanted) for cell in fronts):
+            return look
+        if any(self._shop_band_fits(f, cell, look['glass_height'], fascia_rows=1) for cell in fronts):
+            return {**look, 'fascia_rows': 1, 'low_eave': True}
+        return look
 
     def _fronts_for(self, f: Feature) -> dict:
         """Street-face columns for this feature, using the mapped address street when set.
