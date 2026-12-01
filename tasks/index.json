@@ -170,12 +170,12 @@
     {
       "id": 517,
       "title": "Street face: a plot on a bend or junction of its street gets one front column (hotpot glazes one bay)",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Traced 2026-12-01 for the hotpot (w122706803, I-078 S-151: the real shop glazes its whole street face; the build glazes one bay). The dry-run line 'street face shop: 1 columns' is len(front_columns(...)) in lib/builds/facade_plan.py, before any height fit. Spy on the hotpot footprint (132 cells, addr:street Portswood Road, 24 named segments): of the exposed wall columns, 51 have no perpendicular foot on any Portswood Road segment (the nearest point of the road is a vertex, because the plot sits at a bend or junction of the polyline), 13 more clear the foot test but score alignment 0.89 against the 0.9 threshold, and 1 column (the one built) passes. Rule behind it: nearest() only keeps a segment when the foot parameter t is in [0,1], by design so that a segment endpoint cannot turn a side wall into a front (the docstring). Fix direction (design with care, generic by land-use class and not hotpot-only): count an interior polyline vertex (a bend, not the way's free end) as a nearest point for corner plots, and review the 0.9 alignment threshold for a corner that the road turns around; keep the guard that a free segment end never makes a front. Acceptance: synthetic footprints on a bent street get the full face while a free end still does not; the hotpot dry run dresses its full street face; the other parade specs and the fronts of already-built shops stay unchanged unless they sit on a bend; owner re-checks the hotpot in game. Related: I-078 S-151, #516 (closed), #512 (brick base, door)."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/517-bend-front-columns"}
   ]
 }
