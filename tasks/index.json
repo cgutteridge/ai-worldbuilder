@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 521,
+  "nextTaskId": 522,
   "tasks": [
     {
       "id": 384,
@@ -160,6 +160,18 @@
       ],
       "builderTask": false,
       "notes": "Follow-up from #503, owner accepted rear extensions first on 2026-12-01. Read docs/plans/house-mass-shapes.md and docs/agents/model-and-effort.md#task-model-requirement. Other shapes deferred pending this trial; no new place evidence was interpreted in the design task.\n\nScope and acceptance: Add the proposed part seam for one attached lower rear mass, inside or outside the way. Synthetic cases cover an in-way L shape, outside-way attachment, unchanged main ridge/floor, joined shell, neighbouring ownership, missing/conflicting height context, overlap/detachment refusal, cross-cell inputs and unchanged legacy plans. Document dry-run omissions and supported roof forms; no inference or default changes.\n\nDependency/owner condition: Scope and evidence policy accepted; synthetic verification only.\n\nNon-builder: explicit opt-in geometry with synthetic fixtures only. Do not read place imagery into a design, run a representative build or judge in game here. Preserve unchanged specs and class detail defaults. Unknown parts are omitted and reported. No live apply in this code task.\n"
+    },
+    {
+      "id": 521,
+      "title": "Rear-extension evidence and representative build trial",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [
+        520
+      ],
+      "builderTask": true,
+      "notes": "Follow-up from #503, owner accepted rear extensions first on 2026-12-01. Read docs/plans/house-mass-shapes.md and docs/agents/model-and-effort.md#task-model-requirement. Other shapes deferred pending this trial; no new place evidence was interpreted in the design task.\n\nScope and acceptance: With the owner, inspect chosen evidence for a clear extension, an in-way extension and an ambiguous/occluded case. Record supported/unknown attributes; author only justified part specs. Trial the approved support through normal dry-run/apply and visual judgement, check main-roof preservation and passage, and report omissions/failures and whether to continue. Keep all place artifacts in the world repo. A failed evidence case is a valid finding, not permission to guess.\n\nDependency/owner condition: Rear-extension code landed; owner supplies/approves trial scope and world.\n\nBuilder task: eligible configured Claude Sonnet/Opus access and current budget evidence required before dispatch. Owner must approve exact place/examples and attend visual review; no world is implicitly selected by this generic ticket. Report actual model/effort, elapsed time, tokens and measurement method; place artifacts belong in selected world repo.\n"
     }
   ]
 }
