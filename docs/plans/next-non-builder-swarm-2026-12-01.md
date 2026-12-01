@@ -138,7 +138,12 @@ Unknown role usage remains null; host aggregate is recorded once at close.
 
 Implementation checkpoint: #520 worker returned
 `69f726f2289f3d45bf86a0c3d76a974d8cfcf6e3`; fresh reviewer `/root/review520`
-is reviewing. 72 focused synthetic tests, standalone full suite and full
+returned CHANGES: the DSM adapter compared raw AOD heights with Minecraft Y,
+and default integer sampling erased missing pixels. Fix round 1 (cap 3) is
+assigned to the same medium-effort worker: offset-aware float sampling and
+provider-boundary fixtures for nonzero offsets/missing pixels, then re-review
+against the original SHA and affected behavior. 72 focused synthetic tests,
+standalone full suite and full
 commit hook passed. Logs `/tmp/520-focused-final4.log`,
 `/tmp/520-full-suite-escalated.log`, `/tmp/520-commit-hook.log`.
 
