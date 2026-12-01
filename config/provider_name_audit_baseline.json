@@ -1,4 +1,9 @@
 {
-  "comment": "Frozen provider-name violations (#28). Fail CI on keys not listed here. The lidar provider contract moved to docs/archive/ (task #403), which the audit already skips.",
-  "keys": []
+  "comment": "Frozen provider-name violations (#28). Fail CI on keys not listed here. The lidar provider contract moved to docs/archive/ (task #403), which the audit already skips. Task #507 adds only its four required literal offline endpoint URLs (legitimate source records under docs/provider-name-audit.md).",
+  "keys": [
+    "docs/plans/street-level-frames-for-designers.md:235",
+    "docs/plans/street-level-frames-for-designers.md:238",
+    "docs/plans/street-level-frames-for-designers.md:245",
+    "docs/plans/street-level-frames-for-designers.md:248"
+  ]
 }
