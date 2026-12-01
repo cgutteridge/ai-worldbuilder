@@ -158,12 +158,12 @@
     {
       "id": 512,
       "title": "Shop doors: pick each building's door from its own street-level evidence",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
       "notes": "Owner snag 2026-11-30 (issue I-066, snag S-144, with the earlier S-124 and S-129 about copper doors): on Papa John's the green door 'matches the frontage colours' but 'other buildings need appropriate doors'. Today every shop door comes from the spec's signs[label].door or the class rule (rule['door'] in lib/builds/feature_facade.py _dress_shop_front), so a matching door is luck. Each building's door (material, colour and whether it is glazed or solid) should be read from its own evidence and written to its spec by the generator, like fascia colour (#475).\n\nPlan: extend the street-level read (lib/builds/fascia_read.py, opt-in --fascia-read, needs the owner's OK before it fetches frames) so the same frames also answer the door: what it is made of and its colour, picked from the builder's door catalogue, with an unsure flag when no frame shows it and the class default kept then. Generic by land-use class (shop, takeaway, pub and so on) and not Southampton-only. Builder task: the designer model reads photos, so it uses the normal build-role models; record models, tokens and elapsed time. Follows the non-builder task 'Shop doors: stand flush with the shopfront glass' (do not run both on the same file at once).\n\nDone: with cached reads, regenerating the Muse-to-Admiral and hotpot rows gives doors that match each shopfront in the street photos, an unsure line where no frame shows the door; tests with read doubles where the photo and the class default disagree; the owner reviews doors in game on Papa John's and one other shop.\n\n\nAdded 2026-12-01 (owner look at Chaiiwala, I-075 S-147): the same street-level read should also give each shopfront's glass-to-fascia proportion (Chaiiwala looks like 3 glass to 1 fascia in the real photo; the build has two fascia rows). Per building from its own frames, class default where no frame shows it; the owner does not want a global one-row rule.\n\nAdded 2026-12-01 (owner look at the hotpot, I-077 S-149 and I-066 S-150): the same per-building street-level read should also say whether the ground floor has a brick base under the glass (the hotpot photo shows about one block of brick, then glass; the build glazes from the floor) and which door the shop really has (the class copper door looks wrong on the hotpot). Per building from its own frames; class default where no frame shows it; no global rule.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/recursing-haibt-f0db1e"}
   ]
 }
