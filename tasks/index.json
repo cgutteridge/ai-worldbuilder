@@ -178,12 +178,12 @@
     {
       "id": 519,
       "title": "Street face: stair-slope walls at 1:2 (cos 26.6 = 0.894) fail the 0.9 alignment cut, so diagonal fronts lose most columns",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found 2026-12-01 overnight. front_columns (lib/builds/facade_plan.py) rejects a column when max(alignment, cardinal) < 0.9; a lattice staircase at a 1:2 slope scores exactly 2/sqrt(5) = 0.894, so the whole wall is dropped. Parade cases: w122706807 (fast-food shop, footprint 86 cells, addr:street Portswood Road): 10 of its 11 street-facing columns score 0.894, only 1 front column survives; the hotpot (w122706803) lost the two end columns of its diagonal the same way (after #517 it has 5). w122706815 (hairdresser, 30 cells) has 1 column with alignment 0.79 (needs a look: may be a real small diagonal). A first attempt to lower the cut to 0.88 (on branch task/517, abandoned) broke test_diagonal_front_and_pedestrian_street in lib/builds/test_street_faces.py: a pure 45 degree street then admits the inner staircase corner columns (x + z == 31) as fronts. Fix direction: keep the 45 degree behaviour (one column per step, no inner corners) but accept the 1:2 staircase: for example judge a column by the averaged normal of its run of exposed walls and by whether it is an outer corner of the step, not by a single threshold; or make the cut depend on the step ratio of the local wall. Generic by street geometry, no shop-specific rule. Acceptance: synthetic 1:2 and 1:1 diagonal streets with footprints give one front column per step on both, existing tests green, the 14 parade specs: only w122706807 (and the hotpot ends, and maybe w122706815) change; owner re-checks in game after a rebuild."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/519-stair-slope-front"}
   ]
 }
