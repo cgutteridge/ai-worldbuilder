@@ -133,6 +133,11 @@ uses the local PBF, records missing stable feature plans, and applies a cached-l
 for the cold focus cell. It verifies each result and preserves partly built cells. Missing PBF,
 lidar or full aerial coverage remains a blocker. Imagery downloads follow the shared guard above;
 other tile downloads require the source, filename and size to be stated and human authorization.
+Frontier ghost work after applies is opt-in: report pending cells/blocks and use the
+[explicit ghost command](../../../docs/frontier-ghost-work.md) as a separate explicit step
+when needed. Wait on that job’s completion; its terrain fills have a different duration from
+a feature apply. Preserve readiness blockers when required terrain is missing.
+
 Preparation never fetches implicitly. The marker moves
 at build start. Marker raising can ensure a ghost frontier; report that separate scope/cost.
 

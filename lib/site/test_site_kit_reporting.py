@@ -56,7 +56,7 @@ class TestApplyReporting(LiveApplyCase):
             report = self.run_apply(plan)
         expected = {'identity and readiness', 'surface warm-up', 'site_lock.check',
                     'structure backup', 'open_registry', 'registry.begin guard reads and journal write',
-                    'writer total', 'flush', 'readback', 'journal finish', 'journal follow-ups'}
+                    'writer total', 'flush', 'readback', 'journal finish', 'frontier ghost preview'}
         self.assertTrue(expected <= report['timings_seconds'].keys())
         disk = json.loads((self.t / 'out/timed-result.json').read_text())
         self.assertEqual(disk['timings_seconds'], report['timings_seconds'])

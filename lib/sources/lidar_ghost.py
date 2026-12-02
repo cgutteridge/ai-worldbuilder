@@ -8,8 +8,8 @@ no trees/decor ghosts.
 This module only *plans*: ``plan_ghost_ground`` from lidar heights, wrapped as the cell
 journal's ghost planner (:func:`ghost_planner`). Ghost state is a view of the cell journal
 (``CellRegistry.view()`` ``ghost`` / ``ground``); the registry supersedes ghost ground under
-real ground and ensures the frontier as follow-up Builds after every real apply
-(``site_kit.apply``). Ghost owners yield to real owners and never clash.
+real ground. Real applies preview pending frontier work; explicitly run
+``scripts/frontier_ghost.py`` to fill it as a separately logged step. Ghost owners yield to real owners and never clash.
 
 Top-block colour encodes DSM − DTM height per column (location check vs real features):
 

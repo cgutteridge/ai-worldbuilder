@@ -316,6 +316,10 @@ def markdown_report(report):
                                      [[name(r), r['outcome'], r['history'], r.get('wall_seconds'), r['token_total']] for r in report['rework']])]
     for history, group in report['history'].items():
         parts += [f'## {history}', '```json', json.dumps(group, indent=2, sort_keys=True), '```']
+    extra = [r for r in report['ledger'] if r.get('extra_work') == 'frontier ghost ground']
+    parts += ['## Extra work: frontier ghost ground',
+              table(['Step', 'Cell', 'Active wall seconds', 'Outcome'],
+                    [[r.get('run_id'), r.get('cell'), r.get('wall_seconds'), r['outcome']] for r in extra])]
     parts += ['## Clock', '```json', json.dumps(report['clock'], indent=2), '```']
     for key, rows in report['top_ten'].items():
         parts += [f'## Top ten: {key}', table(['Step', 'History', 'Tokens', 'Active wall seconds', 'Disk bytes'],

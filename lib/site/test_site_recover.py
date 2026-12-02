@@ -450,7 +450,7 @@ class TestUndo(Aborted):
 
 
 class TestFollowUps(Base):
-    """A landed real apply runs the journal follow-ups: frontier ghost ground (ring 1 here)."""
+    """A landed real apply previews frontier ghost ground without generating it (ring 1 here)."""
 
     def setUp(self):
         self.planned = []
@@ -464,14 +464,15 @@ class TestFollowUps(Base):
         self.ghosts = ghosts
         super().setUp()
 
-    def test_real_ground_ensures_the_frontier_and_supersedes_its_ghost_ground(self):
-        self.run_apply(make_plan(), stage='ground-layer', cell=CELL)
+    def test_real_ground_reports_the_frontier_without_filling_it(self):
+        result = self.run_apply(make_plan(), stage='ground-layer', cell=CELL)
         reg = self.reg()
         ring = {(CELL[0] + dx, CELL[1] + dz) for dx in (-1, 0, 1) for dz in (-1, 0, 1)} - {CELL}
-        self.assertEqual({c for c, v in reg.view().items() if v.ghost.ground}, ring)
+        self.assertEqual({tuple(row['cell']) for row in result['pending_frontier_ghosts']['cells']}, ring)
+        self.assertEqual({c for c, v in reg.view().items() if v.ghost.ground}, set())
         self.assertEqual(reg.cell(CELL).ground, 'generated')
-        self.assertEqual(self.blocks.read((49 * 128, 50, -44 * 128)), 'minecraft:light_gray_concrete')
-        self.assertEqual(reg.follow_ups(), ())
+        self.assertEqual(result['pending_frontier_ghosts']['cell_count'], 8)
+        self.assertEqual(self.planned, [])
 
     def test_feature_apply_does_not_require_ghost_feature_strip(self):
         from cell_journal import CellRegistry
