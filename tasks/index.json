@@ -136,7 +136,7 @@
     {
       "id": 525,
       "title": "Interpret SCHOOL street frames against lidar in a designer handoff",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [
@@ -146,7 +146,7 @@
       ],
       "builderTask": true,
       "notes": "Follow-up from #507. Origin world issue I-073, \"Building walls read one storey too low, so the roof towers over them\". Read docs/plans/street-level-frames-for-designers.md and docs/agents/model-and-effort.md#task-model-requirement. Reuse completed #494 shared guard and #496 evidence reporting; do not rebuild them.\n\nDepends on #522, #523 and #524. Follow the builder dispatch policy in docs/agents/model-and-effort.md#task-model-requirement,\nincluding configured role models/effort, actual Claude Sonnet/Opus access and\nbudget evidence. Owner approval of the exact request plan precedes acquisition\nand model interpretation for this trial; #507's no-network scope supplies none.\n\nRead the approved primary frames for kindergarten way 175427579 and separate\nmain school way 176492029. Check the photo/footprint identity and W/E candidates\nagainst the old S assumption before assigning a facade. Compare visible\nstoreys/eaves with the kindergarten's claimed lidar eave of 3–4 blocks over\nground 28, then write the building-specific material, entrances, window-row and\nroof-form handoff with source IDs and agree/disagree/silent judgments. Confirm\nor revise that lidar claim from appropriate cached measurements; distinguish\nmeasurement from interpretation. A second frame needs a named dispute and its\nprinted request budget.\n\nAcceptance: evidence records actual reads, uncertainty and disagreements without\nassuming the photo proves two storeys; unread/occluded parts retain explicit\ndefaults. If no usable photo exists, record the standard no-photo line and the\nunresolved trial result, without a build gate or invented visual conclusion.\nRecord actual model/effort, tokens and measurement method, elapsed time, brief\nand spec proposal. No live apply is required; findings and place artifacts\nbelong in the world repository, while reusable workflow changes stay here.\n\nTrial safeguards: SCHOOL supplies contrasting examples, not production constants. Keep example IDs, coordinates and measured heights in trial/world artifacts; never branch on them in reusable code. Compare an unaffected existing design/fixture. Report supported findings separately from example-specific corrections, uncertainty and rejected interpretations; do not force a positive result or a two-storey conclusion. These examples cannot establish universal improvement. This ticket writes evidence and a per-building handoff only: any proposed global storey, roof, palette or frontage rule/default change becomes a separate justified task with contrasting regression cases. Do not expand the approved image request budget for the control without an explicit revised trial plan.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
     {
       "id": 526,
       "title": "Cell order: features before ground, trees and decor, and refuse a wrong-order layer before any agent starts",
