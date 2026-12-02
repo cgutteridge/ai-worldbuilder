@@ -12,7 +12,7 @@ cell is written, including air (so excavation is explicit). apply():
      and attachable blocks (doors, signs, torches...) after, then sign text
      and entities,
   5. saves the world, reads every planned cell back through the BlockStore and finishes the
-     journal entry, then runs the journal follow-ups (frontier ghost ground).
+     journal entry, then previews pending frontier ghost ground (explicit separate command).
 Guard and readback reports land in verification/site/<name>-*.json.
 """
 import json, math, time
@@ -1213,9 +1213,9 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
     Before the first live block write the plan is journalled ``begun`` (fsynced) as a Build of
     the pass named by ``stage`` (default and 'feature-<plan>': feature; 'ground-layer' / 'ground',
     'trees', 'decor', 'other'). After the flush and readback it is finished ``landed`` (or
-    ``mismatched``); a landed real apply then runs the journal follow-ups (ghost features under a
-    feature stripped, the lidar ghost frontier ensured; real ground supersedes ghost ground in the
-    view). An abort leaves the entry ``begun`` for site_recover.py. ``cell`` defaults to the cell
+    ``mismatched``); landed applies report pending frontier terrain for explicit generation.
+    Real ground supersedes ghost ground in the view. An abort leaves the entry ``begun``
+    for site_recover.py. ``cell`` defaults to the cell
     holding most of the plan; ``meta`` is journalled with the entry. ``strict``: a readback with
     mismatches raises and leaves the entry 'begun'. ``mask``: optional pass mask, durably staged
     before writes and published only after a clean readback; publication failure leaves the
@@ -1498,14 +1498,11 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
     with timed_stage('journal finish', timings):
         receipt = ticket.finish(actual)
     if receipt.status == 'landed':
-        try:
-            with timed_stage('journal follow-ups', timings):
-                followed = registry.ensure(writer)
-        except CellJournalError as exc:
-            raise SystemExit(f'{plan.name}: landed, but the journal follow-ups (frontier ghosts) '
-                             f'failed: {exc} (python scripts/site_recover.py status)') from exc
-        if followed:
-            print('journal follow-ups:', json.dumps([[r.seq, r.status, r.planned] for r in followed])[:800])
+        from frontier_ghost import preview_frontier, format_preview
+        with timed_stage('frontier ghost preview', timings):
+            pending = preview_frontier(registry)
+        rep['pending_frontier_ghosts'] = pending
+        print(format_preview(pending), flush=True)
     (OUT / f'{plan.name}-result.json').write_text(json.dumps(rep, indent=1))
     return rep
 
@@ -1707,10 +1704,8 @@ def undo(target, *, strict=True, meta=None):
     except Mismatch as exc:
         raise SystemExit(f'undo {label}: readback has {exc.mismatches} mismatches; journal entry '
                          f"{exc.seq} left 'begun' (python scripts/site_recover.py status)") from exc
-    try:
-        registry.ensure(writer)
-    except CellJournalError as exc:
-        raise SystemExit(f'undo {label}: landed, but the journal follow-ups failed: {exc}') from exc
+    from frontier_ghost import preview_frontier, format_preview
+    print(format_preview(preview_frontier(registry)), flush=True)
     print(f'undo {label}: entry {receipt.seq} {receipt.status}, {receipt.planned} blocks')
     return receipt
 

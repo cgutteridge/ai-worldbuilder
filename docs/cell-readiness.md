@@ -2,8 +2,9 @@
 
 Use `python3 scripts/cell_registry.py --world WORLD check --cell TX,TZ [--json]`
 for read-only checks outside queue order. `--operation ground|feature|trees|decor`
-adds the requested operation's prerequisites. Ground and features can land in either
-order after preparation; trees/decor require generated ground and landed features.
+adds the requested operation's prerequisites. Finish all planned features before ground;
+trees/decor require generated, current ground and landed features. Run the operation check
+before dispatching a layer designer or builder; refusals name the pending feature ids.
 
 `prepare --cell TX,TZ` reports local repairs and costs. Explicit `--apply` claims
 and releases the site lock (or reuses the caller's held lock), completes query

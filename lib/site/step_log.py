@@ -26,7 +26,7 @@ SCHEMA = 1
 COVERED_SCRIPTS = (
     'site_apply.py', 'ground_layer.py', 'trees_layer.py', 'decor_layer.py',
     'cell_registry.py', 'cell_marker.py', 'site_patrol.py', 'aerial_mosaic.py',
-    'roof_lint.py', 'feature_build.py', 'road_labels.py', 'site_status.py', 'site_recover.py',
+    'roof_lint.py', 'frontier_ghost.py', 'feature_build.py', 'road_labels.py', 'site_status.py', 'site_recover.py',
 )
 LAYERS = ('ground', 'trees', 'decor', 'label')
 # These are world-owned artifacts, never the world root or the Minecraft save.

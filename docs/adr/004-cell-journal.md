@@ -51,3 +51,12 @@ The old stage writer/reader modules, registry hooks, cell repair, region backup/
 - ADR 003 §3 ghost lifecycle and stage-file ghost bookkeeping.
 - [Lidar ghost v2 spec](../specs/lidar-ghost-v2-and-dryrun-reset.md) bookkeeping, post-apply reconcile hook and reset wipes. Still valid there: frontier ring depth 2, split ground/features, no tree/decor ghosts, lidar sources.
 - Stage files as apply journal; `*-cells.json`, `registry/cells.json` and `features.json` as stored progress records; cell repair, `check_world_presence`; region backup/restore and bake-off ghost restore commands.
+
+## Amendment (2026-12-02, task 527)
+
+The owner selected opt-in frontier generation after the cost audit found a feature apply
+could spend 53 minutes generating 23 surrounding cells. This supersedes decision 5's
+automatic post-apply frontier ensure: real apply and undo preview pending ghost terrain;
+an explicit, bounded command generates it with separate step-log records. Journal ownership,
+ghost replacement and required-terrain readiness gates remain binding. Marker-focus and
+cold-cell preparation retain their existing behavior. See [explicit frontier work](../frontier-ghost-work.md).

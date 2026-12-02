@@ -1874,6 +1874,12 @@ class CellRegistry:
         name = ghost_name(cell, layer)
         return Build(name, f'ghost-{layer}', positions, modifies=(name,), strict=True, cell=cell)
 
+    def pending_ghost_cells(self, cells: Iterable[Cell] | None = None) -> tuple[Cell, ...]:
+        """Snapshot missing frontier terrain without planning blocks or writing the journal."""
+        self._sync()
+        scope = None if cells is None else {tuple(c) for c in cells}
+        return tuple(cell for cell, _layer in self._ghost_needs(scope))
+
     def follow_ups(self, cells: Iterable[Cell] | None = None) -> tuple[Build, ...]:
         """Builds still needed: ghost ground for every frontier cell that lacks it (needs a
         ``ghosts`` planner). Idempotent and derived: applying them removes them from this list.
