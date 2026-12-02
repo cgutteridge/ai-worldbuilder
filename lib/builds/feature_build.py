@@ -28,6 +28,7 @@ from feature_roof_zones import (
     roof_zone_colour_lines,
 )
 from feature_roof_fit import fit_hip, fit_roof, fit_states, zoned_top
+from feature_roof_closed import closed_roof_gaps, closed_roof_lines, guard_closed_roof
 from feature_spec import STOREY_H, load_spec
 from feature_volumes import VolumePlanning
 from roof_geometry import (
@@ -204,6 +205,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         self.by_no_all = by_no
         self._zone_pad_lines: list[str] = []
         self._roof_warnings: list[str] = []
+        self._roof_levels: dict[tuple[int, int], int] = {}
         self._volume_lines: list[str] = []
         self.volume_cols: set = set()
         self._window_lines: list[str] = []
@@ -234,6 +236,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             # a bottom-half slab never floats: wall under it when the cell below is air
             self.p.set(x, y - 1, z, self.wall)
         self.p.set(x, y, z, s)
+        self._roof_levels[(x, z)] = max(y, self._roof_levels.get((x, z), y))
         if is_bottom_half_slab(s):
             self.p.keep_slab_cells.add((x, y, z))
 
@@ -749,6 +752,29 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         rs -= {c for f in features for c in f.carpet_cells}
         for x, z in rs:
             self.set(x, eave, z, _bottom_slab_or_full(rm))
+        for c in own:
+            self._roof_levels[c] = eave
+
+    def _closed_roof_gaps(self) -> list[dict]:
+        """Check all owned membranes after doors, details, facades and pruning."""
+        roofs, regions = {}, {}
+        for f in self.features:
+            roof = getattr(f, 'zone_roof', None) or self._roof_levels
+            eaves = getattr(f, 'zone_eave', None) or {}
+            roofs[f.no] = {c: roof.get(c, eaves.get(c, f.b + f.storeys * STOREY_H))
+                           for c in f.cells}
+            volumes = getattr(f, 'zone_volume', None) or {}
+            for c in roofs[f.no]:
+                regions[(f.no, c)] = f'{f.no}/{volumes[c]}' if c in volumes else f.no
+
+        def is_roof_block(state):
+            if carpet_support_ok(state, {self.wall, self.floor_mat}):
+                return True
+            name = (state or '').removeprefix('minecraft:').split('[', 1)[0]
+            return (name.endswith(('_slab', '_stairs', '_stained_glass'))
+                    or name in {'glass', 'tinted_glass'})
+
+        return closed_roof_gaps(self.p.cells, roofs, regions, is_roof_block)
 
     def roof_pitched(self, features: list[Feature], own: set):
         """Hip roof from the footprint edge, with slab or opposed-stair ridge caps.
@@ -943,6 +969,9 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
                 self.set(x, y, z, state)
         carpet_lines = self._check_carpet_support()
         sign_lines = self._check_sign_support()
+        self.p.roof_gaps = self._closed_roof_gaps()
+        for line in closed_roof_lines(self.p.roof_gaps):
+            print(line)
         for line in stair_effect_lines(self.p.cells, self.live.block):
             print(line)
         self.p.signs = [row for row in self.p.signs if '_wall_sign[' in self.p.cells.get(row[0], '')]
@@ -1109,6 +1138,7 @@ def run(
         spec, footprints=footprints, world=world, osm_root=osm_root,
         zone_data=zone_data, aerial_rgb=aerial_rgb,
     )
+    guard_closed_roof(plan.roof_gaps)
     out = ROOT / f'verification/site/{spec["name"]}-preview.png'
     preview(plan, out, scale=4)
     print(json.dumps(plan.summary())[:600])
