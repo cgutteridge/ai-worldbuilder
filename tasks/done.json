@@ -5181,5 +5181,27 @@
       "builderTask": false,
       "notes": "Nonblocking review follow-up from #527, reviewed 7052203a5e57b5b77088c153236cc8eb4cc321dd. Standalone frontier_ghost preview currently uses view_registry default ring 2; apply uses ring_from_env and honors LIDAR_GHOST_RING. Align standalone preview with the effective execution ring, preserving read-only behavior and explicit cell restrictions. Acceptance: synthetic registry with non-default ring has matching standalone preview and execution scope; default ring and explicit --cell behavior unchanged. No live world or model builder required. See docs/frontier-ghost-work.md.\n\nClosed at 0a9f21d5842f6475a7b9de446b058400e1656654: Miniswarm: standalone preview honors LIDAR_GHOST_RING; default and explicit cell scopes stay read-only. Two independent reviews APPROVE 9b1be339ef9bfeac920c5f482c4014c758a01b97; focused and full hook/post-merge suites passed. Local merge only. Handoff: docs/archive/task-530-miniswarm.md.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/tmp/ai-worldbuilder-task-530", "claimedChatId": "01a237b4-8907-70e0-a17d-8945519bc6ff"}
+  ,
+    {
+      "id": 532,
+      "title": "Flat roof deck leaves a hole over an interior; add a closed-roof check to the dry run",
+      "status": "done",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found 2026-12-02 reviewing the West building rebuild (feature west_w34391673, southampton-build). The flat roof deck beside the main entrance has a hole about two blocks wide that exposes the inside stairs. The designer treated that area as one closed flat deck, and the dry run reported no problem, so nothing checks that the deck is solid over interior space. Likely cause, to confirm first: a gap where the flat-roof region meets the neighbouring cross-gable region, or an interior stair volume carved through the deck.\n\nStep 1: reproduce on a synthetic fixture (a flat deck region abutting a pitched region over a stair void) and record the cause in these notes. Step 2: fix the gap and add a closed-roof check to the feature dry run: every column inside the footprint under a roof must have a roof block at its roof level, and the check lists any gap with its size and the region names. Acceptance: fixture with a deliberate gap fails the check and the fixed build passes, existing roof lint unchanged, no change for houses unless the owner agrees. Non-builder. Final check is the owner's in-game look after a West rebuild.\n\n\nClosed at 9c58ffac6cf3b654745f36c0ee2699453dcfeb4a: Merged locally (no push). Cause: the entrance vestibule clear cut through a low flat roof deck, leaving the hole; the clear now stops at the lowest roof level on that column. Added a closed-roof check (feature_roof_closed.py) to the feature dry run that aborts apply on gaps. Reviewed APPROVE at 9c58ffa; full suite green. Nits: overlapping-rebuild ownership deletes now abort as gaps; a roof at or below the first door row skips the clear. Owner's in-game look after a West rebuild still pending.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/532-closed-roof-check"}
+  ,
+    {
+      "id": 531,
+      "title": "Roof-tile blocks written into brick walls at gable ends and flat-roof edges",
+      "status": "done",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found 2026-12-02 reviewing the West building rebuild (feature west_w34391673, southampton-build). Roof-tile blocks (cinnabar brick) appear in the brick wall in two places: (1) a row of about four tile blocks across the wall just above a dark flat roof at a corner; (2) a diagonal patch of tile blocks cutting into the wall under a sloping roof edge, at the end wall of a gable. The walls should be plain wall brick. Likely cause, to confirm first: the roof's bottom row or the flat-roof edge row is written into the wall plane below the eave, or a material region assigns roof material to wall columns.\n\nStep 1: reproduce on a synthetic fixture (a gable end wall and a flat roof meeting a wall) and record which build step writes those blocks. Step 2: fix the writer so wall columns keep wall material, and add a check that reports any roof-material block in a wall column. Acceptance: fixture shows wall columns hold only wall material at gable ends and at flat-roof edges, the new check fails on the old behaviour and passes after, existing roof tests unchanged. Non-builder. Final check is the owner's in-game look after a West rebuild.\n\n\nClosed at 33e4d11a2dd78e5cf06ad3ec781809d26bea2344: Merged locally (no push). Fix: wall columns under fitted roof skins keep wall brick (not roof material); added a warning-only check that reports roof-material blocks in wall columns. Reviewed APPROVE at 33e4d11; new tests fail on old behaviour. Nit: a stair-roof column whose neighbour is 2+ blocks lower now has wall brick under its top; owner to look in game after a West rebuild.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/531-roof-tile-in-walls"}
   ]
 }
