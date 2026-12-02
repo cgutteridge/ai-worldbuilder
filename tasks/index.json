@@ -194,7 +194,7 @@
       ],
       "builderTask": false,
       "notes": "Follow-up from the #528 review (2026-12-02). #528 refuses building=yes footprints carrying a known non-dwelling amenity, man_made or power tag. Gaps the reviewer found, all in lib/builds/typology_spec.py (NON_DWELLING_TAGS and _class_of): (1) the refusal only fires on building=yes, so building=roof or building=shed with amenity=bicycle_parking still builds as a commercial house, and building=service with power=substation is refused only as no class default; (2) a building=yes footprint that also has shop=* plus one of the refused tags is now refused where it used to build as a shop; decide the intended behaviour and test it; (3) matching is exact and case-sensitive, so a combined value such as amenity=toilets;shelter is not caught; split on semicolons. Keep the table in one named place, key by tag class, UK-wide, no ids or coordinates. Acceptance with synthetic tag fixtures: each gap above has a test, ordinary houses and real buildings with an amenity tag (school, church, shop with flats) still build. Non-builder. Blocked by #528 so the two do not edit the same table at once.\n\n\nAdded at #528 close: (4) a non-dwelling footprint that is also an odd shape reports odd footprint rather than naming the tag, because the footprint check runs first; make the refusal name the tag in that case too.\n"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/537-nondwelling-gaps"},
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/537-nondwelling-gaps", "claimedChatId": "01a238cf-2748-77d3-b8b3-39c5cf137066"},
     {
       "id": 538,
       "title": "House chimneys: none unless the spec asks for them",
