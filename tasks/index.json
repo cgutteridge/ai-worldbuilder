@@ -150,13 +150,13 @@
     {
       "id": 526,
       "title": "Cell order: features before ground, trees and decor, and refuse a wrong-order layer before any agent starts",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Origin: #490 cost audit, stage 3 and the owner's stage 6 review (2026-12-02). Read the #490 notes (`node scripts/tasks.mjs show 490`), docs/plans/cost-audit-single-build-plan-2026-11-25.md and the cell-orchestrator skill. Related done work: #285 (ground flagged stale when a feature lands later), #479 (dry-run readiness gaps).\n\nProblem: trees and decor refuse to apply while any planned feature on the cell is unbuilt (\"planned features must land before trees/decor\"), and every landed feature makes the ground layer stale. In the audit the orchestrator built ground first, then ran a trees designer (Opus low, 4 calls) and a trees builder that was refused before any write (7 calls), then had to build the remaining features, redo ground (about 143 s, owner approval needed) and run the trees designer again. All of that rework came from the order of work, not from any model's mistake.\n\nScope: make the correct order the default and make the wrong order fail early. `cell_registry.py next` and the handoff/orchestrator guidance should put every planned feature before ground, trees, decor and label; a layer command that the registry would refuse or that would be stale on landing should say so (with the registry reason) before any designer or builder agent is started, and the orchestrator skill's brief should say it.\n\nAcceptance (synthetic registry fixtures, no live world): with planned features outstanding, `next` returns the features first; with all features built and ground absent or stale, it returns ground; the pre-check for trees/decor names the blocking planned features; an existing cell registry that is already in the right order is unchanged. No cell ids or coordinates in reusable code. Non-builder task.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-526", "claimedChatId": "01a234c9-f6fa-7641-b8a9-4cef0c1a5a84"},
     {
       "id": 527,
       "title": "Frontier ghost follow-ups: announced, bounded and logged as their own step, not run silently after every apply",
