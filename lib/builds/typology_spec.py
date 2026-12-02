@@ -12,7 +12,8 @@ group of two or more houses uses chimney mode ``party_walls`` (stacks only on
 walls inside that group, so a wall between two groups gets none); a one-house
 group uses ``none``. Class-default rows keep one family per house from the row
 (no pair alternation from ``terrace_roofs``; that class field stays for other
-readers such as roof_read). Semi and detached keep mode each.
+readers such as roof_read). Semi and detached keep mode each and omit chimneys,
+so the builder places no stacks.
 Any other class the building's own tags name becomes a minimal feature_build
 spec, for example a shop with flats above. Missing tags, an odd footprint, or
 a class the tags do not name is reported with a reason and not guessed.
