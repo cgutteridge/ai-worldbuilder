@@ -275,8 +275,25 @@ or why it stopped. Owner's report: no derailments except at the gaps for unbuilt
   facade-guard raised-rail cells (7660..7686, -3739..-3713) lie on this stretch; the log shows no stall or derail
   there, but nobody looked at the rail by eye. Left the rail at its south end (7728,-3649), the open end the planner
   leaves unbuilt on purpose.
-- **Not ridden or not logged:** feature 1 second track, feature 4 second track, feature 3 (spurs), feature 2 past the
-  second bridge gap, and the three open ends.
+- **Feature 3 first spur piece, then feature 1's main line and branch to its far north end.** From the south end
+  of the piece (6699,-3777) up its staircase, through its footbridge gap (about 6747,-3902), then onto feature 1's
+  main line at the junction corner (6817,-4078), on to the branch's far north end (about 6982,-4545), the end the first
+  trial never confirmed ridden. No slowdown away from gaps, no off-rail samples. At the join the owner said the spur
+  "ended on an odd angle for connection", then agreed to leave it until the connecting side-track rails are built
+  (decision 1 leaves the side track as a gap); not filed as a snag.
+- **Feature 1 second main-line track, from its second junction corner (6825,-4088), through the crossing gap and
+  feature 2 to the second bridge gap.** About 4 minutes. **Defect: derail.** At full speed (about 9 blocks/s) the cart
+  stopped dead at about 7404,-4117, roughly 11 blocks before the second bridge gap on this track. Live read at that
+  moment: the rail at 7404,19,-4117 was air; the saved spec `railway_57_m33` has a `south_west` rail there. The
+  rails on either side matched the spec, and so did every other cell in the 8 by 9 block area scanned (x 7402 to 7409,
+  z -4120 to -4112, y 19). The block under it (7404,18,-4117) is gravel, so it was not a lost-support pop-off. The
+  overnight apply reported 0 read-back mismatches for this feature, so either the read-back missed the cell or the
+  rail was removed after the apply; the cause is not established. The owner restored the rail by hand the same day
+  (live now: `south_west` rail). Filed in the world repo as snag S-152 on issue I-079 for the tool-side question:
+  why read-back passed, and whether anything removed the rail. This is a main-line defect, so under the pass bar the
+  result is "not good enough yet" until that is answered.
+- **Not ridden or not logged:** feature 4 second track, the other pieces of feature 3, feature 1's other branch tracks,
+  the rest of feature 2 past the second bridge gap up to feature 4's join end, and the open south ends of features 3 and 4.
 - **Verdict:** still pending. The owner has not given the overall in-game verdict.
 
 ### Human-fix list (coordinates)
