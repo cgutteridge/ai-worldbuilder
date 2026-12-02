@@ -115,7 +115,8 @@ class VolumeBuildTest(unittest.TestCase):
 
     def test_column_in_a_neighbouring_map_way_is_refused_and_outside_guard_keeps_the_store(self):
         class Idx:
-            buildings = [(0, {'osm_way_id': '99'}), (1, {'osm_way_id': '7'})]
+            buildings = [([[(10, 20), (15, 20), (15, 25), (10, 25)]], {'osm_way_id': '99'}),
+                         ([[(18, 20), (19, 20), (19, 25), (18, 25)]], {'osm_way_id': '7'})]
             streets, street_props = [], []
 
             def cells(self):

@@ -11,13 +11,17 @@ import json
 from pathlib import Path
 
 
-def prepare_brief(brief: dict, prepared_frames: dict | None = None) -> dict:
+def prepare_brief(brief: dict, prepared_frames: dict | None = None, *, source_inputs=None) -> dict:
     """Attach at most one primary per way in ``brief['ways']``; preserve uncertainty.
 
     With no requested preparation the brief is unchanged. The supplied plan is
     the result of street_frame_acquisition.prepare/execute, not an image read.
     """
     result = deepcopy(brief)
+    if source_inputs is not None:
+        from feature_evidence import input_lines
+        result['source_inputs'] = deepcopy(source_inputs)
+        result['source_input_lines'] = input_lines(source_inputs)
     if prepared_frames is None:
         return result
     entries = {str(b['way_id']): b for b in prepared_frames['buildings']}
@@ -90,7 +94,7 @@ def complete_spec(spec: dict, brief: dict, street_frame_reads: dict | None = Non
     return result
 
 
-def design(brief: dict, *, designer, prepared_frames: dict | None = None) -> dict:
+def design(brief: dict, *, designer, prepared_frames: dict | None = None, source_inputs=None) -> dict:
     """Call a feature designer with frames before spec writing, or preserve a legacy call.
 
     Opt-in designers return ``{spec, street_frame_reads}``; legacy designers
@@ -98,8 +102,8 @@ def design(brief: dict, *, designer, prepared_frames: dict | None = None) -> dic
     ``designer`` is the agent integration/test boundary, not an imagery reader.
     """
     if prepared_frames is None:
-        return designer(brief)
-    enriched = prepare_brief(brief, prepared_frames)
+        return designer(prepare_brief(brief, source_inputs=source_inputs))
+    enriched = prepare_brief(brief, prepared_frames, source_inputs=source_inputs)
     handback = designer(enriched)
     return complete_spec(handback['spec'], enriched, handback.get('street_frame_reads'))
 
@@ -123,7 +127,9 @@ def main(argv=None):
         if args.spec or args.reads:
             parser.error('prepare takes --brief and optional --frames')
         frames = json.loads(args.frames.read_text()) if args.frames else None
-        result = prepare_brief(brief, frames)
+        from feature_evidence import load_inputs
+        from osm_footprints import OSMIndex
+        result = prepare_brief(brief, frames, source_inputs=load_inputs(brief['ways'], index=OSMIndex()))
     else:
         if not args.spec or args.frames:
             parser.error('complete requires --spec and optional --reads')

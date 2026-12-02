@@ -956,9 +956,11 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             print(line)
         for line in self._roof_warnings:
             print(line)
+        from build_evidence import door_columns
         for f in self.features:
+            placed_doors = len(door_columns(self.p, f))
             bits = [f'{f.no}: base Y={f.b}; storeys={f.storeys}; cells={len(f.cells)};',
-                    'door', getattr(f, 'door', None), 'rear', getattr(f, 'rear', None)]
+                    f'doors={placed_doors} planned leaves;']
             if getattr(f, 'zone_roof', None):
                 bits.append(f'zones={sorted(set(f.zone_level.values()))}')
             print(*bits)
@@ -973,6 +975,9 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         for line in self._pv_lines:
             print(line)
         for line in self.footprint_overlap_report():
+            print(line)
+        from feature_evidence import input_lines, load_inputs
+        for line in input_lines(load_inputs(self.spec['ways'], index=self.idx)):
             print(line)
         from build_evidence import attach_summary
         attach_summary(self.p, self.spec, self.features, self.window_reports)
