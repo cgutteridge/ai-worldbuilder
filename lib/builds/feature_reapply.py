@@ -8,10 +8,27 @@ import os
 import shlex
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from script_env import TOOL_ROOT, add_world_arg, activate_world_from_args
 from builder_provenance import BUILDER_NAMES, FEATURE_BUILDER, HOUSE_BUILDER, describe_builder, resolve_builder_path
+
+
+def undone_feature_build(name, registry):
+    """Latest feature build, only when its latest operation is a clean landed undo."""
+    entries = registry.entries()
+    builds = [e for e in entries if e.plan == name and e.kind == 'build']
+    if not builds:
+        return None
+    latest = builds[-1]
+    if latest.pass_ != 'feature' or latest.status != 'landed' or not latest.undone or latest.mismatches:
+        return None
+    operations = [e for e in entries if e.plan == name or latest.seq in e.targets]
+    undo = operations[-1]
+    if undo.kind == 'undo' and undo.status == 'landed' and not undo.undone and not undo.mismatches:
+        return latest
+    return None
 
 
 def prepare(name: str, registry=None) -> list[str]:
@@ -19,7 +36,16 @@ def prepare(name: str, registry=None) -> list[str]:
     if registry is None:
         from cell_registry import view_registry
         registry = view_registry()
-    builder = describe_builder(name, registry.entries(plan=name))
+    restored = undone_feature_build(name, registry)
+    entries = registry.entries(plan=name)
+    builds = [e for e in entries if e.kind == 'build']
+    if restored:
+        entries = [replace(restored, undone=False)]
+    elif builds and builds[-1].undone:
+        # An abandoned build or failed undo cannot authorize replaying an older
+        # builder merely because an earlier entry is still live.
+        entries = []
+    builder = describe_builder(name, entries)
     if builder['source'] not in ('recorded', 'registered'):
         raise SystemExit(f'{name}: no replayable recorded builder; see the unrecorded listing '
                          'from scripts/builder_audit.py --world <world> (#248). Verify and explicitly '
@@ -118,6 +144,8 @@ def main(argv=None) -> int:
     add_world_arg(ap)
     ap.add_argument('feature')
     ap.add_argument('--apply', action='store_true')
+    ap.add_argument('--confirm-deferred', action='store_true',
+                    help='owner explicitly confirms applying this feature with the listed deferred groups')
     ap.add_argument('--owner', default=None,
                     help='lock owner name; the lock itself is taken as <owner>-<pid> so another session '
                          'using the same name cannot release or replace it mid-sequence')
@@ -130,7 +158,8 @@ def main(argv=None) -> int:
         lock_owner = f'{base_owner}-{os.getpid()}'
         return site_lock.run(lock_owner, f'reapply {args.feature}', [
             sys.executable, str(TOOL_ROOT / 'scripts/reapply_feature.py'), '--world', args.world,
-            args.feature, '--apply', '--locked', '--owner', lock_owner])
+            args.feature, '--apply', '--locked', '--owner', lock_owner]
+            + (['--confirm-deferred'] if args.confirm_deferred else []))
     stage = 'preflight'
     undone = False
     cmd = None
@@ -141,23 +170,29 @@ def main(argv=None) -> int:
             from world_discovery import require_running_world
             require_running_world()
         cmd = prepare(args.feature) + ['--world', args.world]
+        from cell_registry import view_registry
+        restored = undone_feature_build(args.feature, view_registry())
+        if restored:
+            print(f'reapply {args.feature}: using recorded builder from build #{restored.seq} '
+                  'after its landed undo; no additional undo needed')
         # Full builder dry run happens before undo. Invalid/missing evidence or
         # a changed schema must not clear an existing feature.
         stage = 'builder validation'
         subprocess.run(cmd, cwd=TOOL_ROOT, check=True)
         if args.apply:
             from readiness_evidence import require_feature_ready
-            stage = 'registry readiness gate (the feature cell)'
+            stage = 'registry readiness gate (all required feature cells)'
             require_feature_ready(args.feature)
             # The same gate element_undo applies to every touched cell, run now so that a blocked
             # neighbouring cell (needs-prep, feature plans unaccounted) refuses before anything is undone.
             from element_undo import require_rebuild_ready
             stage = 'registry readiness gate (every touched cell, as undo requires)'
-            require_rebuild_ready(args.feature)
-            stage = 'undo'
-            _hold_lock(args.owner, args.feature)
-            subprocess.run([sys.executable, str(TOOL_ROOT / 'scripts/element_undo.py'),
-                            '--world', args.world, args.feature, '--apply'], cwd=TOOL_ROOT, check=True)
+            if not restored:
+                require_rebuild_ready(args.feature)
+                stage = 'undo'
+                _hold_lock(args.owner, args.feature)
+                subprocess.run([sys.executable, str(TOOL_ROOT / 'scripts/element_undo.py'),
+                                '--world', args.world, args.feature, '--apply'], cwd=TOOL_ROOT, check=True)
             undone = True
             stage = 'rebuild'
             # The world lock can lapse during the undo; take it again before the rebuild runs, or
@@ -166,7 +201,14 @@ def main(argv=None) -> int:
             from cell_registry import view_registry
             registry = view_registry()
             before_seq = max((e.seq for e in registry.entries()), default=0)
-            subprocess.run(cmd + ['--apply'], cwd=TOOL_ROOT, check=True)
+            from deferred_confirmation import CONFIRMED_PLAN_ENV
+            builder_env = dict(os.environ)
+            # Consent belongs only to this explicit command and this feature. Never
+            # forward a prior command's consent to an unrelated builder.
+            builder_env.pop(CONFIRMED_PLAN_ENV, None)
+            if args.confirm_deferred:
+                builder_env[CONFIRMED_PLAN_ENV] = args.feature
+            subprocess.run(cmd + ['--apply'], cwd=TOOL_ROOT, check=True, env=builder_env)
             entries = registry.entries()
             # Only this feature, this run's owner, and seqs the rebuild itself wrote.
             # Another session's begun entry (a different plan, owner, or an older seq)

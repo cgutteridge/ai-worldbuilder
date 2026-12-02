@@ -1,7 +1,7 @@
 """Reapply command preflights leave existing journal state untouched on failure."""
 import io
 import json
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import unittest
 from unittest import mock
 from active_world import world_root
@@ -10,6 +10,104 @@ import feature_reapply as reapply_feature
 
 
 class TestReapply(unittest.TestCase):
+    def test_reapply_after_undo_rebuilds_with_last_recorded_builder(self):
+        from cell_journal import Note, Undo
+        from cell_readiness import ReadinessPolicy
+        from deferred_confirmation import CONFIRMED_PLAN_ENV
+        for confirmed in (False, True):
+            with self.subTest(confirmed=confirmed), JournalWorld() as jw:
+                path = jw.root / 'build_demo.py'
+                path.write_text("NAME = 'demo'\n")
+                cells = {(2, 60, 2): 'minecraft:stone', (129, 60, 2): 'minecraft:stone'}
+                for cell in ((0, 0), (1, 0)):
+                    jw.seed(cell, ghost_ground=True)
+                jw.reg.change(Note((0, 0), 'plan_feature', 'synthetic plan', 'demo'))
+                jw.build('demo', 'feature', cells,
+                         meta={'builder': {'kind': 'script', 'path': str(path)}})
+                jw.reg.change(Undo('demo'), jw.apply)
+                evidence = mock.Mock(spec=['facts', 'candidates'])
+                evidence.facts.return_value = {'revision': 'synthetic', 'clip_coverage': 1.,
+                                              'aerial_coverage': 1., 'lidar_missing': []}
+                evidence.candidates.return_value = []
+                policy = ReadinessPolicy(jw.reg, evidence)
+                for cell in ((0, 0), (1, 0)):
+                    policy.validate(cell)
+
+                def process(cmd, **kwargs):
+                    self.assertEqual(cmd[1], str(path.resolve()))
+                    if '--apply' in cmd:
+                        env = kwargs['env']
+                        self.assertEqual(env.get(CONFIRMED_PLAN_ENV), 'demo' if confirmed else None)
+                        jw.build('demo', 'feature', cells)
+
+                out, err = io.StringIO(), io.StringIO()
+                with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                        mock.patch.dict(reapply_feature.os.environ, {CONFIRMED_PLAN_ENV: 'other'}), \
+                        mock.patch('site_lock.check'), \
+                        mock.patch('site_lock.hold', return_value='held'), \
+                        mock.patch('world_discovery.require_running_world'), \
+                        mock.patch('readiness_evidence.policy_for', return_value=policy), \
+                        mock.patch.object(reapply_feature.subprocess, 'run', side_effect=process) as run, \
+                        redirect_stdout(out), redirect_stderr(err):
+                    code = reapply_feature.main(['--world', 'unit-test', 'demo', '--apply', '--locked']
+                                                + (['--confirm-deferred'] if confirmed else []))
+                self.assertEqual(code, 0, err.getvalue())
+                self.assertEqual(run.call_count, 2)  # dry run and rebuild; no second undo
+                self.assertIn('after its landed undo', out.getvalue())
+                self.assertEqual(jw.reg.entries(plan='demo')[-1].status, 'landed')
+                self.assertFalse(jw.reg.entries(plan='demo')[-1].undone)
+
+    def test_undo_never_recovers_an_older_or_unrecorded_builder(self):
+        from cell_journal import Build, Undo
+        for latest in ('unrecorded', 'begun', 'mismatched', 'undo-begun', 'undo-mismatched'):
+            with self.subTest(latest=latest), JournalWorld() as jw:
+                path = jw.root / 'build_demo.py'
+                path.write_text("NAME = 'demo'\n")
+                cells = {(2, 60, 2): 'minecraft:stone'}
+                jw.build('demo', 'feature', cells,
+                         meta={'builder': {'kind': 'script', 'path': str(path)}})
+                if latest.startswith('undo-'):
+                    ticket = jw.reg.begin(Undo('demo', strict=False))
+                    if latest == 'undo-mismatched':
+                        ticket.finish(jw.blocks.read_many(cells))
+                    self.assertIsNone(reapply_feature.undone_feature_build('demo', jw.reg))
+                    continue
+                jw.reg.change(Undo('demo'), jw.apply)
+                if latest == 'unrecorded':
+                    jw.build('demo', 'feature', cells)
+                    jw.reg.change(Undo('demo'), jw.apply)
+                else:
+                    ticket = jw.reg.begin(Build('demo', 'feature', cells))
+                    if latest == 'mismatched':
+                        ticket.finish(jw.blocks.read_many(cells))
+                with self.assertRaisesRegex(SystemExit, 'no replayable recorded builder'):
+                    reapply_feature.prepare('demo', registry=jw.reg)
+
+    def test_reapply_readiness_names_all_recorded_cells_at_once(self):
+        from cell_journal import Note, Undo
+        from cell_readiness import ReadinessPolicy
+        from readiness_evidence import require_feature_ready
+        with JournalWorld() as jw:
+            jw.reg.change(Note((0, 0), 'plan_feature', 'synthetic plan', 'demo'))
+            jw.build('demo', 'feature', {(2, 60, 2): 'minecraft:stone',
+                                        (129, 60, 2): 'minecraft:stone',
+                                        (257, 60, 2): 'minecraft:stone'})
+            jw.reg.change(Undo('demo'), jw.apply)
+            evidence = mock.Mock(spec=['facts', 'candidates'])
+            evidence.facts.return_value = {'revision': 'synthetic', 'clip_coverage': 1.,
+                                          'aerial_coverage': 1., 'lidar_missing': []}
+            evidence.candidates.return_value = []
+            policy = ReadinessPolicy(jw.reg, evidence)
+            with mock.patch('site_lock.check'), \
+                    mock.patch('readiness_evidence.policy_for', return_value=policy):
+                with self.assertRaises(SystemExit) as raised:
+                    require_feature_ready('demo')
+            message = str(raised.exception)
+            self.assertIn('required cells: 0,0, 1,0, 2,0', message)
+            for cell in ('0,0', '1,0', '2,0'):
+                self.assertIn(f'needs-prep {cell}', message)
+                self.assertIn(f'prepare --cell {cell} --apply', message)
+
     def test_invalid_recorded_spec_stops_before_undo(self):
         root = world_root()
         path = root / 'site/builds/invalid.json'
@@ -329,6 +427,15 @@ class TestRefusalAdvice(unittest.TestCase):
         self.assertEqual(cmd[cmd.index('--world') + 1], 'unit-test')
         self.assertEqual(cmd[cmd.index('--owner') + 1], owner)
         process.assert_not_called()
+
+    def test_parent_passes_only_explicit_deferred_confirmation_to_locked_worker(self):
+        for confirmed in (False, True):
+            with self.subTest(confirmed=confirmed), \
+                    mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                    mock.patch('site_lock.run', return_value=0) as run:
+                reapply_feature.main(['--world', 'unit-test', 'demo', '--apply']
+                                     + (['--confirm-deferred'] if confirmed else []))
+            self.assertEqual('--confirm-deferred' in run.call_args.args[2], confirmed)
 
     def test_undo_failure_stops_rebuild_and_reports_uncertain_undo(self):
         err = io.StringIO()

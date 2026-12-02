@@ -23,6 +23,7 @@ from pathlib import Path
 import script_env  # noqa: E402
 from block_store import block_id as bid, state_props
 from place_config import clear_place_config, structure_namespace
+from deferred_confirmation import confirmation_scope
 
 _CFG = None
 REGION = None
@@ -1207,6 +1208,7 @@ def ensure_live_identity(m) -> str:
     return uuid
 
 
+@confirmation_scope()
 @player_hop_session()
 def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, meta=None, strict=False, mask=None, readback_retries=0):
     """protect: optional callable(pos, existing_state) -> bool; True = refuse to overwrite.

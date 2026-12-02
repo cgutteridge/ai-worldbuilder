@@ -638,12 +638,8 @@ class ReadinessPolicy:
             if unattended:
                 print('Unattended apply proceeds with these deferred groups recorded in the run log.')
             else:
-                try:
-                    confirmed = input(f'Apply {build.pass_} with these groups deferred? [y/N] ').strip().lower()
-                except (EOFError, OSError):
-                    confirmed = ''
-                if confirmed not in ('y', 'yes'):
-                    raise Refused('apply cancelled: deferred groups need owner confirmation')
+                from deferred_confirmation import confirm_deferred
+                confirm_deferred(build, deferred)
         revisions = {r['cell']: r['revision'] for r in reports}
         return {'readiness_revision': revisions[f'{primary[0]},{primary[1]}'],
                 'readiness_cells': revisions, **({'parent_feature': parent} if parent else {}),
