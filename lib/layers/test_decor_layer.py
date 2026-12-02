@@ -1418,6 +1418,41 @@ class TestWoodlandDecor(unittest.TestCase):
                     self.assertEqual(report['bushes'], 0)
                     self.assertTrue(world.block(*pos).endswith(plant))
 
+    def test_ground_cover_needs_supporting_ground(self):
+        """A fern or tuft on concrete would pop off at once (readback finds air), so it is skipped."""
+        base = dict.fromkeys(('bushes', 'bush_tall', 'fern', 'large_fern', 'short_grass',
+                              'short_dry_grass', 'tall_dry_grass', 'leaf_litter'), 0.0)
+        cases = (
+            ('fern', 'gray_concrete', False), ('fern', 'stone', False), ('fern', 'sand', False),
+            ('fern', 'grass_block', True), ('fern', 'coarse_dirt', True), ('fern', 'podzol', True),
+            ('large_fern', 'gray_concrete', False), ('large_fern', 'dirt', True),
+            ('short_grass', 'smooth_stone', False), ('short_grass', 'grass_block', True),
+            ('short_dry_grass', 'sand', True), ('tall_dry_grass', 'red_terracotta', True),
+            ('short_dry_grass', 'gray_concrete', False),
+            ('short_dry_grass', 'gray_glazed_terracotta', False),
+            ('leaf_litter', 'gray_concrete', True),
+        )
+        for kind, ground, placed in cases:
+            with self.subTest(kind=kind, ground=ground):
+                rule = dict(base, scrub=True)
+                rule[kind] = 1.0
+                _, plan, world = self.square(extra={(1, self.GY, 1): ground})
+                with mock.patch('land_use.woodland_decor', return_value=rule):
+                    found, report = self.place(plan, world, {(1, 1): 'natural'})
+                self.assertEqual(bool(found), placed)
+                self.assertEqual(report[kind], 1 if placed else 0)
+                self.assertEqual(report['skipped'], 0 if placed else 1)
+
+    def test_bushes_do_not_need_soil(self):
+        rule = dict.fromkeys(('bushes', 'bush_tall', 'fern', 'large_fern', 'short_grass',
+                              'short_dry_grass', 'tall_dry_grass', 'leaf_litter'), 0.0)
+        rule.update(bushes=1.0, scrub=True)
+        _, plan, world = self.square(extra={(1, self.GY, 1): 'gray_concrete'})
+        with mock.patch('land_use.woodland_decor', return_value=rule):
+            found, report = self.place(plan, world, {(1, 1): 'natural'})
+        self.assertTrue(found)
+        self.assertEqual(report['bushes'], 1)
+
     def test_true_air_variants_still_allow_woodland_placement(self):
         rule = dict.fromkeys(('bushes', 'bush_tall', 'fern', 'large_fern',
                               'short_grass', 'short_dry_grass', 'tall_dry_grass',
