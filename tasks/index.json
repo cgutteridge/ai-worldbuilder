@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 538,
+  "nextTaskId": 539,
   "tasks": [
     {
       "id": 384,
@@ -156,13 +156,13 @@
     {
       "id": 534,
       "title": "reapply_feature refuses after an undo; readiness gate and deferred-houses prompt are hard to automate",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found 2026-12-02. After a feature is undone (element_undo), reapply_feature refuses with \"no replayable recorded builder\" because the latest journal entry for the feature is an undo, not a build. Rebuilding then needs the long hand-typed feature_build command through site_lock. Needed: reapply_feature should use the last recorded build's builder when the latest entry is an undo of that same feature, and say so in its output. Also: cell prepare needs a full prepare of every feature cell before reapply, and the deferred-houses prompt is asked twice with no flag, so an automated run cannot confirm it. Make the readiness gate name every cell it needs in one message, and add an explicit flag to confirm the deferred groups once (the owner's own yes only, never unattended default).\n\nAcceptance (synthetic registry and journal fixtures, no live world): reapply after an undo finds the recorded builder and rebuilds; an unrecorded builder still refuses; the readiness message lists all required cells; the confirmation flag is asked once and refuses without it. Non-builder.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/534-reapply-after-undo", "claimedChatId": "01a238cf-2748-77d3-b8b3-39c5cf137066"},
     {
       "id": 535,
       "title": "Roof fit - short or narrow roof regions give spikes and ragged gables (West 45-degree wing and south cross gable)",
@@ -176,17 +176,17 @@
     {
       "id": 536,
       "title": "Player hop for chunk loading: poll for loaded chunks instead of a fixed 6 s sleep, and hop once per apply",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Origin: owner asked why apply scripts keep running long after the build appears (2026-12-02, after the #490 cost audit). Evidence in the apply logs of the audit sessions.\n\nProblem: `site_kit._bring_player` (lib/site/site_kit.py) moves the player over a far build so chunks load, then restores them. When the player is more than 80 blocks away it chats, goes to spectator, teleports, then does a fixed `time.sleep(6)`; the restore teleport takes about 3.3 s more. Measured about 12.7 s per write batch (hop about 9.3 s, restore about 3.3 s), even for a tiny shed whose fills took 0.01 s. It does not check that chunks actually loaded, so the sleep is too long when they load fast and unverified when they do not. Each `live_session` write (ghost cells, road labels via `_make_hop`) can pay it again.\n\nScope: (1) replace the fixed sleep with a bounded poll that waits until the target chunks report loaded (for example a cheap block read at the plan corners), with a timeout that fails loudly rather than writing into unloaded chunks; (2) let one apply (the feature write plus any follow-up writes that run in the same command) hop once and restore once, rather than once per write batch. Keep the restore exact (position, facing, game mode) and the chat line explaining the move. Print the hop and restore times as their own timed stages as now.\n\nAcceptance (fake MCP client, no live world): hop with chunks reporting loaded after N polls returns after N polls, not 6 s; never-loaded chunks time out with a clear error; a two-batch apply issues one teleport out and one back; player within reach still does no hop. No site ids in reusable code. Related: #527 (done, ghost follow-ups opt-in). Non-builder task.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/536-player-hop-chunks", "claimedChatId": "01a238cf-2748-77d3-b8b3-39c5cf137066"},
     {
       "id": 537,
       "title": "Rule path: extend non-dwelling refusal to other building values, combined tags and shop tags",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [
@@ -194,6 +194,16 @@
       ],
       "builderTask": false,
       "notes": "Follow-up from the #528 review (2026-12-02). #528 refuses building=yes footprints carrying a known non-dwelling amenity, man_made or power tag. Gaps the reviewer found, all in lib/builds/typology_spec.py (NON_DWELLING_TAGS and _class_of): (1) the refusal only fires on building=yes, so building=roof or building=shed with amenity=bicycle_parking still builds as a commercial house, and building=service with power=substation is refused only as no class default; (2) a building=yes footprint that also has shop=* plus one of the refused tags is now refused where it used to build as a shop; decide the intended behaviour and test it; (3) matching is exact and case-sensitive, so a combined value such as amenity=toilets;shelter is not caught; split on semicolons. Keep the table in one named place, key by tag class, UK-wide, no ids or coordinates. Acceptance with synthetic tag fixtures: each gap above has a test, ordinary houses and real buildings with an amenity tag (school, church, shop with flats) still build. Non-builder. Blocked by #528 so the two do not edit the same table at once.\n\n\nAdded at #528 close: (4) a non-dwelling footprint that is also an odd shape reports odd footprint rather than naming the tag, because the footprint check runs first; make the refusal name the tag in that case too.\n"
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/537-nondwelling-gaps", "claimedChatId": "01a238cf-2748-77d3-b8b3-39c5cf137066"},
+    {
+      "id": 538,
+      "title": "House chimneys: none unless the spec asks for them",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Origin: world issue I-069 \"Houses get a chimney the real house doesn't have\" (snags S-130 semi pair 1 and 3 Grosvenor Road, S-134 Somerset Road west terrace). Sherlock run 2026-12-02; owner decision in chat the same day: when there is no evidence of a chimney, build none. This reverses #430's \"default unchanged\".\n\nCause (code read 2026-12-02, not run): when a house spec has no `chimneys` key, `house_build._chimney_option` returns None and `chimney_sites(None, ...)` (lib/builds/house_build.py, the `option is None` branch) places one stack per roof unit at the deepest column nearest the unit centre, breaking ties along the ridge arbitrarily. That is a guess from roof shape, not evidence. Not verified: that the tie-break explains the exact positions seen on Somerset Road, or whether the real houses have chimneys.\n\nDeliverable (one change): a spec with no `chimneys` key builds no stacks; stacks come only from an explicit mode string (per_house, per_pair, party_walls) or an explicit at-list. Intended consequence: the semi and detached rule specs (typology_spec keeps mode each and writes no chimneys key) now get no chimneys; only `typology_spec._terrace_spec` writes `chimneys` (party_walls for runs of two or more houses, none for a lone house), and the feature path has no domestic stack (#430 notes). No spec writer needs changing.\n\nScope and cleanup of the old default: lib/builds/house_build.py (the `option is None` branch, `_chimney_option` docstring, `_chimney_column` \"legacy tie-break\" wording, module docstring lines about \"Default when omitted: one stack per roof unit (legacy)\"); lib/builds/typology_spec.py module docstring lines 11-16; docs/plans/typology-buildings.md (lines describing one stack per roof unit, around 16, 77 and 191-195); tests that relied on the default in lib/builds/test_house_build.py (line 746 flips to no stack, line 527 counts pots in mode each; check 313, 518 and the ChimneyTest near 704) and lib/builds/test_typology_spec.py if affected.\n\nChecks: (1) a test that a spec with no `chimneys` key yields zero flower_pot cells; (2) a test that an explicit mode string and an explicit at-list still place stacks; (3) `python3 scripts/run_tests.py --only test_house_build` and `--only test_typology_spec` pass; (4) a command (named in the PR) lists the saved builder specs under the world's site/builds that have no `chimneys` key, including houses_grosvenor_road_w175875550.json and houses_somerset_road_w176491784.json. Do not rebuild any world build in this task. In-game checks happen when those two builds are next rebuilt: S-130 (1 and 3 Grosvenor Road has no stack on the roof) and S-134 (Somerset Road west terrace has no stacks at random spots on the party walls).\n\nRelated: #432 (Northcote terrace recipe trial, todo, blockedBy #465) rebuilds from the recipe, which sets chimneys explicitly, so it does not depend on this task. #430 (done) added the domestic chimney option and kept the default; #506 (done) is the terrace recipe and is unaffected. Closing the fix on I-069 is by `issues.py fix` once merged.\n"
     }
   ]
 }
