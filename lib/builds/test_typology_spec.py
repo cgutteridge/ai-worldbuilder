@@ -477,6 +477,79 @@ class TypologySpecs(unittest.TestCase):
                 }])
                 reader.assert_not_called()
 
+    def test_non_dwelling_refusal_covers_other_building_values_even_with_a_shop_tag(self):
+        for value, key, token in (
+                ('roof', 'amenity', 'bicycle_parking'),
+                ('shed', 'amenity', 'bicycle_parking'),
+                ('service', 'power', 'substation')):
+            for shop in ({}, {'shop': 'convenience'}):
+                with self.subTest(building=value, shop=shop):
+                    structure = building('utility', rect(0, 0, 8, 6),
+                                         {'building': value, key: token, **shop}, profile=None)
+                    report = T.generate([structure], STREET)
+                    self.assertEqual(report['specs'], [])
+                    self.assertEqual(report['needs_designer'], [{
+                        'way_id': 'utility',
+                        'reason': f'non-dwelling structure ({key}={token}) needs designer',
+                    }])
+
+    def test_non_dwelling_values_are_semicolon_tokens_with_case_and_space_ignored(self):
+        for key, value, matched in (
+                ('amenity', 'toilets;shelter', 'toilets'),
+                ('amenity', 'cafe; BICYCLE_PARKING ;', 'bicycle_parking'),
+                ('man_made', '; Other ; STORAGE_TANK ', 'storage_tank'),
+                ('power', ' GENERATOR ', 'generator')):
+            with self.subTest(tag=f'{key}={value}'):
+                structure = building('utility', rect(0, 0, 8, 6),
+                                     {'building': 'yes', key: value}, profile=None)
+                report = T.generate([structure], STREET)
+                self.assertEqual(report['specs'], [])
+                self.assertEqual(report['needs_designer'], [{
+                    'way_id': 'utility',
+                    'reason': f'non-dwelling structure ({key}={matched}) needs designer',
+                }])
+        occupied = building('occupied', rect(0, 0, 8, 6),
+                            {'building': 'yes', 'amenity': 'shelter_cafe'}, profile=PINNED)
+        self.assertEqual(T.generate([occupied], STREET)['needs_designer'], [])
+
+    def test_non_dwelling_tag_is_named_even_when_the_footprint_is_odd(self):
+        for cells in (set(), rect(0, 0, 8, 1), rect(0, 0, 3, 3) | rect(10, 0, 3, 3)):
+            with self.subTest(cells=len(cells)):
+                structure = building('utility', cells,
+                                     {'building': 'roof', 'amenity': 'Toilets;Shelter'}, profile=None)
+                report = T.generate([structure], STREET)
+                self.assertEqual(report['specs'], [])
+                self.assertEqual(report['needs_designer'], [{
+                    'way_id': 'utility',
+                    'reason': 'non-dwelling structure (amenity=toilets) needs designer',
+                }])
+
+    def test_explicit_shop_evidence_keeps_shops_with_flats_buildable(self):
+        for value in ('yes', 'retail'):
+            for key, token in (('amenity', 'toilets'), ('man_made', 'street_cabinet'), ('power', 'substation')):
+                with self.subTest(building=value, tag=f'{key}={token}'):
+                    shop = building('shop', rect(0, 0, 8, 6),
+                                    {'building': value, 'shop': 'convenience', 'building:levels': '2'},
+                                    profile=PINNED)
+                    before = T.generate([shop], STREET)
+                    tagged = {**shop, 'tags': {**shop['tags'], key: token}}
+                    after = T.generate([tagged], STREET)
+                    self.assertEqual(after['needs_designer'], [])
+                    self.assertEqual(after['specs'][0]['builder'], 'feature_build')
+                    self.assertIn('shop with flats above', after['specs'][0]['spec']['notes'])
+                    self.assertEqual(after['specs'], before['specs'])
+
+    def test_school_and_church_amenity_tags_still_name_real_buildings(self):
+        profile = {'name': 'Civic fixture', 'classes': {'civic': PINNED['classes']['commercial']}}
+        for value, amenity in (('yes', 'school'), ('school', 'school'), ('church', 'place_of_worship')):
+            with self.subTest(building=value, amenity=amenity):
+                occupied = building('occupied', rect(0, 0, 8, 6),
+                                    {'building': value, 'amenity': amenity}, profile=profile)
+                report = T.generate([occupied], STREET)
+                self.assertEqual(report['needs_designer'], [])
+                self.assertEqual(len(report['specs']), 1)
+                self.assertEqual(report['specs'][0]['builder'], 'feature_build')
+
     def test_bicycle_parking_is_refused_even_with_pitched_body_evidence(self):
         cells = rect(0, 0, 8, 6)
         structure = building('shelter', cells,
@@ -642,11 +715,11 @@ class TypologySpecs(unittest.TestCase):
             self.assertEqual(reasons.get('x1'), expect)
 
     def test_refused_amenity_does_not_hold_back_a_neighbouring_house(self):
-        for gap in (0, 1):
-            with self.subTest(gap=gap):
+        for gap, value in ((0, 'yes'), (1, 'yes'), (0, 'roof'), (1, 'shed'), (0, 'service')):
+            with self.subTest(gap=gap, building=value):
                 house = house_row('house', 1, profile=None)[0]
                 shelter = building('shelter', rect(5 + gap, 0, 6, 6),
-                                   {'building': 'yes', 'amenity': 'bicycle_parking'}, profile=None)
+                                   {'building': value, 'amenity': 'cafe; BICYCLE_PARKING'}, profile=None)
                 alone = T.generate([house], STREET)
                 report = T.generate([house, shelter], STREET)
                 self.assertEqual(alone['needs_designer'], [])
