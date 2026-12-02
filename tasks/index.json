@@ -180,12 +180,12 @@
     {
       "id": 529,
       "title": "Designer brief and dry run list the building's portal-register entries and any missing evidence files",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Origin: #490 stage 5 (designer comparison on one building) and the owner's stage 6 review (2026-12-02). Read the #490 notes. Related done work: #145 (facade plan accounts for every portal), #114.\n\nProblem: two designers given the same evidence for one campus building produced different doors. The Sonnet designer opened the portal register and both entrance photos and placed two doors; the fresh Opus designer never opened the register, saw \"no portal-register entries\" in the dry run, placed one double door and left the second entrance unresolved. The dry run and the brief did not surface the register entries a designer should read, so what the designer read, not the model, decided the result. The Opus designer also reported that the handback line said \"no door\" although a door was planned, and that a street photo listed in the manifest was missing locally with no note in the dry run.\n\nScope: the designer brief and the feature dry run should print, for the building being specced, its portal-register entries (id, label, photo paths) and say plainly when the register has none; list manifest evidence whose file is missing locally; and the handback summary should count planned doors correctly. Check why the dry run printed no register entries for a building that has them (matching of the building id to the register).\n\nAcceptance (synthetic register and manifest fixtures, no live world): a building with two register entries lists both in the brief and dry run; a manifest photo with a missing file is listed as missing; a building with no entries says so; the handback door count matches the spec. No place ids or coordinates in reusable code; the example building stays in the world repo. Non-builder task.\n"
-    }
+    , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-529", "claimedChatId": "01a234c9-f6fa-7641-b8a9-4cef0c1a5a84"}
   ]
 }
