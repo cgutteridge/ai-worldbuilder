@@ -292,9 +292,23 @@ or why it stopped. Owner's report: no derailments except at the gaps for unbuilt
   (live now: `south_west` rail). Filed in the world repo as snag S-152 on issue I-079 for the tool-side question:
   why read-back passed, and whether anything removed the rail. This is a main-line defect, so under the pass bar the
   result is "not good enough yet" until that is answered.
-- **Not ridden or not logged:** feature 4 second track, the other pieces of feature 3, feature 1's other branch tracks,
-  the rest of feature 2 past the second bridge gap up to feature 4's join end, and the open south ends of features 3 and 4.
-- **Verdict:** still pending. The owner has not given the overall in-game verdict.
+- **Feature 4 second track, from its join end (7548,-3904) to its south end.** About 50 s after a 30 s wait at the
+  start. No slowdown or off-rail sample away from the footbridge gaps; left the rail at the open south end.
+- **Feature 2 first track from just past the second bridge gap (7473,-4020) through to feature 4's south end.** One run
+  of about 70 s. No slowdown or off-rail sample before the Bitterne Road West footbridge gaps, where it slowed and
+  dropped slightly as on the other rides. This closes the stretch between the two features.
+- **Feature 3 spur piece 4, second track (from 6706,-3777 up to the junction at 6797,-4025), continuing on the main
+  line over the crossing gap and feature 2 to the second bridge gap.** About 3.5 min. The owner bounced off a loose
+  minecart on the line shortly before the level crossing and had to recover (about 10 s of crawling in the log); no
+  derailment. The spur-to-main-line join rode without slowing. The cart is not part of the build.
+- **Sampled, not ridden:** by the owner's decision on 2026-12-02 ("we're not testing all track like this") the rest was
+  not ridden: the other two pieces of the spur group that start beside piece 4, feature 1's other branch tracks, and the
+  open south end of feature 3. Every ridden pattern (staircase curves, powered straights, junction corners, footbridge,
+  crossing and bridge gaps, open ends) rode clean apart from the missing rail above.
+- **Owner's closing word:** "I think we're good" (2026-12-02, after the last ride). I have recorded this as their
+  word on the rides, not as the formal Trial D verdict, because the missing-rail cause (S-152 on I-079) is still open
+  and a main-line defect counts as "not good enough yet" under the pass bar. The formal verdict, the final Cost
+  figures and the decor-sidings brief (step 7) are still to be written.
 
 ### Human-fix list (coordinates)
 
