@@ -16,8 +16,8 @@ readers such as roof_read). Semi and detached keep mode each.
 Any other class the building's own tags name becomes a minimal feature_build
 spec, for example a shop with flats above. Missing tags, an odd footprint, or
 a class the tags do not name is reported with a reason and not guessed.
-Known non-dwelling amenity and utility tags on building=yes footprints also
-need a designer; they must not inherit the commercial shell or house body.
+Known non-dwelling amenity and utility tags also need a designer; they must
+not inherit the commercial shell or house body without explicit house or shop evidence.
 
 The district profile supplies the palette and, when roof:shape is absent, the
 single roof form. Observed tags win. A missing district profile, or a class
@@ -95,7 +95,7 @@ ROOF_SHAPES = {
     'skillion': 'shed',
 }
 SHOP_BUILDINGS = frozenset({'retail', 'supermarket', 'kiosk', 'commercial'})
-# These building=yes tags name equipment or service structures, not a generic building shell.
+# These tags name equipment or service structures, not a generic building shell.
 # Keep the rule-path refusals here; other amenity values can still describe occupied buildings.
 NON_DWELLING_TAGS = {
     'amenity': frozenset({'bicycle_parking', 'shelter', 'waste_disposal', 'recycling', 'toilets'}),
@@ -347,13 +347,15 @@ def _prepare(raw: dict, way_id: str, streets=()) -> dict:
     tags = dict(raw.get('tags') or {})
     box = _footprint(cells, tags.get('building') in HOUSE_TAGS) if cells else None
     base.update(box=box, tags=tags)
+    cls, class_reason = _class_of(tags)
+    if class_reason and _non_dwelling_tag(tags):
+        base.update(reason=class_reason, non_dwelling=True)
+        return base
     if box is None:
         base['reason'] = 'odd footprint'
         return base
-    cls, class_reason = _class_of(tags)
     if class_reason:
         base['reason'] = class_reason
-        base['non_dwelling'] = _non_dwelling_tag(tags) is not None
         return base
     section, source, section_reason = _appearance(raw.get('profile'), cls)
     if section_reason:
@@ -499,11 +501,22 @@ def _parts(cells: set[tuple[int, int]]) -> int:
 
 
 def _non_dwelling_tag(tags: dict) -> tuple[str, str] | None:
-    """The ``(key, value)`` that marks a building=yes footprint as a non-dwelling structure, or None."""
-    if tags.get('building') == 'yes':
-        for key, values in NON_DWELLING_TAGS.items():
-            if tags.get(key) in values:
-                return key, tags[key]
+    """The non-dwelling ``(key, token)``, unless explicit house or shop evidence wins.
+
+    A shop tag on an unspecified building is occupied-building evidence. On a
+    shed, roof or service structure it conflicts with the non-dwelling tag, so
+    a designer must decide. Semicolon-separated values are matched ignoring case.
+    """
+    building = tags.get('building')
+    if building in HOUSE_TAGS or building in SHOP_BUILDINGS:
+        return None
+    if building in (None, '', 'yes') and tags.get('shop'):
+        return None
+    for key, values in NON_DWELLING_TAGS.items():
+        for token in str(tags.get(key) or '').split(';'):
+            token = token.strip().lower()
+            if token in values:
+                return key, token
     return None
 
 
@@ -511,8 +524,9 @@ def _class_of(tags: dict) -> tuple[str | None, str | None]:
     """Class from the building's own tags, or a needs-designer reason.
 
     A land-use polygon and a house number are not consulted: those would guess
-    a class the tags did not name. Known non-dwelling structures tagged
-    building=yes need a designer rather than the commercial or body defaults.
+    a class the tags did not name. Known non-dwelling structures need a designer
+    rather than the commercial or body defaults, unless explicit house or shop
+    evidence overrides them (see :func:`_non_dwelling_tag`).
     """
     refused = _non_dwelling_tag(tags)
     if refused:
