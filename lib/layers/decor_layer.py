@@ -994,6 +994,34 @@ WOODLAND_PLANT_ROLL = (
 )
 _LEAF_LITTER_FACINGS = ('north', 'south', 'east', 'west')
 
+# Ground blocks a woodland plant survives on (Minecraft's ``dirt`` block tag, plus farmland). A fern or
+# grass tuft planted on concrete, stone or sand pops off at once and the readback then finds air.
+_PLANT_SOIL = frozenset({
+    'grass_block', 'dirt', 'coarse_dirt', 'podzol', 'rooted_dirt', 'mycelium', 'moss_block',
+    'mud', 'muddy_mangrove_roots', 'farmland',
+})
+# Dry grass also takes sand and terracotta (``dry_vegetation_may_place_on``).
+_DRY_GRASS_BASE = _PLANT_SOIL | {'sand', 'red_sand', 'terracotta'}
+_DRY_GRASS_KINDS = ('short_dry_grass', 'tall_dry_grass')
+
+
+def _woodland_plant_supported(kind: str, ground: str | None) -> bool:
+    """Whether ``ground`` can hold a woodland ground-cover plant of ``kind``.
+
+    Ferns and short grass need soil; dry grasses also take sand and terracotta. Leaf litter needs
+    only a solid top, so it is not restricted here.
+
+    @param kind: plant kind key from ``WOODLAND_PLANT_ROLL``
+    @param ground: block id of the surface under the plant
+    @returns: whether the plant would stay put
+    """
+    if kind == 'leaf_litter':
+        return True
+    name = block_id(ground, policy='read').split(':')[-1] if ground else ''
+    if kind in _DRY_GRASS_KINDS:
+        return name in _DRY_GRASS_BASE or (name.endswith('_terracotta') and 'glazed' not in name)
+    return name in _PLANT_SOIL
+
 
 def _land_class_id(hit) -> str | None:
     """Class id from a ``land_class_columns`` string or an ``area_classes`` tuple.
@@ -1233,7 +1261,7 @@ def plan_woodland_decor(
             })
             continue
         plant = (x, gy + 1, z)
-        if not free_air(plant):
+        if not free_air(plant) or not _woodland_plant_supported(kind, ground):
             report['skipped'] += 1
             continue
         block = _woodland_plant_block(kind, rnd)
