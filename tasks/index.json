@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 530,
+  "nextTaskId": 531,
   "tasks": [
     {
       "id": 384,
@@ -167,6 +167,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Origin: #490 run B and the owner's stage 6 review (2026-12-02). Read the #490 notes. The model-free spec generator (`typology_spec.py --no-read`, the rule path) built private bicycle-parking structures (tagged `building=yes` with `amenity=bicycle_parking`, about 25 by 15 blocks) from its defaults. The owner judged the run B result of that structure and of an adjacent house \"wrong\" in game; because a house stood in the same frame, the shelter alone is NOT yet confirmed as the defect. First step: dry-run or inspect the spec the rule path wrote for the shelter and view the shelter on its own in game, and record what was actually built before changing anything.\n\nScope (generic, UK-wide: key by land-use/tag class, never by building or place): the rule path should classify non-dwelling amenity and utility structures (bicycle parking, shelters, substations, bin stores and similar `building=yes` plus an `amenity`, `man_made` or `power` tag) and either refuse them as \"needs designer\" with a clear reason (as it already refuses other groups) or build a minimal class-appropriate form. Decide which in the task notes, with the owner, before building.\n\nAcceptance (synthetic tag fixtures, no live world): a `building=yes` + `amenity=bicycle_parking` footprint does not get a house body, chimney, storeys or door by default; an ordinary house footprint is unchanged; the refusal or minimal form names the tag that caused it; a contrasting non-dwelling class (for example a substation) behaves the same way. No ids or coordinates in reusable code; the example structure and its measurements stay in the world repo. Non-builder task.\n"
+    },
+    {
+      "id": 530,
+      "title": "Frontier preview: honor the same ring override as explicit execution",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Nonblocking review follow-up from #527, reviewed 7052203a5e57b5b77088c153236cc8eb4cc321dd. Standalone frontier_ghost preview currently uses view_registry default ring 2; apply uses ring_from_env and honors LIDAR_GHOST_RING. Align standalone preview with the effective execution ring, preserving read-only behavior and explicit cell restrictions. Acceptance: synthetic registry with non-default ring has matching standalone preview and execution scope; default ring and explicit --cell behavior unchanged. No live world or model builder required. See docs/frontier-ghost-work.md."
     }
   ]
 }
