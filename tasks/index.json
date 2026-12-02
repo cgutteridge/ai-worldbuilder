@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 537,
+  "nextTaskId": 538,
   "tasks": [
     {
       "id": 384,
@@ -191,6 +191,18 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Origin: owner asked why apply scripts keep running long after the build appears (2026-12-02, after the #490 cost audit). Evidence in the apply logs of the audit sessions.\n\nProblem: `site_kit._bring_player` (lib/site/site_kit.py) moves the player over a far build so chunks load, then restores them. When the player is more than 80 blocks away it chats, goes to spectator, teleports, then does a fixed `time.sleep(6)`; the restore teleport takes about 3.3 s more. Measured about 12.7 s per write batch (hop about 9.3 s, restore about 3.3 s), even for a tiny shed whose fills took 0.01 s. It does not check that chunks actually loaded, so the sleep is too long when they load fast and unverified when they do not. Each `live_session` write (ghost cells, road labels via `_make_hop`) can pay it again.\n\nScope: (1) replace the fixed sleep with a bounded poll that waits until the target chunks report loaded (for example a cheap block read at the plan corners), with a timeout that fails loudly rather than writing into unloaded chunks; (2) let one apply (the feature write plus any follow-up writes that run in the same command) hop once and restore once, rather than once per write batch. Keep the restore exact (position, facing, game mode) and the chat line explaining the move. Print the hop and restore times as their own timed stages as now.\n\nAcceptance (fake MCP client, no live world): hop with chunks reporting loaded after N polls returns after N polls, not 6 s; never-loaded chunks time out with a clear error; a two-batch apply issues one teleport out and one back; player within reach still does no hop. No site ids in reusable code. Related: #527 (done, ghost follow-ups opt-in). Non-builder task.\n"
+    },
+    {
+      "id": 537,
+      "title": "Rule path: extend non-dwelling refusal to other building values, combined tags and shop tags",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [
+        528
+      ],
+      "builderTask": false,
+      "notes": "Follow-up from the #528 review (2026-12-02). #528 refuses building=yes footprints carrying a known non-dwelling amenity, man_made or power tag. Gaps the reviewer found, all in lib/builds/typology_spec.py (NON_DWELLING_TAGS and _class_of): (1) the refusal only fires on building=yes, so building=roof or building=shed with amenity=bicycle_parking still builds as a commercial house, and building=service with power=substation is refused only as no class default; (2) a building=yes footprint that also has shop=* plus one of the refused tags is now refused where it used to build as a shop; decide the intended behaviour and test it; (3) matching is exact and case-sensitive, so a combined value such as amenity=toilets;shelter is not caught; split on semicolons. Keep the table in one named place, key by tag class, UK-wide, no ids or coordinates. Acceptance with synthetic tag fixtures: each gap above has a test, ordinary houses and real buildings with an amenity tag (school, church, shop with flats) still build. Non-builder. Blocked by #528 so the two do not edit the same table at once.\n"
     }
   ]
 }
