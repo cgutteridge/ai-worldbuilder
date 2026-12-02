@@ -457,6 +457,71 @@ class TypologySpecs(unittest.TestCase):
         alone = T.generate([three], STREET)
         self.assertEqual(alone['needs_designer'], [{'way_id': 'three', 'reason': 'house builder is two storeys'}])
 
+    def test_non_dwelling_structures_are_refused_with_their_tag(self):
+        tags = [
+            ('amenity', 'bicycle_parking'), ('amenity', 'shelter'),
+            ('amenity', 'waste_disposal'), ('amenity', 'recycling'), ('amenity', 'toilets'),
+            ('man_made', 'street_cabinet'), ('man_made', 'pumping_station'), ('man_made', 'storage_tank'),
+            ('power', 'substation'), ('power', 'transformer'), ('power', 'switchgear'), ('power', 'generator'),
+        ]
+        for key, value in tags:
+            with self.subTest(tag=f'{key}={value}'):
+                structure = building('utility', rect(0, 0, 8, 6),
+                                     {'building': 'yes', key: value}, profile=None)
+                reader = mock.Mock(side_effect=AssertionError('refused structures must not be read'))
+                report = T.generate([structure], STREET, reader=reader)
+                self.assertEqual(report['specs'], [])
+                self.assertEqual(report['needs_designer'], [{
+                    'way_id': 'utility',
+                    'reason': f'non-dwelling structure ({key}={value}) needs designer',
+                }])
+                reader.assert_not_called()
+
+    def test_bicycle_parking_is_refused_even_with_pitched_body_evidence(self):
+        cells = rect(0, 0, 8, 6)
+        structure = building('shelter', cells,
+                             {'building': 'yes', 'amenity': 'bicycle_parking'}, profile=None)
+        structure['rises'] = {(x, z): 4.0 + min(z, 5 - z) for x, z in cells}
+        occupied = {**structure, 'tags': {'building': 'yes', 'amenity': 'cafe'}}
+        control = T.generate([occupied], STREET)
+        self.assertEqual(control['needs_designer'], [])
+        self.assertIn('Terrace-house body from lidar', control['specs'][0]['spec']['notes'])
+        report = T.generate([structure], STREET)
+        self.assertEqual(report['specs'], [])
+        self.assertIn('amenity=bicycle_parking', report['needs_designer'][0]['reason'])
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(T.write_specs(report, Path(tmp)), [])
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_refused_amenity_leaves_a_separate_house_unchanged(self):
+        house = house_row('house', 1, profile=None)[0]
+        shelter = building('shelter', rect(20, 0, 8, 6),
+                           {'building': 'yes', 'amenity': 'bicycle_parking'}, profile=None)
+        before = T.generate([house], STREET)
+        self.assertEqual(before['needs_designer'], [])
+        self.assertEqual(before['specs'][0]['builder'], 'house_build')
+        after = T.generate([house, shelter], STREET)
+        self.assertEqual(after['specs'], before['specs'])
+        self.assertEqual([row['way_id'] for row in after['needs_designer']], ['shelter'])
+
+    def test_other_amenities_and_explicit_houses_keep_building(self):
+        for amenity in ('social_facility', 'cafe'):
+            with self.subTest(amenity=amenity):
+                occupied = building('occupied', rect(0, 0, 8, 6),
+                                    {'building': 'yes', 'amenity': amenity}, profile=PINNED)
+                report = T.generate([occupied], STREET)
+                self.assertEqual(report['needs_designer'], [])
+                self.assertEqual(len(report['specs']), 1)
+        house = house_row('house', 1, profile=None)[0]
+        before = T.generate([house], STREET)
+        for key, value in (('man_made', 'street_cabinet'), ('power', 'substation')):
+            with self.subTest(tag=f'{key}={value}'):
+                tagged = {**house, 'tags': {**house['tags'], key: value}}
+                self.assertEqual(T.generate([tagged], STREET), before)
+        unclassified = building('unclassified', rect(0, 0, 8, 6), {'building': 'yes'})
+        self.assertEqual(T.generate([unclassified], STREET)['needs_designer'],
+                         [{'way_id': 'unclassified', 'reason': 'missing tags'}])
+
     def test_slivers_and_multi_part_shapes_are_odd_but_rotated_ones_are_not(self):
         diagonal = {(x, z) for z in range(8) for x in range(z, z + 8)}   # a rotated (sheared) rectangle
         sliver = {(i, i) for i in range(12)}
@@ -575,6 +640,31 @@ class TypologySpecs(unittest.TestCase):
             ], [[(-20.0, 20.0), (60.0, 20.0)]])
             reasons = {row['way_id']: row['reason'] for row in report['needs_designer']}
             self.assertEqual(reasons.get('x1'), expect)
+
+    def test_refused_amenity_does_not_hold_back_a_neighbouring_house(self):
+        for gap in (0, 1):
+            with self.subTest(gap=gap):
+                house = house_row('house', 1, profile=None)[0]
+                shelter = building('shelter', rect(5 + gap, 0, 6, 6),
+                                   {'building': 'yes', 'amenity': 'bicycle_parking'}, profile=None)
+                alone = T.generate([house], STREET)
+                report = T.generate([house, shelter], STREET)
+                self.assertEqual(alone['needs_designer'], [])
+                self.assertEqual(report['specs'], alone['specs'])
+                self.assertEqual(report['needs_designer'], [{
+                    'way_id': 'shelter',
+                    'reason': 'non-dwelling structure (amenity=bicycle_parking) needs designer',
+                }])
+
+    def test_undecidable_neighbour_still_refuses_a_house_beside_a_shelter(self):
+        house = {'building': 'house', 'building:levels': '2'}
+        report = T.generate([
+            building('x1', rect(0, 0, 6, 6), house, profile=PINNED),
+            building('x2', rect(6, 0, 6, 6), {}, profile=PINNED),
+            building('shelter', rect(12, 0, 6, 6), {'building': 'yes', 'amenity': 'shelter'}, profile=None),
+        ], [[(-20.0, 20.0), (60.0, 20.0)]])
+        reasons = {row['way_id']: row['reason'] for row in report['needs_designer']}
+        self.assertEqual(reasons['x1'], 'attached building cannot be decided')
 
     def test_missing_levels_use_a_pinned_profile_storey_count(self):
         house = building('h', rect(0, 0, 5, 8), {'building': 'house'}, profile=PINNED)
