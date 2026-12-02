@@ -16,6 +16,8 @@ readers such as roof_read). Semi and detached keep mode each.
 Any other class the building's own tags name becomes a minimal feature_build
 spec, for example a shop with flats above. Missing tags, an odd footprint, or
 a class the tags do not name is reported with a reason and not guessed.
+Known non-dwelling amenity and utility tags on building=yes footprints also
+need a designer; they must not inherit the commercial shell or house body.
 
 The district profile supplies the palette and, when roof:shape is absent, the
 single roof form. Observed tags win. A missing district profile, or a class
@@ -93,6 +95,13 @@ ROOF_SHAPES = {
     'skillion': 'shed',
 }
 SHOP_BUILDINGS = frozenset({'retail', 'supermarket', 'kiosk', 'commercial'})
+# These building=yes tags name equipment or service structures, not a generic building shell.
+# Keep the rule-path refusals here; other amenity values can still describe occupied buildings.
+NON_DWELLING_TAGS = {
+    'amenity': frozenset({'bicycle_parking', 'shelter', 'waste_disposal', 'recycling', 'toilets'}),
+    'man_made': frozenset({'street_cabinet', 'pumping_station', 'storage_tank'}),
+    'power': frozenset({'substation', 'transformer', 'switchgear', 'generator'}),
+}
 
 
 def generate(buildings, streets=(), reader=None, plans=None) -> dict:
@@ -492,8 +501,13 @@ def _class_of(tags: dict) -> tuple[str | None, str | None]:
     """Class from the building's own tags, or a needs-designer reason.
 
     A land-use polygon and a house number are not consulted: those would guess
-    a class the tags did not name.
+    a class the tags did not name. Known non-dwelling structures tagged
+    building=yes need a designer rather than the commercial or body defaults.
     """
+    if tags.get('building') == 'yes':
+        for key, values in NON_DWELLING_TAGS.items():
+            if tags.get(key) in values:
+                return None, f'non-dwelling structure ({key}={tags[key]}) needs designer'
     cls, why = land_use.building_class(tags)
     if cls:
         return cls, None
