@@ -110,6 +110,7 @@ def house_plan(kind: str, pitch, material: str = 'brick'):
 def hip_plan(own: set, material: str = 'brick'):
     """Plan a feature hip roof (``Build.roof_pitched``) on a synthetic footprint."""
     stub = mock.Mock()
+    stub._roof_levels = {}
     stub.p = F.Plan('hip')
     stub.wall = 'bricks'
     stub.owner, stub.foreign, stub.shared = set(own), set(), set()
@@ -673,6 +674,7 @@ class PitchedRoofStatesTest(unittest.TestCase):
     def test_set_roof_marks_bottom_half_slabs_and_survives_apply_rewrite(self):
         from site_kit import Plan, rewrite_bottom_half_slabs
         stub = mock.Mock()
+        stub._roof_levels = {}
         stub.p = Plan('t')
         F.Build._set_roof(stub, 1, 60, 1, 'brick_slab[type=bottom,waterlogged=false]')
         F.Build._set_roof(stub, 2, 60, 1, 'bricks')
@@ -703,6 +705,7 @@ class PitchedRoofStatesTest(unittest.TestCase):
 
     def _roof_stub(self, below):
         stub = mock.Mock()
+        stub._roof_levels = {}
         stub.p = F.Plan('t')
         stub.wall = 'bricks'
         if below is not None:
@@ -1006,6 +1009,7 @@ class RoofRidgeCapsTest(unittest.TestCase):
             with self.subTest(footprint=(sx, sz)):
                 own = {(x, z) for x in range(sx) for z in range(sz)}
                 stub = mock.Mock()
+                stub._roof_levels = {}
                 stub.p = F.Plan('hip')
                 stub.wall = 'bricks'
                 stub.owner, stub.foreign, stub.shared = own, set(), set()

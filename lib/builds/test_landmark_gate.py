@@ -128,7 +128,7 @@ class LandmarkApplyGateTest(unittest.TestCase):
                     mock.patch.object(F, 'landed_build_seqs', return_value=[]), \
                     mock.patch.object(F, 'preview'), \
                     mock.patch.object(F, 'apply') as applied, \
-                    mock.patch.object(F, 'build', return_value=mock.Mock(summary=lambda: {})), \
+                    mock.patch.object(F, 'build', return_value=mock.Mock(summary=lambda: {}, roof_gaps=[])), \
                     redirect_stdout(StringIO()):
                 F.run(
                     path, do_apply=True, footprints=self.CELLS, world=object(),
@@ -148,7 +148,7 @@ class LandmarkApplyGateTest(unittest.TestCase):
                     mock.patch.object(F, 'landed_build_seqs', return_value=[]), \
                     mock.patch.object(F, 'preview'), \
                     mock.patch.object(F, 'apply') as applied, \
-                    mock.patch.object(F, 'build', return_value=mock.Mock(summary=lambda: {})), \
+                    mock.patch.object(F, 'build', return_value=mock.Mock(summary=lambda: {}, roof_gaps=[])), \
                     redirect_stdout(StringIO()):
                 F.run(path, do_apply=True, footprints=self.CELLS, world=object())
         self.assertTrue(applied.called)

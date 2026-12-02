@@ -582,7 +582,7 @@ class BuilderPathTest(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as other, \
                     mock.patch.object(F, 'preview'), mock.patch.object(F, 'apply') as applied, \
-                    mock.patch.object(F, 'build', return_value=mock.Mock(summary=lambda: {})), \
+                    mock.patch.object(F, 'build', return_value=mock.Mock(summary=lambda: {}, roof_gaps=[])), \
                     redirect_stdout(io.StringIO()):
                 for dirname in ('first', 'second'):
                     directory = Path(other) / dirname
