@@ -957,9 +957,12 @@ class McpWriter:
         why = f'Applying {label} ({pass_})'
         # fills into unloaded chunks silently do nothing: if the player is far from the build,
         # hop them (spectator) over it while filling, then put them back exactly
+        from itertools import chain
         restore = _bring_player(
             m, lo, hi,
             why=f'{why}: moving you over the build so chunks load; I will put you back.',
+            positions=chain(pending, (sign[0] for sign in signs),
+                            (entity[1] for entity in entities)),
         )
         if restore is None:
             from mc_player import tell_player

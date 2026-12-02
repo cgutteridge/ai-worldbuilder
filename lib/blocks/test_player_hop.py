@@ -1,6 +1,7 @@
 """Synthetic chunk-readiness and command-scoped player restoration checks."""
 import io
 import math
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -13,12 +14,15 @@ from site_kit import McpWriter
 
 
 class FakeMcp:
-    def __init__(self, *, loaded_after=1, near=False, error=None):
+    def __init__(self, *, loaded_after=1, near=False, error=None, batch_supported=True, interval=0):
         self.calls = []
         self.probes = {}
         self.loaded_after = loaded_after
         self.near = near
         self.error = error
+        self.batch_supported = batch_supported
+        self.interval = interval
+        self.unloaded = set()
 
     def tell(self, message):
         self.calls.append(('tell', message))
@@ -28,7 +32,23 @@ class FakeMcp:
         return {'content': [{'text': 'ok'}]}
 
     def text(self, name, args):
+        player_hop.time.sleep(self.interval)
         self.calls.append((name, args))
+        if name == 'command_execute':
+            if not self.batch_supported:
+                raise RuntimeError("Tool 'command_execute' is not registered")
+            if self.error:
+                raise RuntimeError(self.error)
+            positions = [tuple(map(int, pos)) for pos in re.findall(
+                r'if loaded (-?\d+) (-?\d+) (-?\d+)', args['command'])]
+            self.assert_read_only(args['command'], positions)
+            loaded = True
+            for pos in positions:
+                self.probes[pos] = self.probes.get(pos, 0) + 1
+                if ((pos[0] // 16, pos[2] // 16) in self.unloaded
+                        or self.loaded_after is None or self.probes[pos] < self.loaded_after):
+                    loaded = False
+            return 'successCount: 1' if loaded else 'successCount: 0\nerror: Test failed'
         if name == 'player_get_info':
             return (f'x: {160 if self.near else 1.25}\ny: 65.5\nz: -2.75\n'
                     'yaw: 123.5\npitch: -17.25\ngameMode: creative')
@@ -41,6 +61,13 @@ class FakeMcp:
                 raise RuntimeError('Block position not loaded')
             return 'id: minecraft:air\nlightLevel: 15'
         return 'filled'
+
+    @staticmethod
+    def assert_read_only(command, positions):
+        expected = 'execute in minecraft:overworld' + ''.join(
+            f' if loaded {x} {y} {z}' for x, y, z in positions)
+        if not positions or command != expected:
+            raise AssertionError(f'not a pure loaded check: {command}')
 
     def teleports(self):
         return [args for name, args in self.calls if name == 'entity_teleport']
@@ -91,6 +118,70 @@ class TestPlayerHop(unittest.TestCase):
                          {(x, z) for x in range(-2, 4) for z in range(-1, 2)})
         restore()
 
+    def test_loaded_full_cell_with_realistic_pacing_uses_one_check(self):
+        m = FakeMcp(interval=1.1)
+        batch = writes(256)
+        batch.cells = {(x, 64, z): 'minecraft:stone'
+                       for x in range(256, 384) for z in range(128)}
+        with player_hop.player_hop_session():
+            writer = McpWriter(m)
+            writer(batch)
+            writer(batch)
+        checks = [args['command'] for name, args in m.calls if name == 'command_execute']
+        self.assertEqual(len(checks), 1)
+        self.assertEqual(len(m.probes), 64)
+        self.assertEqual(set(m.probes.values()), {1})
+        self.assertNotIn('block_get_state', [name for name, _args in m.calls])
+        self.assertLess(self.now, 10)
+        self.assertEqual(len(m.teleports()), 2)
+
+    def test_sparse_writer_skips_irrelevant_bounding_box_chunks(self):
+        m = FakeMcp(interval=1.1)
+        batch = writes()
+        batch.cells[(336, 64, 176)] = 'minecraft:stone'
+        McpWriter(m)(batch)
+        self.assertEqual(set(m.probes), {(160, 64, 0), (336, 64, 176)})
+
+    def test_unloaded_interior_chunk_blocks_full_cell_write(self):
+        m = FakeMcp(interval=1.1)
+        m.unloaded.add((19, 3))
+        batch = writes()
+        batch.cells = {(x, 64, z): 'minecraft:stone'
+                       for x in range(256, 384) for z in range(128)}
+        with self.assertRaisesRegex(RuntimeError, 'Timed out.*64 pending'):
+            McpWriter(m)(batch)
+        self.assertNotIn('block_fill_batch', [name for name, _args in m.calls])
+        self.assertEqual(len(m.teleports()), 2)
+
+    def test_large_check_batches_have_a_bounded_command_size(self):
+        m = FakeMcp(interval=1.1)
+        player_hop._wait_for_chunks(m, (0, 64, 0), (255, 64, 255))
+        checks = [args['command'] for name, args in m.calls if name == 'command_execute']
+        self.assertEqual(len(checks), 4)
+        self.assertEqual(len(m.probes), 256)
+        self.assertTrue(all(command.count('if loaded') <= 64 for command in checks))
+        self.assertLess(self.now, 6)
+
+    def test_missing_optional_command_tool_falls_back_without_false_cell_timeout(self):
+        m = FakeMcp(interval=1.1, batch_supported=False)
+        with player_hop.player_hop_session():
+            restore = player_hop.bring_player(m, (256, 64, 0), (383, 64, 127))
+            restore()
+            restore = player_hop.bring_player(m, (256, 64, 0), (383, 64, 127))
+            restore()
+        self.assertEqual(len(m.probes), 64)
+        self.assertEqual(set(m.probes.values()), {1})
+        self.assertEqual([name for name, _args in m.calls].count('command_execute'), 1)
+        self.assertGreater(self.now, 64 * 1.1)
+        self.assertEqual(len(m.teleports()), 2)
+
+    def test_fallback_unloaded_chunk_still_times_out_without_writes(self):
+        m = FakeMcp(interval=1.1, batch_supported=False, loaded_after=None)
+        with self.assertRaisesRegex(RuntimeError, 'Timed out.*0/1 loaded'):
+            McpWriter(m)(writes())
+        self.assertNotIn('block_fill_batch', [name for name, _args in m.calls])
+        self.assertEqual(len(m.teleports()), 2)
+
     def test_unrelated_probe_error_is_not_treated_as_unloaded(self):
         m = FakeMcp(error='wrong dimension')
         with self.assertRaisesRegex(RuntimeError, 'wrong dimension'):
@@ -101,7 +192,7 @@ class TestPlayerHop(unittest.TestCase):
     def test_success_shaped_error_is_not_accepted_as_loaded(self):
         m = FakeMcp()
         text = m.text
-        m.text = lambda name, args: 'Error: invalid position' if name == 'block_get_state' else text(name, args)
+        m.text = lambda name, args: 'successCount: 0\nerror: invalid position' if name == 'command_execute' else text(name, args)
         with self.assertRaisesRegex(RuntimeError, 'Cannot verify loaded chunk'):
             McpWriter(m)(writes())
         self.assertEqual(len(m.teleports()), 2)
@@ -182,7 +273,7 @@ class TestApplyHop(LiveApplyCase):
         dropped = []
 
         def text(client, name, args):
-            if name in ('player_get_info', 'block_get_state'):
+            if name in ('player_get_info', 'block_get_state', 'command_execute'):
                 return m.text(name, args)
             result = original(client, name, args)
             if name == 'block_fill_batch' and not dropped:
