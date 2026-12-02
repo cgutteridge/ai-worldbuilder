@@ -154,6 +154,17 @@ ground stale (task 285) until the ground is redone.
    `marker-clear` means content is finished:
    clear the marker under the world lock, then verify effective completion. Recheck readiness
    before each apply; direct builders also enforce the shared policy.
+0b. **Layer pre-check before dispatch.** For a `layer` task, run this read-only check
+   before raising a marker, resolving roles or starting any designer/builder:
+
+   ```bash
+   python3 scripts/cell_registry.py --world <world> check --cell <tx,tz> --operation <ground|trees|decor>
+   ```
+
+   Exit 0 permits dispatch. On a refusal, report the registry blockers and their clearing
+   commands, exclude the cell for this run, and return to `next`. Include the successful
+   operation check in the agent brief. Finish every planned feature before ground, then
+   trees, decor and labels; this avoids stale ground and refused layer sessions.
 1. Raise the marker for the target cell if needed (`python3 scripts/cell_marker.py --world <world> --raise tx,tz` under SITE_OWNER) — `next` does not.
 1b. **Re-prepare after raise.** Marker raise calls `lidar_ghost.on_cell_focus` → `targets_for`: before any real work, the ring around focus (focus excluded); once the journal has seeds, `reg.frontier(ring)` (seeds + ring), so a focus cell next to worked cells can be in that set and ghosted by raise. Neighbour `ghost-ground` landings **may** change `planning_revision` / `journal_revision` when a ghost actually lands (`cell_journal.planning_revision` hashes landed geometry including `GHOST_PASSES`). They do **not** change readiness validity: `revision_parts` are `{policy, evidence, plans}` only (`plans` = plan/dismissal notes via `plan_identity`; ghost landings / `planning_revision` are outside that). Re-run prepare so that if the focus cell still has ground `none`, prepare runs `repairs.ghost(cell)` and clears the `terrain: focus ghost baseline required` blocker before build:
 

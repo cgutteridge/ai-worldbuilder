@@ -310,8 +310,8 @@ class ReadinessPolicy:
         validation whose policy and evidence parts still match), never its own feature groups
         accounted for. Its other blockers (coverage, terrain, hold, recovery) are unchanged.
 
-        ``build`` checks preparation prerequisites; ground and feature construction
-        may run in either order. Trees/decor additionally require landed ground/features.
+        ``build`` checks preparation prerequisites. Ground requires all planned features
+        landed; trees/decor additionally require generated, current ground.
 
         ``redoing`` names plans about to be re-applied: a plan's own mismatched apply does not
         block its redo (the redo's undo and new readback replace it). A mismatched entry that
@@ -413,11 +413,13 @@ class ReadinessPolicy:
                  and self.reg.owns_any(e.seq, first=cell)]
         blockers += [f'recovery: mismatched apply {e.plan}' for e in stuck]
         blockers += [f'coverage warning {n.ref}: {n.body}' for n in v.notes if n.kind == 'coverage']
+        if operation in ('ground', 'trees', 'decor'):
+            pending = sorted(f.id for f in v.features if f.status != 'built')
+            if pending:
+                blockers.append(f'planned features must land before {operation}: ' + ', '.join(pending))
         if operation in ('trees', 'decor'):
             if v.ground != 'generated':
                 blockers.append('generated ground required')
-            if any(f.status != 'built' for f in v.features):
-                blockers.append('planned features must land before trees/decor')
         stale = stale_ground(self.reg, cell)
         if stale and operation in ('trees', 'decor') and stale['plan'] not in redoing:
             blockers += [f'ground stale: {cause}' for cause in stale['causes']]
