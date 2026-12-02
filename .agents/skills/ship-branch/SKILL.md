@@ -55,7 +55,8 @@ counts toward the cap.
 
 ### 2. Reviewer (fresh context, read-only)
 
-Dispatch a **read-only** subagent with the selected host/model/effort and fresh context. It must
+Dispatch a **read-only** subagent with fresh context and a model suited to the diff
+(see [reviewer selection](../../../docs/agents/parallel-task-wave.md#reviewer-selection); no exact model ID). It must
 not edit files or run mutating git commands.
 
 **Fixed brief** (give all of this; do not invent a different checklist):
@@ -121,7 +122,7 @@ and what is left. Optional cues: `docs/agents/world-and-live-commands.md#sound-c
 
 | Role | Model / effort |
 | --- | --- |
-| Reviewer | Preflight selection, read-only, fresh context |
+| Reviewer | Model suited to the diff, read-only, fresh context |
 | Fixer | Default model, normal effort, same worktree |
 | Opus / other high-cost | Ask the owner first |
 

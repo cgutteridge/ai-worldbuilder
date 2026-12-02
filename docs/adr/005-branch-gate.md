@@ -71,3 +71,10 @@ Full commit, tip and main checks remain unchanged. Native bounded flock waiting
 queues contention; it never authorizes skipping a suite. Close inventory is
 bounded to local ownership evidence; unrelated gaps are preserved and reported
 without expanding a completed wave into another owner's work.
+
+## Amendment (2026-12-02)
+
+The reviewer is no longer tied to an exact model, nor to a recorded host/model/effort
+selection. The dispatcher asks for a model suited to the diff (host default, stronger
+for a stretch change, lighter for docs or tracker work). Fresh, independent,
+read-only review and the builder-family/budget gates are unchanged.

@@ -18,16 +18,18 @@ stays in chat; keep any host-required waiting heartbeat to one brief line.
 
 ## Reviewer selection
 
-At preflight, select and record the reviewer host, model and effort once. Honor
-the owner's explicit preference; otherwise use the current host's available
-default model at normal effort. Reuse this selection for the wave's reviews.
-Record unknown concrete model IDs as unknown rather than guessing from an alias.
-If the requested runner is unavailable, report that instead of silently changing
-model family. Existing authorization still governs cost/effort increases.
+Do not name an exact reviewer model. Ask the current host for a model suited to
+the review and let it pick from its own tiers: the host default for a normal diff,
+a stronger one for a stretch change (see [model and effort](model-and-effort.md#when-a-task-is-a-stretch)),
+a lighter one for a docs, tracker or mechanical diff. An explicit owner preference
+wins. Record the one-line choice and reason once at preflight and reuse it for the
+wave; the concrete model ID is optional and may be left unknown. A review never
+waits on model identity, and the reviewer need not match the builder's family.
+Going above the host default still follows the owner-present rule in model and effort.
 
 Each implementation gets a separate read-only reviewer with fresh context and
 the fixed ship-branch checklist. Record reviewed SHA and verdict. Re-review
-fixes against that SHA plus affected behavior. This selection changes no builder
+fixes against that SHA plus affected behavior. This changes no builder
 family, access or budget gate below.
 
 ## Measurements
