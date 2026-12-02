@@ -178,6 +178,48 @@ class DeferredGroupsTest(unittest.TestCase):
                                capture_output=True, text=True, timeout=10)
         self.assertEqual(child.returncode, 0, child.stderr)
 
+    def test_explicit_confirmation_covers_only_identical_groups_within_one_apply(self):
+        import deferred_confirmation
+        self.prepare()
+        build = self.layer()
+        for changed in (False, True):
+            with self.subTest(changed=changed), \
+                    mock.patch.object(deferred_confirmation, '_explicit_plan', build.plan), \
+                    deferred_confirmation.confirmation_scope(), \
+                    mock.patch('builtins.input', side_effect=EOFError) as prompt, \
+                    redirect_stdout(io.StringIO()):
+                self.policy.enforce(build, [CELL])
+                if changed:
+                    groups = [{**group, 'refs': [*group['refs'], 'w100']} for group in GROUPS]
+                    with mock.patch.object(self.evidence, 'deferred', return_value=groups):
+                        with self.assertRaisesRegex(Refused, 'owner confirmation'):
+                            self.policy.enforce(build, [CELL])
+                    prompt.assert_called_once()
+                else:
+                    self.policy.enforce(build, [CELL])
+                    prompt.assert_not_called()
+
+    def test_explicit_confirmation_expires_after_one_apply_even_without_deferred_groups(self):
+        import deferred_confirmation
+        self.prepare()
+        build = self.layer()
+        for initially_deferred in (False, True):
+            with self.subTest(initially_deferred=initially_deferred), \
+                    mock.patch.object(deferred_confirmation, '_explicit_plan', build.plan), \
+                    mock.patch('builtins.input', side_effect=EOFError) as prompt, \
+                    redirect_stdout(io.StringIO()):
+                with deferred_confirmation.confirmation_scope():
+                    if initially_deferred:
+                        self.policy.enforce(build, [CELL])
+                    else:
+                        with mock.patch.object(self.evidence, 'deferred', return_value=[]):
+                            self.policy.enforce(build, [CELL])
+                prompt.assert_not_called()
+                with deferred_confirmation.confirmation_scope():
+                    with self.assertRaisesRegex(Refused, 'owner confirmation'):
+                        self.policy.enforce(build, [CELL])
+                prompt.assert_called_once()
+
     def test_changed_groups_need_new_consent_at_the_second_guard(self):
         from deferred_confirmation import confirmation_scope
         self.prepare()

@@ -14,7 +14,11 @@ _confirmed = ContextVar('deferred_groups_confirmed', default=None)
 @contextmanager
 def confirmation_scope():
     """Share consent across one apply's guards, then discard it even on failure."""
-    token = _confirmed.set(set())
+    global _explicit_plan
+    token = _confirmed.set({'keys': set(), 'explicit_plan': _explicit_plan})
+    # The flag belongs to this apply, even if it has no deferred groups or fails
+    # before reaching its first confirmation check.
+    _explicit_plan = None
     try:
         yield
     finally:
@@ -24,11 +28,18 @@ def confirmation_scope():
 def confirm_deferred(build, groups):
     """Require explicit consent; reuse it only for this plan and identical groups."""
     from cell_journal import Refused
+    global _explicit_plan
     key = (build.plan, build.pass_, json.dumps(groups, sort_keys=True))
-    confirmed = _confirmed.get()
+    scope = _confirmed.get()
+    confirmed = scope['keys'] if scope is not None else None
     if confirmed is not None and key in confirmed:
         return
-    if _explicit_plan == build.plan:
+    if scope is None:
+        # A caller using the journal guard directly still gets a single use.
+        explicit_plan, _explicit_plan = _explicit_plan, None
+    else:
+        explicit_plan = scope.pop('explicit_plan', None)
+    if explicit_plan == build.plan:
         print('Owner confirmed these deferred groups with --confirm-deferred.')
     else:
         try:
