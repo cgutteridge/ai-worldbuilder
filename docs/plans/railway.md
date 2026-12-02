@@ -258,6 +258,27 @@ recorded cell by cell; the owner reported only the items below. No derail or sta
 stretch. The east end of the main line (x 7198 to 7231) and the plan 1 far end (6975 to 6986, -4524 to -4543) were
 not confirmed ridden.
 
+**Partial ride, 2026-12-02 (after the overnight apply; owner, in game).** Method: the owner's position sampled every
+3 seconds (read-only `player_get_info`, a throwaway script, not in the repo), compared afterwards with the rail
+positions in the saved specs. This shows where the owner went and how fast; it does not show that a cart was ridden
+or why it stopped. Owner's report: no derailments except at the gaps for unbuilt features. The log supports that.
+- **Feature 1 track from its south-west start (junction corner 6817,-4078) into feature 2, to the second bridge gap
+  (about 7414,-4107).** One continuous run of about 2.5 minutes. Pulled away from the junction corner cleanly to full
+  speed (about 9 blocks/s) within 3 seconds. Stopped or slowed only at gaps: footbridge gap (6873,-4194; stopped about
+  6 s, restarted), level crossing gap (slowed to 3 to 4 blocks/s, carried on; how the gap was crossed is not in the
+  log), the first bridge gap (about 7284,-4293; slow for about 10 s, about 3 blocks off the rail, recovered to full
+  speed), then stopped at the second bridge gap where the rail ends. Speed held at about 8 blocks/s up the rising
+  stretch (levels 16 to 19), so the low powered share did not stall it there.
+- **Feature 4 first track, from its join end (7552,-3904) to the south end (7728,-3649).** Steady about 9 blocks/s
+  on the long straight. At the two footbridge gaps near Bitterne Road West (7654,-3752 and 7672,-3726) the position
+  dropped about 3 blocks and slowed to 0.7 to 5 blocks/s, then recovered to full speed within about 10 s. The
+  facade-guard raised-rail cells (7660..7686, -3739..-3713) lie on this stretch; the log shows no stall or derail
+  there, but nobody looked at the rail by eye. Left the rail at its south end (7728,-3649), the open end the planner
+  leaves unbuilt on purpose.
+- **Not ridden or not logged:** feature 1 second track, feature 4 second track, feature 3 (spurs), feature 2 past the
+  second bridge gap, and the three open ends.
+- **Verdict:** still pending. The owner has not given the overall in-game verdict.
+
 ### Human-fix list (coordinates)
 
 Defects (fixed by #480 plus a re-apply of feature 1, not by hand):
