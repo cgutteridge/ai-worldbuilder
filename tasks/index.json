@@ -153,23 +153,23 @@
     {
       "id": 531,
       "title": "Roof-tile blocks written into brick walls at gable ends and flat-roof edges",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found 2026-12-02 reviewing the West building rebuild (feature west_w34391673, southampton-build). Roof-tile blocks (cinnabar brick) appear in the brick wall in two places: (1) a row of about four tile blocks across the wall just above a dark flat roof at a corner; (2) a diagonal patch of tile blocks cutting into the wall under a sloping roof edge, at the end wall of a gable. The walls should be plain wall brick. Likely cause, to confirm first: the roof's bottom row or the flat-roof edge row is written into the wall plane below the eave, or a material region assigns roof material to wall columns.\n\nStep 1: reproduce on a synthetic fixture (a gable end wall and a flat roof meeting a wall) and record which build step writes those blocks. Step 2: fix the writer so wall columns keep wall material, and add a check that reports any roof-material block in a wall column. Acceptance: fixture shows wall columns hold only wall material at gable ends and at flat-roof edges, the new check fails on the old behaviour and passes after, existing roof tests unchanged. Non-builder. Final check is the owner's in-game look after a West rebuild.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/531-roof-tile-in-walls"},
     {
       "id": 532,
       "title": "Flat roof deck leaves a hole over an interior; add a closed-roof check to the dry run",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found 2026-12-02 reviewing the West building rebuild (feature west_w34391673, southampton-build). The flat roof deck beside the main entrance has a hole about two blocks wide that exposes the inside stairs. The designer treated that area as one closed flat deck, and the dry run reported no problem, so nothing checks that the deck is solid over interior space. Likely cause, to confirm first: a gap where the flat-roof region meets the neighbouring cross-gable region, or an interior stair volume carved through the deck.\n\nStep 1: reproduce on a synthetic fixture (a flat deck region abutting a pitched region over a stair void) and record the cause in these notes. Step 2: fix the gap and add a closed-roof check to the feature dry run: every column inside the footprint under a roof must have a roof block at its roof level, and the check lists any gap with its size and the region names. Acceptance: fixture with a deliberate gap fails the check and the fixed build passes, existing roof lint unchanged, no change for houses unless the owner agrees. Non-builder. Final check is the owner's in-game look after a West rebuild.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/532-closed-roof-check"},
     {
       "id": 533,
       "title": "Designer must name roof parts from photos first and report vocabulary gaps and stale specs",
