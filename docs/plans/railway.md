@@ -231,7 +231,8 @@ None of these may be lost when the tickets are written. Each ticket should quote
 ## Trial D (#384): production line feature in the live world
 
 Written 2026-11-24, half way through the trial: feature 1 of the chain is built and ridden; features 2 to 5 are not
-built. Verdict first: **not good enough yet, one planner fix away.** The owner rode feature 1 and called the rail
+built. (Updated 2026-12-02: see "Overnight run" below; feature 1 is re-applied and features 2 to 4 are built, none
+ridden yet; the verdict below is still the one from the first ride of feature 1.) Verdict first: **not good enough yet, one planner fix away.** The owner rode feature 1 and called the rail
 "not bad", then "otherwise good". The only defects were four straight rails that should be corners, all at junction
 joins (#480), and one of them is the first cell of the main line. Under the pass bar a main-line defect means "not
 good enough yet". Nothing derailed or stalled in what the owner rode, and the bridge, crossing and junction gaps were
@@ -312,6 +313,93 @@ Merged: #450 structure evidence, #451 deck gaps, #452 junction gaps, #453 apply 
 without aerial, #464 box 512 and ordered scan batching, #469 leaf state. Filed: #468 supported wait for a busy
 suite, #478 live apply wrapper, #479 dry-run lists every readiness gap, #480 corner shape at junction join cells.
 No world snags were filed: the defects are tool defects with tickets.
+
+### Overnight run, 2026-12-02: feature 1 re-applied, features 2 to 4 built, no ride yet
+
+Run by an unattended Sonnet 5.5 session on #384. **Ride result per track: pending (nobody has ridden features 2 to 4
+or the re-applied feature 1). Owner verdict: pending.** Nothing below is a verdict; it is what was built and read back.
+
+**Feature 1 re-applied with the #480 fix.** `site_recover.py recover 54,-34 --apply` does nothing here: it resolves an
+unfinished journal entry, and none was in flight. The whole-feature rollback is `element_undo.py railway_54_m34 --apply`
+under `site_apply.py run`. Without `--force` it refused before writing (the readiness gate for rebuilding a whole cell:
+validation, unaccounted feature plans, aerial), after about 6 minutes of checks. With `--force` it undid the entry in
+about 2 minutes (100,826 positions, 15,798 blocks changed back to ghost ground). The saved spec dated from 2026-11-24,
+before #480, so it was moved aside (git history keeps it) and the feature was re-planned with
+`railway_build.py --cell 54,-34`: the same 100,826 positions (11,374 boxes against 11,375), five lines, nine tracks,
+2,850 rails (1,280 powered), 1,280 torches. Applied with `site_apply.py run`: 15,840 positions changed, read-back 0
+mismatches after one retry round of 34 positions. All four junction cells read back **live** as `north_west` corners:
+6805,16,-4047; 6807,16,-4061; 6817,16,-4078; 6825,16,-4088.
+
+**Features 2 to 4.** Start cells 56,-35 and 56,-34 were not usable. 56,-35 is no longer proposable (after feature 1 no through line has a
+block in the part of that cell its box leaves uncovered); 56,-34 and 57,-34 fail loudly: `bridge gap straddles the planning box edge at 7461,-4033`
+and `7465,-4033` (their boxes end at z -4033; the bridge from 7415,-4107 to 7474,-4020 crosses it). The proposable start cells after each landing
+were chosen from the live joins; nothing was improvised. All planned with failures lists empty.
+
+| Feature | Start cell | Footprint (x, z) | Own rails (powered) | Torches | Planned positions | Changed | Read-back | Apply (UTC) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `railway_54_m34` (again) | 54,-34 | 6793..7231, -4544..-4033 | 2,850 (1,280) | 1,280 | 100,826 | 15,840 | 0 mismatches after 1 retry of 34 | 03:50 to 03:57 |
+| `railway_57_m33` | 57,-33 | 7232..7555, -4342..-3905 | 1,159 (201) | 201 | 62,900 | 12,288 | 0 after 1 retry of 9 | about 04:05 to 04:18 |
+| `railway_53_m32` | 53,-32 | 6696..6806, -4032..-3777 | 1,362 (633) | 633 | 43,580 | 7,166 | 0 after 1 retry of 23 | 04:36 to 04:39 |
+| `railway_58_m31` | 58,-31 | 7545..7731, -3904..-3649 | 829 (157) | 157 | 42,550 | 12,353 | 0 after 1 retry of 4 | 04:46 to 04:50 |
+
+Read-back covers every planned position (the apply's own readback, `verification/site/<name>-result.json`); journal write
+positions equal planned positions and no guard positions were added in any feature. I also read back live: the four
+junction cells, and a rail plus its torch for features 1, 2, 3 and 4 (powered, torch lit two blocks below). I did not scan
+for blocks outside the footprint beyond that. The house-façade guard (I-009) wrote footprint-hit reports for two features
+that did not stop the apply: 3 cells at Priory Road (7280..7281, -4290..-4289, the first bridge gap) and 122 cells at Bitterne Road West
+(7660..7686, -3739..-3713, the overhead gaps there): raised gravel, stone and rail that the guard reads as a façade standing
+more than 2 blocks above lidar ground. Look at both places on the ride; they are embankment beside a road overpass, not extra writes.
+
+**Seams.** Every outgoing join of an earlier feature lands on a rail of the next feature at the recorded level:
+the two main-line tracks at 7231/7232 (level 19), the four spur tracks at z -4033/-4032 (level 16), the two main-line tracks
+at z -3905/-3904 (level 19), and the two feature-3 tracks that run north into feature 1 (level 16). Checked from the saved specs.
+
+**Open ends (live joins outside the trial corridor, deliberately not built).** Branch, north end of feature 1: 6982,-4544 and
+6986,-4544, heading north at level 16 (a feature starting at 54,-36 plans cleanly, about 29,000 positions, and would continue
+to z -4800). Spurs, south end of feature 3: five tracks at z -3777, x 6699, 6703, 6706, 6711, heading south at level 16
+(start cell 52,-30). Main line, south end of feature 4: 7723 and 7728 at z -3649, heading south at level 19 (start cell 60,-29).
+The corridor in the ticket stops at cells 52..58, -35..-31; every cell in it with a through line is now covered.
+
+**Human-fix and gap list (coordinates), features 1 to 4.** Each gap has end records (level and direction) in the feature's saved
+spec under `site/builds/`. Gaps are columns the line deliberately did not build; nothing here is a defect unless the ride says so.
+
+| Kind | Where | Cells | Notes |
+| --- | --- | --- | --- |
+| level crossing | 6976,-4342 to 6984,-4345 and 6975,-4337 to 6982,-4341 | 11, 10 | cell 54,-34; ends level 16; for #385 |
+| junction (side track) | 6796,-4034 (39); 6817,-4078 (20); 6805,-4047, 6807,-4061, 6825,-4088, 6826,-4103 (1 each) | feature 1 | main line laid through, side track left a gap |
+| junction (side track) | 6795,-4032 (8); 6759,-3908, 6777,-3979, 6797,-4025 (1 each) | feature 3 | |
+| overhead deck, height unknown | 6857,-4199; 6860,-4198; 6872,-4194; 6875,-4193 (footbridge, way 28019377) | 4, 4, 3, 3 | |
+| overhead deck, height unknown | 6975,-4524; 6979,-4525; 6979,-4536; 6983,-4537 | 8, 10, 10, 10 | ways 153798212, 746773187 |
+| overhead deck, height unknown | 6746,-3907; 6747,-3901; 6751,-3900; 6755,-3898 | 7, 8, 7, 8 | way 174607442, feature 3 |
+| overhead deck, height unknown | 7651,-3753; 7654,-3755; 7667,-3730; 7672,-3729 | 4, 4, 12, 14 | ways 87257681, 167974361, feature 4 |
+| rail bridge (carries the rail) | 7282,-4290 and 7284,-4293 | 20, 20 | map bridge E15/1; ends level 19, east side 7281..7283, north side 7291..7293 |
+| rail bridge (carries the rail) | 7411,-4106 to 7473,-4020 and 7414,-4108 to 7474,-4020 | 147, 147 | ends level 19; no source way |
+
+Feature 2 has only 201 powered rails of 1,159 (17%), so carts will coast through its staircase stretches.
+Feature 4's 157 of 829 (19%) is the same pattern. This is the corner-heavy staircase noted in the first trial, not a new fault.
+
+**Cost of the overnight run.**
+
+| Item | Value | Method |
+| --- | --- | --- |
+| Models and efforts | main thread Sonnet 5.5, session effort `high`; no subagents; the build role in `build_roles.py show` is `claude-sonnet-5-5-medium`, so effort was one level above the role (set when the session was started, not raised by me) | `get_session` on this session |
+| Wall clock | about 85 minutes, 03:29 to 04:55 UTC, mostly readiness preparation and dry-runs (feature 3: about 14 minutes of preparation, feature 4: about 6) and four applies of 3 to 13 minutes | session timestamps; apply logs |
+| Session tokens | about 203k tokens in the context window at 04:55 UTC (20% of a 1M window); this is a window reading, not a billed total, and does not include subagents (none were used) | `get_usage` context reading |
+| Plan limit | 45% of the 5-hour window and 17% of the weekly limit used at that moment (account-wide, shared with other sessions) | `get_usage` plan reading |
+| Apply stages (feature 1) | readiness 30 s, surface warm-up 65 s, backup 12 s, journal begin 96 s, writes 13 s, flush 5 s, readback 64 s plus retry | result report `timings_seconds` |
+
+**Process findings (tool, not filed).**
+1. `railway_build.py --cell` reads WGS84 GeoJSON and crashes with `OverflowError: cannot convert float infinity` on the OSGB copies in
+   `verification/site/osm27700/rail_trial_384__*`; the usable inputs are `reference/vector_map/rail_trial_384/*`. It should refuse a
+   file whose `crs` is EPSG:27700 with a clear message.
+2. The whole-feature undo asks for whole-cell rebuild readiness (validation, aerial, unaccounted plans) that a railway never needs, and its check takes
+   about 6 minutes; the railway undo should use the railway readiness gate (as `apply` does) so it does not need `--force`.
+3. A new railway spec cannot be prepared until its plan is journalled: `prepare --feature` says `not a railway feature planned in the journal`
+   until `cell_registry.py propose-features --cell <home> --record` has run, which also records houses and ponds in the same cell. The dry-run does not say so.
+4. `site_recover.py recover` is named in the ticket as the rollback and cannot do it; the ticket text should say `element_undo.py`.
+
+Features 2 to 4 are applied and read back but not ridden. Still to do (owner present): ride each track, record stops and
+derailments with landmarks, the verdict, and step 7 (the decor sidings brief).
 
 ### Ready for decor sidings and yards?
 
