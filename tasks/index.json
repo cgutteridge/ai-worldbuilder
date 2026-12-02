@@ -162,12 +162,12 @@
     {
       "id": 530,
       "title": "Frontier preview: honor the same ring override as explicit execution",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Nonblocking review follow-up from #527, reviewed 7052203a5e57b5b77088c153236cc8eb4cc321dd. Standalone frontier_ghost preview currently uses view_registry default ring 2; apply uses ring_from_env and honors LIDAR_GHOST_RING. Align standalone preview with the effective execution ring, preserving read-only behavior and explicit cell restrictions. Acceptance: synthetic registry with non-default ring has matching standalone preview and execution scope; default ring and explicit --cell behavior unchanged. No live world or model builder required. See docs/frontier-ghost-work.md."
-    }
+    , "claimedBy": "codex", "workingIn": "/tmp/ai-worldbuilder-task-530", "claimedChatId": "01a237b4-8907-70e0-a17d-8945519bc6ff"}
   ]
 }
