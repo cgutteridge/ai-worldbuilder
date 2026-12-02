@@ -840,29 +840,40 @@ class ReadinessTest(unittest.TestCase):
                     self.assertNotEqual(previous, revision)
                     previous = revision
 
-    def test_prepared_features_and_ground_can_land_in_either_order(self):
-        """Both orders land; ground first leaves the ground stale until it is redone (task 285)."""
-        from cell_journal import Note
+    def test_layer_precheck_names_pending_features_without_writing(self):
         from cell_readiness import ReadinessPolicy
+        self.world.seed((0, 0), ghost_ground=True)
+        for fid in ('hall', 'annex'):
+            self.world.reg.change(Note((0, 0), 'plan_feature', fid, fid))
         policy = ReadinessPolicy(self.world.reg, self.evidence)
-        for tx, feature_first in enumerate((True, False)):
-            cell, fid = (tx, 0), f'house-{tx}'
-            self.world.reg.build_policy = None
-            self.world.seed(cell, ghost_ground=True)
-            self.world.reg.change(Note(cell, 'plan_feature', fid, fid))
-            policy.validate(cell)
-            self.world.reg.build_policy = policy.enforce
-            if feature_first:
-                self.world.seed(cell, features=(fid,))
-                self.world.seed(cell, ground=True)
-            else:
-                self.world.seed(cell, ground=True)
-                self.world.seed(cell, features=(fid,))
-                self.assertTrue(policy.check(cell)['ground_stale'])
-                self.world.seed(cell, ground=True)
-            self.assertEqual(policy.check(cell)['ground_stale'], [])
-            self.world.seed(cell, trees=True, decor=True)
-            self.assertTrue(policy.check(cell)['complete'])
+        policy.validate((0, 0))
+        before = self.world.reg.journal_path.read_bytes()
+        for layer in ('ground', 'trees', 'decor'):
+            with self.subTest(layer=layer):
+                report = policy.check((0, 0), layer)
+                reason = f'planned features must land before {layer}: annex, hall'
+                self.assertIn(reason, report['blockers'])
+                self.assertFalse(report['ready'])
+                self.assertIn('next --cell 0,0', report['clear_with'][reason])
+        self.assertTrue(policy.check((0, 0), 'feature')['ready'])
+        self.assertEqual(before, self.world.reg.journal_path.read_bytes())
+
+    def test_ground_refuses_pending_features_then_lands_in_order(self):
+        from cell_readiness import ReadinessPolicy
+        self.world.seed((0, 0), ghost_ground=True)
+        self.world.reg.change(Note((0, 0), 'plan_feature', 'hall', 'hall'))
+        policy = ReadinessPolicy(self.world.reg, self.evidence)
+        policy.validate((0, 0))
+        self.world.reg.build_policy = policy.enforce
+        before = self.world.reg.journal_path.read_bytes()
+        with self.assertRaisesRegex(Refused, 'planned features must land before ground: hall'):
+            self.world.seed((0, 0), ground=True)
+        self.assertEqual(before, self.world.reg.journal_path.read_bytes())
+        self.world.seed((0, 0), features=('hall',))
+        self.world.seed((0, 0), ground=True)
+        self.assertEqual(policy.check((0, 0))['ground_stale'], [])
+        self.world.seed((0, 0), trees=True, decor=True)
+        self.assertTrue(policy.check((0, 0))['complete'])
 
     def test_versioned_coverage_dismissals_can_be_renewed_without_losing_history(self):
         from cell_journal import Note
@@ -1769,9 +1780,15 @@ class StaleGroundTest(unittest.TestCase):
     def complete(self):
         return self.check()['complete']
 
+    def _seed_legacy_ground(self):
+        """Recreate ground laid before planned features in an older journal."""
+        from unittest import mock
+        with mock.patch.object(self.world.reg, 'build_policy', None):
+            self.world.seed((0, 0), ground=True)
+
     def test_feature_landed_after_ground_makes_ground_stale(self):
         from cell_readiness import format_readiness
-        self.world.seed((0, 0), ground=True)
+        self._seed_legacy_ground()
         self.world.seed((0, 0), features=('house',))
         report = self.check()
         self.assertEqual(len(report['ground_stale']), 1)
@@ -1798,7 +1815,7 @@ class StaleGroundTest(unittest.TestCase):
         self.assertTrue(self.check('trees', redoing=('seed_0_0_ground',))['ready'])   # a ground redo first
 
     def test_ground_redone_after_the_feature_is_current(self):
-        self.world.seed((0, 0), ground=True)
+        self._seed_legacy_ground()
         self.world.seed((0, 0), features=('house',))
         self.world.seed((0, 0), ground=True)
         self.world.seed((0, 0), trees=True, decor=True)
@@ -1808,7 +1825,7 @@ class StaleGroundTest(unittest.TestCase):
         self.assertTrue(self.complete())
 
     def test_stale_ground_command_passes_redo_layers_actual_preflight(self):
-        self.world.seed((0, 0), ground=True)
+        self._seed_legacy_ground()
         self.world.seed((0, 0), features=('house',))
         report = self.check('trees')
         command = report['clear_with']['ground stale: ' + report['ground_stale'][0]]
@@ -1822,20 +1839,20 @@ class StaleGroundTest(unittest.TestCase):
 
     def test_undone_feature_entries_are_ignored(self):
         from cell_journal import Undo
-        self.world.seed((0, 0), ground=True)
+        self._seed_legacy_ground()
         self.world.build('house', 'feature', self.HOUSE, cell=(0, 0))
         self.assertTrue(self.check()['ground_stale'])
         self.world.reg.change(Undo('house'), self.world.apply)
         self.assertEqual(self.check()['ground_stale'], [])
 
     def test_mismatched_feature_entry_is_reported(self):
-        self.world.seed((0, 0), ground=True)
+        self._seed_legacy_ground()
         receipt = self.world.reg.change(Build('house', 'feature', self.HOUSE, cell=(0, 0)), lambda w: None)
         self.assertEqual(receipt.status, 'mismatched')
         self.assertRegex(self.check()['ground_stale'][0], self.CAUSE.replace('VERB', 'applied mismatched'))
 
     def test_begun_feature_entry_is_reported(self):
-        self.world.seed((0, 0), ground=True)
+        self._seed_legacy_ground()
         self.world.reg.begin(Build('house', 'feature', self.HOUSE, cell=(0, 0)))
         report = self.check()
         self.assertRegex(report['ground_stale'][0], self.CAUSE.replace('VERB', r'begun \(unfinished\)'))
@@ -1867,7 +1884,7 @@ class StaleGroundTest(unittest.TestCase):
     def test_morning_report_names_the_stale_ground(self):
         from unittest import mock
         import site_status
-        self.world.seed((0, 0), ground=True)
+        self._seed_legacy_ground()
         self.world.seed((0, 0), features=('house',))
         with mock.patch('cell_registry.view_registry', return_value=self.world.reg):
             lines = site_status.stale_ground_lines([(0, 0), (5, 5)])
