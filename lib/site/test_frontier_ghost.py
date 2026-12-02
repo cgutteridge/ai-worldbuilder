@@ -1,6 +1,8 @@
 """Explicit frontier generation is previewed, bounded and independently logged (#527)."""
 from contextlib import redirect_stdout, redirect_stderr
 import io
+import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -49,6 +51,55 @@ class FrontierTest(unittest.TestCase):
         empty = self.preview(cells=[(50, 50)])
         self.assertIsNone(empty['command'])
         self.assertNotIn('Run under', G.format_preview(empty))
+
+    def test_standalone_preview_matches_execution_ring_and_cell_scope_without_writes(self):
+        cases = [
+            (None, [], 2, 30),
+            ('0', [], 0, 2),
+            ('1', [], 1, 12),
+            ('3', [], 3, 56),
+            (None, ['--cell=-2,-2', '--cell=50,50'], 2, 1),
+            ('1', ['--cell=-3,-3'], 1, 0),
+            ('3', ['--cell=-3,-3', '--cell=3,3', '--cell=50,50'], 3, 2),
+        ]
+        before = {p.relative_to(self.root): p.read_bytes()
+                  for p in self.root.rglob('*') if p.is_file()}
+
+        def session(**kwargs):
+            return CellRegistry(self.root, self.blocks, kwargs['ghosts'],
+                                cell_size=4, ring=kwargs['ring']), self.writer
+
+        for ring_env, scope, expected_ring, expected_count in cases:
+            with self.subTest(ring=ring_env, scope=scope), \
+                    mock.patch.dict(os.environ, {'AI_WORLDBUILDER_REGISTRY_ROOT': str(self.root),
+                                                 'SITE_OWNER': 'synthetic-test'}), \
+                    mock.patch('cellmath.cell_size', return_value=4), \
+                    mock.patch('lidar_provider.default_heights',
+                               return_value={'ground_y': np.full((4, 4), 2)}), \
+                    mock.patch('lidar_ghost.ghost_planner', return_value=self.planner) as planner, \
+                    mock.patch('site_kit.live_session', side_effect=session) as live_session, \
+                    mock.patch.object(G, 'apply_frontier', return_value=[]) as apply:
+                os.environ.pop('LIDAR_GHOST_RING', None)
+                if ring_env is not None:
+                    os.environ['LIDAR_GHOST_RING'] = ring_env
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(G.main(['preview', *scope]), 0)
+                preview = json.loads(output.getvalue())
+                self.assertEqual(preview['cell_count'], expected_count)
+                planner.assert_not_called()
+                live_session.assert_not_called()
+                apply.assert_not_called()
+                self.planner.assert_not_called()
+                self.assertEqual(before, {p.relative_to(self.root): p.read_bytes()
+                                          for p in self.root.rglob('*') if p.is_file()})
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(G.main(['apply', '--max-cells=100', *scope]), 0)
+                self.assertEqual(live_session.call_args.kwargs['ring'], expected_ring)
+                self.assertEqual(preview, apply.call_args.args[2])
+                if scope:
+                    selected = {tuple(map(int, arg.split('=')[1].split(','))) for arg in scope}
+                    self.assertLessEqual({tuple(row['cell']) for row in preview['cells']}, selected)
 
     def test_missing_local_lidar_keeps_unknown_estimate_and_still_names_cells(self):
         with mock.patch('lidar_provider.default_heights', side_effect=LookupError('not cached')):

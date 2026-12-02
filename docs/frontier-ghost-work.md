@@ -13,6 +13,9 @@ Preview is read-only and requires an explicitly selected world:
 python3 scripts/frontier_ghost.py --world <world> preview
 ```
 
+Preview and apply use the same frontier ring: `LIDAR_GHOST_RING` when set, otherwise two
+cells deep. Use the same setting when reviewing and executing the work.
+
 Apply is an explicit operation under the normal world lock:
 
 ```bash

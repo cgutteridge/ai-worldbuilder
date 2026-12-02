@@ -94,7 +94,7 @@ def main(argv=None):
     scope = [cellmath.parse_cell(c) for c in args.cell] if args.cell else None
     # Preview uses a view registry. Apply rechecks under the caller-held world lock.
     if args.action == 'preview':
-        reg = cell_registry.view_registry()
+        reg = cell_registry.open_registry(ghosts=None, ring=ring_from_env(), build_policy=None)
         print(json.dumps(preview_frontier(reg, cells=scope), indent=2))
         return 0
     reg, writer = _session(False, None, ring_from_env())
