@@ -102,6 +102,14 @@ def read_parts(spec: dict, label: str) -> list[str]:
     return [street, front, roof]
 
 
+def door_columns(plan, building):
+    """Final planned door leaves belonging to this building, including displaced panels."""
+    own = set(building.cells) | set(getattr(building, 'door_cells', ()) or ())
+    return {(x, z) for (x, y, z), state in plan.cells.items()
+            if (x, z) in own and state.split('[')[0].endswith('_door')
+            and 'half=lower' in state}
+
+
 def attach_summary(plan, spec: dict, buildings, window_reports: dict) -> list[str]:
     """Attach and print one handback line per building, using finished geometry.
 
@@ -116,10 +124,7 @@ def attach_summary(plan, spec: dict, buildings, window_reports: dict) -> list[st
         if getattr(building, 'volume_of', None):
             continue
         rows = ((spec.get('facade_plan') or {}).get(label) or {}).get('entrances') or []
-        own = set(building.cells) | set(getattr(building, 'door_cells', ()) or ())   # a squared shop line (#511)
-        doors = {(x, z) for (x, y, z), state in plan.cells.items()
-                 if (x, z) in own and state.split('[')[0].endswith('_door')
-                 and 'half=lower' in state}
+        doors = door_columns(plan, building)
         evidence = getattr(building, 'door_provenance', {})
         guessed = sum((evidence.get(c) or {}).get('source') not in
                       ('register_entry', 'given_coordinate', 'photo_read') for c in doors)

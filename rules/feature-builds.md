@@ -86,6 +86,11 @@ A requested attempt without a completed read writes `[]`, preserving reasons in
 spec notes. The existing evidence renderer supplies the same informational
 no-photo wording below; readiness and geometry do not change. Omit `--frames`
 (or use the existing design route) to retain legacy missing/unrecorded fields.
+The prepared brief and feature dry run list portal-register entries by footprint,
+including their labels and local photo paths, plus missing local manifest evidence.
+Read these inputs before placing entrances. Availability does not record an evidence read.
+An unavailable footprint match is reported separately from an empty register.
+
 Programmatic feature designers can use `feature_designer.design` with the same
 brief/handback contract; its optional `prepared_frames` argument enables this
 route without altering legacy designer calls.
