@@ -33,6 +33,10 @@ synthetic checks only, no world writes or external publication.
 - Shared main advanced with unrelated tracker work during implementation;
   ship-branch preserved it. No conflict resolution or subsequent code edits.
 - Ship-branch removed this task's branch and worktree. No push or world writes.
+- Close inventory: clean main, no unmerged branches or leftover worktrees.
+  Separate, preserved ownership gap: active Claude claims #384, #461 and #525
+  use the shared main checkout, with owning chat identities unknown. They are
+  outside this task and do not block its closure.
 
 ## Usage snapshot
 
