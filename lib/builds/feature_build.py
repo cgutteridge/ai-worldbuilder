@@ -452,9 +452,10 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             else:
                 self.set(x, ry + 1, z, 'air')
         if fit is not None:
-            # the roof's own faces under the tops (a stair's open half, a one-block step) take roof blocks
+            # Roof skin may back an interior stair, but an exposed shell cell stays wall brick.
+            wall_cells = self._wall_cells(f)
             for x, y, z in sorted(fit.skin(roof)):
-                if (x, z) not in carpets:
+                if (x, z) not in carpets and (x, y, z) not in wall_cells:
                     self._set_roof(x, y, z, fitted_states[(x, y, z)])
         if pitched_states is not None:
             self._back_roof_stair_edges(roof, pitched_states)
@@ -535,6 +536,49 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
                 f'{f.no} roof finish {f.roof["finish"]}: carpet {kept} cells on solid blocks; '
                 f'dropped {dropped} without a solid block below'
             )
+        return lines
+
+    @staticmethod
+    def _wall_cells(f: Feature) -> set[tuple[int, int, int]]:
+        """Shell cells below the membrane that face outside or above a lower roof.
+
+        Openings may replace these cells later; roof material must not. Roof skin
+        behind interior stairs is outside this set and keeps its roof finish.
+
+        @param f: feature after its shell has been planned
+        @returns: positions where the shell calls for wall material
+        """
+        roof = getattr(f, 'zone_roof', None)
+        if roof:
+            return {(x, y, z) for (x, z), top in roof.items()
+                    for y in range(max(f.zone_ground[(x, z)],
+                                       edge_wall_expose(roof, f.zone_ground, (x, z))) + 1, top)}
+        return {(x, y, z) for x, z in f.walls
+                for y in range(f.b, f.b + f.storeys * STOREY_H)}
+
+    def _check_roof_wall_material(self) -> list[str]:
+        """Report roof-family blocks that replaced exposed shell cells.
+
+        Roof membranes, parapets, and interior roof backing are outside the shell
+        band. A roof family shared with the wall is indistinguishable and allowed.
+
+        @returns: bounded dry-run warning lines, one per affected feature
+        """
+        roof_ids = set()
+        for f in self.features:
+            materials = {f.roof['material'], *(f.roof.get('zone_materials') or {}).values()}
+            materials.update(row['material'] for row in f.roof.get('material_regions', [])
+                             if 'material' in row)
+            roof_ids.update(bid(block).split('[')[0] for material in materials
+                            for block in family_variants(material).values())
+        roof_ids.discard(bid(self.wall).split('[')[0])
+        lines = []
+        for f in self.features:
+            bad = sorted(q for q in self._wall_cells(f)
+                         if self.p.cells.get(q, '').split('[')[0] in roof_ids)
+            if bad:
+                lines.append(f'{f.no} roof wall material: WARNING {len(bad)} roof-material blocks '
+                             f'in wall columns; sample {bad[:5]}')
         return lines
 
     def _check_sign_support(self) -> list[str]:
@@ -951,6 +995,8 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         for line in carpet_lines:
             print(line)
         for line in sign_lines:
+            print(line)
+        for line in self._check_roof_wall_material():
             print(line)
         for line in self._volume_lines:
             print(line)
