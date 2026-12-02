@@ -162,7 +162,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found 2026-12-02. After a feature is undone (element_undo), reapply_feature refuses with \"no replayable recorded builder\" because the latest journal entry for the feature is an undo, not a build. Rebuilding then needs the long hand-typed feature_build command through site_lock. Needed: reapply_feature should use the last recorded build's builder when the latest entry is an undo of that same feature, and say so in its output. Also: cell prepare needs a full prepare of every feature cell before reapply, and the deferred-houses prompt is asked twice with no flag, so an automated run cannot confirm it. Make the readiness gate name every cell it needs in one message, and add an explicit flag to confirm the deferred groups once (the owner's own yes only, never unattended default).\n\nAcceptance (synthetic registry and journal fixtures, no live world): reapply after an undo finds the recorded builder and rebuilds; an unrecorded builder still refuses; the readiness message lists all required cells; the confirmation flag is asked once and refuses without it. Non-builder.\n"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/534-reapply-after-undo"},
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/534-reapply-after-undo", "claimedChatId": "01a238cf-2748-77d3-b8b3-39c5cf137066"},
     {
       "id": 535,
       "title": "Roof fit - short or narrow roof regions give spikes and ragged gables (West 45-degree wing and south cross gable)",
