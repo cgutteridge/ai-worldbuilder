@@ -353,6 +353,7 @@ def _prepare(raw: dict, way_id: str, streets=()) -> dict:
     cls, class_reason = _class_of(tags)
     if class_reason:
         base['reason'] = class_reason
+        base['non_dwelling'] = _non_dwelling_tag(tags) is not None
         return base
     section, source, section_reason = _appearance(raw.get('profile'), cls)
     if section_reason:
@@ -497,6 +498,15 @@ def _parts(cells: set[tuple[int, int]]) -> int:
     return parts
 
 
+def _non_dwelling_tag(tags: dict) -> tuple[str, str] | None:
+    """The ``(key, value)`` that marks a building=yes footprint as a non-dwelling structure, or None."""
+    if tags.get('building') == 'yes':
+        for key, values in NON_DWELLING_TAGS.items():
+            if tags.get(key) in values:
+                return key, tags[key]
+    return None
+
+
 def _class_of(tags: dict) -> tuple[str | None, str | None]:
     """Class from the building's own tags, or a needs-designer reason.
 
@@ -504,10 +514,9 @@ def _class_of(tags: dict) -> tuple[str | None, str | None]:
     a class the tags did not name. Known non-dwelling structures tagged
     building=yes need a designer rather than the commercial or body defaults.
     """
-    if tags.get('building') == 'yes':
-        for key, values in NON_DWELLING_TAGS.items():
-            if tags.get(key) in values:
-                return None, f'non-dwelling structure ({key}={tags[key]}) needs designer'
+    refused = _non_dwelling_tag(tags)
+    if refused:
+        return None, f'non-dwelling structure ({refused[0]}={refused[1]}) needs designer'
     cls, why = land_use.building_class(tags)
     if cls:
         return cls, None
@@ -653,7 +662,8 @@ def _components(prepared: list[dict]) -> list[list[dict]]:
 
     A terrace, semi or detached count depends on every neighbour, so a house row that sits next to a
     refused footprint is refused with it. Shops and bodies are built one by one, so a refused
-    neighbour does not hold them back.
+    neighbour does not hold them back. A refused non-dwelling structure (a shelter or substation) is
+    not a terrace or semi neighbour, so it holds no house row back either (#528).
     """
     boxed = [row for row in prepared if row.get('box')]
     by_way = {row['way_id']: row for row in boxed}
@@ -687,7 +697,8 @@ def _components(prepared: list[dict]) -> list[list[dict]]:
     rows = []
     for group in groups.values():
         if group[0]['path'] == 'house' and any(
-                by_way[other]['reason'] for row in group for other in near[row['way_id']]):
+                by_way[other]['reason'] and not by_way[other].get('non_dwelling')
+                for row in group for other in near[row['way_id']]):
             for row in group:
                 row['reason'] = 'attached building cannot be decided'
             continue

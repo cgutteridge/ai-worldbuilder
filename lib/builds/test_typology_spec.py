@@ -641,6 +641,31 @@ class TypologySpecs(unittest.TestCase):
             reasons = {row['way_id']: row['reason'] for row in report['needs_designer']}
             self.assertEqual(reasons.get('x1'), expect)
 
+    def test_refused_amenity_does_not_hold_back_a_neighbouring_house(self):
+        for gap in (0, 1):
+            with self.subTest(gap=gap):
+                house = house_row('house', 1, profile=None)[0]
+                shelter = building('shelter', rect(5 + gap, 0, 6, 6),
+                                   {'building': 'yes', 'amenity': 'bicycle_parking'}, profile=None)
+                alone = T.generate([house], STREET)
+                report = T.generate([house, shelter], STREET)
+                self.assertEqual(alone['needs_designer'], [])
+                self.assertEqual(report['specs'], alone['specs'])
+                self.assertEqual(report['needs_designer'], [{
+                    'way_id': 'shelter',
+                    'reason': 'non-dwelling structure (amenity=bicycle_parking) needs designer',
+                }])
+
+    def test_undecidable_neighbour_still_refuses_a_house_beside_a_shelter(self):
+        house = {'building': 'house', 'building:levels': '2'}
+        report = T.generate([
+            building('x1', rect(0, 0, 6, 6), house, profile=PINNED),
+            building('x2', rect(6, 0, 6, 6), {}, profile=PINNED),
+            building('shelter', rect(12, 0, 6, 6), {'building': 'yes', 'amenity': 'shelter'}, profile=None),
+        ], [[(-20.0, 20.0), (60.0, 20.0)]])
+        reasons = {row['way_id']: row['reason'] for row in report['needs_designer']}
+        self.assertEqual(reasons['x1'], 'attached building cannot be decided')
+
     def test_missing_levels_use_a_pinned_profile_storey_count(self):
         house = building('h', rect(0, 0, 5, 8), {'building': 'house'}, profile=PINNED)
         shop = building('s', rect(20, 0, 6, 7), {'building': 'retail'}, profile=PINNED)
