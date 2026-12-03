@@ -192,13 +192,13 @@
     {
       "id": 543,
       "title": "Add a registry storage audit and explicit growth budgets",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From #539; docs/plans/registry-scaling-investigation.md. Southampton registry is 411.79 MiB logical bytes; 349.67 MiB (84.9%) is 117 snag PNGs, blobs 40.09 MiB, journal 21.39 MiB, evidence records 34 KiB. Implement a read-only breakdown with image/open-closed, journal metadata by pass, blob/prior references, and per-cell/per-apply rates, excluding saves/Git/downloads/reference media explicitly. Budget screenshot capture dimensions/bytes using representative inspectability checks before choosing a limit; propose <=1 MiB typical new screenshot and warn/report large captures without discarding evidence. Flag registry >1 GiB and journal+blobs >0.5 MiB per registered cell as initial audit thresholds, configurable and nonblocking. Treat planning/prior/undo/recovery retention and issue image links as invariants: no automatic deletion or destructive archival; the one directly unreferenced blob is only 40 KiB. Compare lossless capture/storage options and quantify decor barriers/unplaced metadata before proposing a separate schema change. Test audit totals against temporary fixtures. Non-builder: audit code/fixtures, no model build decisions."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/543-storage-audit", "claimedChatId": "01a23c2c-251d-7ca3-ad74-b195b7f10f5e"},
     {
       "id": 544,
       "title": "Isolate and profile the reported slow recovery path safely",
