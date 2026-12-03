@@ -90,6 +90,7 @@ class LocalEvidence:
         self._warnings = {}
         self._deferred = {}
         self._lidar_client = None
+        self._aerial = None
 
     def file_id(self, path):
         """Hash each file once per snapshot; a new command/refresh always rehashes bytes."""
@@ -147,6 +148,7 @@ class LocalEvidence:
         self._facts, self._index, self._file_ids, self._warnings = {}, None, {}, {}
         self._deferred = {}
         self._lidar_client = None
+        self._aerial = None
 
     def lidar_status(self, cell):
         """Required DTM/DSM sampling-edge tiles, with filenames/costs and content identities."""
@@ -194,7 +196,7 @@ class LocalEvidence:
         """Coverage and local cache availability for a named cell."""
         cell = tuple(cell)
         if cell not in self._facts:
-            from aerial_coverage import coverage_counts, mosaics
+            from aerial_coverage import AerialSnapshot
             from osm_footprints import clip_coverage
             from vector_map_clips import vector_map_clip_root
             missing, lidar_ids = self.lidar_status(cell)
@@ -206,7 +208,9 @@ class LocalEvidence:
                 fraction = 0.0
                 frame = self.root / 'config' / 'world-frame.json'
                 map_ids = [('world-frame', self.file_id(frame))] if frame.is_file() else []
-            aerial_covered, aerial_uncovered = coverage_counts(cell, mosaics(self.root))
+            if self._aerial is None:
+                self._aerial = AerialSnapshot(self.root)
+            aerial_covered, aerial_uncovered = self._aerial.coverage_counts(cell)
             aerial_total = aerial_covered + aerial_uncovered
             revision = content_id([self.settings_revision(), map_ids, lidar_ids])
             self._facts[cell] = {'revision': revision,

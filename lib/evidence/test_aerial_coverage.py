@@ -1,13 +1,190 @@
 """Mosaic coverage and sampling with tiny synthetic images."""
 import tempfile
+import os
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from PIL import Image
+import numpy as np
+
+
+def _reference_samples(aerial, points, sources, radius=0):
+    """Pre-541 sampling algorithm, kept as an independent output oracle."""
+    out = {}
+    for mosaic in sorted(sources, key=lambda m: (-m.zoom, str(m.path))):
+        todo = [p for p in points if p not in out]
+        if not todo:
+            break
+        rgb = aerial.load_rgb(mosaic.path)
+        for p, (px, py) in mosaic.pixels(todo).items():
+            if not (0 <= px < rgb.shape[1] and 0 <= py < rgb.shape[0]):
+                continue
+            ix, iy = int(px), int(py)
+            win = rgb[max(0, iy - radius):iy + radius + 1,
+                      max(0, ix - radius):ix + radius + 1]
+            if win.size and win.any():
+                out[p] = mosaic, px, py, tuple(win.reshape(-1, 3).mean(0) / 255)
+    return out
 
 
 class MosaicCoverageTest(unittest.TestCase):
+    def test_discovered_sources_match_original_samples_at_edges_scales_and_zooms(self):
+        import aerial_coverage as aerial
+        rng = np.random.default_rng(541)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'reference' / 'aerial'
+            folder.mkdir(parents=True)
+            for zoom, tile, scale in ((19, 0, 1), (19, 1, .5), (18, 0, .5)):
+                n = int(256 * scale)
+                rgb = rng.integers(0, 256, (n, n, 3), dtype=np.uint8)
+                rgb[:n // 2] = 0
+                rgb[n // 2, 0] = (1, 0, 0)
+                Image.fromarray(rgb).save(folder / f'mosaic-z{zoom}-1x1-{tile}-0.png')
+            points = [(x, z) for x in (-.500001, -.5, -.499999, 0, 63.5, 127.5, 128, 255.5)
+                      for z in (-.500001, -.5, 0, 63.5, 127.5, 255.5)]
+            with mock.patch.object(aerial, 'mc_batch_to_wgs84', side_effect=lambda ps: ps), \
+                    mock.patch.object(aerial, 'wgs84_to_wm_global_px',
+                                      side_effect=lambda x, z, zoom: (x * 2 ** (zoom - 18),
+                                                                    z * 2 ** (zoom - 18))):
+                sources = aerial.mosaics(tmp)
+                for radius in (0, 1, 2):
+                    expected = _reference_samples(aerial, points, sources, radius)
+                    self.assertEqual(aerial.samples(points, list(reversed(sources)), radius=radius),
+                                     expected)
+                columns = aerial.cell_columns((0, 0))
+                expected = _reference_samples(aerial, columns, sources)
+                self.assertEqual(aerial.coverage_counts((0, 0), sources),
+                                 (len(expected), len(columns) - len(expected)))
+                self.assertEqual(aerial.samples([], sources), {})
+
+    def test_distant_mosaic_growth_never_adds_decodes_or_coordinate_conversions(self):
+        import aerial_coverage as aerial
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'reference' / 'aerial'
+            folder.mkdir(parents=True)
+            # Keep a gap so every source must be considered for each cell.
+            for tile in (0, *range(100, 140)):
+                Image.new('RGB', (256, 256), (0, 0, 0)).save(
+                    folder / f'mosaic-z19-1x1-{tile}-0.png')
+            counts = {'crs': 0, 'xyz': 0}
+
+            def crs(points):
+                counts['crs'] += 1
+                return points
+
+            def xyz(x, z, zoom):
+                counts['xyz'] += 1
+                return x, z
+
+            with mock.patch.object(aerial, 'mc_batch_to_wgs84', crs), \
+                    mock.patch.object(aerial, 'wgs84_to_wm_global_px',
+                                      xyz), \
+                    mock.patch.object(aerial, 'load_rgb', wraps=aerial.load_rgb) as decode:
+                sources = aerial.mosaics(tmp)
+                for cells, mosaics in ((2, 1), (2, 10), (2, 41), (4, 20), (10, 41)):
+                    counts.update(crs=0, xyz=0)
+                    decode.reset_mock()
+                    for x in range(cells):
+                        self.assertEqual(aerial.coverage_counts((x, 0), sources[:mosaics]), (0, 16384))
+                    self.assertEqual(counts['crs'], cells)
+                    self.assertEqual(counts['xyz'], cells * 16384)
+                    self.assertEqual(decode.call_count, 2)
+
+    def test_multiple_zooms_share_one_crs_batch(self):
+        import aerial_coverage as aerial
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'reference' / 'aerial'
+            folder.mkdir(parents=True)
+            for zoom in (18, 19):
+                Image.new('RGB', (256, 256), (0, 0, 0)).save(
+                    folder / f'mosaic-z{zoom}-1x1-0-0.png')
+            points = [(1, 1), (2, 2)]
+            with mock.patch.object(aerial, 'mc_batch_to_wgs84', side_effect=lambda ps: ps) as crs, \
+                    mock.patch.object(aerial, 'wgs84_to_wm_global_px',
+                                      side_effect=lambda x, z, zoom: (x, z)) as xyz:
+                self.assertEqual(aerial.samples(points, aerial.mosaics(tmp)), {})
+                self.assertEqual(crs.call_count, 1)
+                self.assertEqual(xyz.call_count, len(points) * 2)
+
+    def test_snapshot_discovers_headers_once_and_rejects_changes_until_refresh(self):
+        import aerial_coverage as aerial
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'reference' / 'aerial'
+            folder.mkdir(parents=True)
+            path = folder / 'mosaic-z19-1x1-0-0.png'
+            Image.new('RGB', (256, 256), (1, 1, 1)).save(path)
+            with mock.patch.object(aerial, 'mc_batch_to_wgs84', side_effect=lambda ps: ps), \
+                    mock.patch.object(aerial, 'wgs84_to_wm_global_px',
+                                      side_effect=lambda x, z, zoom: (x, z)), \
+                    mock.patch.object(Image, 'open', wraps=Image.open) as opens:
+                snapshot = aerial.AerialSnapshot(tmp)
+                self.assertEqual(snapshot.coverage_counts((0, 0)), (16384, 0))
+                self.assertEqual(snapshot.coverage_counts((1, 0)), (16384, 0))
+                self.assertEqual(opens.call_count, 2)  # one header, one RGB decode
+                stamp = path.stat()
+                Image.new('RGB', (256, 256), (0, 0, 0)).save(path)
+                os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                with self.assertRaisesRegex(ValueError, 'changed since discovery'):
+                    snapshot.coverage_counts((0, 0))
+                self.assertEqual(aerial.AerialSnapshot(tmp).coverage_counts((0, 0)), (0, 16384))
+                path.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    snapshot.coverage_counts((0, 0))
+                path.write_bytes(b'not a readable image')
+                with self.assertRaises(OSError):
+                    aerial.AerialSnapshot(tmp)
+
+    def test_local_evidence_refresh_discards_discovery_and_rgb_snapshot(self):
+        import aerial_coverage as aerial
+        from readiness_evidence import LocalEvidence
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'tile.png'
+            Image.new('RGB', (128, 128), (1, 1, 1)).save(path)
+            source = aerial.Mosaic(path, 19, 0, 0)
+            with mock.patch.object(aerial, 'mosaics', side_effect=[[source], []]) as discover, \
+                    mock.patch.object(aerial.Mosaic, 'pixels',
+                                      lambda self, points: {p: p for p in points}), \
+                    mock.patch.object(LocalEvidence, 'lidar_status', return_value=([], [])), \
+                    mock.patch.object(LocalEvidence, 'settings_revision', return_value='settings'), \
+                    mock.patch('vector_map_clips.vector_map_clip_root', side_effect=FileNotFoundError):
+                evidence = LocalEvidence(tmp)
+                self.assertEqual(evidence.facts((0, 0))['aerial_covered'], 16384)
+                self.assertEqual(evidence.facts((1, 0))['aerial_covered'], 0)
+                self.assertEqual(discover.call_count, 1)
+                self.assertGreater(evidence._aerial.cache.bytes, 0)
+                evidence.refresh()
+                self.assertIsNone(evidence._aerial)
+                self.assertEqual(evidence.facts((0, 0))['aerial_covered'], 0)
+                self.assertEqual(discover.call_count, 2)
+
+    def test_rgb_lru_budget_oversize_and_preserved_timestamp_rewrite(self):
+        import aerial_coverage as aerial
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [Path(tmp) / f'{i}.bmp' for i in range(4)]
+            for path in paths:
+                Image.new('RGB', (4, 4), (10, 20, 30)).save(path)
+            cache = aerial.RGBCache(max_bytes=96)
+            with aerial.rgb_cache(cache=cache):
+                first = aerial.load_rgb(paths[0])
+                aerial.load_rgb(paths[1])
+                self.assertIs(aerial.load_rgb(paths[0]), first)
+                aerial.load_rgb(paths[2])
+                self.assertEqual(len(cache.arrays), 2)
+                self.assertEqual(cache.bytes, 96)
+                self.assertFalse(any(key[0] == str(paths[1]) for key in cache.arrays))
+                before = paths[0].stat()
+                Image.new('RGB', (4, 4), (1, 2, 3)).save(paths[0])
+                os.utime(paths[0], ns=(before.st_atime_ns, before.st_mtime_ns))
+                self.assertEqual(tuple(aerial.load_rgb(paths[0])[0, 0]), (1, 2, 3))
+                self.assertEqual(cache.bytes, 96)
+                Image.new('RGB', (8, 8), (1, 2, 3)).save(paths[3])
+                aerial.load_rgb(paths[3])
+                self.assertEqual(cache.bytes, 96)
+                self.assertFalse(any(key[0] == str(paths[3]) for key in cache.arrays))
+            with self.assertRaises(ValueError):
+                aerial.RGBCache(-1)
+
     def test_multiple_mosaics_jointly_cover_the_cell_for_tree_sampling(self):
         import aerial_coverage as aerial
         import trees_layer
