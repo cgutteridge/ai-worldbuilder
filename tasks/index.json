@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 543,
+  "nextTaskId": 544,
   "tasks": [
     {
       "id": 384,
@@ -197,6 +197,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "From #539; docs/plans/registry-scaling-investigation.md. Profiled check --cell 50,-8 took 53.63 seconds, including 45.10 in LocalEvidence.candidates and 37.25 in missing_water_bodies / 29.65 in water_body_components. The evidence path rasterizes whole intersecting natural=water polygons and packages whole connected bodies before per-cell clipping; candidate coverage also scans all landed feature plans. Keep compact indexed connectivity/geometry or reusable content-keyed components and delay expensive per-column materialization until the required cell/bank scope. Preserve stable refs/IDs, cross-cell and bank-only candidates, diagonal connectivity, coverage dismissal, provenance and hole/island geometry; a blind early polygon clip is not sufficient. Use existing water/plan fixtures plus a large synthetic water polygon crossing many cells, assert old/new candidate equivalence and bounded materialization/iteration counts. Target named check <=5 seconds typical and <=10 seconds large-water case on the benchmark host; retain exact readiness behavior. Non-builder: numerical geometry fixtures/code only; split any later model build trial into a builder task."
+    },
+    {
+      "id": 543,
+      "title": "Add a registry storage audit and explicit growth budgets",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "From #539; docs/plans/registry-scaling-investigation.md. Southampton registry is 411.79 MiB logical bytes; 349.67 MiB (84.9%) is 117 snag PNGs, blobs 40.09 MiB, journal 21.39 MiB, evidence records 34 KiB. Implement a read-only breakdown with image/open-closed, journal metadata by pass, blob/prior references, and per-cell/per-apply rates, excluding saves/Git/downloads/reference media explicitly. Budget screenshot capture dimensions/bytes using representative inspectability checks before choosing a limit; propose <=1 MiB typical new screenshot and warn/report large captures without discarding evidence. Flag registry >1 GiB and journal+blobs >0.5 MiB per registered cell as initial audit thresholds, configurable and nonblocking. Treat planning/prior/undo/recovery retention and issue image links as invariants: no automatic deletion or destructive archival; the one directly unreferenced blob is only 40 KiB. Compare lossless capture/storage options and quantify decor barriers/unplaced metadata before proposing a separate schema change. Test audit totals against temporary fixtures. Non-builder: audit code/fixtures, no model build decisions."
     }
   ]
 }
