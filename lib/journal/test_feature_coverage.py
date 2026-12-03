@@ -53,13 +53,16 @@ class FeatureCoverageTest(unittest.TestCase):
         self.assertNotIn((3, 4), covered)
         reg.recorded.assert_not_called()
         self.assertIn((130, 4), covered)
+        self.assertEqual(covered.count_spans([(4, 0, 150)]), 1)
 
     def test_membership_uses_registry_grid_for_metadata_index(self):
         entry = SimpleNamespace(kind='build', pass_='feature', status='landed', undone=False,
                                 plan='pond', cells=((1, 0),))
         reg = SimpleNamespace(cell_size=64, entries=lambda: [entry],
                               recorded=lambda name: {(65, 60, 4): 'stone'})
-        self.assertIn((65, 4), FeatureCoverage(reg))
+        coverage = FeatureCoverage(reg)
+        self.assertIn((65, 4), coverage)
+        self.assertEqual(coverage.count_spans([(4, 64, 70)]), 1)
 
     def test_local_evidence_keeps_neighbour_and_refreshes_coverage_after_undo(self):
         from readiness_evidence import LocalEvidence
