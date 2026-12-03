@@ -173,13 +173,13 @@
     {
       "id": 542,
       "title": "Avoid whole-water-body materialization in named-cell candidate checks",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From #539; docs/plans/registry-scaling-investigation.md. Profiled check --cell 50,-8 took 53.63 seconds, including 45.10 in LocalEvidence.candidates and 37.25 in missing_water_bodies / 29.65 in water_body_components. The evidence path rasterizes whole intersecting natural=water polygons and packages whole connected bodies before per-cell clipping; candidate coverage also scans all landed feature plans. Keep compact indexed connectivity/geometry or reusable content-keyed components and delay expensive per-column materialization until the required cell/bank scope. Preserve stable refs/IDs, cross-cell and bank-only candidates, diagonal connectivity, coverage dismissal, provenance and hole/island geometry; a blind early polygon clip is not sufficient. Use existing water/plan fixtures plus a large synthetic water polygon crossing many cells, assert old/new candidate equivalence and bounded materialization/iteration counts. Target named check <=5 seconds typical and <=10 seconds large-water case on the benchmark host; retain exact readiness behavior. Non-builder: numerical geometry fixtures/code only; split any later model build trial into a builder task."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/542-water-candidates", "claimedChatId": "01a23c2c-251d-7ca3-ad74-b195b7f10f5e"},
     {
       "id": 543,
       "title": "Add a registry storage audit and explicit growth budgets",
