@@ -305,10 +305,12 @@ or why it stopped. Owner's report: no derailments except at the gaps for unbuilt
   not ridden: the other two pieces of the spur group that start beside piece 4, feature 1's other branch tracks, and the
   open south end of feature 3. Every ridden pattern (staircase curves, powered straights, junction corners, footbridge,
   crossing and bridge gaps, open ends) rode clean apart from the missing rail above.
-- **Owner's closing word:** "I think we're good" (2026-12-02, after the last ride). I have recorded this as their
-  word on the rides, not as the formal Trial D verdict, because the missing-rail cause (S-152 on I-079) is still open
-  and a main-line defect counts as "not good enough yet" under the pass bar. The formal verdict, the final Cost
-  figures and the decor-sidings brief (step 7) are still to be written.
+- **Owner's closing word:** "I think we're good" (2026-12-02, after the last ride). I recorded this as their
+  word on the rides, not as the formal verdict, because a main-line defect counts as "not good enough yet" under the
+  pass bar. **Formal verdict (owner, 2026-12-03): good enough.** The owner accepted it with S-152 (cause of the missing
+  rail and the passing readback, I-079) kept open as a tool follow-up, so the pass bar's main-line-defect rule was
+  waived for this trial by the owner's decision. Still to write: the final Cost figures and the "nothing written
+  outside the footprint" scan; the decor-sidings brief (step 7) is cleared to start.
 
 ### Human-fix list (coordinates)
 
@@ -455,12 +457,13 @@ derailments with landmarks, the verdict, and step 7 (the decor sidings brief).
 
 ### Ready for decor sidings and yards?
 
-**Not yet.** After #480 merges and feature 1 is re-applied, the main line has no known defect, and the answer
-becomes yes for the first clean runs. The brief for the study area (yard around 50.91436,-1.45871, MC 1901,-3299,
+**Yes, for clean runs (owner verdict 2026-12-03).** The owner ruled Trial D **good enough**, with the missing-rail
+question (S-152 on I-079: why the readback passed, and whether anything removed the rail) carried as a tool follow-up
+rather than a reason to wait. The brief for the study area (yard around 50.91436,-1.45871, MC 1901,-3299,
 cell 23,-32; 17 sidings, 3 crossovers, 2 spurs, 20 switches, a viaduct) should say: best-effort decor, clean unbroken
 runs only, never tied into junctions, reuse the cell journal, readiness gate and the new apply wrapper (#478), and
-keep the powered-rail rule. Features 2 to 5 of this trial are still to be built and ridden before the final
-Trial D verdict.
+keep the powered-rail rule. Features 2 to 4 were built and ridden (sampled) for the verdict; feature 5 was not built
+(start cells 56,-35, 56,-34 and 57,-34 failed, see the overnight run).
 
 ## Ticket plan
 
