@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 542,
+  "nextTaskId": 543,
   "tasks": [
     {
       "id": 384,
@@ -187,6 +187,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "From #539; docs/plans/registry-scaling-investigation.md. A bounded next profile spent 266/277 seconds in aerial coverage over 83 started cell checks: 2584 load_rgb calls and 39.7 million per-column coordinate conversions. samples decodes each mosaic before testing overlap and transforms the same MC columns for every mosaic. Discover image extents once per evidence snapshot, filter non-overlapping mosaics before decoding, share per-cell CRS conversion across mosaics/zoom levels, and use a bounded RGB cache where measurements justify it (existing rgb_cache is available). Preserve finest-resolution ordering, scale, exact-black no-data, dark nonblack pixels, partial multi-mosaic coverage, edge rounding and sample outputs; retain fresh content identities and fail closed on changed/unreadable inputs. Add differential coverage tests and counters proving distant mosaic counts do not cause decodes/transforms proportional to cells*mosaics; include cache invalidation and memory budget. Compare at fixed cell/mosaic counts and proportional growth. Target named readiness facts <=1 second warm and <=3 seconds cold on the recorded fixture, with operation-count CI gates rather than flaky wall-time tests. Non-builder: code and synthetic geolocated image fixtures."
+    },
+    {
+      "id": 542,
+      "title": "Avoid whole-water-body materialization in named-cell candidate checks",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "From #539; docs/plans/registry-scaling-investigation.md. Profiled check --cell 50,-8 took 53.63 seconds, including 45.10 in LocalEvidence.candidates and 37.25 in missing_water_bodies / 29.65 in water_body_components. The evidence path rasterizes whole intersecting natural=water polygons and packages whole connected bodies before per-cell clipping; candidate coverage also scans all landed feature plans. Keep compact indexed connectivity/geometry or reusable content-keyed components and delay expensive per-column materialization until the required cell/bank scope. Preserve stable refs/IDs, cross-cell and bank-only candidates, diagonal connectivity, coverage dismissal, provenance and hole/island geometry; a blind early polygon clip is not sufficient. Use existing water/plan fixtures plus a large synthetic water polygon crossing many cells, assert old/new candidate equivalence and bounded materialization/iteration counts. Target named check <=5 seconds typical and <=10 seconds large-water case on the benchmark host; retain exact readiness behavior. Non-builder: numerical geometry fixtures/code only; split any later model build trial into a builder task."
     }
   ]
 }
