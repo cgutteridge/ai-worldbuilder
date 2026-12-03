@@ -87,7 +87,9 @@ def _wait_for_chunks(m, lo, hi, *, positions=None, state=None, timeout=30, inter
                         if 'not loaded' not in str(exc).lower():
                             raise
                     else:
-                        if re.search(r'(?m)^\s*id:\s*minecraft:[a-z0-9_]+', text):
+                        # The live server quotes the id (`id: "minecraft:stone"`);
+                        # accept the unquoted form too.
+                        if re.search(r'(?m)^\s*id:\s*"?minecraft:[a-z0-9_]+', text):
                             ready.append(chunk)
                         elif 'not loaded' not in text.lower():
                             raise RuntimeError(f'Cannot verify loaded chunk {chunk}: {text[:200]}')

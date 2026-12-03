@@ -14,7 +14,8 @@ from site_kit import McpWriter
 
 
 class FakeMcp:
-    def __init__(self, *, loaded_after=1, near=False, error=None, batch_supported=True, interval=0):
+    def __init__(self, *, loaded_after=1, near=False, error=None, batch_supported=True, interval=0,
+                 state_reply='id: minecraft:air\nlightLevel: 15'):
         self.calls = []
         self.probes = {}
         self.loaded_after = loaded_after
@@ -23,6 +24,7 @@ class FakeMcp:
         self.batch_supported = batch_supported
         self.interval = interval
         self.unloaded = set()
+        self.state_reply = state_reply
 
     def tell(self, message):
         self.calls.append(('tell', message))
@@ -59,7 +61,7 @@ class FakeMcp:
                 raise RuntimeError(self.error)
             if self.loaded_after is None or self.probes[pos] < self.loaded_after:
                 raise RuntimeError('Block position not loaded')
-            return 'id: minecraft:air\nlightLevel: 15'
+            return self.state_reply
         return 'filled'
 
     @staticmethod
@@ -174,6 +176,24 @@ class TestPlayerHop(unittest.TestCase):
         self.assertEqual([name for name, _args in m.calls].count('command_execute'), 1)
         self.assertGreater(self.now, 64 * 1.1)
         self.assertEqual(len(m.teleports()), 2)
+
+    def test_fallback_accepts_the_servers_quoted_id(self):
+        m = FakeMcp(batch_supported=False, state_reply='lightLevel: 7\nid: "minecraft:yellow_wool"')
+        restore = player_hop.bring_player(m, (160, 64, 0), (160, 64, 0))
+        self.assertEqual(list(m.probes.values()), [1])
+        restore()
+        self.assertEqual(len(m.teleports()), 2)
+
+    def test_fallback_not_loaded_text_reply_is_not_ready(self):
+        m = FakeMcp(interval=1.1, batch_supported=False, state_reply='Block position not loaded')
+        with self.assertRaisesRegex(RuntimeError, 'Timed out.*0/1 loaded'):
+            player_hop.bring_player(m, (160, 64, 0), (160, 64, 0))
+        self.assertEqual(len(m.teleports()), 2)
+
+    def test_fallback_unrecognised_reply_still_fails_loudly(self):
+        m = FakeMcp(batch_supported=False, state_reply='something else entirely')
+        with self.assertRaisesRegex(RuntimeError, 'Cannot verify loaded chunk'):
+            player_hop.bring_player(m, (160, 64, 0), (160, 64, 0))
 
     def test_fallback_unloaded_chunk_still_times_out_without_writes(self):
         m = FakeMcp(interval=1.1, batch_supported=False, loaded_after=None)
