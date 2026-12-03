@@ -27,6 +27,11 @@ class TestCellsToFill(unittest.TestCase):
         observed = {(0, 60, 0): 'minecraft:stone', (1, 60, 0): 'minecraft:air'}
         self.assertEqual(cells_to_fill(cells, observed), {(1, 60, 0): 'minecraft:dirt'})
 
+    def test_dirt_over_planned_grass_is_still_sent(self):
+        """#549: only post-apply readback tolerates grass decay; ground redo must still write grass."""
+        cells = {(0, 60, 0): 'minecraft:grass_block'}
+        self.assertEqual(cells_to_fill(cells, {(0, 60, 0): 'minecraft:dirt'}), cells)
+
     def test_unknown_and_missing_positions_are_sent(self):
         cells = {(0, 60, 0): 'minecraft:stone', (1, 60, 0): 'minecraft:stone'}
         observed = {(0, 60, 0): None}

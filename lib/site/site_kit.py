@@ -778,11 +778,12 @@ class World:
         return bottom
 
 
-def same(planned, actual):
+def same(planned, actual, *, grass_may_decay=False):
     """Compare id and the planned properties (unplanned properties may differ;
-    skips waterlogged, connectable neighbour props, stair ``shape``, door open/powered and daylight-detector power — see ``block_store.same_state``)."""
+    skips waterlogged, connectable neighbour props, stair ``shape``, door open/powered and daylight-detector power — see ``block_store.same_state``).
+    ``grass_may_decay`` also accepts dirt for planned grass (post-apply readback only, #549)."""
     from block_store import same_state
-    return same_state(planned, actual)
+    return same_state(planned, actual, grass_may_decay=grass_may_decay)
 
 
 # --- the cell journal (ADR 004) ----------------------------------------------
@@ -1724,7 +1725,7 @@ def _readback_report(plan, actual):
     bad = {}
     for p, s in plan.cells.items():
         a = actual.get(p)
-        if not same(s, a):
+        if not same(s, a, grass_may_decay=True):
             bad[str(p)] = [s, a]
     return {'planned': len(plan.cells), 'mismatches': len(bad),
             'mismatch_sample': dict(list(bad.items())[:60]),

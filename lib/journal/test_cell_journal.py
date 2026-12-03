@@ -487,6 +487,23 @@ class TestRules(Base):
         self.assertEqual(self.reg.cell((0, 0)).ground, 'none')
         self.assertEqual(len(self.reg.cell((0, 0)).in_flight), 1)
 
+    def test_strict_readback_accepts_dirt_where_grass_was_planned(self):
+        """#549: grass that died to dirt under a block lands cleanly; any other change still raises."""
+        grass = 'minecraft:grass_block'
+
+        def decay(w):
+            self.blocks.write_many({**w.cells, P(0, 0, 0): DIRT})
+
+        receipt = self.reg.change(
+            Build('ground_0_0', 'ground', plan(0, 0, grass), strict=True, cell=(0, 0)), decay)
+        self.assertEqual((receipt.status, receipt.mismatches), ('landed', 0))
+
+        def wrong(w):
+            self.blocks.write_many({**w.cells, P(1, 0, 0): STONE})
+
+        with self.assertRaises(Mismatch):
+            self.reg.change(Build('ground_1_0', 'ground', plan(1, 0, grass), strict=True, cell=(1, 0)), wrong)
+
     def test_mask_makes_mismatch_strict(self):
         with self.assertRaises(Mismatch):
             self.reg.change(Build('t', 'feature', plan(0, 0, STONE), mask={'cell': [0, 0]}), lambda w: None)
