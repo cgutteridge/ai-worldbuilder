@@ -159,16 +159,7 @@
     
     
     
-    {
-      "id": 540,
-      "title": "Select next registry work lazily and report real scan progress",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "From #539; docs/plans/registry-scaling-investigation.md. next_task currently checks every registered cell before selecting one (389 calls even when the first eligible cell needs prep). Evaluate in the existing marker/radial order and stop once the same next result is established. Preserve completed/empty, holds, exclusions, named-cell, blocked reasons, stale layers and deferred work semantics; do not use journal done as a readiness substitute. Differential tests against the current eager selector plus a counting-policy regression: an immediately unready first cell costs one check at 389, 778 and 1945 cells; all-complete/blocked cases still audit the necessary cells. Emit optional flushed stderr stage/cell/completed-count/elapsed progress at real work boundaries, throttled around 5 seconds; retain stdout JSON/text and exit semantics. Target normal next <=2 seconds for an early prep result after evidence optimization; document full-audit worst case and bounded caller wait. Non-builder: synthetic policy/journal fixtures and code only."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/540-lazy-registry", "claimedChatId": "01a23c2c-251d-7ca3-ad74-b195b7f10f5e"},
+    
     {
       "id": 541,
       "title": "Bound aerial readiness work with spatial filtering and shared coordinate conversion",
