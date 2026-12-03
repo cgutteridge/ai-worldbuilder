@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 545,
+  "nextTaskId": 546,
   "tasks": [
     {
       "id": 384,
@@ -208,6 +208,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up to #539; docs/plans/registry-scaling-investigation.md. The historical multi-minute site_recover recover report remains unverified. recover opens the live-capable registry and may flush/read blocks or rebuild ownership; it does not simply follow next's aerial-readiness path. Southampton has a genuine unfinished entry, so do not resolve/abandon/replay it merely to benchmark. Capture a safe representative journal/blob fixture and use the existing injectable flush/world_factory/loader seams or MemoryBlocks to profile no-inflight, ticket reconstruction, ownership/readback and interrupted redo separately. Keep command stage/elapsed records so a later authorized real recovery can distinguish CPU from live I/O; do not introduce a cache before identifying its hotspot. Report the reproduced symptom, exact command/fixture, profile and a concrete fix ticket only if justified. Non-builder: scripted fixtures and read-only diagnostics; no model build interpretation."
+    },
+    {
+      "id": 545,
+      "title": "Owner-confirmation checks should ask the owner or orchestrator; confirm before any undo",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Owner asked 2026-12-03: any check that needs the user should ask the user or the orchestrator, except checks where the user must view something and decide (e.g. snag review of a landed fix, looking at a screenshot/in-world result).\n\nWhy: during the Southampton rebuild run, builder agents hit the deferred-groups owner confirmation (lib/journal/deferred_confirmation.py: input('Apply ... with these groups deferred? [y/N] '), or --confirm-deferred on reapply_feature.py). It is a bare stdin prompt, so a background agent can only stop, and in one case the agent refused to proceed even after the orchestrator relayed the owner's explicit yes, because an agent message is not the owner's. SUSU and the shop were left undone in the world until the orchestrator re-ran the command itself. The same shape (an interactive [y/N] or a 'ask the owner' dead end) also exists in scripts/ship_branch.py (input prompt) and in readiness refusals that say 'owner decision needed'.\n\nDo: (1) Inventory every check/prompt that requires the user: input() prompts, --confirm-* flags, Refused messages that say owner/user must confirm, and skill/rule text that tells an agent to stop and ask. (2) Classify each: (a) needs the user to look at something and judge (snag/fix review, screenshot, in-world look, naming a place): leave as owner-only; (b) a plain go/no-go or choice the user can give in words: change it to an explicit 'ask' path. (3) For class (b), replace the bare stdin prompt with a non-interactive ask: refuse with a structured, named question (what will change, what is deferred, what is undone first, the exact command or flag to proceed), so the orchestrator or the user can answer it; the orchestrator relays the question to the owner in chat and, on the owner's real yes, runs the confirming command itself or tells the builder to; document that a builder never answers for the owner and never sets UNATTENDED. (4) Where the confirm step comes AFTER a destructive step (reapply undoes the feature, then asks), check first and ask BEFORE the undo so a refusal leaves the plot built (this task must not leave a plot undone while waiting). (5) Update rules/ and .agents/skills/cell-orchestrator/SKILL.md ('Stop and ask when') so the orchestrator knows to ask the owner and who may confirm. (6) Tests: refusal text names the question and command; no prompt reads stdin when not a TTY; confirm flag still works; reapply refuses before undoing when deferred groups need confirmation.\n\nOut of scope: changing what the owner must confirm for downloads, purchases, deletions of data, or any safety gate; those stay as they are. Exceptions stay owner-only (see 2a).\n"
     }
   ]
 }
