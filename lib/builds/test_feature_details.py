@@ -268,6 +268,93 @@ class DetailsBuildTest(unittest.TestCase):
                 self.assertIn('iron_trapdoor', builder.p.cells[(x, 59, z)])
         self.assertFalse(any('unsupported' in line for line in builder.detail_report()))
 
+    def test_raised_details_seat_on_each_built_roof_column_and_keep_layer_offsets(self):
+        for kind in sorted(FS.ROOF_DETAIL_KINDS - {'skylight', 'chimney'}):
+            with self.subTest(kind=kind):
+                row = {'kind': kind, 'at': [12, 58, 21], 'size': [3, 2, 1], 'source': 'fixture'}
+                supports = {
+                    (12, 56, 21): 'smooth_stone_slab[type=bottom]',
+                    (13, 55, 21): 'brick_stairs[facing=north,half=bottom,shape=straight]',
+                    (14, 56, 21): 'smooth_stone',
+                }
+                builder = self.detail_plan([row], supports)
+                for x, base in ((12, 57), (13, 56), (14, 57)):
+                    self.assertEqual(builder.p.cells[(x, base - 1, 21)], 'minecraft:smooth_stone')
+                    self.assertIn((x, base, 21), builder.p.cells)
+                    height = 1 if kind == 'solar_panel' else 2
+                    for y in range(base, base + height):
+                        self.assertNotIn('air', builder.p.cells[(x, y, 21)])
+                    if kind in ('plant_room', 'vent'):
+                        self.assertIn('iron_trapdoor', builder.p.cells[(x, base + height, 21)])
+                        height += 1
+                    self.assertNotIn((x, base + height, 21), builder.p.cells)
+                self.assertFalse(any('unsupported' in line for line in builder.detail_report()))
+                self.assertIn(f'detail {kind} A at (12,58,21) seated base y=56..57', builder.detail_report())
+
+    def test_lower_roof_vent_clips_only_two_unsupported_corners_of_45_columns(self):
+        # Synthetic counterpart of the 43/45-column SUSU vent observation.
+        row = {'kind': 'vent', 'at': [10, 58, 20], 'size': [9, 2, 5], 'source': 'fixture'}
+        missing = {(10, 20), (18, 24)}
+        supports = {(x, 56, z): 'smooth_stone' for x in range(10, 19) for z in range(20, 25)
+                    if (x, z) not in missing}
+        builder = self.detail_plan([row], supports)
+        for y in (57, 58, 59):
+            columns = {(x, z) for (x, yy, z), state in builder.p.cells.items() if yy == y}
+            self.assertEqual(len(columns), 43)
+            self.assertFalse(columns & missing)
+        self.assertIn('detail vent A at (10,58,20) unsupported cells=2; clipped', builder.detail_report())
+
+    def test_missing_membrane_does_not_seat_vent_on_a_lower_floor(self):
+        row = {'kind': 'vent', 'at': [12, 58, 21], 'size': [2, 1, 1], 'source': 'fixture'}
+        builder = F.Build(self.spec({'A': [row]}), footprints={'A': self.cells}, world=_StoneWorld())
+        builder._roof_levels = {(12, 21): 56, (13, 21): 56}
+        builder.p.set(12, 50, 21, 'smooth_stone')
+        builder.p.set(13, 56, 21, 'smooth_stone')
+        builder.details()
+        self.assertEqual(builder.p.cells[(12, 50, 21)], 'minecraft:smooth_stone')
+        self.assertNotIn((12, 51, 21), builder.p.cells)
+        self.assertEqual(builder.p.cells[(13, 57, 21)], 'minecraft:gray_concrete')
+        self.assertIn('detail vent A at (12,58,21) unsupported cells=1; clipped', builder.detail_report())
+
+    def test_later_raised_detail_uses_the_pre_detail_roof_top(self):
+        rows = [
+            {'kind': 'plant_room', 'at': [12, 58, 21], 'size': [1, 2, 1], 'source': 'fixture'},
+            {'kind': 'louvred_vent', 'at': [12, 60, 21], 'size': [1, 1, 1], 'source': 'fixture'},
+        ]
+        builder = self.detail_plan(rows, {(12, 56, 21): 'smooth_stone'})
+        self.assertIn('iron_trapdoor', builder.p.cells[(12, 57, 21)])
+        self.assertEqual(builder.p.cells[(12, 58, 21)], 'minecraft:gray_concrete')
+        self.assertNotIn((12, 60, 21), builder.p.cells)
+
+    def test_chimney_translates_rigidly_to_lower_roof_and_keeps_flare_band_and_rim(self):
+        row = {'kind': 'chimney', 'at': [13, 58, 22], 'size': [5, 4, 5],
+               'base_diameter': 3, 'top_diameter': 5, 'height': 4, 'shape': 'square',
+               'material': 'white_concrete', 'rim': 'stone',
+               'band': {'offset': 1, 'block': 'black_concrete'}, 'source': 'fixture'}
+        supports = {(x, 56, z): 'smooth_stone_slab[type=bottom]' for x in range(12, 15) for z in range(21, 24)}
+        original = self.detail_plan([dict(row, at=[13, 57, 22])], supports)
+        seated = self.detail_plan([row], supports)
+        self.assertEqual(seated.p.cells, original.p.cells)
+        self.assertEqual(seated.p.cells[(12, 56, 22)], 'minecraft:smooth_stone')
+        self.assertEqual(seated.p.cells[(12, 58, 22)], 'minecraft:black_concrete')
+        self.assertEqual(seated.p.cells[(15, 60, 22)], 'minecraft:stone')
+        self.assertEqual(seated.p.cells[(13, 60, 22)], 'minecraft:air')
+        self.assertTrue(any('base=57 top=60' in line for line in seated.detail_report()))
+        del supports[(12, 56, 21)]
+        rejected = self.detail_plan([row], supports)
+        self.assertFalse(any('white_concrete' in state for state in rejected.p.cells.values()))
+        self.assertTrue(any('cells off roof' in line and 'not built' in line for line in rejected.detail_report()))
+
+    def test_chimney_keeps_rigid_shape_above_highest_supported_base_column(self):
+        row = {'kind': 'chimney', 'at': [13, 58, 22], 'size': [3, 2, 3],
+               'base_diameter': 3, 'top_diameter': 3, 'height': 2, 'shape': 'square', 'source': 'fixture'}
+        supports = {(x, 55, z): 'smooth_stone' for x in range(12, 15) for z in range(21, 24)}
+        supports[(12, 56, 21)] = 'smooth_stone'
+        builder = self.detail_plan([row], supports)
+        self.assertEqual(builder.p.cells[(12, 57, 21)], 'minecraft:white_concrete')
+        self.assertEqual(builder.p.cells[(14, 57, 23)], 'minecraft:white_concrete')
+        self.assertTrue(any('base=57 top=58' in line for line in builder.detail_report()))
+
     def test_every_roof_detail_clips_diagonal_unsupported_columns(self):
         for kind in sorted(FS.ROOF_DETAIL_KINDS - {'skylight', 'chimney'}):
             with self.subTest(kind=kind):

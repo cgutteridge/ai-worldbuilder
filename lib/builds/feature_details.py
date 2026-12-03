@@ -89,12 +89,16 @@ class DetailPlanning:
                 if any(tok in name for tok in ('_slab', '_stairs')):
                     self.set(x, ay - 1, z, mat)
 
-    def _place_detail(self, f: Feature, row: dict, roof_cells: set[tuple[int, int, int]]) -> None:
+    def _place_detail(
+        self, f: Feature, row: dict, roof_cells: set[tuple[int, int, int]],
+        roof_tops: dict[tuple[int, int], int],
+    ) -> None:
         """Place one validated detail recipe after the shell and roof.
 
         @param f: feature mass owning the label
         @param row: details table row
         @param roof_cells: finished shell/roof snapshot, before any details
+        @param roof_tops: built roof top per column, before any details
         """
         kind = row['kind']
         at = row['at']
@@ -107,12 +111,15 @@ class DetailPlanning:
         if kind == 'chimney':
             layers = chimney_layers(row)
             base = layers[0][1] | layers[0][2]
-            off = sorted((x, az0) for x, az0 in base if (x, ay - 1, az0) not in roof_cells)
+            off = sorted(base - roof_tops.keys())
             if off:
                 self._detail_clip_lines.append(f'detail chimney {f.no} at ({ax},{ay},{az}) cells off roof={off}; not built')
                 return
+            # A chimney is a rigid stack: retain its rings, taper and band
+            # offsets even on a stepped roof. Its entire base still needs roof.
+            base_y = max(roof_tops[c] for c in base) + 1
             for x, z in base:
-                self._solidify_roof_under((x, ay, z), (1, 1, 1), rm, {(x, z)})
+                self._solidify_roof_under((x, roof_tops[(x, z)] + 1, z), (1, 1, 1), rm, {(x, z)})
             for y, ring, interior in layers:
                 material = row.get('material', 'white_concrete')
                 band = row.get('band') or {}
@@ -121,9 +128,9 @@ class DetailPlanning:
                 if y == ay + row['height'] - 1 and row.get('rim'):
                     material = row['rim']
                 for x, z in ring:
-                    self.set(x, y, z, material)
+                    self.set(x, base_y + y - ay, z, material)
                 for x, z in interior:
-                    self.set(x, y, z, 'air')
+                    self.set(x, base_y + y - ay, z, 'air')
             lidar_top = 'unavailable'
             if f.no in self.zone_data and 'dsm' in self.zone_data[f.no]:
                 grid = self.zone_data[f.no]
@@ -136,7 +143,7 @@ class DetailPlanning:
             self._detail_clip_lines.append(
                 f'chimney {f.no} at ({ax},{ay},{az}) planned height={row["height"]} '
                 f'diameter={row["base_diameter"]}->{row["top_diameter"]} '
-                f'top={ay + row["height"] - 1}; lidar top={lidar_top} (rough check only; photo/spec dimensions win)'
+                f'base={base_y} top={base_y + row["height"] - 1}; lidar top={lidar_top} (rough check only; photo/spec dimensions win)'
             )
             return
 
@@ -158,23 +165,28 @@ class DetailPlanning:
         if kind in ROOF_DETAIL_KINDS:
             # Only the shell/roof can support a detail: an earlier recipe must
             # not turn an unsupported column into support for a later one.
-            supported = set()
-            for dx in range(sx):
-                for dz in range(sz):
-                    x, z = ax + dx, az + dz
-                    if (x, ay - 1, z) in roof_cells:
-                        supported.add((x, z))
+            supported = {(ax + dx, az + dz) for dx in range(sx) for dz in range(sz)
+                         if (ax + dx, az + dz) in roof_tops}
             clipped = sx * sz - len(supported)
             if clipped:
                 self._detail_clip_lines.append(
                     f'detail {kind} {f.no} at ({ax},{ay},{az}) '
                     f'unsupported cells={clipped}; clipped'
                 )
-            self._solidify_roof_under(at, size, rm, supported)
+            for x, z in supported:
+                self._solidify_roof_under((x, roof_tops[(x, z)] + 1, z), (1, 1, 1), rm, {(x, z)})
+            if supported:
+                bases = [roof_tops[c] + 1 for c in supported]
+                self._detail_clip_lines.append(
+                    f'detail {kind} {f.no} at ({ax},{ay},{az}) '
+                    f'seated base y={min(bases)}..{max(bases)}'
+                )
 
         def place(x, y, z, state):
-            if supported is None or (x, z) in supported:
+            if supported is None:
                 self.set(x, y, z, state)
+            elif (x, z) in supported:
+                self.set(x, roof_tops[(x, z)] + 1 + y - ay, z, state)
 
         if kind in ('plant_room', 'vent'):
             for x, y, z in self._detail_box(at, size):
@@ -308,13 +320,25 @@ class DetailPlanning:
             pos for pos, state in self.p.cells.items()
             if bid(state)[10:] in support_names or bid(state)[10:].endswith(('_slab', '_stairs'))
         }
+        # Recorded membrane levels distinguish a missing roof from walls or
+        # floors lower in the same column. Validate against the finished plan:
+        # pruning may have removed a membrane after its level was recorded.
+        roof_levels = dict(self._roof_levels)
+        for f in self.features:
+            for c, y in (getattr(f, 'zone_roof', None) or {}).items():
+                roof_levels[c] = max(y, roof_levels.get(c, y))
+        roof_tops = {}
+        for x, y, z in roof_cells:
+            c = (x, z)
+            if y >= roof_levels.get(c, y):
+                roof_tops[c] = max(y, roof_tops.get(c, y))
         by_no = {f.no: f for f in self.features}
         for lab, rows in (self.spec.get('details') or {}).items():
             f = by_no.get(lab)
             if f is None:
                 continue
             for row in rows:
-                self._place_detail(f, row, roof_cells)
+                self._place_detail(f, row, roof_cells, roof_tops)
         # Details replace roof stairs, so choose corner states against the final skin.
         # Every stair is also shaped against stairs already in the world, whatever their material (#415).
         for (x, y, z), state in align_stair_shapes(
