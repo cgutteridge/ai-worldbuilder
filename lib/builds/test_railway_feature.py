@@ -4,7 +4,7 @@ from __future__ import annotations
 import io
 import json
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -34,6 +34,27 @@ def spec():
 
 
 class TestRailwaySpec(unittest.TestCase):
+    def test_cell_cli_refuses_osgb_in_each_extract_before_projection(self):
+        fixture = Path(__file__).resolve().parents[1] / 'sources/fixtures/railway/osgb-input.geojson'
+        with JournalWorld() as jw:
+            wgs84 = jw.root / 'wgs84.geojson'
+            wgs84.write_text(json.dumps({'type': 'FeatureCollection', 'features': []}))
+            for option in ('--railway-extract', '--points-extract', '--roads-extract'):
+                with self.subTest(option=option):
+                    argv = ['--world', 'unit-test', '--cell', '0,0']
+                    for flag in ('--railway-extract', '--points-extract', '--roads-extract'):
+                        argv += [flag, str(fixture if flag == option else wgs84)]
+                    out = io.StringIO()
+                    with mock.patch('script_env.activate_world_from_args'), \
+                            mock.patch('world_frame.load_frame', side_effect=AssertionError('projection reached')), \
+                            redirect_stderr(out), self.assertRaises(SystemExit) as error:
+                        F.main(argv)
+                    self.assertEqual(error.exception.code, 2)
+                    self.assertIn('EPSG:27700', out.getvalue())
+                    self.assertIn('WGS84', out.getvalue())
+                    self.assertIn('reference/vector_map/rail_trial_384/*', out.getvalue())
+                    self.assertFalse((jw.root / 'site/builds').exists())
+
     def test_failures_and_invalid_geometry_are_rejected_before_apply(self):
         raw = spec()
         raw['plans'][0]['failures'] = [{'where': [1, 2], 'reason': 'missing ground'}]

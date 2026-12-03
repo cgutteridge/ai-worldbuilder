@@ -275,7 +275,7 @@ def cell_has_railway(
     path = Path(evidence)
     if not path.is_file():
         return False
-    for feat in _features(path):
+    for feat in read_wgs84_features(path):
         if not _is_railway_line(feat):
             continue
         if frame is None:
@@ -372,7 +372,7 @@ def read_map_points(path: Path, frame: wf.WorldFrame) -> tuple[MapPoint, ...]:
     @raises ValueError: when ``path`` is not a FeatureCollection
     """
     out = []
-    for feat in _features(path):
+    for feat in read_wgs84_features(path):
         geom = feat.get('geometry') or {}
         if geom.get('type') != 'Point':
             continue
@@ -749,7 +749,7 @@ def _deck_columns(tags: dict, points: list[tuple]) -> frozenset[tuple[int, int]]
 def _ways_from_geojson(path: Path, frame: wf.WorldFrame) -> list[Way]:
     """Every railway line in a GeoJSON, whole, in Minecraft coordinates."""
     ways = []
-    for feat in _features(path):
+    for feat in read_wgs84_features(path):
         if not _is_railway_line(feat):
             continue
         tags = osm_tags(feat.get('properties') or {})
@@ -764,16 +764,25 @@ def _ways_from_geojson(path: Path, frame: wf.WorldFrame) -> list[Way]:
     return ways
 
 
-def _features(path: Path) -> list:
-    """Feature list of a GeoJSON FeatureCollection.
+def read_wgs84_features(path: Path) -> list:
+    """Feature list of a WGS84 GeoJSON FeatureCollection for railway planning.
 
     @param path: existing file
     @returns: features (possibly empty)
-    @raises ValueError: when the JSON is not a FeatureCollection
+    @raises ValueError: when the JSON is not a FeatureCollection or declares EPSG:27700
     """
     data = json.loads(path.read_text())
     if not isinstance(data, dict) or data.get('type') != 'FeatureCollection':
         raise ValueError(f'{path} is not a GeoJSON FeatureCollection')
+    crs = data.get('crs') or {}
+    properties = crs.get('properties') or {}
+    name = str(properties.get('name', '')).upper()
+    code = name.replace('/', ':').split(':')[-1]
+    if ('EPSG' in name and code == '27700') or (
+            str(crs.get('type', '')).upper() == 'EPSG' and str(properties.get('code')) == '27700'):
+        raise ValueError(f'{path}: EPSG:27700 GeoJSON is not supported by railway planning; '
+                         'use WGS84 (EPSG:4326) extracts from reference/vector_map/rail_trial_384/* '
+                         'instead of verification/site/osm27700/rail_trial_384__*')
     return list(data.get('features') or [])
 
 
