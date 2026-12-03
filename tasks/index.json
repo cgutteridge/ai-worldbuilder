@@ -167,13 +167,13 @@
     {
       "id": 546,
       "title": "Bound non-house footprint coverage expansion in named readiness",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up to #542, measured after #540/#541/#542 on main 6d58f436c547dd765c149558732207cdf91d2db6. Read-only Southampton check --cell 50,-8 --json took 11.200s wall / 9.284s CPU, still unready with unchanged validation/recovery blockers. Bounded cProfile took 12.190s wall / 11.994s profile time: LocalEvidence.candidates 6.312s, footprint_progress 4.846s, _expand_touching_nonhouses 4.793s, 365608 feature_coverage.__contains__ calls 2.704s and 75 _blob calls 2.438s (inclusive, do not add). Compact water path is no longer the leading candidate cost. Evidence and exact commands in docs/plans/wave-540-545.md; local artifacts /tmp/wave-integrated-check.prof and /tmp/wave-integrated-latency.json.\n\nBound touching non-house footprint/coverage work to queried cell/bank scope, reusing compact geometry/index membership without changing candidate refs, clip/bank semantics, dismissals, provenance or journal freshness. Preserve full old/new candidate dictionaries with synthetic spanning non-house polygons and landed-plan fixtures. Add iteration/decode counters at fixed and proportional geometry/history growth. Re-run actual named check on a quiet host and report end-to-end <=5s typical / <=10s large target honestly; separate residual lidar. No persistent readiness cache without an invalidation proof. Non-builder: synthetic numerical/plan fixtures, code and read-only evidence measurements; no model build, apply or recovery.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-546", "claimedChatId": "01a23c2c-251d-7ca3-ad74-b195b7f10f5e"},
     {
       "id": 547,
       "title": "Bound cold lidar readiness sampling and initialization",
