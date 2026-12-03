@@ -36,6 +36,7 @@ any earlier world state (region snapshots were removed, ADR 004).
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager, nullcontext
 import json
 import shutil
 import sys
@@ -57,6 +58,28 @@ def _registry():
     return cell_registry.view_registry()
 
 
+@contextmanager
+def timing_stage(name, observe=None):
+    """Emit optional flushed stage records via ``observe(dict)``; timings are inclusive.
+
+    The callback receives starts before work and finishes even when work raises.
+    Wall time includes waiting; process CPU time excludes that waiting. Nested stages
+    overlap and must not be added. No observer means no clock or logging overhead.
+    """
+    if observe is None:
+        yield
+        return
+    wall, cpu = time.perf_counter(), time.process_time()
+    observe({'stage': name, 'event': 'start', 'timestamp': time.time()})
+    outcome = 'failed'
+    try:
+        yield
+        outcome = 'ok'
+    finally:
+        observe({'stage': name, 'event': 'finish', 'outcome': outcome,
+                 'wall_s': time.perf_counter() - wall, 'cpu_s': time.process_time() - cpu})
+
+
 class _SavedWorld:
     """BlockStore over an injected factory: ``flush`` saves, then opens a fresh store to read.
 
@@ -64,12 +87,15 @@ class _SavedWorld:
     or a duck-typed ``World`` with ``block(x, y, z)``.
     """
 
-    def __init__(self, flush, world_factory):
+    def __init__(self, flush, world_factory, observe=None):
         self._flush, self._factory, self.world = flush, world_factory, None
+        self.observe = observe
 
     def flush(self):
-        self._flush()
-        self.world = self._factory()
+        with timing_stage('flush', self.observe):
+            self._flush()
+        with timing_stage('open-block-store', self.observe):
+            self.world = self._factory()
 
     def read(self, pos):
         w = self.world
@@ -78,10 +104,11 @@ class _SavedWorld:
         return w.block(*pos)
 
     def read_many(self, positions):
-        w = self.world
-        if hasattr(w, 'read_many'):
-            return w.read_many(positions)
-        return {tuple(p): w.block(*p) for p in positions}
+        with timing_stage('readback', self.observe):
+            w = self.world
+            if hasattr(w, 'read_many'):
+                return w.read_many(positions)
+            return {tuple(p): w.block(*p) for p in positions}
 
 
 def lock_state() -> dict:
@@ -125,20 +152,23 @@ def _undo_before(reg, e):
     return last if last is not None and last.kind == 'undo' else None
 
 
-def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=None) -> dict:
+def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=None, observe=None) -> dict:
     """Resolve the in-flight journal entry of one cell. Returns {'cell', 'action', 'detail'}.
 
     action: 'none' | 'applied' | 'rolled-back' | 'unsure' | 'failed' (prefixed 'would-' unless apply).
     flush / world_factory / loader are injectable for tests.
+    observe receives optional stage timing records; it does not select a block store.
     """
     import cell_registry
     import site_kit
     flush = flush or _flush
     world_factory = world_factory or site_kit.live_blocks
     cell = tuple(cell)
-    store = _SavedWorld(flush, world_factory)
-    reg = cell_registry.open_registry(blocks=store, ghosts=None)
-    flying = [e for e in reg.entries(cells=[cell]) if e.status == 'begun']
+    store = _SavedWorld(flush, world_factory, observe)
+    with timing_stage('open-registry', observe):
+        reg = cell_registry.open_registry(blocks=store, ghosts=None)
+    with timing_stage('entries', observe):
+        flying = [e for e in reg.entries(cells=[cell]) if e.status == 'begun']
     res = {'cell': list(cell), 'action': 'none', 'detail': []}
     say = res['detail'].append
     if not flying:
@@ -161,14 +191,16 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=No
         say(f'stale lock belongs to {ls["lock"]["owner"]}, the in-flight entry to {e.owner}: not the same run. Nothing done.')
         return res
     try:
-        ticket = reg.ticket(e.seq)
+        with timing_stage('ticket', observe):
+            ticket = reg.ticket(e.seq)
     except JournalError as exc:
         res['action'] = 'unsure'
         say(f'recorded plan of entry {e.seq} is unreadable ({exc}): cannot compare the world. Nothing done.')
         return res
     planned = dict(ticket.writes.cells)
     try:
-        drift = reg.reconcile([cell])                     # flushes the world, then compares the recorded plans
+        with timing_stage('reconcile', observe):
+            drift = reg.reconcile([cell])  # flushes, reconstructs ownership and compares blocks
     except (JournalError, OSError, BlockStoreError) as exc:
         res['action'] = 'unsure'
         say(f'could not flush the world ({exc}); reading without flush would mislead. Nothing done.')
@@ -237,12 +269,14 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=No
             import restore_structure_backup
             loader = restore_structure_backup.load_structure
         for name, struct, _positions in steps:
-            if struct.get('tiles'):
-                from restore_structure_backup import restore_positions
-                restore_positions(struct, _positions)
-            else:
-                loader(struct['name'], struct['from'])
-            flush()
+            with timing_stage('restore-' + name, observe):
+                if struct.get('tiles'):
+                    from restore_structure_backup import restore_positions
+                    restore_positions(struct, _positions)
+                else:
+                    loader(struct['name'], struct['from'])
+            with timing_stage('rollback-flush', observe):
+                flush()
             verified.append({'step': name, 'structure': struct['name']})
             say(f'restored {name}: {struct["name"]}')
     except (OSError, SystemExit) as exc:
@@ -278,6 +312,7 @@ def main(argv=None) -> int:
     r = sub.add_parser('recover', help='resolve one cell')
     r.add_argument('cell', help='tx,tz')
     r.add_argument('--apply', action='store_true', help='LIVE: otherwise a dry run')
+    r.add_argument('--timings', type=Path, help='append stage wall/CPU records as JSONL (local file)')
     a = ap.parse_args(argv)
     if a.cmd == 'status':
         st = status()
@@ -291,7 +326,10 @@ def main(argv=None) -> int:
         if not (st['in_flight'] or st['rolled_back'] or lk['state'] == 'stale'):
             print('clean')
         return 1 if (st['in_flight'] or lk['state'] == 'stale') else 0
-    res = recover(tuple(int(v) for v in a.cell.split(',')), apply=a.apply)
+    with a.timings.open('a') if a.timings else nullcontext(None) as stream:
+        observe = (lambda event: print(json.dumps(event), file=stream, flush=True)) if stream else None
+        with timing_stage('recover', observe):
+            res = recover(tuple(int(v) for v in a.cell.split(',')), apply=a.apply, observe=observe)
     print(f'{res["cell"][0]},{res["cell"][1]}: {res["action"]}')
     for line in res['detail']:
         print('  ' + line)

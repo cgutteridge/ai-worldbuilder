@@ -103,7 +103,10 @@ a useful way to inspect a known cell without scanning the entire registry.
 `site_recover.recover` opens the write-capable registry, locates unfinished work,
 then may flush/read live blocks, reconstruct ownership and readback/rollback.
 It does not call this named-cell readiness policy on the shown entry path.
-No recovery/apply was run: Southampton has genuine unfinished work. The historical
+No recovery/apply was run: Southampton has genuine unfinished work.
+The separate [task 544 fixture investigation](recovery-profile-investigation.md)
+adds safe recovery profiles and opt-in wall/CPU stage timing; the historical
+slowdown remains unreproduced. The historical
 multi-minute recover report is **not reproduced or explained** by the `next`
 profile and should not be attributed to aerial checks without its own trace.
 
