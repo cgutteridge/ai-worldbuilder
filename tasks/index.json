@@ -161,12 +161,12 @@
     {
       "id": 539,
       "title": "Investigate registry size and slow registry commands; plan for scaling",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen 2026-12-02 on southampton-build: 'cell_registry.py next' ran about 13 minutes at ~100% CPU (pure Python, no I/O wait) and printed 'needs-prep 50,-8'; 'site_recover.py recover' and the readiness checks were also several minutes. The journal is only 22 MB / 2,764 entries and parses in 0.24 s, so it is not the journal alone. registry/ is 416 MB in total (blobs 43 MB, 1,612 files; the rest is mostly evidence and issues). 388 registered cells, 277 features. Investigate: (1) what makes up the 416 MB and how each part grows per cell or per apply; (2) profile 'next', 'check --cell' and 'status' with cProfile on a quiet machine and name the hot functions (candidates: readiness/validity recomputation per cell, hashing evidence or plan blobs, journal replay, planning_revision over landed geometry); (3) measure how time scales with cell count and journal length (the other worlds, Shanklin/Sheffield/Ventnor, give smaller points); (4) propose and cost fixes such as caching or incremental readiness, pruning or archiving old evidence, and a size and runtime budget with a regression test; (5) say what size and runtime to expect at 2x and 5x the cells. Output: a short findings note plus follow-up tasks, with no behaviour change unless a fix is trivial and safe. Orchestrator rule 'stop after 15 minutes without observable progress' is hit by these commands today, so also note what a sensible --wait or progress line would be."
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
   ]
 }
