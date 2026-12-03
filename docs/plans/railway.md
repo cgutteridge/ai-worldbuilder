@@ -442,7 +442,7 @@ Feature 4's 157 of 829 (19%) is the same pattern. This is the corner-heavy stair
 | Plan limit | 45% of the 5-hour window and 17% of the weekly limit used at that moment (account-wide, shared with other sessions) | `get_usage` plan reading |
 | Apply stages (feature 1) | readiness 30 s, surface warm-up 65 s, backup 12 s, journal begin 96 s, writes 13 s, flush 5 s, readback 64 s plus retry | result report `timings_seconds` |
 
-**Process findings (tool, not filed).**
+**Process findings (tool; filed 2026-12-03 as #552, and the missing-rail readback question S-152 as #551).**
 1. `railway_build.py --cell` reads WGS84 GeoJSON and crashes with `OverflowError: cannot convert float infinity` on the OSGB copies in
    `verification/site/osm27700/rail_trial_384__*`; the usable inputs are `reference/vector_map/rail_trial_384/*`. It should refuse a
    file whose `crs` is EPSG:27700 with a clear message.
