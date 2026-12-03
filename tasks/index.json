@@ -163,13 +163,13 @@
     {
       "id": 541,
       "title": "Bound aerial readiness work with spatial filtering and shared coordinate conversion",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From #539; docs/plans/registry-scaling-investigation.md. A bounded next profile spent 266/277 seconds in aerial coverage over 83 started cell checks: 2584 load_rgb calls and 39.7 million per-column coordinate conversions. samples decodes each mosaic before testing overlap and transforms the same MC columns for every mosaic. Discover image extents once per evidence snapshot, filter non-overlapping mosaics before decoding, share per-cell CRS conversion across mosaics/zoom levels, and use a bounded RGB cache where measurements justify it (existing rgb_cache is available). Preserve finest-resolution ordering, scale, exact-black no-data, dark nonblack pixels, partial multi-mosaic coverage, edge rounding and sample outputs; retain fresh content identities and fail closed on changed/unreadable inputs. Add differential coverage tests and counters proving distant mosaic counts do not cause decodes/transforms proportional to cells*mosaics; include cache invalidation and memory budget. Compare at fixed cell/mosaic counts and proportional growth. Target named readiness facts <=1 second warm and <=3 seconds cold on the recorded fixture, with operation-count CI gates rather than flaky wall-time tests. Non-builder: code and synthetic geolocated image fixtures."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/541-aerial-readiness", "claimedChatId": "01a23c2c-251d-7ca3-ad74-b195b7f10f5e"},
     {
       "id": 542,
       "title": "Avoid whole-water-body materialization in named-cell candidate checks",
