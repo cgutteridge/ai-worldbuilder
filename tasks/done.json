@@ -5381,5 +5381,16 @@
       "builderTask": false,
       "notes": "Found 2026-12-03 while rebuilding decor in cell 48,-44 (I-008 street furniture, I-062 phantom shed). Ground and trees redo cleanly, but the decor apply failed readback twice (journal seq 2802 and 2807, both recovered): 3 of 362 blocks read dirt where grass was expected. Cause (owner, 2026-12-03): vanilla grass dies to dirt after a while when an opaque block sits on top of it. A decor block placed over a planned grass block turns it to dirt before readback, so this is game behaviour, not a bad fill. (An earlier note blamed the phantom-shed fill; that was a guess and is withdrawn.) Fix: where decor places a solid block over a ground column, plan dirt (not grass) beneath it, or make readback treat grass-to-dirt under an opaque block as expected. Check the three mismatching columns to confirm each has a block above. Add a test fixture, then redo decor in 48,-44 and check I-008 and I-062. The decor veto entry for key 48,-44 in reference/decor-furniture.json (rejected_items) is uncommitted in the world repo. Blocks closing I-008 and I-062.\n\nClosed at b61e9bde504607935b99f66507b2bd4cd4ce7a02: Post-apply readback accepts dirt for planned grass (grass_may_decay flag; writers, undo and reconcile stay strict). Decor redo in 48,-44 landed clean: seq 2812, 0 mismatches.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-549"}
+  ,
+    {
+      "id": 550,
+      "title": "Bin furniture: cauldron with an iron trapdoor lid",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "waste_basket recipe in lib/sources/street_furniture.py is a bare cauldron. Add an iron_trapdoor on top: [(1,'cauldron'),(2,'iron_trapdoor')]. Owner request 2026-12-03. Bins still only appear where the decor plan has a waste_basket item (mapped, designer or a future inference rule); 48,-44 has none.\n\nClosed at cf30b929fe4df68d2e9806ae4a65ee6943b66711: waste_basket recipe is a cauldron with an iron trapdoor lid. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-550"}
   ]
 }
