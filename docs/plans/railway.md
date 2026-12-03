@@ -450,7 +450,8 @@ Feature 4's 157 of 829 (19%) is the same pattern. This is the corner-heavy stair
    about 6 minutes; the railway undo should use the railway readiness gate (as `apply` does) so it does not need `--force`.
 3. A new railway spec cannot be prepared until its plan is journalled: `prepare --feature` says `not a railway feature planned in the journal`
    until `cell_registry.py propose-features --cell <home> --record` has run, which also records houses and ponds in the same cell. The dry-run does not say so.
-4. `site_recover.py recover` is named in the ticket as the rollback and cannot do it; the ticket text should say `element_undo.py`.
+4. Whole-feature rollback uses `element_undo.py --world <world> <railway-feature> --apply` under `site_apply.py run`.
+   `site_recover.py recover` only resolves an interrupted apply; it cannot undo a completed railway feature.
 
 Features 2 to 4 were ridden (sampled) on 2026-12-02 and the verdict was recorded on 2026-12-03; see "Ride result" and
 "Final cost and footprint scan" above and below.

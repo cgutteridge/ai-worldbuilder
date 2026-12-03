@@ -90,7 +90,7 @@ def require_rebuild_ready(target):
     import cell_registry
     import cellmath
     import site_lock
-    from cell_readiness import describe_blockers
+    from cell_readiness import describe_blockers, feature_evidence_kind
     from readiness_evidence import policy_for
 
     site_lock.check()
@@ -109,15 +109,23 @@ def require_rebuild_ready(target):
                 if entry.kind == 'build' and not entry.undone and entry.status != 'begun':
                     cells.update(entry.cells)
             cells.update(cellmath.cell_of(x, z) for x, _y, z in (registry.recorded(name) or {}))
+    # A named railway undo needs the same evidence checks as a touched railway
+    # neighbour at apply, without validating unrelated feature plans in the cell.
+    railway = (isinstance(target, str) and feature_evidence_kind(registry, target) == 'railway'
+               and all(e.pass_ == 'feature' and (e.meta or {}).get('kind') == 'railway'
+                       for e in registry.entries(plan=target)
+                       if e.kind == 'build' and not e.undone and e.status != 'begun'))
     policy = policy_for(registry)
     refused = []
     for cell in sorted(cells):
-        report = policy.check(cell, 'build', redoing=undoing)
+        report = (policy.check(cell, 'feature', redoing=undoing, neighbour=True, feature=target)
+                  if railway else policy.check(cell, 'build', redoing=undoing))
         if not report['ready']:
             label = f'{cell[0]},{cell[1]}'
-            refused.append(f"{label}: {describe_blockers(report)}; "
-                           f'run cell_registry.py --world <name> prepare --cell {label} '
-                           '(resolve listed aerial coverage/cache steps first)')
+            preparation = f'cell_registry.py --world <name> prepare --cell {label}'
+            preparation += (f' --evidence-only --feature {target}' if railway else
+                            ' (resolve listed aerial coverage/cache steps first)')
+            refused.append(f'{label}: {describe_blockers(report)}; run {preparation}')
     if refused:
         raise SystemExit('undo refused before writes: needs-prep\n' + '\n'.join(refused)
                          + '\nUse --force to undo without rebuild readiness.')
