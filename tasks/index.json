@@ -178,12 +178,12 @@
     {
       "id": 552,
       "title": "Railway tooling: refuse OSGB input, railway undo uses the railway readiness gate, prepare says to journal the plan first",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the Trial D (#384) process findings in docs/plans/railway.md. (1) railway_build.py --cell reads WGS84 GeoJSON and crashes with OverflowError (infinity) on the OSGB copies in verification/site/osm27700/rail_trial_384__*; refuse a file whose crs is EPSG:27700 with a clear message naming reference/vector_map/rail_trial_384/*. (2) The whole-feature undo asks for whole-cell rebuild readiness (validation, aerial, unaccounted plans) a railway never needs, takes about 6 minutes and needs --force; use the railway readiness gate as apply does. (3) prepare --feature on a new railway spec says 'not a railway feature planned in the journal' until cell_registry.py propose-features --cell <home> --record has run (which also records houses and ponds in that cell); make the message say what to run, or run it for a railway. (4) Doc: the ticket text names site_recover.py recover as the rollback; it cannot; say element_undo.py in docs/plans/railway.md. Each has a test (fixture for 1 and 3, undo readiness for 2). Related: #384, #469, #478."
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-552-railway-guards", "claimedChatId": "01a23e1d-3aab-7c03-8f73-6c9666ff2278"}
   ]
 }
