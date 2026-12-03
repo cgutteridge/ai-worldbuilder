@@ -163,16 +163,7 @@
     
     
     
-    {
-      "id": 544,
-      "title": "Isolate and profile the reported slow recovery path safely",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up to #539; docs/plans/registry-scaling-investigation.md. The historical multi-minute site_recover recover report remains unverified. recover opens the live-capable registry and may flush/read blocks or rebuild ownership; it does not simply follow next's aerial-readiness path. Southampton has a genuine unfinished entry, so do not resolve/abandon/replay it merely to benchmark. Capture a safe representative journal/blob fixture and use the existing injectable flush/world_factory/loader seams or MemoryBlocks to profile no-inflight, ticket reconstruction, ownership/readback and interrupted redo separately. Keep command stage/elapsed records so a later authorized real recovery can distinguish CPU from live I/O; do not introduce a cache before identifying its hotspot. Report the reproduced symptom, exact command/fixture, profile and a concrete fix ticket only if justified. Non-builder: scripted fixtures and read-only diagnostics; no model build interpretation."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/544-recovery-profile", "claimedChatId": "01a23c2c-251d-7ca3-ad74-b195b7f10f5e"},
+    
     {
       "id": 546,
       "title": "Bound non-house footprint coverage expansion in named readiness",
