@@ -9,8 +9,9 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import re
+from collections import OrderedDict
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -25,14 +26,53 @@ class CoverageError(ValueError):
     """A cell lacks usable aerial evidence; an empty detector result would be misleading."""
 
 
+RGB_CACHE_BYTES = 64 * 1024 * 1024
+
+
+def _file_stamp(path):
+    stat = Path(path).stat()
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+class RGBCache:
+    """Run-local LRU of decoded images, bounded by retained array bytes."""
+
+    def __init__(self, max_bytes=RGB_CACHE_BYTES):
+        if max_bytes < 0:
+            raise ValueError('RGB cache byte budget must be nonnegative')
+        self.max_bytes = max_bytes
+        self.bytes = 0
+        self.arrays = OrderedDict()
+
+    def get(self, key):
+        """Return a cached decode and mark it recently used."""
+        hit = self.arrays.get(key)
+        if hit is not None:
+            self.arrays.move_to_end(key)
+        return hit
+
+    def put(self, key, rgb):
+        """Retain a decode only when it fits the budget; discard stale path versions."""
+        for old in list(self.arrays):
+            if old[0] == key[0]:
+                self.bytes -= self.arrays.pop(old).nbytes
+        if rgb.nbytes > self.max_bytes:
+            return
+        while self.bytes + rgb.nbytes > self.max_bytes:
+            _, evicted = self.arrays.popitem(last=False)
+            self.bytes -= evicted.nbytes
+        self.arrays[key] = rgb
+        self.bytes += rgb.nbytes
+
+
 # Active only inside rgb_cache. None means each load_rgb call decodes again.
-_rgb_cache: contextvars.ContextVar[dict[tuple[str, int, int], np.ndarray] | None] = (
+_rgb_cache: contextvars.ContextVar[RGBCache | None] = (
     contextvars.ContextVar('aerial_rgb_cache', default=None)
 )
 
 
 @contextlib.contextmanager
-def rgb_cache() -> Iterator[None]:
+def rgb_cache(*, cache=None, max_bytes=RGB_CACHE_BYTES) -> Iterator[None]:
     """Reuse aerial RGB decodes until this planning run ends.
 
     Nested calls share the outer cache. ``require_coverage`` decodes through
@@ -44,7 +84,7 @@ def rgb_cache() -> Iterator[None]:
     if _rgb_cache.get() is not None:
         yield
         return
-    token = _rgb_cache.set({})
+    token = _rgb_cache.set(cache if cache is not None else RGBCache(max_bytes))
     try:
         yield
     finally:
@@ -54,7 +94,7 @@ def rgb_cache() -> Iterator[None]:
 def load_rgb(path: Path) -> np.ndarray:
     """Decoded RGB pixels for ``path``.
 
-    Inside ``rgb_cache``, the same resolved path, mtime and size returns the
+    Inside ``rgb_cache``, the same resolved path and file stamp returns the
     same read-only array. Outside a run, every call decodes.
 
     @param path: local image file
@@ -64,17 +104,43 @@ def load_rgb(path: Path) -> np.ndarray:
     key = None
     if cache is not None:
         resolved = Path(path).resolve()
-        stat = resolved.stat()
-        key = (str(resolved), stat.st_mtime_ns, stat.st_size)
+        key = (str(resolved), _file_stamp(resolved))
         hit = cache.get(key)
         if hit is not None:
             return hit
     with Image.open(path) as image:
         rgb = np.array(image.convert('RGB'), dtype=np.uint8, copy=True)
     if cache is not None:
+        if _file_stamp(resolved) != key[1]:
+            raise ValueError(f'aerial mosaic changed while decoding: {path}')
         rgb.setflags(write=False)
-        cache[key] = rgb
+        cache.put(key, rgb)
     return rgb
+
+
+class _Coordinates:
+    """One query's canonical CRS conversion, shared by all mosaics and zooms."""
+
+    def __init__(self, points):
+        self.points = points
+        self.ll = None
+        self.by_zoom = {}
+        self.bounds = {}
+
+    def global_pixels(self, zoom):
+        if zoom not in self.by_zoom:
+            if not self.points:
+                return {}
+            if self.ll is None:
+                self.ll = mc_batch_to_wgs84([(x + .5, z + .5) for x, z in self.points])
+            self.by_zoom[zoom] = dict(zip(self.points, (
+                wgs84_to_wm_global_px(lat, lon, zoom) for lat, lon in self.ll)))
+            xs, ys = zip(*self.by_zoom[zoom].values())
+            self.bounds[zoom] = min(xs), min(ys), max(xs), max(ys)
+        return self.by_zoom[zoom]
+
+
+_coordinates = contextvars.ContextVar('aerial_coordinates', default=None)
 
 
 @dataclass(frozen=True)
@@ -86,6 +152,8 @@ class Mosaic:
     tile_x: int
     tile_y: int
     scale: float = 1.0
+    size: tuple[int, int] | None = field(default=None, compare=False)
+    stamp: tuple | None = field(default=None, compare=False, repr=False)
 
     def image(self):
         """The mosaic as an RGB PIL image."""
@@ -93,11 +161,11 @@ class Mosaic:
 
     def pixels(self, points):
         """MC column centres to actual image pixels using the canonical CRS/XYZ functions."""
-        ll = mc_batch_to_wgs84([(x + .5, z + .5) for x, z in points])
+        coordinates = _coordinates.get() or _Coordinates(points)
+        pixels = coordinates.global_pixels(self.zoom)
         return {p: ((px - self.tile_x * 256) * self.scale,
                     (py - self.tile_y * 256) * self.scale)
-                for p, (lat, lon) in zip(points, ll)
-                for px, py in [wgs84_to_wm_global_px(lat, lon, self.zoom)]}
+                for p in points for px, py in [pixels[p]]}
 
 
 def mosaics(root=None):
@@ -115,11 +183,15 @@ def mosaics(root=None):
         x, y = map(int, m.group(5, 6))
         if m.group(4):
             x, y = x - nx // 2, y - ny // 2
+        stamp = _file_stamp(path)
         with Image.open(path) as im:
+            size = im.size
             scale = im.width / (nx * 256)
             if not np.isclose(im.height / (ny * 256), scale):
                 raise ValueError(f'aerial mosaic dimensions disagree with XYZ grid: {path}')
-        out.append(Mosaic(path, zoom, x, y, scale))
+        if _file_stamp(path) != stamp:
+            raise ValueError(f'aerial mosaic changed while discovering: {path}')
+        out.append(Mosaic(path, zoom, x, y, scale, size, stamp))
     return sorted(out, key=lambda m: (-m.zoom, str(m.path)))
 
 
@@ -130,6 +202,46 @@ def cell_columns(cell, margin=0):
             for z in range(z0 - margin, z1 + margin + 1)]
 
 
+def _sample_pixels(points, sources):
+    """Yield in-bounds pixels, filtering discovered image extents before decoding."""
+    covered = set()
+    if not points:
+        return
+    point_count = len(set(points))
+    coordinates = _Coordinates(points)
+    token = _coordinates.set(coordinates)
+    try:
+        for mosaic in sorted(sources, key=lambda m: (-m.zoom, str(m.path))):
+            if len(covered) == point_count:
+                break
+            rgb = None
+            if mosaic.size is None:
+                # Hand-constructed sources retain their current dimensions.
+                rgb = load_rgb(mosaic.path)
+                height, width = rgb.shape[:2]
+            else:
+                if _file_stamp(mosaic.path) != mosaic.stamp:
+                    raise ValueError(f'aerial mosaic changed since discovery: {mosaic.path}')
+                width, height = mosaic.size
+                coordinates.global_pixels(mosaic.zoom)
+                x0, y0, x1, y1 = coordinates.bounds[mosaic.zoom]
+                left, top = mosaic.tile_x * 256, mosaic.tile_y * 256
+                if ((x1 - left) * mosaic.scale < 0 or (x0 - left) * mosaic.scale >= width
+                        or (y1 - top) * mosaic.scale < 0 or (y0 - top) * mosaic.scale >= height):
+                    continue
+            todo = [p for p in points if p not in covered]
+            pixels = {p: (px, py) for p, (px, py) in mosaic.pixels(todo).items()
+                      if 0 <= px < width and 0 <= py < height}
+            if pixels:
+                if rgb is None:
+                    rgb = load_rgb(mosaic.path)
+                if mosaic.stamp is not None and _file_stamp(mosaic.path) != mosaic.stamp:
+                    raise ValueError(f'aerial mosaic changed while sampling: {mosaic.path}')
+                yield mosaic, pixels, rgb, covered
+    finally:
+        _coordinates.reset(token)
+
+
 def samples(points, sources, *, radius=0):
     """Best-resolution usable sample per column as ``(mosaic, px, py, RGB)``.
 
@@ -138,14 +250,8 @@ def samples(points, sources, *, radius=0):
     black fill (``radius`` widens that window); dark non-black evidence counts.
     """
     out = {}
-    for mosaic in sorted(sources, key=lambda m: (-m.zoom, str(m.path))):
-        todo = [p for p in points if p not in out]
-        if not todo:
-            break
-        rgb = load_rgb(mosaic.path)
-        for p, (px, py) in mosaic.pixels(todo).items():
-            if not (0 <= px < rgb.shape[1] and 0 <= py < rgb.shape[0]):
-                continue
+    for mosaic, pixels, rgb, covered in _sample_pixels(list(points), sources):
+        for p, (px, py) in pixels.items():
             ix, iy = int(px), int(py)
             win = rgb[max(0, iy - radius):iy + radius + 1,
                       max(0, ix - radius):ix + radius + 1]
@@ -153,6 +259,7 @@ def samples(points, sources, *, radius=0):
                 continue
             colour = tuple(win.reshape(-1, 3).mean(0) / 255)
             out[p] = mosaic, px, py, colour
+            covered.add(p)
     return out
 
 
@@ -182,8 +289,26 @@ def coverage_counts(cell, sources=None):
     @returns: ``(covered, uncovered)`` integer column counts
     """
     points = cell_columns(cell)
-    covered = len(samples(points, mosaics() if sources is None else sources))
-    return covered, len(points) - covered
+    covered = set()
+    for _, pixels, rgb, covered in _sample_pixels(points, mosaics() if sources is None else sources):
+        keys = list(pixels)
+        xy = np.asarray(list(pixels.values()), dtype=int)
+        usable = rgb[xy[:, 1], xy[:, 0]].any(axis=1)
+        covered.update(p for p, present in zip(keys, usable) if present)
+    return len(covered), len(points) - len(covered)
+
+
+class AerialSnapshot:
+    """Discovered image extents and a bounded decode cache for one evidence audit."""
+
+    def __init__(self, root, *, max_bytes=RGB_CACHE_BYTES):
+        self.sources = mosaics(root)
+        self.cache = RGBCache(max_bytes)
+
+    def coverage_counts(self, cell):
+        """Covered/uncovered counts without rediscovering image headers per cell."""
+        with rgb_cache(cache=self.cache):
+            return coverage_counts(cell, self.sources)
 
 
 def coverage_fraction_text(covered: int, uncovered: int) -> str:
