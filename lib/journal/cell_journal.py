@@ -1676,7 +1676,7 @@ class CellRegistry:
         if e.status != 'begun':
             raise Refused(f'entry {t.seq} is already {e.status}')
         bad = {p: [s, readback.get(p)] for p, s in t.writes.cells.items()
-               if not same_state(s, readback.get(p))}
+               if not same_state(s, readback.get(p), grass_may_decay=True)}
         sample = {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:SAMPLE]}
         if bad and t.strict:
             raise Mismatch(t.seq, len(bad), sample)

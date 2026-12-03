@@ -42,6 +42,15 @@ class StateContracts(unittest.TestCase):
         self.assertTrue(same_state('stone[x=y]', 'minecraft:stone[x=z,x=y]'))
         self.assertFalse(same_state('stone[x=y]', 'stone[x=y]'))
 
+    def test_planned_grass_read_back_as_dirt_is_a_mismatch_unless_decay_is_allowed(self):
+        """#549: only a post-apply readback accepts dirt for grass; writers and undo checks stay strict."""
+        self.assertFalse(same_state('grass_block', 'minecraft:dirt'))
+        self.assertTrue(same_state('grass_block', 'minecraft:dirt', grass_may_decay=True))
+        self.assertTrue(same_state('minecraft:grass_block[snowy=false]', 'minecraft:dirt', grass_may_decay=True))
+        self.assertFalse(same_state('dirt', 'minecraft:grass_block', grass_may_decay=True))
+        self.assertFalse(same_state('grass_block', 'minecraft:stone', grass_may_decay=True))
+        self.assertFalse(same_state('grass_block', None, grass_may_decay=True))
+
     def test_scan_text_keeps_duplicate_rows_and_missing_values(self):
         text = format_block_scan_text({(1, 2, 3): 'stone[k=z,k=a,lone]'})
         self.assertEqual(text.count('\n        k:'), 2)

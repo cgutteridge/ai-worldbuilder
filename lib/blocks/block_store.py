@@ -164,23 +164,28 @@ def _game_derives_connections(block: str) -> frozenset[str]:
     return frozenset()
 
 
-def same_state(planned: str, actual: str | None) -> bool:
+def same_state(planned: str, actual: str | None, *, grass_may_decay: bool = False) -> bool:
     """Whether ``actual`` satisfies ``planned``: same id and every planned property
     (``waterlogged`` ignored; so are connection properties of panes, bars, fences and walls,
     and ``shape`` on ``*_stairs``, which the game rewrites from the neighbours,
     ``open``/``powered`` on ``*_door``, which players change, and ``power`` on
     ``daylight_detector``, which follows the light).
+    With ``grass_may_decay`` a planned ``grass_block`` also accepts ``dirt``: vanilla grass dies to
+    dirt under an opaque block, so a post-apply readback must not call that an error (#549). Callers
+    that decide what to write or whether an undo restored grass keep the strict default.
     Mirrored by ``site_kit.same``.
 
     @param planned: planned block state
     @param actual: block state read back, or None (unloaded)
+    @param grass_may_decay: accept dirt where ``grass_block`` was planned
     @returns: True when it matches
     """
     if actual is None:
         return False
     want_state = canonical_state(planned)
     if block_id(want_state) != actual.split('[')[0]:
-        return False
+        return (grass_may_decay and block_id(want_state) == 'minecraft:grass_block'
+                and actual.split('[')[0] == 'minecraft:dirt')
     if '[' not in want_state:
         return True
     want = state_props(want_state, syntax='exact')
