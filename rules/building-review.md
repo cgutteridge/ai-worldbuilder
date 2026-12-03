@@ -27,12 +27,19 @@ Church, cathedral, chapel, cinema and shopping-centre candidates (`building=chur
    The aerial sheet shows roof greeblies (user, 2026-10-16): plant boxes, capped box vents, louvred vents, recessed skylights, hollow industrial chimneys, solar panels, lift overruns, parapets. List
    them per roof in this step and write them into the feature spec `details` table
    (`rules/feature-builds.md`); lidar often misses small roof plant — aerial is the source for those.
-   A roof detail sits on solid roof; cells over air are clipped. Check the dry-run
-   clipped-cell report against the roof outline before rebuilding. Skylights
+   Raised roof details seat each column on its built roof top + 1, preserving
+   layer offsets and caps even when the deck is lower than the row's planned Y.
+   Full blocks, slabs and stairs support them; only columns with no roof are
+   clipped. Check the dry-run seated base Y range and clipped-column report
+   against the built deck and roof outline before rebuilding. Other details and
+   lower floors beneath a missing roof do not provide support. Skylights
    replace the roof-top layer and reject the entire box if any cell is off roof.
    Vents are concrete boxes with trapdoor caps, never bar poles. Industrial
    chimneys are hollow open stepped rings, vertical or tapered; photo/spec
    dimensions win and lidar is only a rough check for these hollow stacks.
+   A chimney retains its whole-base support check and translates as a rigid
+   stack to the highest built roof top under its base + 1, preserving its rings,
+   flare, band and rim rather than bending to stepped columns.
    Facade greeblies from street photos (drainpipe, sign, canopy, ledge, fascia band) go in the same table.
 
    From the same aerial (and street level when the cap shows), answer the roof-edge questions already on the designer

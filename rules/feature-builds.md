@@ -317,10 +317,13 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   glass replaces one roof layer and nothing is placed above it. Its entire
   horizontal box must be on roof at that level; any off-roof cell rejects the
   whole skylight and prints label, position and offending cells. Other roof
-  detail cells over air are clipped. Each horizontal
-  cell needs a full block, slab or stair directly below the row; unsupported
-  columns (including caps) are omitted and the dry run reports label, kind,
-  position and clipped cell count. Other details do not count as roof support.
+  details seat each horizontal column on its built roof top + 1, keeping the
+  recipe's vertical offsets and caps; the row's planned Y does not leave a gap
+  or cause clipping when the built deck is lower. Full blocks, slabs and stairs
+  support them; slab/stair pads become full roof blocks. Columns with no roof
+  (including caps) are omitted and the dry run reports label, kind, position,
+  seated base Y range and clipped column count. Lower floors beneath a missing
+  membrane and other details do not count as roof support.
   For `chimney`, `at: [cx, base_y, cz]` names the centre block and first
   layer above the roof. Specify `base_diameter`, `top_diameter` (integers >=3
   so a hollow bore fits), `height` (>=1), `shape: round|square`, and optional
@@ -328,7 +331,10 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   `band: {offset: <layer>, block: <block>}`. `size` is derived. Tapers use
   stepped one-block rings; the bore is air and the top stays open. Even
   diameters centre half a block toward +X/+Z. The entire base must have solid
-  roof support or the stack is skipped. Size stacks from photos and explicit
+  roof support or the stack is skipped. The whole stack translates rigidly to
+  one block above the highest built roof top under its base, preserving rings,
+  flare, band offsets and rim; it does not bend to stepped roof columns.
+  Size stacks from photos and explicit
   spec dimensions; lidar is weak on hollow open stacks. Dry run prints planned
   height/top against lidar as a rough warning, never a dimension override.
   List what reads at street scale, or leave `details` empty / omit it
