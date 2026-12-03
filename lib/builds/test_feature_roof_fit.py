@@ -434,6 +434,125 @@ class RidgeJogFallbackTest(unittest.TestCase):
         self.assertEqual(plan.cells, _build(_spec(), cells)[1].cells)
 
 
+class SmallCrossGableTest(unittest.TestCase):
+    """A narrow cross gable with a poorly supported steep flank beside a larger hall."""
+
+    @classmethod
+    def setUpClass(cls):
+        cells = {(x, z) for x in range(12) for z in range(26)}
+        cells |= {(x, z) for x in range(12, 18) for z in range(15, 23)}
+        regions = [[(0, 0), (12, 0), (12, 26), (0, 26)],
+                   [(12, 15), (18, 15), (18, 23), (12, 23)]]
+
+        def height(x, z):
+            if x < 12:
+                return 56 - 0.7 * abs(x + 0.5 - 6)
+            d = z + 0.5 - 19
+            return 54.5 + (1.85 if d < 0 else -0.45) * d
+
+        cls.builder, cls.plan, cls.out = _build(
+            _spec('fit', zones=_zones(regions)), cells, _zone_data(cells, height))
+
+    def test_small_cross_gable_has_no_two_block_risers(self):
+        tops = _roof_tops(self.plan)
+        jumps = [abs(tops[(x, z + 1)][0] - tops[(x, z)][0])
+                 for x in range(14, 18) for z in range(15, 22)]
+        self.assertLessEqual(max(jumps), 1)
+
+    def test_ridge_and_larger_hall_are_preserved(self):
+        f = self.builder.features[0]
+        hall = f.zone_surface[(5, 5)]
+        small = f.zone_surface[(15, 18)]
+        self.assertAlmostEqual(hall.params[2], 0.7, places=5)
+        self.assertAlmostEqual(hall.params[3], -0.7, places=5)
+        self.assertAlmostEqual(small.params[0], 54.5, places=5)
+        self.assertLessEqual(max(abs(v) for v in small.params[2:]), 0.7 + 1e-5)
+
+    def test_isolated_steep_and_asymmetric_gables_keep_their_fit(self):
+        for low, high in ((1.85, -0.45), (1.85, -1.85)):
+            with self.subTest(low=low, high=high):
+                zz, xx = np.mgrid[:10, :12]
+                d = zz - 4.5
+                fine = 60 + np.where(d < 0, low * d, high * d)
+                surfaces = {}
+                cleaned, lines = FZ.fit_clean_heights(
+                    fine, np.full(xx.shape, 45), np.ones(xx.shape, dtype=bool),
+                    xx, zz, 0, None, 'A', surfaces=surfaces)
+                np.testing.assert_allclose(cleaned, fine, atol=1e-6)
+                self.assertAlmostEqual(surfaces[(5, 5)][1].params[2], low)
+                self.assertAlmostEqual(surfaces[(5, 5)][1].params[3], high)
+                self.assertFalse(any('regularised' in line for line in lines))
+
+    def test_regularisation_is_reported_and_gentle_flank_preserved(self):
+        self.assertIn('regularised cross-gable steep flank', self.out)
+        self.assertAlmostEqual(self.builder.features[0].zone_surface[(15, 18)].params[3], -0.45)
+
+
+class SlopedRoofEndTest(unittest.TestCase):
+    """Two pitched planes stop above a lower deck; an explicit end slopes into it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cells = {(x, z) for x in range(10, 36) for z in range(20, 32)}
+        regions = [[(10, 20), (16, 20), (16, 32), (10, 32)],
+                   [(16, 20), (36, 20), (36, 26), (16, 26)],
+                   [(16, 26), (36, 26), (36, 32), (16, 32)]]
+        cls.data = _zone_data(cls.cells, lambda x, z:
+                              47 if x < 16 else 53 - abs(z + 0.5 - 26))
+        zones = _zones(regions)
+        cls.square = _build(_spec('fit', zones=zones), cls.cells, cls.data)
+        zones = dict(zones, sloped_ends=[{
+            'regions': [1, 2], 'edge': [[16, 20], [16, 32]], 'level': 47, 'pitch': 1,
+        }])
+        cls.sloped = _build(_spec('fit', zones=zones), cls.cells, cls.data)
+
+    def test_end_meets_deck_instead_of_filling_a_tall_gable_wall(self):
+        square = _roof_tops(self.square[1])
+        sloped = _roof_tops(self.sloped[1])
+        self.assertGreater(square[(16, 25)][0] - square[(15, 25)][0], 4)
+        self.assertLessEqual(sloped[(16, 25)][0] - sloped[(15, 25)][0], 1)
+        self.assertEqual(sloped[(30, 25)], square[(30, 25)])
+        self.assertTrue(all(sloped[(x + 1, 25)][0] - sloped[(x, 25)][0] <= 1
+                            for x in range(15, 23)))
+
+    def test_end_can_reach_a_deck_below_the_original_region_eave(self):
+        regions = self.sloped[0].spec['zones']['A']['regions']
+        zones = dict(_zones(regions), sloped_ends=[{
+            'regions': [1, 2], 'edge': [[16, 20], [16, 32]], 'level': 44, 'pitch': 1,
+        }])
+        data = _zone_data(self.cells, lambda x, z:
+                          44 if x < 16 else 53 - abs(z + 0.5 - 26))
+        builder, plan, _out = _build(_spec('fit', zones=zones), self.cells, data)
+        tops = _roof_tops(plan)
+        self.assertLessEqual(tops[(16, 25)][0] - tops[(15, 25)][0], 1)
+        self.assertEqual(builder.features[0].zone_eave[(16, 25)], 44)
+        self.assertEqual(tops[(30, 25)], _roof_tops(self.square[1])[(30, 25)])
+
+    def test_flat_selected_region_refuses(self):
+        zones = dict(_zones([[[10, 20], [36, 20], [36, 32], [10, 32]]]),
+                     sloped_ends=[{'regions': [0], 'edge': [[16, 20], [16, 32]],
+                                   'level': 47, 'pitch': 1}])
+        with self.assertRaisesRegex(SystemExit, 'no fitted slope'):
+            _build(_spec('fit', zones=zones), self.cells,
+                   _zone_data(self.cells, lambda x, z: 47))
+
+    def test_rotated_end_has_the_same_distance_ramp(self):
+        from roof_surface import Surface
+        original = Surface('plane', 0, 20, False, (60, 0, 0.2), 0)
+        # Diagonal line x=z; three metres perpendicular from it raises by three metres.
+        surface = FZ.SlopedEndSurface(original, ({
+            'edge': [[0, 0], [10, 10]], 'level': 47, 'pitch': 1,
+        },))
+        self.assertAlmostEqual(float(surface.height(3 * math.sqrt(2), 0)), 50)
+        self.assertAlmostEqual(float(surface.height(0, 0)), 47)
+        gx, gz = surface.gradient(3 * math.sqrt(2), 0)
+        self.assertAlmostEqual(gx, 1 / math.sqrt(2))
+        self.assertAlmostEqual(gz, -1 / math.sqrt(2))
+
+    def test_cap_is_reported(self):
+        self.assertEqual(self.sloped[2].count('explicit sloped end(s)'), 2)
+
+
 class FitSpecTest(unittest.TestCase):
     """``roofs[label].stairs: "fit"`` validation."""
 
@@ -447,6 +566,30 @@ class FitSpecTest(unittest.TestCase):
         self.assertEqual(self._load(_spec('fit'))['roofs']['A']['stairs'], 'fit')
         zoned = _spec('fit', zones=_zones([[(0, 0), (4, 0), (4, 4), (0, 4)]]))
         self.assertEqual(self._load(zoned)['roofs']['A']['stairs'], 'fit')
+
+    def test_sloped_end_validation(self):
+        import copy
+        spec = _spec('fit', zones=_zones([[[0, 0], [4, 0], [4, 4], [0, 4]]]))
+        row = {'regions': [0], 'edge': [[0, 0], [0, 4]], 'level': 47, 'pitch': 1}
+        spec['zones']['A']['sloped_ends'] = [row]
+        self._load(spec)
+        for key, value in (('regions', [1]), ('regions', [True]), ('regions', [0, 0]),
+                           ('edge', [[0, 0], [0, 0]]), ('edge', [[0, 0], [float('nan'), 1]]),
+                           ('level', float('inf')), ('pitch', 0), ('pitch', True)):
+            with self.subTest(key=key, value=value):
+                bad = copy.deepcopy(spec)
+                bad['zones']['A']['sloped_ends'][0][key] = value
+                with self.assertRaisesRegex(SystemExit, 'sloped_ends'):
+                    self._load(bad)
+        for key in ('surface', 'regions'):
+            bad = copy.deepcopy(spec)
+            del bad['zones']['A'][key]
+            with self.assertRaisesRegex(SystemExit, 'sloped_ends'):
+                self._load(bad)
+        bad = copy.deepcopy(spec)
+        bad['roofs']['A']['stairs'] = 'slope'
+        with self.assertRaisesRegex(SystemExit, 'sloped_ends'):
+            self._load(bad)
 
     def test_fit_with_a_plot_frame_or_a_flat_roof_refuses(self):
         spec = _spec('fit')

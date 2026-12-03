@@ -428,11 +428,45 @@ def _validate_zones(path, spec: dict, labels: set) -> None:
         roof = spec['roofs'].get(lab) or {}
         if surface == 'fit' and roof.get('kind') != 'pitched':
             raise SystemExit(f'{path}: zones[{lab}].surface "fit" needs roofs[{lab}].kind pitched')
+        _validate_sloped_ends(path, lab, row, roof)
         if roof.get('kind') not in ROOF_KINDS:
             raise SystemExit(
                 f'{path}: zones[{lab}] needs roofs[{lab}].kind flat|pitched '
                 f'(got {roof.get("kind")!r})'
             )
+
+
+def _validate_sloped_ends(path, lab: str, row: dict, roof: dict) -> None:
+    """Validate explicit fitted-region end caps before any build work."""
+    if 'sloped_ends' not in row:
+        return
+    context = f'{path}: zones[{lab}].sloped_ends'
+    ends = row['sloped_ends']
+    if (row.get('surface') != 'fit' or not row.get('regions')
+            or roof.get('stairs') != 'fit'):
+        raise SystemExit(f'{context} needs regions, surface "fit" and stairs "fit"')
+    if not isinstance(ends, list) or not ends:
+        raise SystemExit(f'{context} must be a non-empty list')
+    for i, end in enumerate(ends):
+        prefix = f'{context}[{i}]'
+        if not isinstance(end, dict) or set(end) != {'regions', 'edge', 'level', 'pitch'}:
+            raise SystemExit(f'{prefix} needs regions, edge, level and pitch')
+        ids = end['regions']
+        if (not isinstance(ids, list) or not ids
+                or any(type(n) is not int or not 0 <= n < len(row['regions']) for n in ids)
+                or len(set(ids)) != len(ids)):
+            raise SystemExit(f'{prefix}.regions needs distinct valid region indices')
+        edge = end['edge']
+        if (not isinstance(edge, list) or len(edge) != 2
+                or any(not isinstance(p, list) or len(p) != 2
+                       or any(type(v) not in (int, float) or not math.isfinite(v) for v in p)
+                       for p in edge) or edge[0] == edge[1]):
+            raise SystemExit(f'{prefix}.edge needs two distinct finite [x, z] points')
+        for key in ('level', 'pitch'):
+            value = end[key]
+            if (type(value) not in (int, float) or not math.isfinite(value)
+                    or (key == 'pitch' and value <= 0)):
+                raise SystemExit(f'{prefix}.{key} must be finite' + (' and positive' if key == 'pitch' else ''))
 
 
 def _validate_zone_regions(path, lab: str, regions) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, deque
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 import math
 import statistics
@@ -472,6 +473,64 @@ def ridge_clip_levels(levels_cfg, regions, zone: np.ndarray, readable: np.ndarra
     return levels_used
 
 
+@dataclass(frozen=True)
+class SlopedEndSurface:
+    """A feature surface clipped by explicit hip-style ends, in metres AOD.
+
+    Edge vertices use block coordinates; Surface.height samples column centres at
+    integer coordinates, hence the half-block translation here.
+    """
+    surface: object
+    ends: tuple
+
+    @property
+    def kind(self):
+        return self.surface.kind
+
+    def height(self, x, z):
+        h = self.surface.height(x, z)
+        for row in self.ends:
+            (ax, az), (bx, bz) = row['edge']
+            distance = np.abs((np.asarray(x) + 0.5 - ax) * (bz - az)
+                              - (np.asarray(z) + 0.5 - az) * (bx - ax)) / math.hypot(bx - ax, bz - az)
+            h = np.minimum(h, row['level'] + row['pitch'] * distance)
+        return h
+
+    def gradient(self, x, z):
+        # The cap is piecewise planar; symmetric differences also handle its crease.
+        eps = 1e-5
+        return (float((self.height(x + eps, z) - self.height(x - eps, z)) / (2 * eps)),
+                float((self.height(x, z + eps) - self.height(x, z - eps)) / (2 * eps)))
+
+
+def _regularise_cross_gables(fits: list, label: str, lines: list) -> list:
+    """Limit an extreme flank only on a small gable touching a larger cross roof."""
+    result = []
+    for name, member, surface in fits:
+        corrected = surface
+        if surface.kind == 'gable':
+            h, ridge, low, high = surface.params
+            steep, gentle = max(abs(low), abs(high)), min(abs(low), abs(high))
+            for _other_name, other_member, other in fits:
+                if (other.kind != 'gable' or other.ridge_across == surface.ridge_across
+                        or int(other_member.sum()) < 4 * int(member.sum())):
+                    continue
+                touching = (np.any(member[1:, :] & other_member[:-1, :])
+                               or np.any(member[:-1, :] & other_member[1:, :])
+                               or np.any(member[:, 1:] & other_member[:, :-1])
+                               or np.any(member[:, :-1] & other_member[:, 1:]))
+                pitch = max(abs(v) for v in other.params[2:])
+                if touching and steep > 1.5 * pitch and steep > 2 * gentle:
+                    params = ((h, ridge, pitch, high) if abs(low) > abs(high)
+                              else (h, ridge, low, -pitch))
+                    corrected = replace(surface, params=params)
+                    lines.append(f'{label} {name}: regularised cross-gable steep flank '
+                                 f'{steep:.2f} to {pitch:.2f} m/m; ridge and gentle flank retained')
+                    break
+        result.append((name, member, corrected))
+    return result
+
+
 def fit_clean_heights(
     fine: np.ndarray,
     zone: np.ndarray,
@@ -482,6 +541,7 @@ def fit_clean_heights(
     regions: list | None,
     label: str,
     surfaces: dict | None = None,
+    sloped_ends: list | None = None,
 ) -> tuple[np.ndarray, list[str]]:
     """Replace noisy lidar heights with a fitted flat / plane / gable surface per roof zone.
 
@@ -501,6 +561,7 @@ def fit_clean_heights(
     @param label: feature label for the report lines
     @param surfaces: optional dict that receives ``{(x, z): (zone name, Surface)}`` for every column
         that took a fitted height (the stair rule ``roofs[label].stairs: "slope"`` reads it)
+    @param sloped_ends: explicit caps for selected region indices (edge, level, pitch)
     @returns: ``(cleaned DSM, dry-run report lines)``
     """
     import roof_surface
@@ -520,6 +581,7 @@ def fit_clean_heights(
         for level in sorted({float(v) for v in zone[readable].tolist()}):
             groups.append((f'zone {level:g}', readable & (zone == level)))
     lines = []
+    fits = []
     for name, member in groups:
         use = member & np.isfinite(out)
         surface = roof_surface.fit_surface(xs[use], zs[use], out[use], axis_deg)
@@ -531,16 +593,29 @@ def fit_clean_heights(
                        f'keeping {roof_surface.MIN_KEPT:.0%} of the columns')
             lines.append(f'{label} {name}: surface fit skipped ({why}); raw lidar heights kept')
             continue
-        out[member] = surface.height(xs[member], zs[member])
-        if surfaces is not None:
-            for x, z in zip(xs[member].tolist(), zs[member].tolist()):
-                surfaces[(int(x), int(z))] = (name, surface)
+        fits.append((name, member, surface))
         shape = surface.kind
         if surface.kind == 'gable':
             shape += ' ridge across the axis' if surface.ridge_across else ' ridge along the axis'
         lines.append(
             f'{label} {name}: surface {shape}, rms {surface.rms:.2f} m, kept {surface.kept} of {int(use.sum())} columns'
         )
+    fits = _regularise_cross_gables(fits, label, lines)
+    fitted_names = {name for name, _member, surface in fits if surface.kind != 'flat'}
+    for row in sloped_ends or []:
+        for i in row['regions']:
+            if f'region {i}' not in fitted_names:
+                raise SystemExit(f'{label} sloped_ends: region {i} has no fitted slope')
+    for name, member, surface in fits:
+        ends = tuple(row for row in sloped_ends or []
+                     if name in {f'region {i}' for i in row['regions']})
+        if ends:
+            surface = SlopedEndSurface(surface, ends)
+            lines.append(f'{label} {name}: {len(ends)} explicit sloped end(s)')
+        out[member] = surface.height(xs[member], zs[member])
+        if surfaces is not None:
+            for x, z in zip(xs[member].tolist(), zs[member].tolist()):
+                surfaces[(int(x), int(z))] = (name, surface)
     return out, lines
 
 
@@ -1060,6 +1135,7 @@ class RoofZonePlanning:
                 if cfg.get('surface') == 'fit':
                     fine, fit_lines = fit_clean_heights(
                         fine, zone, readable, xs, zs, _axis, cfg.get('regions'), f.no, surfaces=fitted,
+                        sloped_ends=cfg.get('sloped_ends'),
                     )
                     self._zone_pad_lines.extend(fit_lines)
                 half_grid = flatten_half_step_decks(
@@ -1083,7 +1159,11 @@ class RoofZonePlanning:
                     if not readable[z, x]:
                         continue
                     wx, wz = x0 + x, z0 + z
-                    eave_y = metres_aod_to_y(float(zone[z, x]))
+                    base_level = float(zone[z, x])
+                    fitted_surface = fitted.get((wx, wz), (None, None))[1]
+                    if isinstance(fitted_surface, SlopedEndSurface):
+                        base_level = min(base_level, *(end['level'] for end in fitted_surface.ends))
+                    eave_y = metres_aod_to_y(base_level)
                     eaves[(wx, wz)] = eave_y
                     if half_grid is not None:
                         h = int(half_grid[z, x])
@@ -1095,7 +1175,7 @@ class RoofZonePlanning:
                         roof[(wx, wz)] = eave_y
                     gy[(wx, wz)] = int(ground[z, x])
                     zl[(wx, wz)] = int(round(float(zone[z, x])))
-                    zm[(wx, wz)] = float(zone[z, x])
+                    zm[(wx, wz)] = base_level
             if pitched:
                 half_h = snap_lone_odd_half_heights(regularise_roof_half_heights(half_h, zl), zl)
                 roof = {c: roof_block_y(h) for c, h in half_h.items()}
