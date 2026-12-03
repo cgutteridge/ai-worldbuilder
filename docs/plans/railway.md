@@ -232,7 +232,7 @@ None of these may be lost when the tickets are written. Each ticket should quote
 
 Written 2026-11-24, half way through the trial: feature 1 of the chain is built and ridden; features 2 to 5 are not
 built. (Updated 2026-12-02: see "Overnight run" below; feature 1 is re-applied and features 2 to 4 are built, none
-ridden yet; the verdict below is still the one from the first ride of feature 1.) Verdict first: **not good enough yet, one planner fix away.** The owner rode feature 1 and called the rail
+ridden yet; the verdict below is still the one from the first ride of feature 1. **Final verdict (owner, 2026-12-03): good enough**; see "Ride result" and "Final cost and footprint scan".) First-ride verdict: **not good enough yet, one planner fix away.** The owner rode feature 1 and called the rail
 "not bad", then "otherwise good". The only defects were four straight rails that should be corners, all at junction
 joins (#480), and one of them is the first cell of the main line. Under the pass bar a main-line defect means "not
 good enough yet". Nothing derailed or stalled in what the owner rode, and the bridge, crossing and junction gaps were
@@ -309,8 +309,8 @@ or why it stopped. Owner's report: no derailments except at the gaps for unbuilt
   word on the rides, not as the formal verdict, because a main-line defect counts as "not good enough yet" under the
   pass bar. **Formal verdict (owner, 2026-12-03): good enough.** The owner accepted it with S-152 (cause of the missing
   rail and the passing readback, I-079) kept open as a tool follow-up, so the pass bar's main-line-defect rule was
-  waived for this trial by the owner's decision. Still to write: the final Cost figures and the "nothing written
-  outside the footprint" scan; the decor-sidings brief (step 7) is cleared to start.
+  waived for this trial by the owner's decision. The final cost figures and the footprint scan are in "Final cost and
+  footprint scan" below; the decor-sidings brief (step 7) is cleared to start.
 
 ### Human-fix list (coordinates)
 
@@ -452,8 +452,46 @@ Feature 4's 157 of 829 (19%) is the same pattern. This is the corner-heavy stair
    until `cell_registry.py propose-features --cell <home> --record` has run, which also records houses and ponds in the same cell. The dry-run does not say so.
 4. `site_recover.py recover` is named in the ticket as the rollback and cannot do it; the ticket text should say `element_undo.py`.
 
-Features 2 to 4 are applied and read back but not ridden. Still to do (owner present): ride each track, record stops and
-derailments with landmarks, the verdict, and step 7 (the decor sidings brief).
+Features 2 to 4 were ridden (sampled) on 2026-12-02 and the verdict was recorded on 2026-12-03; see "Ride result" and
+"Final cost and footprint scan" above and below.
+
+### Final cost and footprint scan (2026-12-03)
+
+**Footprint scan: nothing written outside the footprint.** Method: read-only, offline. The journal's begin entry for
+each railway apply (seq 2686, 2699, 2717, 2736) stores the position set it wrote (blob `registry/blobs/<id>.json.zst`,
+run-length coded `x, z, y0, y1, prior block`). Every position was compared with the plan boxes in the saved spec
+(`site/builds/<feature>.json`, `plans[*].box`). No live world access, no player move, no lock.
+
+| Feature | Journal positions (= planned, = `n` on the begin entry) | Outside plan boxes | Written x range | Written z range | Written y range |
+| --- | --- | --- | --- | --- | --- |
+| `railway_54_m34` | 100,826 | 0 | 6793..7231 | -4544..-4033 | 11..28 |
+| `railway_57_m33` | 62,900 | 0 | 7232..7555 | -4342..-3905 | 8..28 |
+| `railway_53_m32` | 43,580 | 0 | 6696..6806 | -4032..-3777 | 9..24 |
+| `railway_58_m31` | 42,550 | 0 | 7545..7731 | -3904..-3649 | 12..29 |
+
+The four footprints do not overlap each other in x and z (feature 54 ends at z -4033 where 53 starts at -4032; 54 ends at
+x 7231 where 57 starts at 7232; 57 ends at z -3905 where 58 starts at -3904), so no feature overwrote another's blocks.
+The façade-guard "outside" reports (3 cells in `railway_57_m33`, 122 in `railway_58_m31`) are the house-façade check
+reading raised embankment near road overpasses as a façade; they are reports, not writes, and the journal positions above
+all lie inside the boxes. Not covered by this scan: blocks changed by the game after the apply (lighting, falling or
+decaying blocks), the owner's hand fix of the rail at 7404,19,-4117, and a loose minecart on the line (an entity, not a
+build block). Nothing seen on the rides or in the read-backs suggested a stray change.
+
+**Cost, all of Trial D.** Figures come from the rows already recorded above; where a figure was not measured it is
+marked so and no total is claimed.
+
+| Item | Value | Method |
+| --- | --- | --- |
+| Models and efforts | Sonnet 5.5 on the main thread: first-day session `high` with Sonnet subagents; overnight run `high` (role `medium`); ride and verdict sessions not recorded | `get_session` and briefs (see the two cost tables above) |
+| Applies landed | 4 features, 250,000-odd planned positions (100,826 + 62,900 + 43,580 + 42,550 = 249,856), feature 1 applied twice (first apply 2026-11-24, re-apply 2026-12-02 after #480) | result reports |
+| Apply time (clean applies) | about 4 minutes for feature 1 (first time), 3 to 13 minutes each for the four overnight applies | result `timings_seconds`; apply logs |
+| Wall clock | first day about 19 hours session time (waiting, not active); overnight about 85 minutes (03:29 to 04:55 UTC, 2026-12-02); rides about 1.5 hours between the first and last ride commits (12:10 to 13:45 UTC, 2026-12-02) with the owner present | session timestamps; commit times |
+| Session tokens | first day not measured; overnight about 203k in the window (a window reading, not a billed total); ride and verdict sessions not measured. No grand total is claimed. | `get_usage` was not called on the first-day and ride sessions |
+| Rework paid for by the trial | one abandoned 2048-box apply (about 1 hour), one rollback (leaf state, #469), one whole-feature undo and re-apply (#480) | cost tables above |
+
+Rework is the largest cost: the tool fixes listed under "Process fixes this trial caused" came from this trial, which is its
+purpose. A clean run of the same four features, with those fixes in, took the overnight session about 85
+minutes of mostly readiness preparation and dry-runs.
 
 ### Ready for decor sidings and yards?
 
