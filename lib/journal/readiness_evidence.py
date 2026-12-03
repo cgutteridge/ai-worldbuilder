@@ -15,7 +15,6 @@ import cellmath
 from cell_readiness import ReadinessPolicy, content_id, describe_blockers
 
 
-WHOLE = (-10**9, -10**9, 10**9, 10**9)
 _CLIP_SUFFIXES = ('.json', '.jsonl', '.geojson', '.png')
 _TERRAIN_SUFFIXES = ('.tif', '.tiff', '.asc')
 # Cell-scoped map extracts (handled by cell_map_inputs); everything else under
@@ -226,30 +225,25 @@ class LocalEvidence:
         A dismissal or plan in the wrong cell does not hide a feature from its home
         cell (task 433). A dismissal in the home cell still does.
         """
-        from cell_features import footprint_progress, missing_water_bodies
+        from cell_features import footprint_progress
         from cell_registry import (ambiguous_legacy_house_plans, candidate_recorded,
                                    covers_candidate, candidate_groups,
                                    plan_ids_for_candidates)
-        from coverage import osm_ref, scan_polygon
+        from coverage import osm_ref
+        from feature_coverage import FeatureCoverage
         from osm_footprints import OSMIndex, osm_tags
         from plan_refs import uncovered_candidates
         from vector_map_clips import vector_map_clip_root
+        from water_candidates import polygon_water_candidates
         if self._index is None:
             self._index = OSMIndex(vector_map_clip_root(self.root), read_only=True)
-        covered = set()
-        for entry in reg.entries():
-            if entry.kind == 'build' and entry.pass_ == 'feature' and not entry.undone and entry.status == 'landed':
-                covered.update((x, z) for x, _y, z in (reg.recorded(entry.plan) or {}))
+        covered = FeatureCoverage(reg)
         items = footprint_progress(*cell, idx=self._index, covered=covered)['unbuilt']
-        water, refs = set(), {}
+        polygons = []
         for rings, props in self._index.areas:
             if osm_tags(props).get('natural') == 'water' and _touches_cell(rings, cell):
-                # whole polygon, as OSMGround.water: a clip banks against the water across the cell line (#321)
-                columns = set(scan_polygon(rings, WHOLE))
-                water.update(columns)
-                ref = osm_ref(props)
-                refs.update({p: ref for p in columns})
-        items += missing_water_bodies(*cell, water_columns=water, water_refs=refs, covered=covered)
+                polygons.append((rings, osm_ref(props)))
+        items += polygon_water_candidates(polygons, tuple(cell), covered)
         from railway_feature import proposal
         items += proposal(cell, reg, root=self.root)
         # Prefixed / house plans cover their map refs here and, except at the

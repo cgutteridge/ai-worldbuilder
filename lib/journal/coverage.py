@@ -48,6 +48,16 @@ def scan_polygon(rings, bbox):
     @param bbox: (x0, z0, x1, z1) inclusive clip
     @returns: iterator of (x, z)
     """
+    for z, a, b in scan_polygon_spans(rings, bbox):
+        for x in range(a, b + 1):
+            yield x, z
+
+
+def scan_polygon_spans(rings, bbox):
+    """Inclusive ``(z, xmin, xmax)`` runs with the same centre/holes test as scan_polygon.
+
+    Keeps large polygon interiors compact until a caller needs individual columns.
+    """
     x0, z0, x1, z1 = bbox
     edges = [(a, b) for r in rings for a, b in zip(r, r[1:] + r[:1]) if a[1] != b[1]]
     if not edges:
@@ -58,8 +68,9 @@ def scan_polygon(rings, bbox):
         xs = sorted(ax + (zc - az) * (bx - ax) / (bz - az)
                     for (ax, az), (bx, bz) in edges if (az > zc) != (bz > zc))
         for a, b in zip(xs[::2], xs[1::2]):
-            for x in range(max(x0, math.ceil(a - 0.5)), min(x1, math.ceil(b - 0.5) - 1) + 1):
-                yield x, z
+            lo, hi = max(x0, math.ceil(a - 0.5)), min(x1, math.ceil(b - 0.5) - 1)
+            if lo <= hi:
+                yield z, lo, hi
 
 
 def osm_ref(p: dict) -> str:
