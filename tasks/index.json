@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 547,
+  "nextTaskId": 548,
   "tasks": [
     {
       "id": 384,
@@ -182,6 +182,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up to #542, measured after #540/#541/#542 on main 6d58f436c547dd765c149558732207cdf91d2db6. Read-only Southampton check --cell 50,-8 --json took 11.200s wall / 9.284s CPU, still unready with unchanged validation/recovery blockers. Bounded cProfile took 12.190s wall / 11.994s profile time: LocalEvidence.candidates 6.312s, footprint_progress 4.846s, _expand_touching_nonhouses 4.793s, 365608 feature_coverage.__contains__ calls 2.704s and 75 _blob calls 2.438s (inclusive, do not add). Compact water path is no longer the leading candidate cost. Evidence and exact commands in docs/plans/wave-540-545.md; local artifacts /tmp/wave-integrated-check.prof and /tmp/wave-integrated-latency.json.\n\nBound touching non-house footprint/coverage work to queried cell/bank scope, reusing compact geometry/index membership without changing candidate refs, clip/bank semantics, dismissals, provenance or journal freshness. Preserve full old/new candidate dictionaries with synthetic spanning non-house polygons and landed-plan fixtures. Add iteration/decode counters at fixed and proportional geometry/history growth. Re-run actual named check on a quiet host and report end-to-end <=5s typical / <=10s large target honestly; separate residual lidar. No persistent readiness cache without an invalidation proof. Non-builder: synthetic numerical/plan fixtures, code and read-only evidence measurements; no model build, apply or recovery.\n"
+    },
+    {
+      "id": 547,
+      "title": "Bound cold lidar readiness sampling and initialization",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up to #541/#540. Spatial aerial work and lazy next are landed, but integrated Southampton next --progress still took 4.161s wall / 3.921s CPU (selects cell 48,-44 decor) against <=2s early-result target. #541 named facts cold measured 2.67-3.24s, warm 0.12-0.13s. Serial facts profile attributed 2.240s to lidar_status (2.052s mc_heights), only 0.520s to aerial coverage. Integrated named-check cProfile after main 6d58f436c547dd765c149558732207cdf91d2db6 confirms facts 3.136s, lidar_status 2.246s, mc_heights 2.025s. Profile times overlap and include profiler/host contention. Commands/limits in docs/plans/wave-540-545.md and docs/plans/aerial-readiness-scaling.md.\n\nIdentify and bound cold lidar readiness initialization/sampling using synthetic geolocated rasters, shared cell-coordinate work and spatial filtering where justified. Preserve exact complete/partial/no-data facts, coordinate rounding/CRS/scale, fresh input identities and fail-closed unreadable/changed content; bound memory. Use differential and operation-count scaling gates, plus reproducible quiet-host cold/warm benchmarks. Targets named facts <=3s cold / <=1s warm and ordinary early next <=2s when other readiness costs fit the budget. No live block access, model build interpretation or persistent stale readiness memo. Non-builder: fixtures/code/read-only diagnostics only.\n"
     }
   ]
 }
