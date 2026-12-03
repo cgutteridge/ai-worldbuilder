@@ -152,7 +152,7 @@ class LocalEvidence:
     def lidar_status(self, cell):
         """Required DTM/DSM sampling-edge tiles, with filenames/costs and content identities."""
         import numpy as np
-        from lidar_provider import mc_box_en, mc_heights, tile_client
+        from lidar_provider import mc_box_en, mc_readiness_heights, tile_client
         if self._lidar_client is None:
             self._lidar_client = tile_client(download=False)
         client = self._lidar_client
@@ -161,7 +161,7 @@ class LocalEvidence:
         missing, paths = client.tile_status(*en)
         identities = [(str(path), self.file_id(path)) for path in paths]
         if not missing:
-            heights = mc_heights(client, x0 - 1, z0 - 1, x1 + 1, z1 + 1, geocraft=False)
+            heights = mc_readiness_heights(client, x0 - 1, z0 - 1, x1 + 1, z1 + 1)
             if not all(np.isfinite(heights[k]).all() for k in ('dtm', 'dsm')):
                 raise ValueError('lidar DTM/DSM has no-data in the cell or its sampling edge')
         return missing, identities
