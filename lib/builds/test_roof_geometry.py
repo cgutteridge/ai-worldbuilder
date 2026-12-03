@@ -89,6 +89,8 @@ def house_plan(kind: str, pitch, material: str = 'brick'):
         parts = [{(x, z) for x in range(10) for z in range(10) if x < 5 or z < 5}]
     else:
         parts = [{(x, z) for x in range(lo, hi) for z in range(8)} for lo, hi in ((0, 6), (6, 12))]
+    # The recorded plans include one stack on the union roof; request it explicitly (#538).
+    parts = [set.union(*parts)]
     labels = [str(i) for i in range(len(parts))]
     group = {'nos': labels, 'front': 'N', 'mode': 'group'}
     b = H.Build.__new__(H.Build)
@@ -99,7 +101,8 @@ def house_plan(kind: str, pitch, material: str = 'brick'):
         b.houses.append(house)
     b.owner = {c: i for i, cells in enumerate(parts) for c in cells}
     b.foreign, b.shared = set(), set()
-    b.spec = {'roofs': dict.fromkeys(labels, material)}
+    b.spec = {'roofs': dict.fromkeys(labels, material),
+              'chimneys': dict.fromkeys(labels, 'per_house')}
     if pitch is not None:
         b.spec['roof_pitch'] = dict.fromkeys(labels, pitch)
     b.p = Plan('synthetic_roof')
