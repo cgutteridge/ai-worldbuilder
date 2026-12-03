@@ -41,6 +41,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import struct
 import sys
 import time
 import urllib.error
@@ -85,6 +86,13 @@ class Tile:
     cell: float
     nodata: float | None
     _data: np.ndarray | None = None
+    _stamp: tuple | None = None
+    _layout: dict | None = None
+
+    def check_unchanged(self):
+        """Fail closed when a discovered input changes during this client snapshot."""
+        if self._stamp is not None and _file_stamp(self.path) != self._stamp:
+            raise ValueError(f'{self.path}: lidar input changed; start a new evidence check')
 
     @property
     def n0(self) -> float:
@@ -92,6 +100,7 @@ class Tile:
 
     def data(self) -> np.ndarray:
         """float32 array [row, col] with no-data as NaN, decoded once."""
+        self.check_unchanged()
         if self._data is None:
             with Image.open(self.path) as im:
                 a = np.array(im, dtype=np.float32)
@@ -100,11 +109,76 @@ class Tile:
                 bad |= a == np.float32(self.nodata)
             a[bad] = np.nan
             self._data = a
+        self.check_unchanged()
         return self._data
+
+    def window(self, box):
+        """Decode intersecting TIFF storage blocks through Pillow's public reader.
+
+        Single-band float32 strips/tiles use their original compressed bytes and
+        byte order in a small standard TIFF wrapper. Unsupported layouts use a
+        public Pillow crop (whole-image internal decode). No arrays are retained.
+        """
+        self.check_unchanged()
+        left, top, right, bottom = box
+        if self._layout is None:
+            with Image.open(self.path) as im:
+                a = np.array(im.crop(box), dtype=np.float32)
+        else:
+            layout = self._layout
+            width, height = layout['width'], layout['height']
+            across = (self.ncols + width-1) // width
+            a = np.empty((bottom-top, right-left), dtype=np.float32)
+            with self.path.open('rb') as stream:
+                for y in range(top//height, (bottom-1)//height+1):
+                    for x in range(left//width, (right-1)//width+1):
+                        index = y*across+x
+                        rows = height if layout['tiled'] else min(height, self.nrows-y*height)
+                        offset, count = layout['offsets'][index], layout['counts'][index]
+                        stream.seek(offset)
+                        encoded = stream.read(count)
+                        if len(encoded) != count:
+                            raise ValueError(f'{self.path}: truncated lidar TIFF block')
+                        block = _decode_block(encoded, width, rows, layout)
+                        x0, x1 = max(left, x*width), min(right, (x+1)*width)
+                        y0, y1 = max(top, y*height), min(bottom, y*height+rows)
+                        a[y0-top:y1-top, x0-left:x1-left] = block[
+                            y0-y*height:y1-y*height, x0-x*width:x1-x*width]
+        if a.shape != (bottom-top, right-left):
+            raise ValueError(f'{self.path}: lidar window has unexpected shape {a.shape}')
+        bad = ~np.isfinite(a) | (a < -1e30)
+        if self.nodata is not None:
+            bad |= a == np.float32(self.nodata)
+        a[bad] = np.nan
+        self.check_unchanged()
+        return a
+
+
+def _decode_block(encoded, width, height, layout):
+    """Wrap one TIFF storage block as one strip, preserving codec and byte order."""
+    endian = layout['endian']
+    tags = {256: (4, width), 257: (4, height), 258: (3, 32),
+            259: (3, layout['compression']), 262: (3, 1), 266: (3, layout['fillorder']),
+            273: (4, 0), 277: (3, 1), 278: (4, height), 279: (4, len(encoded)),
+            284: (3, 1), 317: (3, layout['predictor']), 339: (3, 3)}
+    tags[273] = (4, 8 + 2 + 12*len(tags) + 4)
+    header = (b'II' if endian == '<' else b'MM') + struct.pack(endian+'HIH', 42, 8, len(tags))
+    for tag, (kind, value) in sorted(tags.items()):
+        field = struct.pack(endian+('H' if kind == 3 else 'I'), value).ljust(4, b'\0')
+        header += struct.pack(endian+'HHI', tag, kind, 1) + field
+    with Image.open(io.BytesIO(header + struct.pack(endian+'I', 0) + encoded)) as image:
+        return np.array(image, dtype=np.float32)
+
+
+def _file_stamp(path):
+    """Input identity guard, including preserved-mtime rewrites and replacements."""
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 def read_tile(path: Path) -> Tile:
     """Georeferencing of a GeoTIFF from its tags, without decoding the pixels."""
+    stamp = _file_stamp(path)
     with Image.open(path) as im:
         scale = im.tag_v2.get(33550)                 # ModelPixelScale
         tie = im.tag_v2.get(33922)                   # ModelTiepoint: (i, j, k, E, N, 0)
@@ -114,8 +188,31 @@ def read_tile(path: Path) -> Tile:
         if abs(scale[0] - scale[1]) > 1e-9:
             raise ValueError(f'{path.name}: pixels are not square')
         ncols, nrows = im.size
-    return Tile(path, float(tie[3]), float(tie[4]), ncols, nrows, float(scale[0]),
-                float(nodata) if nodata else None)
+        tags = im.tag_v2
+        layout = None
+        if (tags.get(258) == (32,) and tags.get(339) == (3,) and
+                tags.get(277, 1) == 1 and tags.get(262, 1) == 1 and
+                tags.get(284, 1) == 1 and tags.get(274, 1) == 1 and
+                tags.get(259, 1) in (1, 5, 8, 32946, 32773)):
+            tiled = 324 in tags
+            width = int(tags[322]) if tiled else ncols
+            height = int(tags[323]) if tiled else int(tags.get(278, nrows))
+            if width <= 0 or height <= 0:
+                raise ValueError(f'{path.name}: invalid lidar TIFF block dimensions')
+            offsets = tuple(tags[324 if tiled else 273])
+            counts = tuple(tags[325 if tiled else 279])
+            blocks = ((ncols+width-1)//width) * ((nrows+height-1)//height)
+            if len(offsets) != blocks or len(counts) != blocks:
+                raise ValueError(f'{path.name}: invalid lidar TIFF storage layout')
+            with path.open('rb') as stream:
+                endian = '<' if stream.read(2) == b'II' else '>'
+            layout = dict(width=width, height=height, offsets=offsets, counts=counts,
+                          compression=tags.get(259, 1), predictor=tags.get(317, 1),
+                          fillorder=tags.get(266, 1), tiled=tiled, endian=endian)
+    tile = Tile(path, float(tie[3]), float(tie[4]), ncols, nrows, float(scale[0]),
+                float(nodata) if nodata else None, _stamp=stamp, _layout=layout)
+    tile.check_unchanged()
+    return tile
 
 
 def tile_origin(e: float, n: float) -> tuple[int, int]:
@@ -205,6 +302,8 @@ class DefraLidar:
         d = self._dir(model)
         files = sorted(d.glob('*.tif')) if d.is_dir() else []
         got = self._tiles.get(model, {})
+        for tile in got.values():
+            tile.check_unchanged()
         have = {t.path for t in got.values()}
         if have != set(files):
             fresh = {}
@@ -308,6 +407,44 @@ class DefraLidar:
 
     # ---- sampling --------------------------------------------------------------------------------------------
 
+    def readiness_samples(self, e, n):
+        """Raw DTM/DSM at shared coordinates, reading each intersecting window once.
+
+        Retains no raster arrays between checks. Scalar extent rejection precedes
+        per-column indexing, preserving the normal sampler's tile order and its
+        four-corner NaN propagation (including zero-weight no-data corners).
+        """
+        e, n = np.broadcast_arrays(np.asarray(e, dtype=np.float64), np.asarray(n, dtype=np.float64))
+        ce, cn = np.floor(e).astype(np.int64), np.floor(n).astype(np.int64)
+        fe, fn = e-ce, n-cn
+        corners = [(ce+de, cn+dn) for de, dn in ((0, 0), (0, 1), (1, 1), (1, 0))]
+        emin, emax = int(ce.min()), int(ce.max())+1
+        nmin, nmax = int(cn.min()), int(cn.max())+1
+        result = {}
+        for model in ('DTM', 'DSM'):
+            values = [np.full(e.shape, np.nan, dtype=np.float64) for _ in corners]
+            for tile in self.tiles(model).values():
+                tile.check_unchanged()
+                if tile.cell != 1:
+                    raise ValueError(f'{tile.path.name}: {tile.cell} m pixels, sampling needs 1 m')
+                west, north = int(tile.e0), int(tile.n_top)
+                if (emax < west or emin >= west+tile.ncols or
+                        nmax < north-tile.nrows or nmin >= north):
+                    continue
+                left, right = max(0, emin-west), min(tile.ncols, emax-west+1)
+                top, bottom = max(0, north-nmax-1), min(tile.nrows, north-nmin)
+                data = tile.window((left, top, right, bottom))
+                for out, (ec, nc) in zip(values, corners):
+                    col, row = ec-west, north-nc-1
+                    mask = ((col >= 0) & (col < tile.ncols) &
+                            (row >= 0) & (row < tile.nrows))
+                    out[mask] = data[row[mask]-top, col[mask]-left]
+            sw, nw, ne, se = values
+            south = sw + (se-sw)*fe
+            north = nw + (ne-nw)*fe
+            result[model.lower()] = south + (north-south)*fn
+        return result
+
     def _corners(self, model: str, ce: np.ndarray, cn: np.ndarray) -> np.ndarray:
         """Pixel value at integer corner (ce, cn): the pixel spanning [ce, ce+1) x [cn, cn+1). NaN where no tile."""
         out = np.full(ce.shape, np.nan, dtype=np.float64)
@@ -379,6 +516,13 @@ def mc_heights(lidar: DefraLidar, x0: int, z0: int, x1: int, z1: int, sea_level:
     if geocraft:                                      # no NaN possible: whole-block integers
         diff, ground = diff.astype(np.int64), ground.astype(np.int64)
     return {'dtm': dtm, 'dsm': dsm, 'diff': diff, 'feature': diff, 'ground_y': ground, 'top_y': ground + diff}
+
+
+def mc_readiness_heights(lidar: DefraLidar, x0: int, z0: int, x1: int, z1: int):
+    """Raw sampling-edge heights without full-tile decoding or block derivations."""
+    from world_frame import mc_grid_to_en
+    xs, zs = np.meshgrid(np.arange(x0, x1+1), np.arange(z0, z1+1), indexing='ij')
+    return lidar.readiness_samples(*mc_grid_to_en(xs, zs))
 
 
 def _bbox_from_args(a) -> tuple[int, int, int, int]:

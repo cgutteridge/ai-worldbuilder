@@ -82,6 +82,17 @@ class LiveCatalogue(unittest.TestCase):
 class LoadEntries(unittest.TestCase):
     """Entry modules load from the catalogue package path."""
 
+    def test_readiness_optional_helper_errors_propagate_and_opaque_provider_uses_float(self):
+        module = types.SimpleNamespace(mc_heights=mock.Mock(return_value={'dtm': 1, 'dsm': 2}))
+        with mock.patch.object(lp, 'load_lidar_module', return_value=module):
+            self.assertEqual(lp.mc_readiness_heights('client', 1, 2, 3, 4), {'dtm': 1, 'dsm': 2})
+            module.mc_heights.assert_called_once_with('client', 1, 2, 3, 4, geocraft=False)
+            module.mc_heights.reset_mock()
+            module.mc_readiness_heights = mock.Mock(side_effect=ValueError('corrupt input'))
+            with self.assertRaisesRegex(ValueError, 'corrupt input'):
+                lp.mc_readiness_heights('client', 1, 2, 3, 4)
+            module.mc_heights.assert_not_called()
+
     def test_default_heights_ensures_cached_provider_tiles_before_sampling(self):
         client = mock.Mock()
         with mock.patch.object(lp, 'tile_client', return_value=client) as make, \

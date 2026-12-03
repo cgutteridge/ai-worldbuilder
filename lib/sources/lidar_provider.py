@@ -138,6 +138,17 @@ def mc_heights(*args: Any, **kwargs: Any):
     return load_lidar_module('tiles').mc_heights(*args, **kwargs)
 
 
+def mc_readiness_heights(*args: Any):
+    """Raw DTM/DSM for readiness, using an optional provider window reader.
+
+    Opaque providers keep their existing float-height contract. Provider errors
+    propagate; a failed optimized read never falls back to a successful check.
+    """
+    mod = load_lidar_module('tiles')
+    helper = getattr(mod, 'mc_readiness_heights', None)
+    return helper(*args) if helper else mod.mc_heights(*args, geocraft=False)
+
+
 _FLOAT_FALLBACK_WARNED = False
 
 
