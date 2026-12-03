@@ -17,6 +17,7 @@ Guard and readback reports land in verification/site/<name>-*.json.
 """
 import json, math, time
 from stage_timing import timed_stage
+from player_hop import bring_player as _bring_player, player_hop_session
 from pathlib import Path
 
 import script_env  # noqa: E402
@@ -956,11 +957,13 @@ class McpWriter:
         why = f'Applying {label} ({pass_})'
         # fills into unloaded chunks silently do nothing: if the player is far from the build,
         # hop them (spectator) over it while filling, then put them back exactly
-        with timed_stage('player hop'):
-            restore = _bring_player(
-                m, lo, hi,
-                why=f'{why}: moving you over the build so chunks load; I will put you back.',
-            )
+        from itertools import chain
+        restore = _bring_player(
+            m, lo, hi,
+            why=f'{why}: moving you over the build so chunks load; I will put you back.',
+            positions=chain(pending, (sign[0] for sign in signs),
+                            (entity[1] for entity in entities)),
+        )
         if restore is None:
             from mc_player import tell_player
             tell_player(why, m=m)
@@ -989,8 +992,7 @@ class McpWriter:
                     self.entities.append(m.text('entity_summon', args))
         finally:
             if restore:
-                with timed_stage('player restore'):
-                    restore()
+                restore()
 
 
 def live_session(*, ghosts='default', ring=None, root=None):
@@ -1205,6 +1207,7 @@ def ensure_live_identity(m) -> str:
     return uuid
 
 
+@player_hop_session()
 def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, meta=None, strict=False, mask=None, readback_retries=0):
     """protect: optional callable(pos, existing_state) -> bool; True = refuse to overwrite.
     Cells owned by earlier builds are always protected unless that build is in `modifies`.
@@ -1724,51 +1727,6 @@ def _readback_report(plan, actual):
     return {'planned': len(plan.cells), 'mismatches': len(bad),
             'mismatch_sample': dict(list(bad.items())[:60]),
             'checked': time.strftime('%Y-%m-%d %H:%M:%S')}
-
-
-def _bring_player(m, lo, hi, reach=80, why=None):
-    """If the player is more than `reach` blocks (XZ) from the build's centre, teleport them in
-    spectator mode above it and wait for chunks; return a function that restores them.
-
-    @param m: paced MCP client
-    @param lo: plan low corner
-    @param hi: plan high corner
-    @param reach: max XZ distance before a hop is needed
-    @param why: required explanation when hopping (plan/pass context)
-    @returns: restore callable, or None when no hop
-    """
-    import math, re
-    from mc_paced import UUID
-    from mc_player import move_player, restore_player
-    info = m.text('player_get_info', {'uuid': UUID})
-    num = lambda k: float(re.search(rf'{k}: (-?[\d.]+)', info).group(1))
-    px, py, pz = num('x'), num('y'), num('z')
-    yaw, pitch = num('yaw'), num('pitch')
-    mode = re.search(r'gameMode: (\w+)', info).group(1)
-    cx, cz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
-    if math.hypot(px - cx, pz - cz) <= reach:
-        return None
-    hop_why = why or (
-        f'Moving you to {cx:.0f},{cz:.0f} (spectator) so the build area loads; I will put you back.'
-    )
-    move_player(
-        why=hop_why,
-        position=[cx, hi[1] + 20, cz],
-        gamemode='spectator',
-        m=m,
-    )
-    time.sleep(6)
-    print(f'  (moved player to {cx:.0f},{cz:.0f} to load chunks; will put them back)')
-
-    def restore():
-        # user (16 Oct 2026, after being moved repeatedly): never leave them somewhere new. Back to the exact spot,
-        # facing the way they were (yaw/pitch turned into a look-at point), and their own game mode.
-        yr, pr = math.radians(yaw), math.radians(pitch)
-        look = [px - math.sin(yr) * math.cos(pr) * 10, py + 1.62 - math.sin(pr) * 10, pz + math.cos(yr) * math.cos(pr) * 10]
-        restore_player(position=[px, py, pz], facing=look, gamemode=mode, m=m)
-    return restore
-
-
 
 
 def readback(plan, world=None):

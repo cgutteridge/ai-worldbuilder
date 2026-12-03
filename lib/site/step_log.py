@@ -521,7 +521,9 @@ def script_run(script, argv=None, *, root=None, feature=None, layer=None, cell=N
         os.environ[_PARENT_ENV] = run.row['run_id']
     status = 0
     try:
-        yield run
+        from player_hop import player_hop_session
+        with player_hop_session():
+            yield run
     except BaseException as exc:
         status = (exc.code if isinstance(exc.code, int) else 0 if exc.code is None else 1) if isinstance(exc, SystemExit) else 130 if isinstance(exc, KeyboardInterrupt) else 1
         raise
