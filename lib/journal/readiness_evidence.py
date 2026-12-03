@@ -327,6 +327,7 @@ def require_ready(cells, operation, redoing=()):
     """Fail before a layer/feature planner makes expensive live reads.
 
     @param redoing: plans about to be re-applied; their own mismatched apply does not block them
+    @returns: ready reports, including deferred groups for an undo sequence's consent preflight
     """
     from cell_registry import view_registry
     import site_lock
@@ -335,17 +336,20 @@ def require_ready(cells, operation, redoing=()):
     policy = policy_for(reg)
     cells = sorted(set(cells))
     refused = []
+    reports = []
     for cell in cells:
         report = policy.check(cell, operation, redoing=redoing)
+        reports.append(report)
         if not report['ready']:
             refused.append(f"needs-prep {report['cell']}: " + describe_blockers(report))
     if refused:
         required = ', '.join(f'{x},{z}' for x, z in cells)
         raise SystemExit(f'required cells: {required}\n' + '\n'.join(refused))
+    return reports
 
 
 def require_feature_ready(plan):
-    """Check every registered cell for a named feature before building its plan."""
+    """Check every required cell; return cell-labelled deferred groups before any undo."""
     from cell_registry import view_registry
     registry = view_registry()
     planned_cells = {c for c, v in registry.view().items() if any(f.id == plan for f in v.features)}
@@ -362,7 +366,9 @@ def require_feature_ready(plan):
                              for x, z in sorted(cells))
         raise SystemExit(f'needs-prep: feature {plan} has no cell plan; prepare {required} first'
                          + (f': {commands}' if commands else ''))
-    require_ready(cells, 'feature', redoing=(plan,))
+    reports = require_ready(cells, 'feature', redoing=(plan,))
+    return [{'cell': report['cell'], **group}
+            for report in reports for group in report.get('deferred', [])]
 
 
 def survey_feature_dry(registry, build, touched, *, policy=None):

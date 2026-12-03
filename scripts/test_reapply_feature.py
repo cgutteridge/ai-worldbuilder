@@ -1,6 +1,7 @@
 """Reapply command preflights leave existing journal state untouched on failure."""
 import io
 import json
+from types import SimpleNamespace
 from contextlib import redirect_stderr, redirect_stdout
 import unittest
 from unittest import mock
@@ -10,6 +11,66 @@ import feature_reapply as reapply_feature
 
 
 class TestReapply(unittest.TestCase):
+    def test_deferred_groups_ask_before_undo_and_flag_authorizes_rebuild(self):
+        from cell_journal import Note, Undo
+        from cell_readiness import ReadinessPolicy
+        from deferred_confirmation import CONFIRMED_PLAN_ENV
+        for confirmed in (False, True):
+            with self.subTest(confirmed=confirmed), JournalWorld() as jw:
+                path = jw.root / 'build_demo.py'
+                path.write_text("NAME = 'demo'\n")
+                cells = {(2, 60, 2): 'minecraft:stone', (129, 60, 2): 'minecraft:stone'}
+                for cell in ((0, 0), (1, 0)):
+                    jw.seed(cell, ghost_ground=True)
+                jw.reg.change(Note((0, 0), 'plan_feature', 'synthetic plan', 'demo'))
+                jw.build('demo', 'feature', cells,
+                         meta={'builder': {'kind': 'script', 'path': str(path)}})
+                evidence = SimpleNamespace(
+                    facts=lambda cell: {'revision': 'synthetic', 'clip_coverage': 1.,
+                                        'aerial_coverage': 1., 'lidar_missing': []},
+                    candidates=lambda reg, cell: [],
+                    deferred=lambda cell: [{'kind': 'houses', 'refs': [f'w{cell[0]}'],
+                                            'label': 'Synthetic houses', 'state': 'deferred'}])
+                policy = ReadinessPolicy(jw.reg, evidence)
+                for cell in ((0, 0), (1, 0)):
+                    policy.validate(cell)
+                before = jw.reg.journal_path.read_bytes()
+
+                def process(cmd, **kwargs):
+                    if '--apply' not in cmd:
+                        return
+                    if cmd[1].endswith('element_undo.py'):
+                        jw.reg.change(Undo('demo'), jw.apply)
+                    else:
+                        self.assertEqual(kwargs['env'][CONFIRMED_PLAN_ENV], 'demo')
+                        jw.build('demo', 'feature', cells)
+
+                err = io.StringIO()
+                with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                        mock.patch.dict(reapply_feature.os.environ, {'UNATTENDED': ''}), \
+                        mock.patch('site_lock.check'), \
+                        mock.patch('site_lock.hold', return_value='held'), \
+                        mock.patch('world_discovery.require_running_world'), \
+                        mock.patch('readiness_evidence.policy_for', return_value=policy), \
+                        mock.patch('element_undo.require_rebuild_ready'), \
+                        mock.patch('builtins.input', side_effect=AssertionError('stdin read')), \
+                        mock.patch.object(reapply_feature.subprocess, 'run', side_effect=process) as run, \
+                        redirect_stderr(err):
+                    code = reapply_feature.main(['--world', 'unit-test', 'demo', '--apply', '--locked']
+                                                + (['--confirm-deferred'] if confirmed else []))
+                self.assertEqual(code, 0 if confirmed else 1, err.getvalue())
+                self.assertEqual(run.call_count, 3 if confirmed else 1)
+                self.assertEqual(jw.blocks.read_many(cells), cells)
+                if not confirmed:
+                    self.assertEqual(jw.reg.journal_path.read_bytes(), before)
+                    self.assertIn('No undo attempted', err.getvalue())
+                    question = json.JSONDecoder().raw_decode(err.getvalue().split('OWNER_QUESTION ', 1)[1])[0]
+                    self.assertEqual(question['name'], 'apply-deferred-groups')
+                    self.assertEqual({g['cell'] for g in question['deferred']}, {'0,0', '1,0'})
+                    self.assertIn('Undo feature demo', question['undo_first'])
+                    self.assertIn('scripts/reapply_feature.py --world unit-test demo --apply', question['proceed'])
+                    self.assertIn('--confirm-deferred', question['proceed'])
+
     def test_reapply_after_undo_rebuilds_with_last_recorded_builder(self):
         from cell_journal import Note, Undo
         from cell_readiness import ReadinessPolicy
@@ -364,7 +425,7 @@ class TestReapplyOutcome(unittest.TestCase):
                     with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
                             mock.patch('site_lock.check'), \
                             mock.patch('world_discovery.require_running_world'), \
-                            mock.patch('readiness_evidence.require_feature_ready'), \
+                            mock.patch('readiness_evidence.require_feature_ready', return_value=[]), \
                             mock.patch('element_undo.require_rebuild_ready'), \
                             mock.patch('site_lock.hold', return_value='held'), \
                             mock.patch.object(reapply_feature.subprocess, 'run', side_effect=process), \
@@ -443,7 +504,7 @@ class TestRefusalAdvice(unittest.TestCase):
                 mock.patch.object(reapply_feature, 'prepare', return_value=['python3', 'builder.py']), \
                 mock.patch('site_lock.check'), \
                 mock.patch('world_discovery.require_running_world'), \
-                mock.patch('readiness_evidence.require_feature_ready'), \
+                mock.patch('readiness_evidence.require_feature_ready', return_value=[]), \
                 mock.patch('element_undo.require_rebuild_ready'), \
                 mock.patch('site_lock.hold', return_value='held'), \
                 mock.patch.object(reapply_feature.subprocess, 'run', side_effect=[
@@ -498,7 +559,7 @@ class TestLockLapseBetweenUndoAndRebuild(unittest.TestCase):
                     mock.patch.dict(reapply_feature.os.environ, {'SITE_OWNER': self.OWNER}), \
                     mock.patch.object(reapply_feature, 'activate_world_from_args'), \
                     mock.patch('world_discovery.require_running_world'), \
-                    mock.patch('readiness_evidence.require_feature_ready'), \
+                    mock.patch('readiness_evidence.require_feature_ready', return_value=[]), \
                     mock.patch('element_undo.require_rebuild_ready'), \
                     mock.patch.object(reapply_feature.subprocess, 'run', side_effect=process), \
                     redirect_stderr(err):
@@ -567,7 +628,7 @@ class TestLockLapseBetweenUndoAndRebuild(unittest.TestCase):
             with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
                     mock.patch('site_lock.check'), \
                     mock.patch('world_discovery.require_running_world'), \
-                    mock.patch('readiness_evidence.require_feature_ready'), \
+                    mock.patch('readiness_evidence.require_feature_ready', return_value=[]), \
                     mock.patch('element_undo.require_rebuild_ready', side_effect=gate), \
                     mock.patch.object(reapply_feature.subprocess, 'run') as process, \
                     redirect_stderr(err):
@@ -614,7 +675,7 @@ class TestForeignInFlight(unittest.TestCase):
             with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
                     mock.patch('site_lock.check'), \
                     mock.patch('world_discovery.require_running_world'), \
-                    mock.patch('readiness_evidence.require_feature_ready'), \
+                    mock.patch('readiness_evidence.require_feature_ready', return_value=[]), \
                     mock.patch('element_undo.require_rebuild_ready'), \
                     mock.patch('site_lock.hold', return_value='held'), \
                     mock.patch.object(reapply_feature.subprocess, 'run', side_effect=process), \

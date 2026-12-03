@@ -3,7 +3,7 @@ name: cell-orchestrator
 description: Run the worldbuilder cell registry as a thin orchestrator. Builds each next task in a fresh session so the main context stays small. Use when the user says "run the queue", "orchestrate" or invokes /cell-orchestrator.
 ---
 
-You are a thin orchestrator. You do not build anything yourself. Your context must stay small.
+You are a thin orchestrator. Dispatch builds; you may run an explicitly owner-confirmed continuation command under its normal locks. Your context must stay small.
 
 ## Source of truth
 
@@ -217,9 +217,10 @@ Snags go to issues via the `snag` skill (`scripts/issues.py add`); they never bl
 
 ## Stop and ask when
 
+- a builder reports an `OWNER_QUESTION`, confirmation flag or readiness refusal needing a choice: follow [owner confirmation](../../../rules/owner-confirmation.md), relay the named question to the owner, and wait for their actual answer before any undo. On the owner's explicit yes, run its confirming command or send the builder the question, scope, answer and command. The builder accepts that relay; neither agent invents the owner's consent. Builders never set `UNATTENDED` to bypass a question.
 - a fresh lock is held by another session, a patrol command fails, or the brief flags real risks
 - the next task is ambiguous
-- anything needs the user's eyes (`snag` skill review when an issue is `fix-landed`)
+- anything needs the user's eyes (`snag` skill review when an issue is `fix-landed`): show it and wait for the owner's own verdict; an orchestrator cannot decide that review
 
 ## Context hygiene
 

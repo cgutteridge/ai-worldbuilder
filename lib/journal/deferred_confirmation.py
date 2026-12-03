@@ -3,6 +3,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import json
 import os
+import shlex
+import sys
 
 CONFIRMED_PLAN_ENV = 'AI_WORLDBUILDER_CONFIRMED_DEFERRED_PLAN'
 # Reapply transports its explicit flag to one builder process. Consume it here
@@ -25,29 +27,31 @@ def confirmation_scope():
         _confirmed.reset(token)
 
 
-def confirm_deferred(build, groups):
+def confirm_deferred(build, groups, *, confirmed=False, command=None, undo='Nothing'):
     """Require explicit consent; reuse it only for this plan and identical groups."""
     from cell_journal import Refused
     global _explicit_plan
     key = (build.plan, build.pass_, json.dumps(groups, sort_keys=True))
     scope = _confirmed.get()
-    confirmed = scope['keys'] if scope is not None else None
-    if confirmed is not None and key in confirmed:
+    confirmed_keys = scope['keys'] if scope is not None else None
+    if confirmed_keys is not None and key in confirmed_keys:
         return
     if scope is None:
         # A caller using the journal guard directly still gets a single use.
         explicit_plan, _explicit_plan = _explicit_plan, None
     else:
         explicit_plan = scope.pop('explicit_plan', None)
-    if explicit_plan == build.plan:
+    if confirmed or explicit_plan == build.plan:
         print('Owner confirmed these deferred groups with --confirm-deferred.')
     else:
-        try:
-            answer = input(f'Apply {build.pass_} with these groups deferred? [y/N] ').strip().lower()
-        except (EOFError, OSError):
-            answer = ''
-        if answer not in ('y', 'yes'):
-            raise Refused('apply cancelled: deferred groups need owner confirmation '
-                          '(reapply accepts --confirm-deferred for the owner\'s explicit yes)')
-    if confirmed is not None:
-        confirmed.add(key)
+        from owner_question import owner_question
+        if command is None:
+            command = shlex.join(['env', f'{CONFIRMED_PLAN_ENV}={build.plan}',
+                                  sys.executable, *sys.argv])
+        question = owner_question(
+            'apply-deferred-groups', f'Apply {build.pass_} {build.plan} with these groups deferred?',
+            changes=f'Apply {build.pass_} {build.plan}; deferred groups remain unbuilt and unplanned.',
+            deferred=groups, undo=undo, command=command)
+        raise Refused('apply cancelled: deferred groups need owner confirmation\n' + question)
+    if confirmed_keys is not None:
+        confirmed_keys.add(key)

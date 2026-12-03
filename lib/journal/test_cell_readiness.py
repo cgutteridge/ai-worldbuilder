@@ -1272,6 +1272,7 @@ from journal_testkit import FakePaced, LiveApplyCase
 
 class DirectApplyTest(LiveApplyCase):
     def test_deferred_consent_is_shared_by_both_guards_only_for_one_apply(self):
+        import deferred_confirmation
         import io
         from contextlib import redirect_stdout
         from unittest import mock
@@ -1300,10 +1301,11 @@ class DirectApplyTest(LiveApplyCase):
                     self.run_apply(plan, stage='ground', cell=(0, 0))
             self.assertEqual(before, reg.journal_path.read_bytes())
             guard.reset_mock()
-            with mock.patch('builtins.input', return_value='yes') as prompt:
+            with mock.patch.object(deferred_confirmation, '_explicit_plan', 'ground-refill'), \
+                    mock.patch('builtins.input', side_effect=AssertionError('stdin read')) as prompt:
                 self.run_apply(plan, stage='ground', cell=(0, 0))
             self.assertEqual(guard.call_count, 2)  # early readiness and journal begin
-            prompt.assert_called_once()
+            prompt.assert_not_called()
             # A later command needs its own yes, even for the same plan/groups.
             later = site_kit.Plan('ground-refill')
             later.evidence_revision = evidence.revision
@@ -1311,7 +1313,7 @@ class DirectApplyTest(LiveApplyCase):
             with mock.patch('builtins.input', return_value='no') as prompt:
                 with self.assertRaisesRegex(SystemExit, 'owner confirmation'):
                     self.run_apply(later, stage='ground', cell=(0, 0))
-            prompt.assert_called_once()
+            prompt.assert_not_called()
 
     def test_narrow_rebuild_refuses_an_unprepared_previous_neighbor_before_backup(self):
         import readiness_evidence
@@ -1447,7 +1449,15 @@ class ClearingCommandPreflightTest(unittest.TestCase):
 
     def test_hold_clear_is_accepted_with_a_hold(self):
         from cell_journal import Note
+        from cell_readiness import describe_blockers
+        import json
         self.world.reg.change(Note((0, 0), 'hold', 'owner requests pause'))
+        message = describe_blockers(self.policy.check((0, 0)))
+        question = json.loads(message.split('OWNER_QUESTION ', 1)[1])
+        self.assertEqual(question['name'], 'clear-cell-hold')
+        self.assertIn('owner who set the hold', question['question'])
+        self.assertIn('hold clear 0,0', question['proceed'])
+        self.assertEqual(self.world.reg.cell((0, 0)).hold, 'owner requests pause')
         self.registry_command(self.command('hold:'))
         self.assertIsNone(self.world.reg.cell((0, 0)).hold)
 

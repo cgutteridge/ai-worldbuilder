@@ -12,6 +12,8 @@ the `redo` skill. A roof cover and a pond failed because the steps were out of o
 2. **Spec + dry run** (designer, no apply, no lock). Tool gaps found here become a `task/*`
    change first, not a workaround in the spec.
 3. **Readiness check** (builder, read-only, BEFORE any undo). Do not undo until all pass:
+   - resolve every additional [owner confirmation](owner-confirmation.md), including
+     deferred groups, with the owner directly or through the orchestrator;
    - no journal entry left `begun` (`site_recover.py status`), lock free;
    - ground exists around the feature and the approach cells: live top Y vs lidar `ground_y`
      within 1 outside every door and along the outline (the ground pass skips footprint

@@ -21,8 +21,8 @@ Sweep uses the same ``merge_branch`` policy.
 
 ``sweep`` lists local branches not merged into main and leftover linked
 worktrees. Each unmerged branch is labelled tracker/docs-only or code (with
-commit count). Tracker/docs-only strays may be merged (interactive prompt on a
-TTY, or ``--merge-docs-only`` for automation). Code strays are reported only;
+commit count). Tracker/docs-only strays emit an owner question, or may be merged
+with ``--merge-docs-only`` after authorization. Code strays are reported only;
 sweep never deletes or merges code on its own.
 """
 from __future__ import annotations
@@ -36,13 +36,14 @@ from pathlib import Path
 from functools import partial
 from shared_git import git_output, git_run
 import run_tests as run_tests_mod
+import script_env  # noqa: F401 — shared library import paths
+from owner_question import owner_question
 
 # Shipping targets explicit repositories, including subprocesses from git hooks.
 git = partial(git_run, scrub_hook_env=True)
 git_out = partial(git_output, scrub_hook_env=True)
 
 RunTestsFn = Callable[[Path], int]
-PromptFn = Callable[[str], bool]
 
 # Paths that may appear on a tracker/docs-only stray. Anything outside this
 # allowlist is treated as code (conservative: scripts/, providers/, tests,
@@ -875,39 +876,24 @@ def collect_stray_branches(
     return strays
 
 
-def _default_prompt(question: str) -> bool:
-    """Ask a yes/no question on stderr; default no.
-
-    @param question: prompt text (without trailing [y/N])
-    @returns: True only when the user answers yes
-    """
-    try:
-        answer = input(f'{question} [y/N] ').strip().lower()
-    except EOFError:
-        return False
-    return answer in ('y', 'yes')
-
-
 def sweep(
     repo_root: Path,
     *,
     main_branch: str = 'main',
     merge_docs_only: bool = False,
-    prompt: PromptFn | None = None,
     run_tests: RunTestsFn | None = None,
     push: bool = True,
 ) -> int:
     """Report unmerged branches and leftover worktrees; optionally merge docs.
 
     Code strays are never merged or deleted. Tracker/docs-only strays are
-    merged when ``merge_docs_only`` is set, or when a prompt returns True
-    (default prompt runs only when stdin is a TTY and ``merge_docs_only`` is
-    false). Merges use the same ``push`` policy as ``merge_branch``.
+    merged only when ``merge_docs_only`` is set. Otherwise a named question
+    supplies a continuation command without reading stdin. Merges use the
+    same ``push`` policy as ``merge_branch``.
 
     @param repo_root: primary checkout used for merge targets
     @param main_branch: integration branch (default ``main``)
     @param merge_docs_only: merge all tracker/docs-only strays without prompting
-    @param prompt: optional yes/no callback (tests); default is interactive TTY
     @param run_tests: optional test runner passed through to ``merge_branch``
     @param push: when True (default), push ``main_branch`` after each green merge
     @returns: 0 when reporting (and any requested merges) succeed; 1 on failure
@@ -951,35 +937,26 @@ def sweep(
         )
         for stray in code_strays:
             print(f'  - {stray.name}')
+        print(owner_question(
+            'unmerged-code-branches', 'Which code branches should be reviewed for merge?',
+            changes='Review the named branches before any merge: ' + ', '.join(s.name for s in code_strays),
+            command='Invoke the ship-branch skill for each selected branch; preserve the others.',
+            choices=('review selected branches', 'leave branches for their owners')))
 
     if not docs_strays:
         return 0
 
-    ask = prompt
-    if ask is None and not merge_docs_only:
-        if sys.stdin.isatty():
-            ask = _default_prompt
-        else:
-            print(
-                'ship_branch sweep: tracker/docs-only strays present; '
-                're-run with --merge-docs-only to merge them non-interactively, '
-                'or run on a TTY to be prompted'
-            )
-            for stray in docs_strays:
-                print(f'  - {stray.name}')
-            return 0
+    if not merge_docs_only:
+        import shlex
+        print(owner_question(
+            'merge-docs-only-branches', 'Merge all listed tracker/docs-only branches?',
+            changes=f'Merge into {main_branch}: ' + ', '.join(s.name for s in docs_strays),
+            command=shlex.join(['python3', 'scripts/ship_branch.py', 'sweep',
+                                '--repo-root', str(root), '--main-branch', main_branch,
+                                '--merge-docs-only', '--no-push'])))
+        return 0
 
     for stray in docs_strays:
-        should_merge = merge_docs_only
-        if not should_merge and ask is not None:
-            should_merge = ask(
-                f"Merge tracker/docs-only branch {stray.name!r} "
-                f'({stray.commits} commit'
-                f'{"s" if stray.commits != 1 else ""}) into {main_branch!r}?'
-            )
-        if not should_merge:
-            print(f'ship_branch sweep: skipped {stray.name!r}')
-            continue
         print(f'ship_branch sweep: merging tracker/docs-only {stray.name!r}…')
         code = merge_branch(
             root,
@@ -1059,8 +1036,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=(
             'non-interactively merge all tracker/docs-only unmerged branches '
             'into the integration branch (never merges code strays). '
-            'Without this flag, a TTY prompts per docs-only branch; '
-            'non-TTY runs report only'
+            'Without this flag, report a named question for the owner or orchestrator'
         ),
     )
     sweep_p.add_argument(
