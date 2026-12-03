@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+import sys
+import time
 from typing import Any
 
 import cellmath
@@ -119,8 +121,39 @@ def needs_clip_coverage(reg: CellRegistry, cell: tuple[int, int]) -> dict[str, A
     return {'kind': 'needs-clip-coverage', 'cell': cellmath.cell_id(cell), 'clip_coverage': fraction}
 
 
+class _ScanProgress:
+    """Throttled stderr observations of completed work, never timer heartbeats."""
+
+    def __init__(self, enabled):
+        self.enabled = enabled
+        self.started = time.monotonic()
+        self.last = None
+        self.done = 0
+        self.total = 0
+
+    def emit(self, stage, event, cell=None, *, force=False):
+        if not self.enabled:
+            return
+        now = time.monotonic()
+        if not force and self.last is not None and now - self.last < 5:
+            return
+        cid = cellmath.cell_id(cell) if cell is not None else '-'
+        print(f'next: stage={stage} event={event} cell={cid} '
+              f'cells_done={self.done}/{self.total} elapsed_s={now - self.started:.1f}',
+              file=sys.stderr, flush=True)
+        self.last = now
+
+    def check(self, policy, cell):
+        self.emit('readiness', 'cell-start', cell)
+        report = policy.check(cell, inspect_candidates=False)
+        self.done += 1
+        self.emit('readiness', 'cell-complete', cell)
+        return report
+
+
 def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
-              policy=None, exclude=(), cell: tuple[int, int] | None = None) -> dict[str, Any] | None:
+              policy=None, exclude=(), cell: tuple[int, int] | None = None,
+              progress: bool = False) -> dict[str, Any] | None:
     """Read-only deterministic selection over validated readiness and journal work.
 
     ``cell`` scopes the pick to that one cell (what ``next`` would do there); a finished
@@ -129,27 +162,25 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
     ``needs-prep`` names an unready selected cell. Unattended callers log its reasons
     and pass explicit run-local exclusions on their next call. ``blocked`` means
     unfinished cells remain but all are held/excluded; None means all complete/empty.
+    Readiness is evaluated lazily in marker/radial order, never inferred from journal
+    ``done``. Held/excluded cells need checks only when producing the full blocked/idle
+    verdict. Worst case still checks every cell. ``progress`` enables flushed, throttled
+    stderr observations at actual readiness boundaries; stdout is unchanged.
     No candidate generation, extraction, ghost application or marker movement occurs.
     """
+    scan = _ScanProgress(progress)
     reg = registry or view_registry(root)
     views = reg.view()
     if cell is not None:
         views = {tuple(cell): reg.cell(tuple(cell))}
+    scan.total = len(views)
     if not views:
+        scan.emit('audit', 'complete', force=True)
         return None
     if policy is None:
         from readiness_evidence import policy_for
         policy = policy_for(reg)
     excluded = set(exclude)
-    reports = {c: policy.check(c, inspect_candidates=False) for c in views}
-    pending = {c: v for c, v in views.items() if not reports[c]['complete']}
-    eligible = [c for c, v in pending.items() if not v.hold and c not in excluded]
-    if not eligible:
-        if pending:
-            return {'kind': 'blocked', 'cells': [cellmath.cell_id(c) for c in sorted(pending)],
-                    'reasons': {cellmath.cell_id(c): reports[c]['blockers'] or ['excluded for this run']
-                                for c in sorted(pending)}}
-        return {'kind': 'complete', 'cell': cellmath.cell_id(cell)} if cell is not None else None
     home, marker = cellmath.home_cell(), reg.marker_cell()
 
     def order(c):
@@ -157,8 +188,30 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
         ring = cellmath.ring_cells(distance, home)
         return (c != marker, distance, ring.index(c) if c in ring else 0, c)
 
-    cell = min(eligible, key=order)
-    report, v = reports[cell], views[cell]
+    eligible = [c for c, v in views.items() if not v.hold and c not in excluded]
+    selected = None
+    for candidate in sorted(eligible, key=order):
+        report = scan.check(policy, candidate)
+        if not report['complete']:
+            selected = candidate
+            break
+    if selected is None:
+        # No selectable work: audit skipped cells to distinguish complete from blocked,
+        # and retain every unfinished cell's original blockers in canonical order.
+        pending = {}
+        for candidate, v in views.items():
+            if v.hold or candidate in excluded:
+                report = scan.check(policy, candidate)
+                if not report['complete']:
+                    pending[candidate] = report
+        scan.emit('audit', 'complete', force=True)
+        if pending:
+            return {'kind': 'blocked', 'cells': [cellmath.cell_id(c) for c in sorted(pending)],
+                    'reasons': {cellmath.cell_id(c): pending[c]['blockers'] or ['excluded for this run']
+                                for c in sorted(pending)}}
+        return {'kind': 'complete', 'cell': cellmath.cell_id(cell)} if cell is not None else None
+    cell, v = selected, views[selected]
+    scan.emit('selection', 'complete', cell, force=True)
     if not report['ready']:
         task = {'kind': 'needs-prep', 'cell': cellmath.cell_id(cell), 'reasons': report['blockers'],
                 'clip_coverage': report.get('clip_coverage'),
