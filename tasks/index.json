@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 548,
+  "nextTaskId": 550,
   "tasks": [
     {
       "id": 384,
@@ -183,6 +183,26 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up to #541/#540. Spatial aerial work and lazy next are landed, but integrated Southampton next --progress still took 4.161s wall / 3.921s CPU (selects cell 48,-44 decor) against <=2s early-result target. #541 named facts cold measured 2.67-3.24s, warm 0.12-0.13s. Serial facts profile attributed 2.240s to lidar_status (2.052s mc_heights), only 0.520s to aerial coverage. Integrated named-check cProfile after main 6d58f436c547dd765c149558732207cdf91d2db6 confirms facts 3.136s, lidar_status 2.246s, mc_heights 2.025s. Profile times overlap and include profiler/host contention. Commands/limits in docs/plans/wave-540-545.md and docs/plans/aerial-readiness-scaling.md.\n\nIdentify and bound cold lidar readiness initialization/sampling using synthetic geolocated rasters, shared cell-coordinate work and spatial filtering where justified. Preserve exact complete/partial/no-data facts, coordinate rounding/CRS/scale, fresh input identities and fail-closed unreadable/changed content; bound memory. Use differential and operation-count scaling gates, plus reproducible quiet-host cold/warm benchmarks. Targets named facts <=3s cold / <=1s warm and ordinary early next <=2s when other readiness costs fit the budget. No live block access, model build interpretation or persistent stale readiness memo. Non-builder: fixtures/code/read-only diagnostics only.\n"
+    },
+    {
+      "id": 548,
+      "title": "Roof details: seat on the built roof surface instead of clipping when the deck is lower than planned",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in the 2026-12-03 sherlock review of I-025 (S-050, S-053). Roof-detail rows (vents, plant rooms, skylights) carry absolute y values. The support check added in #171 clips a detail whose block below is air, so on the EEE building (w35683388) the deck is at y70 and rows planned at y72 over a y71 roof are dropped: the louvred vent at [6296,72,-5811] and the plant room at [6295,72,-5803] are no longer built (live scans empty at y71-y76 in their footprints). Floating is fixed but the details are missing. Change: place each detail relative to the BUILT roof top in its column (roof top + 1), clip only columns with no roof at all, keep slab/stair/full-block as valid support. Test with synthetic fixtures (roof one block lower than the row's y) and confirm a SUSU roof still clips only unsupported corners (live: 43 of 45 vent blocks placed). Then redo the EEE feature to seat the two missing details. Rule text belongs in rules/feature-builds.md and rules/building-review.md. Related: I-025, S-050, S-053, I-033 (skylight question is separate)."
+    },
+    {
+      "id": 549,
+      "title": "Decor apply: readback mismatches where grass is expected but dirt is found under shed fills",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found 2026-12-03 while rebuilding decor in cell 48,-44 (I-008 street furniture, I-062 phantom shed). Ground and trees redo cleanly, but the decor apply failed readback twice (journal seq 2802 and 2807, both recovered): 3 of 362 blocks read dirt where grass was expected. Likely cause: the fill for the phantom lidar shed (or its veto) alters the surface block beneath neighbouring planned grass, so the planned grass never survives. The decor veto entry for key 48,-44 in reference/decor-furniture.json (rejected_items, naming the lowest column of the shed) is uncommitted in the world repo. Investigate with a dry run: which planned blocks mismatch, which step writes the dirt, whether the veto removes the shed fill or only the visible shed. Fix so decor apply readback is clean, add a test fixture, then redo decor in 48,-44 and check I-008 and I-062. Blocks closing I-008 and I-062."
     }
   ]
 }
