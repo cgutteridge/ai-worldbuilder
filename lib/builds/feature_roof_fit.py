@@ -10,7 +10,8 @@ flat layers and one-block steps, without a per-case rule.
 Where the surface comes from:
 
 * a column with a fitted plane or gable (``zones[label].surface: "fit"``): that surface itself, in
-  block units, so a rotated gable is one clean plane on each side of its ridge. Lidar is a guide:
+  block units, so a rotated gable is one clean plane on each side of its ridge. Explicit
+  ``sloped_ends`` clip selected feature surfaces to a hip-style end before this volume is designed. Lidar is a guide:
   the fitted ridge is not clipped to the next zone level and ``flat_tol_m`` does not flatten it;
 * a flat layer (a flat fitted surface, or a column the zone logic keeps flat): its built level;
 * any other column (raw lidar heights, or a footprint hip): the built heightfield, interpolated

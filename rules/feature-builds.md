@@ -407,6 +407,30 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   dry run says so. Shallow, noisy gables (about 0.2 m/m) can come out `flat`. Off by default. Dry run prints
   one line per zone: `<label> region <i>: surface <shape>, rms <m> m, kept <n> of <m> columns`.
 
+  Feature surface fitting also regularises an extreme asymmetric flank on a small gable
+  touching a perpendicular gable with at least four times its columns. The steep flank must exceed
+  both 1.5 times the larger gable's maximum pitch and twice its own gentle flank. Only that flank
+  is capped to the larger roof's pitch; the ridge and gentle flank stay, and dry run reports the
+  correction. Isolated steep roofs and house roofs keep their existing fit.
+
+  Optional `zones[label].sloped_ends` clips selected fitted regions to a hip-style end above a
+  lower deck. It requires `regions`, `surface: "fit"` and explicit `roofs[label].stairs: "fit"`:
+
+  ```json
+  "sloped_ends": [
+    {"regions": [1, 2], "edge": [[16, 20], [16, 32]], "level": 47, "pitch": 1}
+  ]
+  ```
+
+  Region indices start at zero and must resolve to fitted slopes. `edge` gives two distinct finite
+  `[x, z]` points in block coordinates defining the end's straight baseline. The cap rises by `pitch`
+  metres per block of perpendicular distance from that line on either side, starting at `level`
+  metres AOD. The lower of the original surface and cap wins; multiple caps take their minimum.
+  Select only the roof volumes that end there. Away from the end, the original ridge is retained.
+  The region's eave may lower to the cap's level so a lower deck can be reached. This changes
+  geometry, not material membership. Empty, unfitted or flat selected regions refuse rather than
+  silently ignoring the cap. Dry run reports each capped region. There is no automatic end cap.
+
   `roofs[label].flat_tol_m` with `surface: "fit"`: the default (1.5 m) stays and still applies after the fit.
   A fitted zone is already one clean shape, so a lower value is rarely needed (on a three-volume shop, 0.8 and
   the default differ by two columns of 105); lower it only for a fitted plane or gable that rises less than
