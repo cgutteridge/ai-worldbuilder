@@ -67,6 +67,10 @@ class RoadEdgeKinds(unittest.TestCase):
         self.assertNotEqual(sf.recipe('traffic_signals'), sf.recipe('street_lamp'))
         self.assertGreater(len(sf.recipe('traffic_signals')), len(sf.recipe('crossing')))
 
+    def test_bin_is_a_cauldron_with_an_iron_trapdoor_lid(self):
+        """#550: a waste basket reads as a bin, not a bare cauldron."""
+        self.assertEqual(sf.recipe('waste_basket'), [(1, 'cauldron'), (2, 'iron_trapdoor')])
+
     def test_island_slab_is_a_bottom_half_so_decor_keeps_it_half_height(self):
         ((_dy, block),) = sf.recipe('traffic_island')
         self.assertTrue(block.endswith('[type=bottom]'))
