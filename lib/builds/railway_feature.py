@@ -30,6 +30,16 @@ def feature_name(cell) -> str:
     return 'railway_' + '_'.join(str(int(n)).replace('-', 'm') for n in cell)
 
 
+def feature_cell(name):
+    """Starting cell of a canonical railway feature name, or None for another name."""
+    import re
+    match = re.fullmatch(r'railway_(m?\d+)_(m?\d+)', name or '')
+    if not match:
+        return None
+    cell = tuple(-int(n[1:]) if n[0] == 'm' else int(n) for n in match.groups())
+    return cell if feature_name(cell) == name else None
+
+
 def active_railways(reg):
     """Latest active, landed railway entries; an undone feature reserves nothing."""
     seen = set()
@@ -504,7 +514,7 @@ def main(argv=None) -> int:
     if args.apply:
         ap.error('planning writes a spec only; review it then apply the saved spec')
     from cell_registry import view_registry
-    from railway_evidence import extract_railway_box, read_map_points, build_lines
+    from railway_evidence import extract_railway_box, read_map_points, build_lines, read_wgs84_features
     from world_frame import load_frame, wgs84_to_mc
     from osm_footprints import osm_tags
     from ground_sources import line_cells, road_width, SURFACE_KIND
@@ -513,6 +523,11 @@ def main(argv=None) -> int:
     if covered(cell, reg):
         print('already covered by an earlier railway feature')
         return 0
+    try:
+        extracts = {path: read_wgs84_features(path) for path in
+                    (args.railway_extract, args.points_extract, args.roads_extract)}
+    except ValueError as exc:
+        ap.error(str(exc))
     frame = load_frame()
     if not proposal(cell, reg, source=args.railway_extract, frame=frame):
         print('no through railway in this cell')
@@ -521,7 +536,7 @@ def main(argv=None) -> int:
     cx, cz = (x0+x1+1)//2, (z0+z1+1)//2
     box = (cx-PLANNER_BOX//2, cz-PLANNER_BOX//2, cx+PLANNER_BOX//2-1, cz+PLANNER_BOX//2-1)
     roads = []
-    for feat in json.loads(args.roads_extract.read_text())['features']:
+    for feat in extracts[args.roads_extract]:
         tags, geom = osm_tags(feat.get('properties') or {}), feat.get('geometry') or {}
         if not tags.get('highway') or geom.get('type') != 'LineString':
             continue

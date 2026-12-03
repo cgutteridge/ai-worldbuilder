@@ -962,7 +962,15 @@ def _dispatch(args):
             if args.cmd == 'prepare' and args.feature:
                 from cell_readiness import feature_evidence_kind
                 if not feature_evidence_kind(reg, args.feature):
-                    raise RegistryError(f'--feature {args.feature}: not a railway feature planned in the journal')
+                    from railway_feature import feature_cell
+                    home = feature_cell(args.feature)
+                    guidance = ''
+                    if home is not None:
+                        guidance = (f'; record its home-cell plan first: cell_registry.py --world {args.world} '
+                                    f'propose-features --cell {home[0]},{home[1]} --record '
+                                    '(also records other eligible features in that cell), then retry prepare')
+                    raise RegistryError(f'--feature {args.feature}: not a railway feature planned in the journal'
+                                        + guidance)
             if args.cmd == 'prepare' and args.apply and not os.environ.get('SITE_OWNER'):
                 import site_lock
                 owner = args.owner or f'prepare-{os.getpid()}'

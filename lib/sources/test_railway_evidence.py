@@ -66,6 +66,27 @@ def _write(path: Path, features: list) -> None:
     path.write_text(json.dumps({'type': 'FeatureCollection', 'features': features}))
 
 
+class GeoJsonCrsTests(unittest.TestCase):
+    def test_named_and_epsg_code_declarations_refuse_osgb(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'input.geojson'
+            for crs in ({'type': 'name', 'properties': {'name': 'EPSG:27700'}},
+                        {'type': 'name', 'properties': {'name': 'http://www.opengis.net/def/crs/EPSG/0/27700'}},
+                        {'type': 'EPSG', 'properties': {'code': 27700}}):
+                with self.subTest(crs=crs):
+                    path.write_text(json.dumps({'type': 'FeatureCollection', 'crs': crs, 'features': []}))
+                    with self.assertRaisesRegex(ValueError, 'EPSG:27700'):
+                        rv.read_wgs84_features(path)
+
+    def test_wgs84_declaration_and_absent_crs_are_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'input.geojson'
+            for crs in (None, {'type': 'name', 'properties': {'name': 'EPSG:4326'}},
+                        {'type': 'name', 'properties': {'name': 'urn:ogc:def:crs:OGC:1.3:CRS84'}}):
+                path.write_text(json.dumps({'type': 'FeatureCollection', 'crs': crs, 'features': []}))
+                self.assertEqual(rv.read_wgs84_features(path), [])
+
+
 class ClassifyAndChainTests(unittest.TestCase):
     """Rules that do not need the trial extract."""
 

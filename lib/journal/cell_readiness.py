@@ -37,13 +37,9 @@ def feature_evidence_kind(reg, plan):
     @param plan: plan / feature id, or None
     @returns: ``'railway'`` or None (default evidence needs)
     """
-    import re
-    match = re.fullmatch(r'railway_(m?\d+)_(m?\d+)', plan or '')
-    if not match:
-        return None
-    cell = tuple(-int(n[1:]) if n[0] == 'm' else int(n) for n in match.groups())
-    from railway_feature import feature_name
-    if feature_name(cell) != plan:
+    from railway_feature import feature_cell
+    cell = feature_cell(plan)
+    if cell is None:
         return None
     return 'railway' if any(f.id == plan for f in reg.cell(cell).features) else None
 

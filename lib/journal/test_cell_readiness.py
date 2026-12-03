@@ -2100,6 +2100,84 @@ class RailwayEvidenceTest(unittest.TestCase):
         self.assertNotIn('feature_evidence', plain)
         self.assertTrue(any('aerial' in a for a in plain['next_actions']))
 
+    def test_new_railway_prepare_names_home_cell_record_command_without_writing(self):
+        import contextlib
+        import io
+        from unittest import mock
+        import cell_registry
+        before = self.world.reg.journal_path.read_bytes()
+        out = io.StringIO()
+        with mock.patch.object(cell_registry, 'activate_world_from_args', return_value=self.world.root), \
+                mock.patch.object(cell_registry, 'view_registry', return_value=self.world.reg), \
+                contextlib.redirect_stderr(out):
+            code = cell_registry.main(['--world', 'unit-test', 'prepare', '--cell', '1,0',
+                                       '--evidence-only', '--feature', 'railway_m2_3'])
+        self.assertEqual(code, 2)
+        self.assertIn('cell_registry.py --world unit-test propose-features --cell -2,3 --record', out.getvalue())
+        self.assertIn('also records other eligible features', out.getvalue())
+        self.assertEqual(self.world.reg.journal_path.read_bytes(), before)
+
+    def test_named_railway_undo_checks_each_cells_evidence_without_cell_plan_accounting(self):
+        from unittest import mock
+        import element_undo
+        self.prepare_railway_cells()
+        self.world.reg.build_policy = self.policy.enforce
+        self.world.reg.change(self.railway(), self.world.apply)
+        self.world.reg.change(Note((0, 0), 'plan_feature', 'New house', 'house'))
+        self.evidence.candidates = mock.Mock(side_effect=AssertionError('whole-cell plan scan'))
+        before = self.world.reg.journal_path.read_bytes()
+        with mock.patch('cell_registry.view_registry', return_value=self.world.reg), \
+                mock.patch('site_lock.check'), \
+                mock.patch('readiness_evidence.policy_for', return_value=self.policy), \
+                mock.patch.object(self.policy, 'check', wraps=self.policy.check) as check:
+            element_undo.require_rebuild_ready(self.PLAN)
+        self.assertEqual({c.args[0] for c in check.call_args_list}, {(0, 0), (1, 0)})
+        self.assertTrue(all(c.kwargs.get('neighbour') and c.kwargs.get('feature') == self.PLAN
+                            for c in check.call_args_list))
+        self.assertEqual(self.world.reg.journal_path.read_bytes(), before)
+
+    def test_railway_name_without_railway_metadata_keeps_whole_cell_undo_gate(self):
+        from unittest import mock
+        import element_undo
+        self.prepare_railway_cells()
+        self.world.build(self.PLAN, 'feature', self.CELLS, cell=(0, 0), meta={'kind': 'house'})
+        with mock.patch('cell_registry.view_registry', return_value=self.world.reg), \
+                mock.patch('site_lock.check'), \
+                mock.patch('readiness_evidence.policy_for', return_value=self.policy):
+            with self.assertRaisesRegex(SystemExit, 'aerial coverage'):
+                element_undo.require_rebuild_ready(self.PLAN)
+
+    def test_railway_undo_preserves_evidence_map_lidar_and_hold_blockers(self):
+        from unittest import mock
+        import element_undo
+        self.prepare_railway_cells()
+        self.world.reg.build_policy = self.policy.enforce
+        self.world.reg.change(self.railway(), self.world.apply)
+        cases = [('revision', 'changed', 'evidence validation stale'),
+                 ('fraction', 0.5, 'map query coverage'),
+                 ('missing', ['tile'], 'lidar cache')]
+        for field, value, blocker in cases:
+            with self.subTest(blocker=blocker), mock.patch.object(self.evidence, field, value), \
+                    mock.patch('cell_registry.view_registry', return_value=self.world.reg), \
+                    mock.patch('site_lock.check'), \
+                    mock.patch('readiness_evidence.policy_for', return_value=self.policy):
+                with self.assertRaisesRegex(SystemExit, blocker):
+                    element_undo.require_rebuild_ready(self.PLAN)
+        self.world.reg.change(Note((1, 0), 'hold', 'owner review'))
+        with mock.patch('cell_registry.view_registry', return_value=self.world.reg), \
+                mock.patch('site_lock.check'), \
+                mock.patch('readiness_evidence.policy_for', return_value=self.policy):
+            with self.assertRaisesRegex(SystemExit, 'hold: owner review'):
+                element_undo.require_rebuild_ready(self.PLAN)
+        self.world.reg.change(Note((1, 0), 'hold', ''))
+        self.world.reg.build_policy = None
+        self.world.reg.begin(Build('pending', 'feature', {(130, 66, 1): 'minecraft:stone'}, cell=(1, 0)))
+        with mock.patch('cell_registry.view_registry', return_value=self.world.reg), \
+                mock.patch('site_lock.check'), \
+                mock.patch('readiness_evidence.policy_for', return_value=self.policy):
+            with self.assertRaisesRegex(SystemExit, 'recovery: unfinished apply'):
+                element_undo.require_rebuild_ready(self.PLAN)
+
     def test_cli_prepare_refuses_an_unjournalled_feature(self):
         import contextlib
         import io
