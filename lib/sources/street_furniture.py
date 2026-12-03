@@ -40,7 +40,7 @@ KINDS = (
 # dy=1 is the first air cell above the top solid.
 RECIPES: dict[str, list[tuple[int, str]]] = {
     'bench': [(1, 'spruce_stairs')],
-    'waste_basket': [(1, 'cauldron')],
+    'waste_basket': [(1, 'cauldron'), (2, 'iron_trapdoor')],
     'bicycle_parking': [(1, 'iron_bars')],
     'street_lamp': [(1, 'oak_fence'), (2, 'oak_fence'), (3, 'lantern')],
     'bollard': [(1, 'stone_brick_wall')],

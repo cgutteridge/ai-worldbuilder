@@ -866,7 +866,7 @@ class TestLidarFurniture(unittest.TestCase):
                 mock.patch('surface_probe.surface_y', return_value=(64, 'stone')):
             placed, _, _ = place_furniture(
                 (0, 0), rows, world, way=set(), near1=set(), owned=set(), masked=set())
-        self.assertEqual(placed, {(4, 65, 4): 'cauldron'})
+        self.assertEqual(placed, {(4, 65, 4): 'cauldron', (4, 66, 4): 'iron_trapdoor'})
 
     def test_unlabelled_or_conflicting_object_never_places(self):
         for observations in ([], [
