@@ -333,18 +333,35 @@ def require_ready(cells, operation, redoing=()):
     site_lock.check()
     reg = view_registry()
     policy = policy_for(reg)
+    cells = sorted(set(cells))
+    refused = []
     for cell in cells:
         report = policy.check(cell, operation, redoing=redoing)
         if not report['ready']:
-            raise SystemExit(f"needs-prep {report['cell']}: " + describe_blockers(report))
+            refused.append(f"needs-prep {report['cell']}: " + describe_blockers(report))
+    if refused:
+        required = ', '.join(f'{x},{z}' for x, z in cells)
+        raise SystemExit(f'required cells: {required}\n' + '\n'.join(refused))
 
 
 def require_feature_ready(plan):
     """Check every registered cell for a named feature before building its plan."""
     from cell_registry import view_registry
-    cells = [c for c, v in view_registry().view().items() if any(f.id == plan for f in v.features)]
-    if not cells:
-        raise SystemExit(f'needs-prep: feature {plan} has no cell plan; prepare its named cell first')
+    registry = view_registry()
+    planned_cells = {c for c, v in registry.view().items() if any(f.id == plan for f in v.features)}
+    cells = set(planned_cells)
+    # Undo requires full preparation of every touched cell, including neighbours.
+    # Include the recorded footprint even after undo removes its live ownership.
+    builds = [e for e in registry.entries(plan=plan) if e.kind == 'build' and e.pass_ == 'feature']
+    for entry in builds:
+        if entry.status == 'landed' and (not entry.undone or entry == builds[-1]):
+            cells.update(entry.cells)
+    if not planned_cells:
+        required = ', '.join(f'{x},{z}' for x, z in sorted(cells)) or 'its named cell'
+        commands = '; '.join(f'cell_registry.py --world <world> prepare --cell {x},{z} --apply'
+                             for x, z in sorted(cells))
+        raise SystemExit(f'needs-prep: feature {plan} has no cell plan; prepare {required} first'
+                         + (f': {commands}' if commands else ''))
     require_ready(cells, 'feature', redoing=(plan,))
 
 

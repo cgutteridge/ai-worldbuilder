@@ -1271,6 +1271,48 @@ from journal_testkit import FakePaced, LiveApplyCase
 
 
 class DirectApplyTest(LiveApplyCase):
+    def test_deferred_consent_is_shared_by_both_guards_only_for_one_apply(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        import readiness_evidence
+        import site_kit
+        from cell_journal import CellRegistry
+        from cell_readiness import ReadinessPolicy
+        evidence = Evidence()
+        evidence.deferred = lambda cell: [{'kind': 'houses', 'label': 'Synthetic terrace',
+                                           'refs': ['w1'], 'state': 'deferred'}]
+        reg = CellRegistry(self.t, self.blocks)
+        reg.change(Build('ground', 'ground', {(1, 60, 1): 'minecraft:grass_block'}, cell=(0, 0)),
+                   lambda w: self.blocks.write_many(w.cells))
+        ReadinessPolicy(reg, evidence).validate((0, 0))
+        guard = mock.Mock(side_effect=lambda reg, build, touched:
+                          ReadinessPolicy(reg, evidence).enforce(build, touched))
+        with mock.patch.object(readiness_evidence, 'enforce_live', guard), \
+                mock.patch('run_mode.is_unattended', return_value=False), \
+                redirect_stdout(io.StringIO()):
+            plan = site_kit.Plan('ground-refill')
+            plan.evidence_revision = evidence.revision
+            plan.set(1, 60, 1, 'grass_block')
+            before = reg.journal_path.read_bytes()
+            with mock.patch('builtins.input', side_effect=EOFError):
+                with self.assertRaisesRegex(SystemExit, 'owner confirmation'):
+                    self.run_apply(plan, stage='ground', cell=(0, 0))
+            self.assertEqual(before, reg.journal_path.read_bytes())
+            guard.reset_mock()
+            with mock.patch('builtins.input', return_value='yes') as prompt:
+                self.run_apply(plan, stage='ground', cell=(0, 0))
+            self.assertEqual(guard.call_count, 2)  # early readiness and journal begin
+            prompt.assert_called_once()
+            # A later command needs its own yes, even for the same plan/groups.
+            later = site_kit.Plan('ground-refill')
+            later.evidence_revision = evidence.revision
+            later.set(1, 60, 1, 'grass_block')
+            with mock.patch('builtins.input', return_value='no') as prompt:
+                with self.assertRaisesRegex(SystemExit, 'owner confirmation'):
+                    self.run_apply(later, stage='ground', cell=(0, 0))
+            prompt.assert_called_once()
+
     def test_narrow_rebuild_refuses_an_unprepared_previous_neighbor_before_backup(self):
         import readiness_evidence
         import site_kit
