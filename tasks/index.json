@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 550,
+  "nextTaskId": 551,
   "tasks": [
     {
       "id": 384,
@@ -175,6 +175,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the 2026-12-03 sherlock review of I-025 (S-050, S-053). Roof-detail rows (vents, plant rooms, skylights) carry absolute y values. The support check added in #171 clips a detail whose block below is air, so on the EEE building (w35683388) the deck is at y70 and rows planned at y72 over a y71 roof are dropped: the louvred vent at [6296,72,-5811] and the plant room at [6295,72,-5803] are no longer built (live scans empty at y71-y76 in their footprints). Floating is fixed but the details are missing. Change: place each detail relative to the BUILT roof top in its column (roof top + 1), clip only columns with no roof at all, keep slab/stair/full-block as valid support. Test with synthetic fixtures (roof one block lower than the row's y) and confirm a SUSU roof still clips only unsupported corners (live: 43 of 45 vent blocks placed). Then redo the EEE feature to seat the two missing details. Rule text belongs in rules/feature-builds.md and rules/building-review.md. Related: I-025, S-050, S-053, I-033 (skylight question is separate)."
-    }
+    },
+    {
+      "id": 550,
+      "title": "Bin furniture: cauldron with an iron trapdoor lid",
+      "status": "doing",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "waste_basket recipe in lib/sources/street_furniture.py is a bare cauldron. Add an iron_trapdoor on top: [(1,'cauldron'),(2,'iron_trapdoor')]. Owner request 2026-12-03. Bins still only appear where the decor plan has a waste_basket item (mapped, designer or a future inference rule); 48,-44 has none."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-550"}
   ]
 }
