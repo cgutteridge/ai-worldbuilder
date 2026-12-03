@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 541,
+  "nextTaskId": 542,
   "tasks": [
     {
       "id": 384,
@@ -177,6 +177,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "From #539; docs/plans/registry-scaling-investigation.md. next_task currently checks every registered cell before selecting one (389 calls even when the first eligible cell needs prep). Evaluate in the existing marker/radial order and stop once the same next result is established. Preserve completed/empty, holds, exclusions, named-cell, blocked reasons, stale layers and deferred work semantics; do not use journal done as a readiness substitute. Differential tests against the current eager selector plus a counting-policy regression: an immediately unready first cell costs one check at 389, 778 and 1945 cells; all-complete/blocked cases still audit the necessary cells. Emit optional flushed stderr stage/cell/completed-count/elapsed progress at real work boundaries, throttled around 5 seconds; retain stdout JSON/text and exit semantics. Target normal next <=2 seconds for an early prep result after evidence optimization; document full-audit worst case and bounded caller wait. Non-builder: synthetic policy/journal fixtures and code only."
+    },
+    {
+      "id": 541,
+      "title": "Bound aerial readiness work with spatial filtering and shared coordinate conversion",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "From #539; docs/plans/registry-scaling-investigation.md. A bounded next profile spent 266/277 seconds in aerial coverage over 83 started cell checks: 2584 load_rgb calls and 39.7 million per-column coordinate conversions. samples decodes each mosaic before testing overlap and transforms the same MC columns for every mosaic. Discover image extents once per evidence snapshot, filter non-overlapping mosaics before decoding, share per-cell CRS conversion across mosaics/zoom levels, and use a bounded RGB cache where measurements justify it (existing rgb_cache is available). Preserve finest-resolution ordering, scale, exact-black no-data, dark nonblack pixels, partial multi-mosaic coverage, edge rounding and sample outputs; retain fresh content identities and fail closed on changed/unreadable inputs. Add differential coverage tests and counters proving distant mosaic counts do not cause decodes/transforms proportional to cells*mosaics; include cache invalidation and memory budget. Compare at fixed cell/mosaic counts and proportional growth. Target named readiness facts <=1 second warm and <=3 seconds cold on the recorded fixture, with operation-count CI gates rather than flaky wall-time tests. Non-builder: code and synthetic geolocated image fixtures."
     }
   ]
 }
