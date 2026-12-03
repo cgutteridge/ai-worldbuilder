@@ -12,6 +12,7 @@ Exactly one **active world** at a time (`active_world.py`; CLIs take required `-
 
 ## Always
 
+- **Owner questions:** when a command or skill needs confirmation, a choice or an owner decision, follow [owner confirmation](rules/owner-confirmation.md). Ask in chat directly or through the orchestrator; check before any undo. Visual/place judgements remain owner-only.
 - Platforms: tool commands and skills use POSIX shell + `python3` (macOS/Linux/WSL 2); native Windows is WSL-first. Setup and GDAL/PROJ requirements: [instance setup](docs/minecraft-instance-setup.md#tool-platforms-and-dependencies).
 - Place memory lives under the active world's `site/`, `registry/`, and `config/` (inside `worlds/`), not in the tool tracker. Progress SoT is `registry/` via `scripts/cell_registry.py`.
 - Tests: colocated `lib/<category>/test_*.py` and `scripts/test_*.py`. Run with `python3 scripts/run_tests.py` or `python3 scripts/run_tests.py --only <stem>`. The closed bake-off under `bakeoff/` is historical and stays out of that default suite; `python3 scripts/run_tests.py --bakeoff` opts in.

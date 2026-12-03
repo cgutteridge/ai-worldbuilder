@@ -7,7 +7,7 @@ description: >-
   Reapply runs a recorded feature builder without redesign.
 ---
 
-Player-standing redesign. No confirmation pause. No snag review loop (they are already there). Claim the lock, apply, release.
+Player-standing redesign. The redo request authorizes that scope. Resolve any additional [owner confirmation](../../../rules/owner-confirmation.md), including deferred groups, before undo. No snag review loop (they are already there). Claim the lock, apply, release.
 
 Cell journal (ADR 004): clean applies land journal entries; undos/clears clear matching ownership. Do not edit retired progress files by hand. After a redo, `cell_registry.py next` / `status` reflect what is left. Snags: `snag` skill (`scripts/issues.py`); a redo of a tagged element is what lets an issue reach fix-landed. Mess in a cell → `reconcile [--fix]`.
 

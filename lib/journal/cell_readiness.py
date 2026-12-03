@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
+import shlex
 
 from cell_journal import CANCEL, GHOST_PASSES, Note, Refused
 from block_store import block_id
@@ -220,10 +222,20 @@ def describe_blockers(report):
     """One refusal line: each blocker followed by the command that clears it.
 
     @param report: a ``ReadinessPolicy.check`` report
-    @returns: ``'; '`` joined text
+    @returns: blocker text, followed by named questions for decisions that need an owner
     """
     clear = report.get('clear_with', {})
-    return '; '.join(f'{b} [clear: {clear[b]}]' if b in clear else b for b in report['blockers'])
+    text = '; '.join(f'{b} [clear: {clear[b]}]' if b in clear else b for b in report['blockers'])
+    from owner_question import owner_question
+    for blocker in report['blockers']:
+        if blocker.startswith('hold:'):
+            world = shlex.quote(Path(report['world']).name) if report.get('world') else '<world>'
+            command = clear[blocker].split(' (only once', 1)[0].replace('<world>', world)
+            text += '\n' + owner_question(
+                'clear-cell-hold', f'Does the owner who set the hold agree to clear it in cell {report["cell"]}?',
+                changes=f'Clear only this hold: {blocker}', command=command,
+                choices=('owner agrees to clear this hold', 'keep held'))
+    return text
 
 
 def content_id(value) -> str:

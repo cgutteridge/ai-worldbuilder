@@ -112,24 +112,35 @@ class DeferredGroupsTest(unittest.TestCase):
             with self.subTest(layer=layer):
                 before = self.reg.journal_path.read_bytes()
                 out = io.StringIO()
-                with mock.patch('builtins.input', return_value='no') as prompt, redirect_stdout(out):
-                    with self.assertRaisesRegex(Refused, 'deferred groups need owner confirmation'):
+                with mock.patch('builtins.input', side_effect=AssertionError('stdin read')) as prompt, redirect_stdout(out):
+                    with self.assertRaises(Refused) as raised:
                         self.reg.change(self.layer(layer), self.world.apply)
-                prompt.assert_called_once()
-                self.assertIn(f'Apply {layer}', prompt.call_args.args[0])
+                prompt.assert_not_called()
+                message = str(raised.exception)
+                question = json.loads(message.split('OWNER_QUESTION ', 1)[1])
+                self.assertEqual(question['name'], 'apply-deferred-groups')
+                self.assertIn(f'Apply {layer}', question['question'])
+                self.assertEqual(len(question['deferred']), 3)
+                self.assertIn(f'AI_WORLDBUILDER_CONFIRMED_DEFERRED_PLAN=test_{layer}', question['proceed'])
+                self.assertEqual(question['undo_first'], 'Nothing')
                 self.assertEqual(before, self.reg.journal_path.read_bytes())
                 self.assertEqual(out.getvalue().count('deferred, not planned'), 3)
 
-    def test_missing_input_refuses_and_explicit_yes_allows_ground(self):
+    def test_tty_and_non_tty_refuse_without_stdin_and_explicit_yes_allows_ground(self):
+        import deferred_confirmation
         self.prepare()
         self.reg.build_policy = self.policy.enforce
-        for error in (EOFError(), OSError('no input stream')):
-            with mock.patch('builtins.input', side_effect=error), redirect_stdout(io.StringIO()):
+        for tty in (False, True):
+            with mock.patch('sys.stdin.isatty', return_value=tty), \
+                    mock.patch('builtins.input', side_effect=AssertionError('stdin read')), \
+                    redirect_stdout(io.StringIO()):
                 with self.assertRaisesRegex(Refused, 'owner confirmation'):
                     self.reg.change(self.layer(), self.world.apply)
-        with mock.patch('builtins.input', return_value='YES') as prompt, redirect_stdout(io.StringIO()):
+        with mock.patch.object(deferred_confirmation, '_explicit_plan', 'test_ground'), \
+                mock.patch('builtins.input', side_effect=AssertionError('stdin read')) as prompt, \
+                redirect_stdout(io.StringIO()):
             receipt = self.reg.change(self.layer(), self.world.apply)
-        prompt.assert_called_once()
+        prompt.assert_not_called()
         self.assertEqual(receipt.status, 'landed')
         self.assertEqual(len(self.reg.entries()[-1].meta['deferred_groups']), 3)
 
@@ -164,7 +175,7 @@ class DeferredGroupsTest(unittest.TestCase):
                 redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(Refused, 'owner confirmation'):
                 self.reg.change(self.layer(), self.world.apply)
-        prompt.assert_called_once()
+        prompt.assert_not_called()
 
     def test_builder_consumes_confirmation_before_starting_other_processes(self):
         from deferred_confirmation import CONFIRMED_PLAN_ENV
@@ -194,7 +205,7 @@ class DeferredGroupsTest(unittest.TestCase):
                     with mock.patch.object(self.evidence, 'deferred', return_value=groups):
                         with self.assertRaisesRegex(Refused, 'owner confirmation'):
                             self.policy.enforce(build, [CELL])
-                    prompt.assert_called_once()
+                    prompt.assert_not_called()
                 else:
                     self.policy.enforce(build, [CELL])
                     prompt.assert_not_called()
@@ -218,20 +229,22 @@ class DeferredGroupsTest(unittest.TestCase):
                 with deferred_confirmation.confirmation_scope():
                     with self.assertRaisesRegex(Refused, 'owner confirmation'):
                         self.policy.enforce(build, [CELL])
-                prompt.assert_called_once()
+                prompt.assert_not_called()
 
     def test_changed_groups_need_new_consent_at_the_second_guard(self):
+        import deferred_confirmation
         from deferred_confirmation import confirmation_scope
         self.prepare()
         build = self.layer()
-        with confirmation_scope(), mock.patch('builtins.input', side_effect=['yes', 'no']) as prompt, \
+        with mock.patch.object(deferred_confirmation, '_explicit_plan', build.plan), \
+                confirmation_scope(), mock.patch('builtins.input', side_effect=AssertionError('stdin read')) as prompt, \
                 redirect_stdout(io.StringIO()):
             self.policy.enforce(build, [CELL])
             changed = [{**group, 'refs': [*group['refs'], 'w100']} for group in GROUPS]
             with mock.patch.object(self.evidence, 'deferred', return_value=changed):
                 with self.assertRaisesRegex(Refused, 'owner confirmation'):
                     self.policy.enforce(build, [CELL])
-        self.assertEqual(prompt.call_count, 2)
+        prompt.assert_not_called()
 
     def test_suffixed_legacy_collision_is_deferred_and_accounted_refs_are_not(self):
         builds = self.world.root / 'site' / 'builds'

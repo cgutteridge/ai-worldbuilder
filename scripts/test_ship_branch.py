@@ -8,6 +8,7 @@ Merge, sweep, worktree, and lock behaviour keep real temporary repositories.
 from __future__ import annotations
 
 import io
+import json
 import os
 import subprocess
 import tempfile
@@ -458,7 +459,6 @@ class ShipBranchSweepTest(unittest.TestCase):
         with redirect_stdout(buf):
             code = sb.sweep(
                 self.root,
-                prompt=lambda _q: False,
                 run_tests=lambda _r: 0,
                 push=False,
             )
@@ -531,7 +531,23 @@ class ShipBranchSweepTest(unittest.TestCase):
         self.assertNotIn('task/cli-docs', branches)
         self.assertIn('task/cli-code', branches)
 
-    def test_code_stray_not_merged_without_flag_or_prompt_yes(self) -> None:
+    def test_sweep_questions_never_read_stdin_or_merge_on_tty_or_non_tty(self) -> None:
+        _add_branch_commit(self.root, 'task/ask-docs', 'docs/plan.md', 'plan\n')
+        main_before = _git(self.root, 'rev-parse', 'main')
+        for tty in (False, True):
+            out = io.StringIO()
+            with mock.patch('sys.stdin.isatty', return_value=tty), \
+                    mock.patch('builtins.input', side_effect=AssertionError('stdin read')), \
+                    redirect_stdout(out):
+                code = sb.sweep(self.root, push=False)
+            self.assertEqual(code, 0)
+            question = json.loads(out.getvalue().split('OWNER_QUESTION ', 1)[1])
+            self.assertEqual(question['name'], 'merge-docs-only-branches')
+            self.assertIn('task/ask-docs', question['changes'])
+            self.assertIn('--merge-docs-only --no-push', question['proceed'])
+            self.assertEqual(_git(self.root, 'rev-parse', 'main'), main_before)
+
+    def test_code_stray_not_merged_with_docs_flag(self) -> None:
         _add_branch_commit(
             self.root, 'task/code-stay', 'scripts/tool.py', 'print(1)\n'
         )

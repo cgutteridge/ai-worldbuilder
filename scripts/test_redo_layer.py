@@ -26,6 +26,60 @@ class MemoryLayers:
 
 
 class TestRedoOutcomes(unittest.TestCase):
+    def test_deferred_question_in_production_preflight_preserves_layers(self):
+        import json
+        from types import SimpleNamespace
+        from unittest import mock
+        from layer_redo import LayerCommands
+        with JournalWorld() as jw:
+            jw.seed((0, 0), ground=True, trees=True, decor=True)
+            before = jw.reg.journal_path.read_bytes()
+            check = {'ready': True, 'deferred': [{'kind': 'houses', 'refs': ['w1']}]}
+            backend = LayerCommands('demo', (0, 0))
+            with mock.patch.dict('os.environ', {'UNATTENDED': ''}), \
+                    mock.patch('world_discovery.require_running_world'), \
+                    mock.patch('cell_registry.view_registry', return_value=jw.reg), \
+                    mock.patch('readiness_evidence.policy_for', return_value=SimpleNamespace(check=lambda *a, **k: check)), \
+                    mock.patch.object(backend, 'has_mask', return_value=True), \
+                    mock.patch.object(backend, 'hover') as hover, \
+                    mock.patch.object(backend, 'undo') as undo, \
+                    mock.patch('builtins.input', side_effect=AssertionError('stdin read')):
+                result = redo((0, 0), ['trees', 'decor'], backend, live=True)
+            self.assertFalse(result['ok'])
+            self.assertEqual(result['failed']['stage'], 'preflight')
+            question = json.loads(result['failed']['reason'].split('OWNER_QUESTION ', 1)[1])
+            self.assertIn('--layers trees,decor --apply --confirm-deferred', question['proceed'])
+            self.assertIn('Undo decor, trees', question['undo_first'])
+            self.assertEqual(jw.reg.journal_path.read_bytes(), before)
+            hover.assert_not_called()
+            undo.assert_not_called()
+
+    def test_layer_confirmation_transports_only_to_its_apply(self):
+        from unittest import mock
+        from layer_redo import LayerCommands
+        from deferred_confirmation import CONFIRMED_PLAN_ENV
+        from place_config import plan_name
+        backend = LayerCommands('demo', (0, 0), confirm_deferred=True)
+        with mock.patch.dict('os.environ', {CONFIRMED_PLAN_ENV: 'unrelated'}), \
+                mock.patch('layer_redo.subprocess.run') as run:
+            backend.preview((0, 0), 'trees')
+            self.assertNotIn(CONFIRMED_PLAN_ENV, run.call_args.kwargs['env'])
+            backend.apply((0, 0), 'trees')
+            self.assertEqual(run.call_args.kwargs['env'][CONFIRMED_PLAN_ENV], plan_name((0, 0), 'trees'))
+            backend.undo((0, 0), 'decor')
+            self.assertNotIn(CONFIRMED_PLAN_ENV, run.call_args.kwargs['env'])
+
+    def test_confirmation_flag_survives_the_layer_lock_wrapper(self):
+        from unittest import mock
+        import layer_redo
+        with mock.patch.dict('os.environ', {'SITE_OWNER': ''}), \
+                mock.patch('script_env.activate_world_from_args'), \
+                mock.patch('site_lock.run', return_value=0) as run:
+            code = layer_redo.main(['--world', 'unit-test', '--cell', '0,0', '--layers', 'trees',
+                                    '--apply', '--confirm-deferred'])
+        self.assertEqual(code, 0)
+        self.assertIn('--confirm-deferred', run.call_args.args[2])
+
     def test_trees_only_clears_decor_and_reports_it_pending(self):
         with JournalWorld() as jw:
             jw.seed((0, 0), ground=True, trees=True, decor=True)

@@ -10,6 +10,7 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 from script_env import TOOL_ROOT, add_world_arg, activate_world_from_args
 from builder_provenance import BUILDER_NAMES, FEATURE_BUILDER, HOUSE_BUILDER, describe_builder, resolve_builder_path
@@ -163,6 +164,7 @@ def main(argv=None) -> int:
     stage = 'preflight'
     undone = False
     cmd = None
+    from cell_journal import Refused
     try:
         if args.apply:
             import site_lock
@@ -182,7 +184,18 @@ def main(argv=None) -> int:
         if args.apply:
             from readiness_evidence import require_feature_ready
             stage = 'registry readiness gate (all required feature cells)'
-            require_feature_ready(args.feature)
+            deferred = require_feature_ready(args.feature)
+            from run_mode import is_unattended
+            if deferred and not is_unattended():
+                from deferred_confirmation import confirm_deferred
+                stage = 'deferred groups confirmation (before undo)'
+                confirm_deferred(
+                    SimpleNamespace(plan=args.feature, pass_='feature'), deferred,
+                    confirmed=args.confirm_deferred,
+                    command=shlex.join(['python3', 'scripts/reapply_feature.py', '--world', args.world,
+                                        args.feature, '--apply', '--owner', base_owner, '--confirm-deferred']),
+                    undo='Nothing; the feature is already undone.' if restored else
+                         f'Undo feature {args.feature}, then rebuild it with its recorded builder.')
             # The same gate element_undo applies to every touched cell, run now so that a blocked
             # neighbouring cell (needs-prep, feature plans unaccounted) refuses before anything is undone.
             from element_undo import require_rebuild_ready
@@ -231,7 +244,7 @@ def main(argv=None) -> int:
                       f'owner {e.owner} since {e.ts}); this rebuild is unaffected',
                       file=sys.stderr)
         return 0
-    except (OSError, RuntimeError, subprocess.CalledProcessError, SystemExit, KeyboardInterrupt) as exc:
+    except (OSError, RuntimeError, Refused, subprocess.CalledProcessError, SystemExit, KeyboardInterrupt) as exc:
         if undone:
             advice = ('Undo completed; rebuild did not complete cleanly. The feature may remain undone or partly rebuilt. '
                       'Inspect site_recover status for an interrupted write, or reconcile for drift; no rollback attempted. '

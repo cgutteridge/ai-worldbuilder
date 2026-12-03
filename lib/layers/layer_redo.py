@@ -6,9 +6,11 @@ import json
 import os
 import re
 import signal
+import shlex
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 from script_env import TOOL_ROOT
 from stage_timing import timed_stage
@@ -78,15 +80,21 @@ def redo(cell, layers, backend, *, live=False) -> dict:
 class LayerCommands:
     """Production adapter: explicit-world subprocesses, current evidence and masks."""
 
-    def __init__(self, world: str, cell):
+    def __init__(self, world: str, cell, *, confirm_deferred=False):
         self.world, self.cell = world, cell
+        self.confirm_deferred = confirm_deferred
 
-    def command(self, script: str, *args: str) -> None:
+    def command(self, script: str, *args: str, confirmed_plan=None) -> None:
         """Run synchronously with streamed output, preserving nonzero exits."""
         print(f'redo: {script} --world {self.world} ' + ' '.join(args), flush=True)
+        from deferred_confirmation import CONFIRMED_PLAN_ENV
+        env = {**os.environ, 'PYTHONUNBUFFERED': '1'}
+        env.pop(CONFIRMED_PLAN_ENV, None)
+        if confirmed_plan:
+            env[CONFIRMED_PLAN_ENV] = confirmed_plan
         subprocess.run([sys.executable, str(TOOL_ROOT / 'scripts' / script),
                         '--world', self.world, *args], cwd=TOOL_ROOT, check=True,
-                       env={**os.environ, 'PYTHONUNBUFFERED': '1'})
+                       env=env)
 
     def has_mask(self, layer):
         """Whether a mask exists for this cell and layer."""
@@ -112,6 +120,22 @@ class LayerCommands:
         for check in checks:
             if not check['ready']:
                 raise ValueError('needs-prep: ' + describe_blockers(check))
+        from run_mode import is_unattended
+        deferred = [{'cell': f'{cell[0]},{cell[1]}', **group} for group in checks[0].get('deferred', [])]
+        if live and deferred and not is_unattended():
+            from cell_journal import Refused
+            from deferred_confirmation import confirm_deferred
+            try:
+                confirm_deferred(
+                    SimpleNamespace(plan=f'{cell[0]},{cell[1]} ({",".join(layers)})', pass_='layers'), deferred,
+                    confirmed=self.confirm_deferred,
+                    command=shlex.join(['python3', 'scripts/redo_layer.py', '--world', self.world,
+                                        '--cell', f'{cell[0]},{cell[1]}', '--layers', ','.join(layers),
+                                        '--apply', '--confirm-deferred']),
+                    undo='Undo ' + ', '.join(undos) + ' in this cell before rebuilding the selected layers.'
+                         if undos else 'Nothing; apply the selected layers in this cell.')
+            except Refused as exc:
+                raise ValueError(str(exc)) from exc
         for cause in checks[0].get('ground_stale', []):
             print(f'redo: ground stale: {cause} (this redo refreshes it)', flush=True)
         world = None
@@ -146,8 +170,10 @@ class LayerCommands:
 
     def apply(self, cell, layer):
         """Apply with the existing layer journal/readback gates."""
+        from place_config import plan_name
         self.command(f'{layer}_layer.py', '--cell', f'{cell[0]},{cell[1]}', '--apply',
-                     '--step-action', 'redo')
+                     '--step-action', 'redo',
+                     confirmed_plan=plan_name(cell, layer) if self.confirm_deferred else None)
 
     def hover(self, cell):
         """Move the configured online player, then verify position, mode and pitch."""
@@ -203,6 +229,8 @@ def main(argv=None) -> int:
     ap.add_argument('--cell', required=True, help='cell tx,tz')
     ap.add_argument('--layers', required=True, help='comma-separated ground,trees,decor; executed in that order')
     ap.add_argument('--apply', action='store_true', help='run live under one lock; default only previews the sequence')
+    ap.add_argument('--confirm-deferred', action='store_true',
+                    help='owner explicitly confirms the selected layers with the listed deferred groups')
     ap.add_argument('--owner', default=f'redo-layer-{os.getpid()}', help='lock owner for the live sequence')
     ap.add_argument('--locked', action='store_true', help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
@@ -215,11 +243,12 @@ def main(argv=None) -> int:
         import site_lock
         return site_lock.run(args.owner, f'redo layers {args.cell}', [
             sys.executable, str(TOOL_ROOT / 'scripts/redo_layer.py'), '--world', args.world,
-            '--cell', args.cell, '--layers', args.layers, '--apply', '--locked', '--owner', args.owner])
+            '--cell', args.cell, '--layers', args.layers, '--apply', '--locked', '--owner', args.owner]
+            + (['--confirm-deferred'] if args.confirm_deferred else []))
     if args.apply:
         import site_lock
         site_lock.check()
-    backend = LayerCommands(args.world, cell)
+    backend = LayerCommands(args.world, cell, confirm_deferred=args.confirm_deferred)
     def terminate(signum, frame):
         raise KeyboardInterrupt()
     previous = signal.signal(signal.SIGTERM, terminate) if args.apply else None

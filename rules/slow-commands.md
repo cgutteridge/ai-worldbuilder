@@ -26,6 +26,9 @@ success, failure or interrupt. A fresh lock held by another owner is a stop. A c
 
 `redo_layer.py --apply` and `reapply_feature.py --apply` own their sequence
 locks: call those wrappers directly, without another outer lock runner.
+Both check deferred groups before any undo. An `OWNER_QUESTION` leaves the
+existing build intact: follow [owner confirmation](owner-confirmation.md), then
+rerun the printed command with `--confirm-deferred` only for the owner's real yes.
 
 Lock owner names are the whole identity: two sessions that both use `claude` share one lock,
 so one session's release (or claim) removes or replaces the other's, and a long sequence then
