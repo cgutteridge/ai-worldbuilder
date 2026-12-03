@@ -177,13 +177,13 @@
     {
       "id": 547,
       "title": "Bound cold lidar readiness sampling and initialization",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up to #541/#540. Spatial aerial work and lazy next are landed, but integrated Southampton next --progress still took 4.161s wall / 3.921s CPU (selects cell 48,-44 decor) against <=2s early-result target. #541 named facts cold measured 2.67-3.24s, warm 0.12-0.13s. Serial facts profile attributed 2.240s to lidar_status (2.052s mc_heights), only 0.520s to aerial coverage. Integrated named-check cProfile after main 6d58f436c547dd765c149558732207cdf91d2db6 confirms facts 3.136s, lidar_status 2.246s, mc_heights 2.025s. Profile times overlap and include profiler/host contention. Commands/limits in docs/plans/wave-540-545.md and docs/plans/aerial-readiness-scaling.md.\n\nIdentify and bound cold lidar readiness initialization/sampling using synthetic geolocated rasters, shared cell-coordinate work and spatial filtering where justified. Preserve exact complete/partial/no-data facts, coordinate rounding/CRS/scale, fresh input identities and fail-closed unreadable/changed content; bound memory. Use differential and operation-count scaling gates, plus reproducible quiet-host cold/warm benchmarks. Targets named facts <=3s cold / <=1s warm and ordinary early next <=2s when other readiness costs fit the budget. No live block access, model build interpretation or persistent stale readiness memo. Non-builder: fixtures/code/read-only diagnostics only.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-547", "claimedChatId": "01a23c2c-251d-7ca3-ad74-b195b7f10f5e"},
     {
       "id": 548,
       "title": "Roof details: seat on the built roof surface instead of clipping when the deck is lower than planned",
