@@ -923,6 +923,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--cell', metavar='TX,TZ',
                    help='only this cell: what next would do there (read-only)')
 
+    p.add_argument('--progress', action='store_true',
+                   help='flushed readiness scan progress on stderr (about every 5 seconds)')
+
     p = sub.add_parser('verify', help='registry integrity report (exit 1 on errors)')
     p.add_argument('--json', action='store_true', help='print JSON report')
     p.add_argument('--check-world', action='store_true',
@@ -1083,7 +1086,7 @@ def _dispatch(args):
         if args.cmd == 'next':
             from registry_next import format_next, next_task
             task = next_task(reg, root=root, exclude={cellmath.parse_cell(c) for c in args.exclude_cell},
-                             cell=cellmath.parse_cell(args.cell) if args.cell else None)
+                             cell=cellmath.parse_cell(args.cell) if args.cell else None, progress=args.progress)
             print(format_next(task))
             if task is not None:
                 print(json.dumps(task, indent=2, sort_keys=True))

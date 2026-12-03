@@ -62,6 +62,16 @@ class RegistryCliTest(unittest.TestCase):
         self.assertEqual(json.loads(out[:out.index('built:')])['cells'], ['48,-44'])
         self.assertEqual(run('--root', self.root, 'query', '--feature', 'nope')[0], 1)
 
+    def test_next_progress_preserves_stdout_and_exit_status(self):
+        expected = run('--root', self.root, 'next')
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(R, 'activate_world_from_args', return_value=R.registry_root()):
+            code = R.main(['--world', 'unit-test', '--root', self.root, 'next', '--progress'])
+        self.assertEqual((code, out.getvalue()), expected)
+        self.assertIn('stage=readiness event=cell-start cell=48,-44 cells_done=0/1', err.getvalue())
+        self.assertIn('stage=selection event=complete cell=48,-44 cells_done=1/1', err.getvalue())
+
     def test_malformed_cells_keep_registry_error_exit_status(self):
         for args in (('status', '--cell', 'bad'), ('hold', 'clear', '1,2,3'),
                      ('reconcile', 'bad')):

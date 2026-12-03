@@ -115,8 +115,36 @@ complete/empty. Prepared tasks are `layer`, `feature`, then `marker-clear` once
 content has landed. Existing lock, ambiguity, failure and run-limit stop rules
 remain in the orchestrator skill.
 
-No queue speed improvement is claimed; the regression guarantee is zero candidate
-generation on unchanged validated complete cells.
+Readiness is checked lazily in marker/radial order, stopping at the first unfinished
+eligible cell. Held and excluded cells are checked only when needed for the final
+blocked/idle verdict. An immediately unready first cell therefore costs one policy
+check at 389, 778 or 1,945 registered cells. Complete/blocked queues still require a
+full readiness audit; the journal's `done` flag never replaces current evidence.
+Unchanged validated complete cells still generate no candidates.
+
+Use `next --progress` for optional flushed stderr observations at real cell-check
+boundaries, throttled around five seconds, plus the final selection/audit boundary:
+
+```text
+next: stage=readiness event=cell-start cell=48,-44 cells_done=0/389 elapsed_s=0.0
+next: stage=selection event=complete cell=48,-44 cells_done=1/389 elapsed_s=5.0
+```
+
+`cells_done` counts checks actually completed, not journal completion; a selection
+can finish below the total. These are work observations, not periodic heartbeats.
+A single slow check can remain silent until its next work boundary. Stdout text/JSON
+and exit codes remain unchanged; `next --cell TX,TZ` limits the audit to a known cell.
+
+Run large audits in a tool session/background log with 30–60-second polls and a
+bounded total wait of 30 minutes for the measured 389-cell snapshot. Stop at the
+bound and inspect the last cell/boundary; larger registries need an explicitly
+chosen bound. Worst case checks every cell and retains its evidence cost; no full
+Southampton audit latency is claimed. The target of <=2 seconds for normal early
+prep results depends on the evidence optimizations in #541. See the
+[scaling investigation](plans/registry-scaling-investigation.md) for measured costs,
+full-audit projections and their limits. Selection regressions are reproducible with
+`python3 scripts/run_tests.py --only test_registry_next_lazy` (synthetic fixtures;
+operation counts and complete task equivalence, not a live-world latency claim).
 
 ## Feature dry-run: every readiness gap at once
 
