@@ -175,16 +175,6 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the 2026-12-03 sherlock review of I-025 (S-050, S-053). Roof-detail rows (vents, plant rooms, skylights) carry absolute y values. The support check added in #171 clips a detail whose block below is air, so on the EEE building (w35683388) the deck is at y70 and rows planned at y72 over a y71 roof are dropped: the louvred vent at [6296,72,-5811] and the plant room at [6295,72,-5803] are no longer built (live scans empty at y71-y76 in their footprints). Floating is fixed but the details are missing. Change: place each detail relative to the BUILT roof top in its column (roof top + 1), clip only columns with no roof at all, keep slab/stair/full-block as valid support. Test with synthetic fixtures (roof one block lower than the row's y) and confirm a SUSU roof still clips only unsupported corners (live: 43 of 45 vent blocks placed). Then redo the EEE feature to seat the two missing details. Rule text belongs in rules/feature-builds.md and rules/building-review.md. Related: I-025, S-050, S-053, I-033 (skylight question is separate)."
-    },
-    {
-      "id": 549,
-      "title": "Decor apply: readback mismatches where grass is expected but dirt is found under shed fills",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Found 2026-12-03 while rebuilding decor in cell 48,-44 (I-008 street furniture, I-062 phantom shed). Ground and trees redo cleanly, but the decor apply failed readback twice (journal seq 2802 and 2807, both recovered): 3 of 362 blocks read dirt where grass was expected. Cause (owner, 2026-12-03): vanilla grass dies to dirt after a while when an opaque block sits on top of it. A decor block placed over a planned grass block turns it to dirt before readback, so this is game behaviour, not a bad fill. (An earlier note blamed the phantom-shed fill; that was a guess and is withdrawn.) Fix: where decor places a solid block over a ground column, plan dirt (not grass) beneath it, or make readback treat grass-to-dirt under an opaque block as expected. Check the three mismatching columns to confirm each has a block above. Add a test fixture, then redo decor in 48,-44 and check I-008 and I-062. The decor veto entry for key 48,-44 in reference/decor-furniture.json (rejected_items) is uncommitted in the world repo. Blocks closing I-008 and I-062."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-549"}
+    }
   ]
 }
