@@ -43,6 +43,7 @@ from coverage import (  # noqa: E402
     osm_ref,
     property_label,
     scan_polygon,
+    scan_polygon_spans,
     touched_by_build,
 )
 from osm_footprints import OSMIndex  # noqa: E402
@@ -302,47 +303,65 @@ def _building_item(rings, p: dict, *, area: int, home: tuple[int, int] | None) -
     return item
 
 
+def _span_footprint(rings):
+    """Whole-footprint spans, area and majority cell without enumerating columns."""
+    from collections import Counter
+    import cellmath
+    spans = list(scan_polygon_spans(rings, _WHOLE))
+    counts = Counter()
+    size = cellmath.cell_size()
+    for z, lo, hi in spans:
+        for tx in range(lo // size, hi // size + 1):
+            counts[(tx, z // size)] += min(hi, (tx + 1) * size - 1) - max(lo, tx * size) + 1
+    home = min(counts, key=lambda c: (-counts[c], c)) if counts else None
+    return spans, sum(hi - lo + 1 for _z, lo, hi in spans), home
+
+
 def _expand_touching_nonhouses(seeds: list, idx: OSMIndex, covered: set) -> list:
-    """Grow ``seeds`` with unbuilt same-tag non-house buildings that touch the set (any cell).
+    """Grow seeds through unbuilt same-tag neighbours, inspecting geometry only on contact.
 
-    Each member keeps its own home cell. :func:`_package_unbuilt` groups only
-    members that share a home, so a shop whose majority cell is next door is
-    not pulled into this cell (#288 / #433).
-
-    @param seeds: unbuilt non-house items overlapping the cell being planned
-    @param idx: OSM index
-    @param covered: feature-build columns
-    @returns: seeds plus touching same-tag members from other cells
+    Keep source order and transitive contacts, including neighbours in other home
+    cells. Packaging still filters each member by its own majority cell (#433).
     """
     if not seeds:
         return seeds
     by_ref = {s['ref']: s for s in seeds}
-    pool: list = []
+    pool = []
     for rings, p in idx.buildings:
         if p.get('building') in OUTBUILDINGS or p.get('building') in HOMES:
             continue
         ref = osm_ref(p)
         if ref in by_ref:
             continue
-        full = list(scan_polygon(rings, _WHOLE))
-        if len(full) < MIN_COLUMNS:
-            continue
-        if sum(c in covered for c in full) >= COVERED_FRAC * len(full):
-            continue
-        pool.append(_building_item(rings, p, area=len(full), home=home_cell(full)))
+        xs = [x for x, _ in rings[0]]
+        zs = [z for _, z in rings[0]]
+        pool.append((rings, p, ref, (min(xs), min(zs), max(xs), max(zs))))
     active = list(seeds)
+    rejected = set()
     changed = True
     while changed:
         changed = False
-        for cand in pool:
-            if cand['ref'] in by_ref:
+        for i, (rings, p, ref, bbox) in enumerate(pool):
+            if ref in by_ref or i in rejected:
                 continue
-            tag = cand['p'].get('building')
-            if any(o['p'].get('building') == tag and _gap(cand['bbox'], o['bbox']) <= TOUCH_GAP
-                   for o in active):
-                by_ref[cand['ref']] = cand
-                active.append(cand)
-                changed = True
+            if not any(o['p'].get('building') == p.get('building') and
+                       _gap(bbox, o['bbox']) <= TOUCH_GAP for o in active):
+                continue
+            spans, area, home = _span_footprint(rings)
+            if area < MIN_COLUMNS:
+                rejected.add(i)
+                continue
+            if hasattr(covered, 'count_spans'):
+                touched = covered.count_spans(spans)
+            else:
+                touched = sum((x, z) in covered for z, lo, hi in spans for x in range(lo, hi + 1))
+            if touched >= COVERED_FRAC * area:
+                rejected.add(i)
+                continue
+            cand = _building_item(rings, p, area=area, home=home)
+            by_ref[ref] = cand
+            active.append(cand)
+            changed = True
     return list(by_ref.values())
 
 
