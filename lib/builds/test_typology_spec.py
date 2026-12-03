@@ -282,8 +282,10 @@ class TypologySpecs(unittest.TestCase):
                 self.assertEqual(spec['groups'][0]['front'], 'S')
                 self.assertEqual(len(spec['ways']), 2)
                 self.assertIn('semi-detached', spec['notes'])
+                self.assertNotIn('chimneys', spec)
                 plan = plan_house(spec, {row['way_id']: row['cells'] for row in house_row(tag, 2)})
                 self.assertTrue(plan.cells)
+                self.assertFalse(any('flower_pot' in state for state in plan.cells.values()))
 
     def test_detached_house_is_its_own_spec(self):
         report = T.generate(house_row('detached', 1), STREET)
@@ -291,8 +293,10 @@ class TypologySpecs(unittest.TestCase):
         spec = report['specs'][0]['spec']
         self.assertEqual(spec['groups'], [{'nos': ['a'], 'mode': 'each', 'front': 'S'}])
         self.assertEqual(set(spec['ways']), {'1'})
+        self.assertNotIn('chimneys', spec)
         plan = plan_house(spec, {'1': rect(0, 0, 5, 8)})
         self.assertTrue(plan.cells)
+        self.assertFalse(any('flower_pot' in state for state in plan.cells.values()))
 
     def test_shop_parade_is_a_feature_spec_with_flats(self):
         shops = [building(

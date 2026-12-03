@@ -36,7 +36,7 @@ instead of a script copy:
                  One explicit flat, single-storey rear mass per parent; no automatic parts.
   chimneys       optional {"<label>": "per_house"|"per_pair"|"party_walls"|"none"|[{"at": [x, z]|[x, y, z]}, ...]}
                  Domestic one-by-one brick stacks through the roof (WALL to ridge+2, flower_pot cap).
-                 Default when omitted: one stack per roof unit (legacy). party_walls / per_pair read
+                 Default when omitted: no stacks. party_walls / per_pair read
                  footprint adjacency in this module (see footprint_party_walls). Group roofs require
                  matching options when more than one label sets chimneys.
 
@@ -100,7 +100,7 @@ def footprint_party_walls(footprints):
 
 
 def _chimney_column(candidates, depth, own, prefer_x):
-    """Deepest column among ``candidates``, preferring ``prefer_x`` (legacy tie-break).
+    """Deepest column among ``candidates``, preferring ``prefer_x`` for ties.
 
     @param candidates: columns to choose from (iterable)
     @param depth: depth field (rotated hip depth or edge distance)
@@ -131,7 +131,7 @@ def _house_axis_order(houses):
 def chimney_sites(option, houses, own, dist, depth):
     """Column positions for domestic through-chimneys on one roof unit.
 
-    ``option`` None keeps the legacy one-stack-per-roof-unit pick. Mode strings
+    ``option`` None places no stacks. Mode strings
     and explicit ``[{"at": ...}]`` lists come from the per-label ``chimneys`` spec.
 
     @param option: None, a CHIMNEY_MODES string, or an explicit at-list
@@ -141,7 +141,7 @@ def chimney_sites(option, houses, own, dist, depth):
     @param depth: depth field used for ridge preference
     @returns: list of ``(x, z)`` stack columns
     """
-    if option == 'none':
+    if option is None or option == 'none':
         return []
     if isinstance(option, list):
         sites = []
@@ -149,9 +149,6 @@ def chimney_sites(option, houses, own, dist, depth):
             at = row['at']
             sites.append((int(at[0]), int(at[2] if len(at) > 2 else at[1])))
         return sites
-    if option is None:
-        prefer = sum(x for x, _ in own) / len(own)
-        return [_chimney_column(dist, depth, own, prefer)]
     party = footprint_party_walls([h.cells for h in houses])
     if option == 'party_walls':
         sites = []
@@ -802,7 +799,7 @@ class Build:
         return roof_lint.ridge_jogs(cells)
 
     def _chimney_option(self, hs):
-        """Resolved chimneys value for a roof unit, or None for the legacy default.
+        """Resolved chimneys value for a roof unit, or None for no stacks.
 
         @param hs: houses under the roof unit
         @returns: mode string, explicit at-list, or None

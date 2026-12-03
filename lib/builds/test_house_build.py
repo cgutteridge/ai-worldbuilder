@@ -213,8 +213,11 @@ class RoofGeometryTest(unittest.TestCase):
         for kind, digest in expected.items():
             for pitch in (None, 0, 0.25, 0.5):
                 with self.subTest(kind=kind, pitch=pitch):
+                    # Preserve the historical roof geometry with an explicitly requested stack.
+                    parts = [set.union(*self.footprints(kind))]
+                    plan = self.plan(kind, pitch, parts=parts, chimneys='per_house')
                     short = {q: state.removeprefix('minecraft:')
-                             for q, state in self.plan(kind, pitch).cells.items()}
+                             for q, state in plan.cells.items()}
                     self.assertEqual(hashlib.sha256(json.dumps(sorted(short.items())).encode()).hexdigest(), digest)
 
     def test_rotated_rectangle_gets_a_clean_hip(self):
@@ -291,7 +294,8 @@ class RoofGeometryTest(unittest.TestCase):
             with self.subTest(degrees=degrees):
                 cells = rotated_rect(14, 8, degrees)
                 with redirect_stdout(io.StringIO()) as out:
-                    p = self.plan(parts=[cells], pitch=0.75, mode='each', fit='octant')
+                    p = self.plan(parts=[cells], pitch=0.75, mode='each', fit='octant',
+                                  chimneys='per_house')
                 self.assertIn('roof_fit octant: rectangle at', out.getvalue())
                 self.assertEqual(ridge_jogs(p.cells), [])
                 self.assertEqual(stair_shape_mismatches(p.cells), [])
@@ -314,7 +318,8 @@ class RoofGeometryTest(unittest.TestCase):
         from test_roof_geometry import rotated_rect
         cells = rotated_rect(14, 8, 35)
         with redirect_stdout(io.StringIO()):
-            p = self.plan(parts=[cells], pitch=0.75, mode='each', fit='octant')
+            p = self.plan(parts=[cells], pitch=0.75, mode='each', fit='octant',
+                          chimneys='per_house')
         pots = [q for q, s in p.cells.items() if 'flower_pot' in s]
         self.assertEqual(len(pots), 1)
         px, py, pz = pots[0]
@@ -518,19 +523,19 @@ class RoofGeometryTest(unittest.TestCase):
     def test_pitch_changes_ridge_and_chimney_height(self):
         for pitch, ridge in ((0.5, 38), (0.75, 39), (1, 40)):
             with self.subTest(pitch=pitch):
-                p = self.plan(pitch=pitch)
+                p = self.plan(pitch=pitch, chimneys='per_house')
                 pots = [q for q, state in p.cells.items() if state == 'minecraft:flower_pot']
                 self.assertEqual(pots, [(3, ridge + 2, 3)])
                 for y in range(36, ridge + 2):
                     self.assertEqual(p.cells[3, y, 3], 'minecraft:bricks')
 
-    def test_group_roof_uses_union_and_one_chimney(self):
+    def test_group_roof_uses_union_and_each_roof_keeps_its_shape(self):
         parts = self.footprints('group')
         group = self.plan('group', 1)
         single = self.plan(pitch=1, parts=[set.union(*parts)])
         self.assertEqual(group.cells, single.cells)
         each = self.plan('group', 1, mode='each')
-        self.assertEqual(sum(s == 'minecraft:flower_pot' for s in each.cells.values()), 2)
+        self.assertEqual(sum(s == 'minecraft:flower_pot' for s in each.cells.values()), 0)
         self.assertNotEqual(group.cells, each.cells)
 
     def test_materials_use_shared_catalogue_and_full_only_flatish(self):
@@ -715,7 +720,7 @@ class ChimneyTest(unittest.TestCase):
                 build.owner = {c: 0 for c in cells}
                 build.foreign = set()
                 build.shared = set()
-                build.spec = {'roofs': {'A': 'brick'}}
+                build.spec = {'roofs': {'A': 'brick'}, 'chimneys': {'A': 'per_house'}}
                 blocks = {}
                 build.set = lambda x, y, z, block: blocks.__setitem__((x, y, z), block)
 
@@ -732,7 +737,7 @@ class ChimneyTest(unittest.TestCase):
 
 
 class ChimneyOptionTest(unittest.TestCase):
-    """#430: optional per-label domestic chimney modes; default stays one per roof unit."""
+    """Explicit domestic chimney options; omitted options place no stacks (#538)."""
 
     @staticmethod
     def terrace(n=3, width=6, depth=8):
@@ -743,14 +748,24 @@ class ChimneyOptionTest(unittest.TestCase):
     def pots(self, plan):
         return sorted((x, z) for (x, y, z), s in plan.cells.items() if 'flower_pot' in s)
 
-    def test_default_group_roof_still_places_one_chimney_per_roof_unit(self):
-        """Existing per-roof-unit default must stay unchanged unless chimneys is set."""
+    def test_omitted_chimneys_place_no_stacks(self):
+        """No chimneys key means no stacks for either roof mode or fitting path."""
         parts = self.terrace(3)
-        default = RoofGeometryTest().plan(parts=parts, pitch=1, mode='group')
-        self.assertEqual(len(self.pots(default)), 1)
-        # Same cells as an explicit single-unit footprint (legacy union behaviour).
-        union = RoofGeometryTest().plan(parts=[set.union(*parts)], pitch=1, mode='each')
-        self.assertEqual(default.cells, union.cells)
+        cases = [('group', 0.5, None), ('group', 1, None),
+                 ('each', 0.5, None), ('each', 1, None), ('each', 1, 'octant')]
+        for mode, pitch, fit in cases:
+            with self.subTest(mode=mode, pitch=pitch, fit=fit):
+                default = RoofGeometryTest().plan(parts=parts, pitch=pitch, mode=mode, fit=fit)
+                none = RoofGeometryTest().plan(parts=parts, pitch=pitch, mode=mode, fit=fit,
+                                              chimneys='none')
+                self.assertEqual(self.pots(default), [])
+                self.assertEqual(default.cells, none.cells)
+
+    def test_unspecified_label_places_no_stack(self):
+        plan = RoofGeometryTest().plan(parts=self.terrace(2), pitch=1, mode='each',
+                                      chimneys={'0': 'per_house'})
+        self.assertEqual(len(self.pots(plan)), 1)
+        self.assertLess(self.pots(plan)[0][0], 6)
 
     def test_three_house_terrace_party_walls_and_per_house(self):
         parts = self.terrace(3)

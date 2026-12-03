@@ -13,7 +13,8 @@ changed; every relaxation below lives in a scratch emitter outside the repo.
 2. **With six relaxations the rules covered all three street types** (14 estate houses, 20 terrace houses,
    17 parade shops built): the output is the same minimal-spec shape the builders already read. The owner
    judged the estate and the terrace "read as the real streets and are good", with two defects that point at
-   the builders and the terrace recipe, not at the rules (roof layer, single terrace chimney).
+   the builders and the terrace recipe, not at the rules (roof layer, single terrace chimney in the trial;
+   chimney defaults and the recipe have since changed, see Chimneys).
 3. **Cost per building falls to about one to two minutes of build time and almost no authoring tokens**,
    against roughly 6k session tokens and a few minutes of authoring per hand-written feature spec (see Cost).
    Build time itself is the same on both paths because the same builders run.
@@ -74,7 +75,8 @@ second gate.
 - **Mixed roof forms and colours.** The aerial shows hipped grey slate and terracotta tile mixed on the
   estate and in alternating pairs on the terrace; the parade mixes flat and pitched roofs. The rules apply one
   form and one material per district class.
-- **Chimneys.** `house_build` plans one chimney per roof unit and has no spec option for it (see Chimneys).
+- **Chimneys.** In the trial, `house_build` guessed one chimney per roof unit. It now places no stacks
+  when `chimneys` is omitted; explicit modes or positions request them (see Chimneys).
 - **Shopfront character.** Rule-built shops are plain brick boxes with flat grey roofs and the builder's
   default entrance and awning. Fascias, signs, roof plant, solar arrays and roof forms came only from the hand
   spec.
@@ -188,11 +190,15 @@ confirmed that it is the exact spot the owner means.
 
 ### Chimneys
 
-The central chimney on the terrace comes from `house_build.roof()`. It adds one chimney per roof unit
-(`chim.append((best, b))`, the deepest column nearest the unit's centre). The generator marks a terrace
-`mode: group`, which means one roof over all houses, so there is one roof unit and one chimney. The scratch
-emitter inherited the same grouping. The estate used `mode: each` and got a chimney per house. `house_build`
-has no spec option for chimneys.
+At the time of the trial, the central chimney on the terrace came from `house_build.roof()`. It added one
+chimney per roof unit (`chim.append((best, b))`, the deepest column nearest the unit's centre). The generator
+marked a terrace `mode: group`, which meant one roof over all houses, so there was one roof unit and one
+chimney. The scratch emitter inherited the same grouping. The estate used `mode: each` and got a chimney
+per house.
+That default was removed in #538: omitted `chimneys` now means no stacks. The per-label option added
+in #430 accepts `per_house`, `per_pair`, `party_walls`, `none`, or an explicit at-list. The terrace recipe
+(#506) requests `party_walls` within multi-house roof groups and `none` for a lone house; semi and detached
+specs omit the key and therefore get no stacks.
 
 - What a terrace recipe should do: a stack per party wall or per pair of houses, on the ridge at the wall
   line. That needs one roof per house or per pair, or a joined roof with stacks placed along the ridge at the
