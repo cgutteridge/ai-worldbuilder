@@ -159,12 +159,12 @@
     {
       "id": 551,
       "title": "Railway readback passed with a rail missing: find why and close the gap (S-152)",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From Trial D (#384, owner verdict good enough 2026-12-03, S-152 kept as a tool follow-up on I-079). At MC 7404,19,-4117 on feature 2's second track (railway_57_m33) the rail was air when the owner's cart stopped dead on 2026-12-02; the saved spec has a south_west rail there; every neighbouring cell matched; the block below was gravel (not a lost-support pop-off). The overnight apply reported 0 readback mismatches for the feature, so either the readback did not check that cell or something removed the rail after the apply (a loose minecart was seen on the line; the cart is not part of the build). The owner hand-fixed the rail. Not established: which of those it was. Do: (1) check the journal entry for railway_57_m33 and the blob for that position (is it a planned write, was it read back, what state was read); (2) compare read-back states against the live world for all rails of the feature now, read-only, to see whether other cells differ (a rail state the game rewrites, or a cell dropped by the retry round); (3) if it is a readback or planner gap, fix it with a test (related: #469, planting leaves written in the state the game keeps); if something removed the rail after the apply, record that and add a cheap post-apply rail audit. Check line for S-152: a re-read of all rails of the feature matches the spec, and the cause is written in railway.md Trial D."
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder", "claimedChatId": "01a23e7d-0458-78f3-9e32-8f0d4664f2c1"}
   ]
 }
