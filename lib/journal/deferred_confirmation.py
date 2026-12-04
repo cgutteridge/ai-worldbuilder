@@ -27,6 +27,15 @@ def confirmation_scope():
         _confirmed.reset(token)
 
 
+def _recorded_approval(groups):
+    """True when an owner-run ``approve-deferred`` record matches every cell's current groups."""
+    import deferred_approvals
+    try:
+        return deferred_approvals.covers(groups)
+    except (OSError, ImportError, RuntimeError, ValueError):
+        return False
+
+
 def confirm_deferred(build, groups, *, confirmed=False, command=None, undo='Nothing'):
     """Require explicit consent; reuse it only for this plan and identical groups."""
     from cell_journal import Refused
@@ -43,6 +52,8 @@ def confirm_deferred(build, groups, *, confirmed=False, command=None, undo='Noth
         explicit_plan = scope.pop('explicit_plan', None)
     if confirmed or explicit_plan == build.plan:
         print('Owner confirmed these deferred groups with --confirm-deferred.')
+    elif _recorded_approval(groups):
+        print('Owner approval on record covers these deferred groups (approve-deferred).')
     else:
         from owner_question import owner_question
         if command is None:

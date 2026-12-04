@@ -30,6 +30,7 @@ Per-cell view (folded, never stored)::
   python3 scripts/cell_registry.py dismiss-coverage tx,tz --warning-id ID --reason R
   python3 scripts/cell_registry.py dismiss-clip-coverage tx,tz --reason R
   python3 scripts/cell_registry.py dismiss-feature tx,tz --feature ID --reason R
+  python3 scripts/cell_registry.py approve-deferred tx,tz   (owner, interactive terminal only)
   python3 scripts/cell_registry.py note tx,tz --kind review --ref REF --body TEXT
   python3 scripts/cell_registry.py approve tx,tz --layers ghost,buildings,ground,...
   python3 scripts/cell_registry.py next
@@ -906,6 +907,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--feature', required=True, help='feature plan id')
     p.add_argument('--reason', required=True)
 
+    p = sub.add_parser('approve-deferred',
+                       help='owner approval of a cell\'s deferred house groups, once, in a terminal (task 553)')
+    p.add_argument('cell')
+
     p = sub.add_parser('note', help='journal a review note (e.g. trees over roof resolved)')
     p.add_argument('cell')
     p.add_argument('--kind', choices=('review',), default='review')
@@ -1079,6 +1084,35 @@ def _dispatch(args):
             note(reg, cellmath.parse_cell(args.cell), 'plan_feature-dismiss',
                  args.reason, args.feature)
             print(f'dismissed feature {args.feature} on {args.cell}: {args.reason}')
+            return 0
+
+        if args.cmd == 'approve-deferred':
+            import deferred_approvals
+            cell = cellmath.parse_cell(args.cell)
+            cid = f'{cell[0]},{cell[1]}'
+            # The apply gate reads this same readiness report, so the digests agree.
+            from readiness_evidence import policy_for
+            report = policy_for(reg).check(cell, inspect_candidates=True)
+            groups = [{'cell': cid, **item} for item in report.get('deferred', [])]
+            if not groups:
+                print(f'{cid}: no deferred groups, nothing to approve')
+                return 0
+            for line in deferred_group_lines(groups):
+                print(f'  {line}')
+            if not (sys.stdin.isatty() and sys.stdout.isatty()):
+                print('approve-deferred needs an interactive terminal: the owner types the answer. '
+                      'Nothing recorded.', file=sys.stderr)
+                return 2
+            try:
+                answer = input(f'Approve applies in {cid} with these groups left unbuilt and unplanned? [yes/no] ')
+            except EOFError:
+                answer = ''
+            if answer.strip().lower() != 'yes':
+                print('Not approved. Nothing recorded.')
+                return 1
+            row = deferred_approvals.record(cid, groups)
+            print(f'approved {cid}: {row["groups"]} groups, {row["houses"]} houses ({row["digest"]}); '
+                  f'valid until that cell\'s deferred groups change')
             return 0
 
         if args.cmd == 'note':

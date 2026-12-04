@@ -37,6 +37,10 @@ begin or block writes. With the shared `UNATTENDED=1` run mode it proceeds witho
 asking. The group list is retained in the build journal metadata and the command's
 step-log row (`deferred_groups`), including in unattended runs.
 
+Instead of answering for each apply, the owner can run `cell_registry.py approve-deferred
+<tx,tz>` once in a terminal. The approval covers every apply that touches that cell while its
+deferred groups stay identical (see [owner confirmation](../rules/owner-confirmation.md)).
+
 Local mosaics may jointly cover a cell. Canonical `mosaic-zZ-NxM-centre-X-Y.png`
 and legacy northwest-tile names are supported. Exact black fill (including
 transparent pixels composited to black) marks no-data gaps; dark real evidence

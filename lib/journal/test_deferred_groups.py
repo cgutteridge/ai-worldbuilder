@@ -246,6 +246,72 @@ class DeferredGroupsTest(unittest.TestCase):
                     self.policy.enforce(build, [CELL])
         prompt.assert_not_called()
 
+    def test_recorded_owner_approval_covers_every_apply_until_the_groups_change(self):
+        import deferred_approvals
+        self.prepare()
+        self.reg.build_policy = self.policy.enforce
+        deferred_approvals.record(f'{CELL[0]},{CELL[1]}', GROUPS)
+        with mock.patch('builtins.input', side_effect=AssertionError('asked despite approval')), \
+                redirect_stdout(io.StringIO()) as out:
+            first = self.reg.change(self.layer(), self.world.apply)
+            second = self.reg.change(self.layer(), self.world.apply)
+        self.assertEqual((first.status, second.status), ('landed', 'landed'))
+        self.assertIn('approval on record', out.getvalue())
+        changed = [{**group, 'refs': [*group['refs'], 'w100']} for group in GROUPS]
+        with mock.patch.object(self.evidence, 'deferred', return_value=changed), \
+                redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(Refused, 'owner confirmation'):
+                self.reg.change(self.layer(), self.world.apply)
+
+    def test_approval_is_per_cell_and_ignores_group_order_and_other_cells(self):
+        import deferred_approvals as da
+        cell = f'{CELL[0]},{CELL[1]}'
+        deferred = [{'cell': cell, **group} for group in GROUPS]
+        self.assertFalse(da.covers(deferred))
+        da.record('9,9', GROUPS)
+        self.assertFalse(da.covers(deferred))
+        da.record(cell, list(reversed(GROUPS)))
+        self.assertTrue(da.covers(deferred))
+        self.assertTrue(da.covers(list(reversed(deferred))))
+        self.assertFalse(da.covers([*deferred, {'cell': '8,8', **GROUPS[0]}]))
+        self.assertFalse(da.covers([]))
+        self.assertFalse(da.covers([dict(GROUPS[0])]))
+
+    def test_approve_deferred_command_needs_an_interactive_terminal(self):
+        self.prepare()
+        with redirect_stdout(io.StringIO()), mock.patch('sys.stdin.isatty', return_value=False), \
+                mock.patch('builtins.input', side_effect=AssertionError('stdin read')), \
+                mock.patch.object(CR, 'activate_world_from_args', return_value=self.world.root), \
+                mock.patch('readiness_evidence.policy_for', return_value=self.policy):
+            code = CR.main(['--world', 'unit-test', 'approve-deferred', f'{CELL[0]},{CELL[1]}'])
+        self.assertEqual(code, 2)
+        self.assertFalse((self.world.root / 'registry' / 'deferred-approvals.jsonl').exists())
+
+    def test_approve_deferred_records_only_an_owner_yes_at_a_terminal(self):
+        import deferred_approvals
+        self.prepare()
+        record = self.world.root / 'registry' / 'deferred-approvals.jsonl'
+        for answer, code in (('no', 1), ('yes', 0)):
+            with redirect_stdout(io.StringIO()), mock.patch('sys.stdin.isatty', return_value=True), \
+                    mock.patch('sys.stdout.isatty', return_value=True), \
+                    mock.patch('builtins.input', return_value=answer), \
+                    mock.patch.object(CR, 'activate_world_from_args', return_value=self.world.root), \
+                    mock.patch('readiness_evidence.policy_for', return_value=self.policy):
+                self.assertEqual(CR.main(['--world', 'unit-test', 'approve-deferred', '0,0']), code)
+            self.assertEqual(record.exists(), answer == 'yes')
+        # The approval the command recorded must match what the apply gate sees.
+        gate_view = [{'cell': r['cell'], **item}
+                     for r in [self.policy.check(CELL)] for item in r.get('deferred', [])]
+        self.assertTrue(gate_view)
+        self.assertTrue(deferred_approvals.covers(gate_view))
+
+    def test_malformed_approval_rows_are_ignored_not_fatal(self):
+        import deferred_approvals as da
+        path = self.world.root / 'registry' / da.FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('[]\nnot json\n{"cell": ["x"], "digest": {}}\n{"cell": "0,0"}\n')
+        self.assertFalse(da.covers([{'cell': '0,0', **GROUPS[0]}]))
+
     def test_suffixed_legacy_collision_is_deferred_and_accounted_refs_are_not(self):
         builds = self.world.root / 'site' / 'builds'
         builds.mkdir(parents=True)
