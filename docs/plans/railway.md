@@ -312,6 +312,47 @@ or why it stopped. Owner's report: no derailments except at the gaps for unbuilt
   waived for this trial by the owner's decision. The final cost figures and the footprint scan are in "Final cost and
   footprint scan" below; the decor-sidings brief (step 7) is cleared to start.
 
+### Missing-rail investigation (#551, 2026-12-04)
+
+The fresh, read-only MCP audit of `railway_57_m33` checked **all 1,159 rails** against
+the saved spec: **zero mismatches**, including `7404,19,-4117` (`south_west`, with
+the game's additional `waterlogged=false`). Every spec rail also matches journal
+entry **2699**, whose planned-write blob is `beae9438dd066948a378306117828d0f`.
+The target is a planned write, rather than an omitted cell. The evidence is retained
+in the world's `verification/task-551/rail-audit.json`.
+
+Entry 2699 began at `2026-12-02T04:15:51Z` and landed with zero mismatches at
+`04:18:10Z` (finish entry 2700). Its result report records 62,900 readback positions
+and one retry of nine positions. The recorded builder revision
+`f578bb866e304277f7bd00e20f0d11096aca3f66` reads **the entire plan again** after
+each retry, so the retry does not intentionally drop non-retried cells. No later
+journal build/undo entry touches this cell or writes the target position. The
+original report does not retain individual observed states or the nine retry
+coordinates; the journal blob records intended states, not observed states.
+
+**Cause boundary:** the historical removal mechanism remains unknown. The owner's
+repair prevents reproduction of the original missing block, and the retained records
+cannot establish when it disappeared. The loose minecart is not evidence that it
+removed the rail. A separate, deterministic regression does reproduce a timing gap:
+a rail disappears after its position was read during a broad scan, yet the old apply
+lands from the earlier observation. This demonstrates a possible failure path,
+not proof that S-152 followed that path.
+
+The apply now freshly rechecks every planned rail after the broad readback, evicting
+rail positions from the live cache first. It uses these newer states for the existing
+bounded retry and journal-finish checks. Missing rails are retried; persistent loss
+keeps a strict apply begun. Result reports retain `rail_audits` for the initial check
+and each retry: time, checked count, mismatch count and every observed rail state.
+This adds a small rail-only scan after each broad scan, including crossing applies;
+applies without rails incur no additional scan. It cannot detect removal after the
+last observation. Synthetic tests cover loss during a scan, persistent loss, and
+fresh MCP reads despite cached earlier states. No live blocks were changed for #551.
+
+**S-152 check line:** all current feature rails match the spec; a reproduced readback
+timing gap has regression coverage and retained audit evidence. The historical cause
+remains unestablished, so the cause requirement and owner's snag confirmation remain
+open. Trial D's accepted verdict is unchanged.
+
 ### Human-fix list (coordinates)
 
 Defects (fixed by #480 plus a re-apply of feature 1, not by hand):

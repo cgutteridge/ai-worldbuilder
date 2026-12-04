@@ -11,6 +11,46 @@ from site_kit import Plan
 
 
 class TestApplyReporting(LiveApplyCase):
+    def test_rail_audit_bypasses_live_cache_and_retains_observed_states(self):
+        memory = self.blocks
+        lost = (0, 61, 0)
+
+        class ScanServer:
+            dropped = False
+
+            def text(self, name, args):
+                assert name == 'block_scan_region'
+                box = args['box']
+                lo = [int(box['from'][k]) for k in 'xyz']
+                hi = [int(box['to'][k]) for k in 'xyz']
+                states = {(x, y, z): memory.read((x, y, z)) or AIR
+                          for x in range(lo[0], hi[0] + 1)
+                          for y in range(lo[1], hi[1] + 1)
+                          for z in range(lo[2], hi[2] + 1)}
+                if states.get(lost, AIR).startswith('minecraft:rail') and not self.dropped:
+                    self.dropped = True
+                    memory.write(lost, AIR)
+                return format_block_scan_text(states)
+
+        region = self.t / 'region'
+        scanner = ScanServer()
+        self.blocks = LiveBlocks(region, allowed=[region], identity_check=lambda r: None,
+                                 flusher=memory.flush, mcp=scanner, settle_seconds=0)
+        plan = Plan('rail_audit')
+        plan.set(0, 60, 0, 'gravel')
+        plan.set(*lost, 'rail[shape=north_south]')
+        with redirect_stdout(io.StringIO()):
+            report = self.run_apply(plan, strict=True, readback_retries=1)
+        self.assertTrue(scanner.dropped)
+        self.assertEqual(report['mismatches'], 0)
+        self.assertEqual(report['readback_retries'], [{'attempt': 1, 'positions': 1}])
+        self.assertEqual([a['checked'] for a in report['rail_audits']], [1, 1])
+        self.assertEqual([a['mismatches'] for a in report['rail_audits']], [1, 0])
+        self.assertEqual(report['rail_audits'][0]['states']['0,61,0'], AIR)
+        disk = json.loads((self.t / 'out/rail_audit-result.json').read_text())
+        self.assertEqual(disk['rail_audits'], report['rail_audits'])
+        self.assertEqual(self.entries(plan.name)[0].status, 'landed')
+
     def test_large_plan_keeps_reporting_within_bulk_scan_budget(self):
         memory = self.blocks
         memory.write((0, 60, 0), 'minecraft:stone')
