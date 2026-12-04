@@ -48,7 +48,8 @@ def _approved(root=None):
             row = json.loads(line)
         except ValueError:
             continue
-        out.add((row.get('cell'), row.get('digest')))
+        if isinstance(row, dict) and isinstance(row.get('cell'), str) and isinstance(row.get('digest'), str):
+            out.add((row['cell'], row['digest']))
     return out
 
 

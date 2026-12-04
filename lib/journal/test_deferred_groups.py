@@ -282,8 +282,7 @@ class DeferredGroupsTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()), mock.patch('sys.stdin.isatty', return_value=False), \
                 mock.patch('builtins.input', side_effect=AssertionError('stdin read')), \
                 mock.patch.object(CR, 'activate_world_from_args', return_value=self.world.root), \
-                mock.patch.object(CR, 'candidate_groups', return_value={'eligible': [], 'deferred': GROUPS}), \
-                mock.patch.object(CR, 'propose_feature_candidates', return_value=[]):
+                mock.patch('readiness_evidence.policy_for', return_value=self.policy):
             code = CR.main(['--world', 'unit-test', 'approve-deferred', f'{CELL[0]},{CELL[1]}'])
         self.assertEqual(code, 2)
         self.assertFalse((self.world.root / 'registry' / 'deferred-approvals.jsonl').exists())
@@ -297,12 +296,21 @@ class DeferredGroupsTest(unittest.TestCase):
                     mock.patch('sys.stdout.isatty', return_value=True), \
                     mock.patch('builtins.input', return_value=answer), \
                     mock.patch.object(CR, 'activate_world_from_args', return_value=self.world.root), \
-                    mock.patch.object(CR, 'candidate_groups', return_value={'eligible': [], 'deferred': GROUPS}), \
-                    mock.patch.object(CR, 'propose_feature_candidates', return_value=[]):
+                    mock.patch('readiness_evidence.policy_for', return_value=self.policy):
                 self.assertEqual(CR.main(['--world', 'unit-test', 'approve-deferred', '0,0']), code)
             self.assertEqual(record.exists(), answer == 'yes')
-        cell = f'{CELL[0]},{CELL[1]}'
-        self.assertTrue(deferred_approvals.covers([{'cell': cell, **group} for group in GROUPS]))
+        # The approval the command recorded must match what the apply gate sees.
+        gate_view = [{'cell': r['cell'], **item}
+                     for r in [self.policy.check(CELL)] for item in r.get('deferred', [])]
+        self.assertTrue(gate_view)
+        self.assertTrue(deferred_approvals.covers(gate_view))
+
+    def test_malformed_approval_rows_are_ignored_not_fatal(self):
+        import deferred_approvals as da
+        path = self.world.root / 'registry' / da.FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('[]\nnot json\n{"cell": ["x"], "digest": {}}\n{"cell": "0,0"}\n')
+        self.assertFalse(da.covers([{'cell': '0,0', **GROUPS[0]}]))
 
     def test_suffixed_legacy_collision_is_deferred_and_accounted_refs_are_not(self):
         builds = self.world.root / 'site' / 'builds'

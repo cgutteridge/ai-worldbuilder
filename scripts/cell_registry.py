@@ -1090,7 +1090,10 @@ def _dispatch(args):
             import deferred_approvals
             cell = cellmath.parse_cell(args.cell)
             cid = f'{cell[0]},{cell[1]}'
-            groups = candidate_groups(reg, cell, propose_feature_candidates(cid))['deferred']
+            # The apply gate reads this same readiness report, so the digests agree.
+            from readiness_evidence import policy_for
+            report = policy_for(reg).check(cell, inspect_candidates=True)
+            groups = [{'cell': cid, **item} for item in report.get('deferred', [])]
             if not groups:
                 print(f'{cid}: no deferred groups, nothing to approve')
                 return 0
@@ -1100,7 +1103,10 @@ def _dispatch(args):
                 print('approve-deferred needs an interactive terminal: the owner types the answer. '
                       'Nothing recorded.', file=sys.stderr)
                 return 2
-            answer = input(f'Approve applies in {cid} with these groups left unbuilt and unplanned? [yes/no] ')
+            try:
+                answer = input(f'Approve applies in {cid} with these groups left unbuilt and unplanned? [yes/no] ')
+            except EOFError:
+                answer = ''
             if answer.strip().lower() != 'yes':
                 print('Not approved. Nothing recorded.')
                 return 1
