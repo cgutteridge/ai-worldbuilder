@@ -350,8 +350,11 @@ fresh MCP reads despite cached earlier states. No live blocks were changed for #
 
 **S-152 check line:** all current feature rails match the spec; a reproduced readback
 timing gap has regression coverage and retained audit evidence. The historical cause
-remains unestablished, so the cause requirement and owner's snag confirmation remain
-open. Trial D's accepted verdict is unchanged.
+remains unestablished. The owner subsequently chose to skip further investigation,
+suggesting the rail might have been removed by accident. Task #551 and I-079/S-152
+are closed on that basis, with accidental removal recorded as a possibility rather
+than an established cause. The landed audit remains. Trial D's accepted verdict is
+unchanged.
 
 ### Human-fix list (coordinates)
 
