@@ -141,31 +141,6 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "Found 2026-12-02 from the West roof redo. The saved designer spec (16 Nov) took its roof shape from lidar zones, not from the photos, so the main hall, the two cross gables and the lower 45-degree roof were never named. A redesign that named them fixed most of the shape, but only after the owner described them. Needed: the designer step must list the roof's parts from the street photos and aerial before choosing spec vocabulary (main ridge direction and height, cross gables, secondary roofs with their angle, flat decks), say which part each spec entry builds, and report any roof part the spec vocabulary cannot express (this run found: a gabled roof at its own angle on part of a building, terrace railings, a glazed lantern, a porch outside the map footprint) instead of faking it. Also surface a warning when a spec predates roof-rule fixes, and when more than about a quarter of a face's window openings are dropped.\n\nAcceptance: an updated designer checklist in the designer brief or rules (rules/building-review.md or the feature-build rules), a roof-parts table required in the spec notes, the vocabulary-gap and stale-spec warnings in the dry run with tests, and a designer trial on West showing the table is filled from photos. Builder task: the designer trial uses the normal designer and builder models, so follow the dispatch gate in docs/agents/model-and-effort.md.\n"
-    },
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    {
-      "id": 553,
-      "title": "Deferred-group gate: one owner-run approval per cell instead of one prompt per apply",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Owner request 2026-12-04. The apply gate (lib/journal/deferred_confirmation.py) asks apply-deferred-groups once per feature apply, and its only answer is the per-process env AI_WORLDBUILDER_CONFIRMED_DEFERRED_PLAN, which a delegated builder cannot set. Add a recorded approval: python3 scripts/cell_registry.py --world W approve-deferred tx,tz (interactive terminal only, lists the groups, owner types yes) writes registry/deferred-approvals.jsonl keyed by cell and a digest of that cell's exact deferred groups. confirm_deferred accepts an apply when every deferred cell has a matching approval; any change to a cell's deferred groups invalidates it. Env flag, --confirm-deferred and unattended behaviour unchanged. Update rules/owner-confirmation.md, docs/cell-readiness.md and tests. Non-builder: synthetic fixtures only."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
+    }
   ]
 }
