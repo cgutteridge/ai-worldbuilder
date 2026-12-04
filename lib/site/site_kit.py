@@ -1451,7 +1451,8 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
     with timed_stage('flush', timings):
         blocks.flush()                          # server_save_all_worlds, settle, fresh region reads
     with timed_stage('readback', timings):
-        actual = blocks.read_many(plan.cells)
+        actual, rail_audit = _apply_readback(plan, blocks)
+    rail_audits = [rail_audit] if rail_audit is not None else []
     # Re-send only mismatches within this same begun entry. The initial prior and
     # structure backup remain authoritative; a retry never creates a second Build.
     retries = []
@@ -1465,11 +1466,15 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
         if mark is not None:
             mark()
         blocks.flush()
-        actual = blocks.read_many(plan.cells)
+        actual, rail_audit = _apply_readback(plan, blocks)
+        if rail_audit is not None:
+            rail_audits.append(rail_audit)
         retries.append({'attempt': attempt + 1, 'positions': len(pending)})
     rep = _readback_report(plan, actual)
     if readback_retries:
         rep['readback_retries'] = retries
+    if rail_audits:
+        rep['rail_audits'] = rail_audits
     accounting_error = None
     try:
         rep['counts'] = apply_counts(plan.cells, ticket.writes.cells, before, actual)
@@ -1491,7 +1496,7 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
     rep.update({'fill_results': writer.fill_results, 'entities': writer.entities, 'journal_seq': ticket.seq})
     (OUT / f'{plan.name}-result.json').write_text(json.dumps(rep, indent=1))
     print(f'  result report: {OUT / f"{plan.name}-result.json"}')
-    print(json.dumps({k: v for k, v in rep.items() if k != 'mismatch_sample'}, indent=1)[:1500])
+    print(json.dumps({k: v for k, v in rep.items() if k not in ('mismatch_sample', 'rail_audits')}, indent=1)[:1500])
     if accounting_error:
         raise SystemExit(f'{plan.name}: {accounting_error}; entry {ticket.seq} left begun '
                          '(python scripts/site_recover.py status)')
@@ -1714,6 +1719,35 @@ def undo(target, *, strict=True, meta=None):
     print(format_preview(preview_frontier(registry)), flush=True)
     print(f'undo {label}: entry {receipt.seq} {receipt.status}, {receipt.planned} blocks')
     return receipt
+
+def _apply_readback(plan, blocks):
+    """Read the full plan, then freshly audit rails after the broad scan.
+
+    A rail read early in a long scan may disappear before it finishes. Evict
+    only rail positions so the audit reaches MCP, then use those newer states
+    for retry and journal finish. Retain every audited state in the result file;
+    this is point-in-time evidence, not a guarantee against later world edits.
+
+    @returns: (full readback with fresh rail states, rail audit or None)
+    """
+    actual = dict(blocks.read_many(plan.cells))
+    rails = {p: s for p, s in plan.cells.items()
+             if bid(s) in ('minecraft:rail', 'minecraft:powered_rail',
+                           'minecraft:detector_rail', 'minecraft:activator_rail')}
+    if not rails:
+        return actual, None
+    forget = getattr(blocks, 'forget', None)
+    if forget is not None:
+        forget(rails)
+    fresh = blocks.read_many(rails)
+    actual.update((p, fresh.get(p)) for p in rails)
+    return actual, {
+        'checked': len(rails),
+        'mismatches': sum(not same(s, fresh.get(p)) for p, s in rails.items()),
+        'checked_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+        'states': {','.join(map(str, p)): fresh.get(p) for p in rails},
+    }
+
 
 def _readback_report(plan, actual):
     """Readback report from ``{pos: state}`` read after a flush.

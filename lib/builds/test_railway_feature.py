@@ -11,6 +11,7 @@ from unittest import mock
 import numpy as np
 
 import cellmath
+from block_store import same_state
 import railway_feature as F
 import railway_plan as R
 import structure_evidence as se
@@ -773,6 +774,50 @@ class TestRailwayApply(LiveApplyCase):
         self.assertEqual(len(self.entries(raw['name'])), 1)
         from block_store import same_state
         self.assertTrue(same_state(self.blocks.read(lost), plan.cells[lost]))
+
+    def test_rail_lost_after_broad_readback_is_rechecked_and_repaired(self):
+        raw = spec()
+        plan = F.build(raw)
+        lost = tuple(raw['plans'][0]['rails'][5][:3])
+        original = self.blocks.read_many
+        dropped = []
+
+        def read_many(positions):
+            actual = original(positions)
+            # Begin sees air. The first post-write scan sees the rail, then a
+            # later update removes it before the broad readback has completed.
+            if plan.cells.keys() <= actual.keys() and same_state(plan.cells[lost], actual.get(lost)) and not dropped:
+                dropped.append(lost)
+                self.blocks.write(lost, 'minecraft:air')
+            return actual
+
+        with mock.patch.object(self.blocks, 'read_many', read_many), redirect_stdout(io.StringIO()):
+            rep = self.run_apply(plan, meta=F.metadata(raw), strict=True, readback_retries=2)
+        self.assertEqual(dropped, [lost])
+        self.assertTrue(same_state(plan.cells[lost], self.blocks.read(lost)))
+        self.assertEqual(rep['readback_retries'], [{'attempt': 1, 'positions': 1}])
+        self.assertEqual(self.entries(raw['name'])[-1].status, 'landed')
+        self.assertEqual([a['mismatches'] for a in rep['rail_audits']], [1, 0])
+        key = ','.join(map(str, lost))
+        self.assertEqual(rep['rail_audits'][0]['states'][key], 'minecraft:air')
+        self.assertTrue(same_state(plan.cells[lost], rep['rail_audits'][1]['states'][key]))
+
+    def test_rail_lost_during_each_readback_cannot_land(self):
+        raw = spec()
+        plan = F.build(raw)
+        lost = tuple(raw['plans'][0]['rails'][5][:3])
+        original = self.blocks.read_many
+
+        def read_many(positions):
+            actual = original(positions)
+            if plan.cells.keys() <= actual.keys() and same_state(plan.cells[lost], actual.get(lost)):
+                self.blocks.write(lost, 'minecraft:air')
+            return actual
+
+        with mock.patch.object(self.blocks, 'read_many', read_many), redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(SystemExit, 'readback has 1 mismatches'):
+                self.run_apply(plan, meta=F.metadata(raw), strict=True, readback_retries=2)
+        self.assertEqual(self.entries(raw['name'])[-1].status, 'begun')
 
     def test_wide_backup_is_tiled_and_undo_uses_every_tile(self):
         raw = F.plan_feature([line(((10, 10), (170, 10)))], ground(width=260), (0, 0))
