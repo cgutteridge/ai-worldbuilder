@@ -35,6 +35,15 @@ environment setting for the exact builder invocation. The wrappers
 transport that consent only to the intended apply process. These are records of
 an owner's yes, never substitutes for asking.
 
+For a run of applies in one cell, the owner can approve that cell's deferred groups once:
+`python3 scripts/cell_registry.py --world <world> approve-deferred <tx,tz>`. It lists the groups
+and reads the answer from an interactive terminal only (it refuses without a TTY, so an agent
+cannot answer for the owner). The record is a line in `registry/deferred-approvals.jsonl`
+keyed by cell and a digest of that cell's group refs. The gate accepts an apply when every
+deferred cell it touches has a matching record. Any change to a cell's deferred groups stops
+the record matching, and the prompt returns. Other gates are unchanged: the environment
+setting, `--confirm-deferred` and unattended runs behave as before.
+
 ## Owner-only decisions and safety gates
 
 When the owner must look and judge, present the picture/in-world result or place
