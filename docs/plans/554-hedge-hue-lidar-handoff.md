@@ -2,7 +2,7 @@
 
 ## Codex continuation checkpoint (2026-12-05)
 
-**Current status: code merged locally; audit and final previews complete; live cleanup awaits owner confirmation.** This checkpoint supersedes the original remaining-work list below. Task #554 remains `doing`; do not close it until the remaining world acceptance work is resolved.
+**Current status: code merged locally; audit and final previews complete; owner approved live cleanup, waiting for the other session’s world lock.** This checkpoint supersedes the original remaining-work list below. Task #554 remains `doing`; do not close it until the remaining world acceptance work is resolved.
 
 - Merged SHA: `8e880e78b55f18c6c77e6fc36d03cd3f1bd1a5de` on local `main`. No push performed. The task branch and worktree were removed by `ship_branch.py` after successful checks. The Codex claim now points to `/Users/cjg/Projects/ai-worldbuilder`, chat `01a24621-8570-7210-997f-0dfe2b2b7262`.
 - Final reviewed SHA: `08499f656a5ff65bd4e3db53ad4bc53d7ba7d9dc`, independent fresh reviewer verdict **APPROVE**. Initial review of `47a5dfa7a1af93c57d5f5c4865a8b8972ea80bce` found one blocker: raised columns occupied by mapped/garden barriers could validate flat surviving hedge columns. Round 1 fixed this by rechecking relief after overlap removal. A synthetic integration regression failed before the fix and passed afterward for both overlap sources; raised-survivor controls still pass.
@@ -22,8 +22,8 @@ World artifacts are committed in Southampton at `e1a357479e5906d6c36790f9aabd40b
 
 ### Only remaining work
 
-1. Ask named owner question **cleanup-portswood-shop-row**: undo and rebuild decor around International Foods, Xionqi Hotpot and Trago Lounge, in the two affected cells. The exact scope, choices, undo targets and guarded commands are recorded in `worlds/southampton-build/verification/task-554/cleanup-owner-question.json`; state is `awaiting-owner`. This is required by `rules/owner-confirmation.md` and the original handoff's step 5. No answer means no mutation.
-2. After an actual yes for that unchanged scope, record current player position before either wrapper moves the player, recheck the gates and execute the recorded commands **sequentially**, stopping on failure:
+1. Owner explicitly approved **cleanup-portswood-shop-row** in chat: “yeah, but use claude cli for any steps that need artistic interpretations”. Approval is recorded in `worlds/southampton-build/verification/task-554/cleanup-owner-question.json` with state `approved`; do not ask again for this unchanged scope. Pure scripted decor redo needs no artistic interpretation; use Claude CLI if evidence/design decisions arise. Both fresh redo preflights passed after approval, and the configured player is online. The other session still owns a fresh `portswood-undo` lock and is undoing nearby features; preserve it and wait for release.
+2. After the other session releases its lock, record current player position before either wrapper moves the player, recheck the gates and execute the recorded commands **sequentially**, stopping on failure:
 
    ```sh
    python3 scripts/redo_layer.py --world southampton-build --cell 51,-37 --layers decor --owner codex-554-01a24621-west --apply
