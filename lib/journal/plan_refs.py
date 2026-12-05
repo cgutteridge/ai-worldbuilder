@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 
 NAME_REF = re.compile(r'(?:^|_)([wr]\d+)$')
-SPEC_REFS, NAME_REFS, NO_REFS = 'spec', 'name', 'none'
+SPEC_REFS, NOTE_REFS, NAME_REFS, NO_REFS = 'spec', 'note', 'name', 'none'
 
 
 def norm_ref(ref) -> str:
@@ -62,7 +62,50 @@ def plan_refs(root, plan_id: str) -> tuple[set[str], str]:
     return ({m.group(1)}, NAME_REFS) if m else (set(), NO_REFS)
 
 
-def covered_by_plans(root, plan_ids) -> set[str]:
+def plan_ref_sources(root, plan_ids, *, registry=None, cells=None) -> dict[str, tuple[set[str], str]]:
+    """Refs and their source, including recorded builder specs and preparation notes.
+
+    Consumers can distinguish durable membership from a legacy name fallback.
+
+    @param root: world root
+    @param plan_ids: feature plan ids
+    @param registry: optional registry for landed builder provenance and notes
+    @param cells: optional cells whose preparation notes apply
+    @returns: plan ids mapped to refs and ``spec``, ``note``, ``name`` or ``none``
+    """
+    plan_ids = set(plan_ids)
+    refs_by_plan = {pid: plan_refs(root, pid) for pid in plan_ids}
+    if registry is not None:
+        builds = {e.plan: e for e in registry.entries() if e.kind == 'build' and e.pass_ == 'feature'}
+        from builder_provenance import describe_builder, resolve_builder_path
+        for pid in plan_ids & builds.keys():
+            build = builds[pid]
+            builder = describe_builder(pid, registry.entries(plan=pid))
+            if builder['kind'] == 'spec' and builder['available']:
+                try:
+                    spec = json.loads(resolve_builder_path(builder['path']).read_text())
+                    ways = spec.get('ways')
+                    if isinstance(ways, dict) and ways:
+                        refs_by_plan[pid] = ({norm_ref(way) for way in ways}, SPEC_REFS)
+                except (OSError, ValueError, AttributeError):
+                    pass  # Legacy name/spec coverage remains available.
+        for cell in cells if cells is not None else registry.view():
+            latest = {note['ref']: note for note in registry.notes(cell, kinds=('plan_feature',))}
+            for note in latest.values():
+                pid = note['ref']
+                if pid not in plan_ids:
+                    continue
+                build = builds.get(pid)
+                if build is not None and build.finish_seq >= note['seq']:
+                    continue
+                # Group membership is a journal fact even before a builder spec exists.
+                _label, sep, refs = note['body'].rpartition('\nrefs: ')
+                if sep:
+                    refs_by_plan[pid] = ({norm_ref(ref) for ref in refs.split(',') if ref}, NOTE_REFS)
+    return refs_by_plan
+
+
+def covered_by_plans(root, plan_ids, *, registry=None, cells=None) -> set[str]:
     """Plan ids themselves plus every map ref those plans cover.
 
     The ids stay in the set so a candidate keyed by a non-ref id (``water_<x>_<z>``) still matches
@@ -72,11 +115,40 @@ def covered_by_plans(root, plan_ids) -> set[str]:
     @param plan_ids: feature plan ids (planned, built or dismissed)
     @returns: ids and refs
     """
-    out: set[str] = set()
-    for pid in plan_ids:
-        out.add(pid)
-        out |= plan_refs(root, pid)[0]
-    return out
+    plan_ids = set(plan_ids)
+    sources = plan_ref_sources(root, plan_ids, registry=registry, cells=cells)
+    return plan_ids | {ref for refs, _source in sources.values() for ref in refs}
+
+
+def released_nonhouse_plans(registry, cell) -> set[str]:
+    """Plans that can yield buildings to a newly combined non-house feature.
+
+    Live or interrupted builds stay protected, including dismissed builds. A
+    clean undo releases its ways until a newer preparation note reserves them.
+    Ordinary dismissals retain their existing meaning outside combined runs.
+    """
+    entries = registry.entries()
+    by_seq = {e.seq: e for e in entries}
+    latest, operations, live = {}, {}, set()
+    for e in entries:
+        if e.kind == 'build' and e.pass_ == 'feature':
+            latest[e.plan] = e
+            if not e.undone and e.status != 'abandoned':
+                live.add(e.plan)
+        operations[e.plan] = e
+        for target in e.targets:
+            if target in by_seq:
+                operations[by_seq[target].plan] = e
+    notes = {n['ref']: n for n in registry.notes(cell, kinds=('plan_feature',))}
+    released = set(registry.plan_dismissed_ids(cell)) - live
+    for plan, build in latest.items():
+        operation = operations[plan]
+        if (plan not in live and build.undone and build.status == 'landed'
+                and not build.mismatches and operation.kind == 'undo'
+                and operation.status == 'landed' and not operation.undone and not operation.mismatches
+                and notes.get(plan, {}).get('seq', 0) < operation.finish_seq):
+            released.add(plan)
+    return released
 
 
 def candidate_covered(item, covered) -> bool:
@@ -146,6 +218,10 @@ def uncovered_candidates(item, covered) -> list:
             return []
         if len(left) == len(refs):
             return [item]
+        if item.get('members'):
+            from cell_features import _package_unbuilt
+            members = [m for m in item['members'] if norm_ref(m['ref']) not in covered]
+            return _package_unbuilt(members, [], [])
         rows = []
         for r in left:
             row = {

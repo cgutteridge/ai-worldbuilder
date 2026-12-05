@@ -338,16 +338,20 @@ class Generator(unittest.TestCase):
                 path.write_text(json.dumps(item['spec']))
                 FS.load_spec(path)          # each split spec validates as a feature spec
 
-    def test_a_way_with_no_plan_stays_in_a_row_spec_of_the_others(self):
+    def test_unplanned_ways_either_side_of_a_plan_keep_separate_connected_specs(self):
         reader = RW.make_reader(loader=lambda _w: loaded(TR.shop), role_id=ROLE, runner=Runner(pitched_text()))
         row = self.row() + [building(3, rect(16, 0, 8, 7), dict(RETAIL), lidar=4.0)]
         report = T.generate(row, STREET, reader, {'2': 'w2'})
-        self.assertEqual(sorted(str(item.get('plan')) for item in report['specs']), ['None', 'w2'])
-        rest = next(item['spec'] for item in report['specs'] if not item.get('plan'))
-        self.assertEqual(rest['name'], 'typology_shop_1')
-        self.assertEqual(rest['ways'], {'1': 'a', '3': 'c'})
-        self.assertEqual(set(rest['storeys']), {'a', 'c'})
-        self.assertEqual(rest['groups'][0]['nos'], ['a', 'c'])
+        self.assertEqual([item.get('plan') for item in report['specs']], [None, 'w2', None])
+        self.assertEqual([record['way_id'] for record in report['reads']], ['2', '1', '3'])
+        for item, way in zip(report['specs'], ('1', '2', '3')):
+            spec = item['spec']
+            self.assertEqual(spec['name'], 'w' + way)
+            self.assertEqual(spec['ways'], {way: 'a'})
+            self.assertEqual(set(spec['storeys']), {'a'})
+            self.assertEqual(spec['groups'][0]['nos'], ['a'])
+            self.assertEqual(spec['roofs']['a']['kind'], 'pitched')
+            self.assertIn('a', spec['zones'])
 
     def test_no_plans_keeps_one_row_spec(self):
         reader = RW.make_reader(loader=lambda _w: loaded(TR.shop), role_id=ROLE, runner=Runner(pitched_text()))
@@ -398,6 +402,38 @@ class Generator(unittest.TestCase):
         self.assertEqual(item['builder'], 'feature_build')
         self.assertEqual(item['spec']['roofs']['a']['kind'], 'pitched')
         self.assertIn('zones', item['spec'])
+
+    def test_reader_backed_body_rows_cap_features_and_use_registry_names(self):
+        import test_terrace_body as TB
+        shops = []
+        for i in range(21):
+            cells = rect(i * 5, 20, 5, 14)
+            shop = building(121 - i, cells, {'building': 'retail', 'building:levels': '3'}, lidar=8.0)
+            shop['rises'] = TB.height_field(cells, 'S', 6.5, 10.0, 3.5)
+            shops.append(shop)
+        street = [[(0.0, 36.0), (120.0, 36.0)]]
+        without_reader = T.generate(shops, street)
+        self.assertEqual(without_reader['needs_designer'], [])
+        self.assertEqual(len(without_reader['specs']), 1)
+        body = without_reader['specs'][0]
+        self.assertEqual(body['builder'], 'house_build')
+        self.assertEqual(body['spec']['name'], 'typology_shop_121')
+        self.assertEqual(len(body['spec']['ways']), 21)
+
+        reader = RW.make_reader(loader=lambda _w: loaded(TR.shop), role_id=ROLE, runner=Runner(pitched_text()))
+        report = T.generate(shops, street, reader)
+        self.assertEqual(report['needs_designer'], [])
+        self.assertEqual(sorted(len(item['spec']['ways']) for item in report['specs']), [10, 11])
+        self.assertEqual(sorted(record['way_id'] for record in report['reads']),
+                         sorted(str(shop['way_id']) for shop in shops))
+        emitted = []
+        for item in report['specs']:
+            spec = item['spec']
+            self.assertEqual(item['builder'], 'feature_build')
+            self.assertEqual(spec['name'], min('w' + way for way in spec['ways']))
+            self.assertEqual(set(spec['zones']), set(spec['ways'].values()))
+            emitted.extend(spec['ways'])
+        self.assertEqual(sorted(emitted), sorted(str(shop['way_id']) for shop in shops))
 
     def test_houses_are_not_read(self):
         houses = [building(i + 1, rect(i * 5, 0, 5, 8), {'building': 'house', 'building:levels': '2'}, profile=None)

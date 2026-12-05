@@ -61,6 +61,7 @@ from osm_footprints import osm_tags  # noqa: E402
 COVERED_FRAC = 0.5
 JOIN_GAP = 12         # blocks between footprints that still count as one run of houses
 TOUCH_GAP = 1         # blocks between non-house footprints that still count as one group
+MAX_NONHOUSE_BUILDINGS = 20
 STREET_REACH = 40     # nearest named street for homes with no addr:street
 MIN_COLUMNS = 12      # ignore slivers (kiosks, bin stores)
 
@@ -157,8 +158,7 @@ def feature_columns() -> set:
 
 
 def _street_of(p: dict, bbox, streets) -> str | None:
-    from osm_footprints import _addr
-    _num, street = _addr(p)
+    street = osm_tags(p).get('addr:street')
     if street:
         return street
     cx, cz = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
@@ -212,7 +212,8 @@ def _single_building_row(s: dict) -> dict:
     """
     row = {k: v for k, v in s.items() if k not in _INTERNAL_KEYS}
     row.update({
-        'kind': 'building', 'label': s['label'], 'street': None, 'refs': [s['ref']],
+        'kind': 'building', 'building': s['p'].get('building') or 'yes',
+        'label': s['label'], 'street': None, 'refs': [s['ref']],
         'bbox': s['bbox'], 'area': s['area'], 'portals': s['portals'], 'pictures': s['pictures'],
     })
     home = _public_home(s)
@@ -240,9 +241,10 @@ def _group_building_row(run: list) -> dict:
                                               if k in extra and extra[k] == v}
     row = dict(shared or {})
     row.update({
-        'kind': 'group', 'street': None,
+        'kind': 'group', 'building': tag, 'street': None,
         'label': f'{tag} ({len(run)} buildings)',
         'refs': refs,
+        'members': run,
         'bbox': (min(o['bbox'][0] for o in run), min(o['bbox'][1] for o in run),
                  max(o['bbox'][2] for o in run), max(o['bbox'][3] for o in run)),
         'area': sum(o['area'] for o in run),
@@ -253,6 +255,44 @@ def _group_building_row(run: list) -> dict:
     if home is not None:
         row['home'] = home
     return row
+
+
+def capped_nonhouse_runs(run: list, streets=()) -> list[list]:
+    """Split a touching run into at most 20 buildings, preferring street changes and gaps.
+
+    A deterministic nearest-neighbour walk follows corners rather than sorting
+    both arms into one axis. Equal breaks choose the nearest even split. Each
+    side is clustered again so a cut never creates a disconnected feature.
+    """
+    if len(run) <= MAX_NONHOUSE_BUILDINGS:
+        return [sorted(run, key=lambda row: row['ref'])]
+    centres = {row['ref']: ((row['bbox'][0] + row['bbox'][2]) / 2,
+                             (row['bbox'][1] + row['bbox'][3]) / 2) for row in run}
+    remaining = sorted(run, key=lambda row: (centres[row['ref']], row['ref']))
+    ordered = [remaining.pop(0)]
+    while remaining:
+        previous = ordered[-1]
+        nxt = min(remaining, key=lambda row: (_gap(previous['bbox'], row['bbox']),
+                  math.dist(centres[previous['ref']], centres[row['ref']]), row['ref']))
+        remaining.remove(nxt)
+        ordered.append(nxt)
+
+    def score(i):
+        left, right = ordered[i - 1:i + 1]
+        a, b = (_street_of(row['p'], row['bbox'], streets) for row in (left, right))
+        corner = 0.0
+        if i > 1:
+            p, q, r = (centres[row['ref']] for row in ordered[i - 2:i + 1])
+            u, v = (q[0] - p[0], q[1] - p[1]), (r[0] - q[0], r[1] - q[1])
+            norm = math.hypot(*u) * math.hypot(*v)
+            corner = 1 - (u[0] * v[0] + u[1] * v[1]) / norm if norm else 0
+        return (bool(a and b and a != b), _gap(left['bbox'], right['bbox']),
+                round(corner, 6), -abs(len(run) - 2 * i), -i)
+
+    cut = max(range(1, len(run)), key=score)
+    return [part for half in (ordered[:cut], ordered[cut:])
+            for connected in _split_runs(half, gap=TOUCH_GAP)
+            for part in capped_nonhouse_runs(connected, streets)]
 
 
 def _public_home(item: dict) -> list[int] | None:
@@ -395,7 +435,8 @@ def _package_unbuilt(singles: list, homes: list, streets,
                               key=lambda g: min(o['bbox'][:2] for o in g)):
                 if cell is not None and _run_home(run) != cell:
                     continue
-                out.append(_single_building_row(run[0]) if len(run) == 1 else _group_building_row(run))
+                for part in capped_nonhouse_runs(run, streets):
+                    out.append(_single_building_row(part[0]) if len(part) == 1 else _group_building_row(part))
     by_street: dict = {}
     for h in homes:
         h['street'] = _street_of(h['p'], h['bbox'], streets)

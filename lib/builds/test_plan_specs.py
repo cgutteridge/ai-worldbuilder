@@ -61,12 +61,12 @@ class BuiltPlans(unittest.TestCase):
                          {'h4': 'built by house_build, not feature_build',
                           'w5': 'recorded spec file is missing'})
 
-    def test_way_plans_take_one_way_plans_and_name_the_rest(self):
+    def test_way_plans_take_complete_unambiguous_plans(self):
         plans = {'w1': {'path': 'a', 'ways': ['1']}, 'w2': {'path': 'b', 'ways': ['2', '3']},
                  'w7': {'path': 'c', 'ways': ['7']}, 'w8': {'path': 'd', 'ways': ['7']}}
         mapping, skipped = P.way_plans(plans)
-        self.assertEqual(mapping, {'1': 'w1'})
-        self.assertEqual({row['plan'] for row in skipped}, {'w2', 'w7', 'w8'})
+        self.assertEqual(mapping, {'1': 'w1', '2': 'w2', '3': 'w2'})
+        self.assertEqual({row['plan'] for row in skipped}, {'w7', 'w8'})
 
     def test_replace_paths_refuses_a_spec_whose_ways_differ_from_the_plan(self):
         item = {'plan': 'w1', 'spec': {'ways': {'9': 'a'}}}
@@ -110,7 +110,7 @@ class Route(unittest.TestCase):
     def test_write_replaces_only_the_plan_spec_and_the_rebuild_would_read_it(self):
         report = self.run_cli('--write', '--out', str(self.dir / 'out'))
         self.assertIn(str(self.old), report['wrote'])
-        self.assertTrue((self.dir / 'out' / 'typology_shop_1.json').is_file())   # the other ways, one row spec
+        self.assertTrue((self.dir / 'out' / 'w1.json').is_file())   # the other ways, one row spec
         spec = FS.load_spec(self.old)           # the file reapply_feature validates and rebuilds from
         self.assertEqual((spec['name'], spec['ways']), ('w2', {'2': 'a'}))
         self.assertEqual(spec['storeys'], {'a': 2})
@@ -132,6 +132,45 @@ class Route(unittest.TestCase):
         self.assertEqual(len(report['specs']), 1)
         self.assertNotIn('plan', report['specs'][0])
         self.assertNotIn('plan_summary', report)
+
+    def test_multi_way_plan_replaces_one_spec_and_reapply_reads_every_way(self):
+        import feature_reapply
+        from journal_testkit import JournalWorld
+        with JournalWorld() as world:
+            path = (world.root / 'combined.json').resolve()
+            initial = T.generate(self.shops[1:], STREET)['specs'][0]['spec']
+            initial['name'] = 'combined'
+            path.write_text(json.dumps(initial))
+            world.build('combined', 'feature', {(7, 60, 1): 'minecraft:stone'},
+                        meta={'builder_name': 'feature_build', 'spec_path': str(path)})
+            self.registry = world.reg
+            report = self.run_cli('--write', '--out', str(self.dir / 'out'))
+            self.assertEqual(report['plans_skipped'], [])
+            self.assertEqual([item['plan'] for item in report['specs'] if item.get('plan')], ['combined'])
+            spec = FS.load_spec(path)
+            self.assertEqual(spec['name'], 'combined')
+            self.assertEqual(set(spec['ways']), {'2', '3'})
+            self.assertEqual(len(spec['groups'][0]['nos']), 2)
+            self.assertIn('2 ways', report['plan_summary'][0])
+            self.assertEqual(feature_reapply.prepare('combined', registry=world.reg)[-1], str(path))
+            from cell_journal import Undo
+            world.reg.change(Undo('combined'), world.apply)
+            self.assertIsNone(world.reg.recorded('combined'))
+            self.assertEqual(feature_reapply.prepare('combined', registry=world.reg)[-1], str(path))
+
+    def test_partial_multi_way_replan_refuses_before_writing_any_spec(self):
+        write(self.old, 'w2', ['2', '3'])
+        before = self.old.read_bytes()
+        self.shops = self.shops[:2]
+        with self.assertRaisesRegex(SystemExit, 'not replacing'):
+            self.run_cli('--write', '--out', str(self.dir / 'out'))
+        self.assertEqual(self.old.read_bytes(), before)
+        self.assertFalse((self.dir / 'out').exists())
+
+    def test_overlap_skips_whole_multi_way_plan_instead_of_claiming_its_other_way(self):
+        mapping, skipped = P.way_plans({'combined': {'ways': ['1', '2']}, 'single': {'ways': ['2']}})
+        self.assertEqual(mapping, {})
+        self.assertEqual({item['plan'] for item in skipped}, {'combined', 'single'})
 
 
 if __name__ == '__main__':

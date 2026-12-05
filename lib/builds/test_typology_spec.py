@@ -314,7 +314,7 @@ class TypologySpecs(unittest.TestCase):
         self.assertEqual(spec['groups'][0]['mode'], 'each')
         self.assertIn('shop with flats above', spec['notes'])
         # Multi-way row keeps the typology_* filename; a single way uses the registry map ref (#501).
-        self.assertEqual(spec['name'], 'typology_shop_1')
+        self.assertEqual(spec['name'], 'w1')
         loaded = FS.load_spec(write_spec(spec))
         footprints = {spec['ways'][row['way_id']]: row['cells'] for row in shops}
         with redirect_stdout(io.StringIO()):

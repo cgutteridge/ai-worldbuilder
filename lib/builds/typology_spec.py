@@ -120,9 +120,8 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
         feature-path (commercial) row. Its storeys, roof and other label keys go into the spec; where it is
         unsure or has no image the building keeps its own lidar and class values, never a neighbour's (#474)
     @param plans: optional ``{way_id: plan name}`` of ways a built feature plan already covers (:mod:`plan_specs`).
-        A feature-path building named here gets its own one-way spec called by that plan name, so the
-        plan is re-laid from the regenerated read (``reapply_feature``); the row's other buildings stay
-        one row spec. Houses are not split (#461)
+        Each feature plan keeps all its buildings in one spec under its existing name,
+        so ``reapply_feature`` re-lays the complete plan. Houses are not split (#461, #555).
     @returns: ``specs`` (``builder`` plus ``spec``; ``plan`` when the spec is a built plan's), ``needs_designer``
         (``way_id`` plus ``reason``) and, when a reader ran, ``reads`` (one record per read building) and
         ``read_summary`` (dry-run lines)
@@ -143,6 +142,41 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
             continue
         prepared.append(_prepare(raw, way_id, streets))
     groups = _components(prepared)
+    if plans:
+        # Regenerate an existing plan as a whole, including ways in separate
+        # components. replace_paths refuses an incomplete plan before any write.
+        by_plan = defaultdict(list)
+        rest = []
+        for group in groups:
+            unplanned = []
+            for row in group:
+                plan = plans.get(row['way_id']) if row['path'] != 'house' else None
+                if plan:
+                    by_plan[plan].append(row)
+                else:
+                    unplanned.append(row)
+            if unplanned:
+                rest.extend(_components(unplanned))
+        groups = list(by_plan.values()) + rest
+    capped = []
+    from cell_features import capped_nonhouse_runs, home_cell
+    for group in groups:
+        if not _uses_feature_builder(group[0], reader) or any(row['way_id'] in (plans or {}) for row in group):
+            capped.append(group)
+            continue
+        members = [{**row, 'ref': 'w' + row['way_id'], 'p': row['tags'],
+                    'bbox': (min(x for x, z in row['cells']), min(z for x, z in row['cells']),
+                             max(x for x, z in row['cells']) + 1, max(z for x, z in row['cells']) + 1)}
+                   for row in group]
+        original_by_way = {row['way_id']: row for row in group}
+        by_home = defaultdict(list)
+        for row in members:
+            by_home[home_cell(row['cells'])].append(row)
+        for rows in by_home.values():
+            # Keep the prepared rows so later refusal reasons reach the report.
+            capped.extend([[original_by_way[row['way_id']] for row in part]
+                           for part in capped_nonhouse_runs(rows)])
+    groups = capped
     specs = []
     reads = []
     for group in groups:
@@ -188,8 +222,8 @@ def load_buildings(index, *, way_ids=None, bbox=None, lidar=None, profile_at=Non
     """Read the footprints a request needs, including a row that crosses the edge.
 
     Pass way ids or an inclusive block box, not both. A selected footprint pulls
-    in every footprint that touches it, so a terrace is not cut into a shorter
-    row. A way id that is not in the map is returned with ``absent`` set, and
+    in touching houses so a terrace is not cut into a shorter row. Explicit
+    non-house way lists retain their exact membership. A missing way is returned with ``absent`` set, and
     :func:`generate` reports it as not in the vector map. Lidar and the district
     profile are sampled per footprint that was found.
 
@@ -216,6 +250,11 @@ def load_buildings(index, *, way_ids=None, bbox=None, lidar=None, profile_at=Non
         selected = [row for row in records
                     if any(lo_x <= x <= hi_x and lo_z <= z <= hi_z for x, z in row['cells'])]
     chosen = _touching(records, {row['way_id'] for row in selected})
+    if way_ids is not None:
+        # Explicit non-house plans name their complete membership. Pulling a
+        # touching neighbour here would consume an existing or separately capped plan.
+        chosen = [row for row in chosen if row['way_id'] in wanted
+                  or row['tags'].get('building') in HOUSE_TAGS]
     absent = []
     if way_ids is not None:
         present = {row['way_id'] for row in records}
@@ -301,13 +340,23 @@ def main(argv=None) -> int:
                              '(one designer ask per shop; fetches up to two frames '
                              'per shop from the street-level providers: needs the owner OK per the provider licence)')
     parser.add_argument('--replan', action='store_true',
-                        help='write one spec per way a built feature plan already covers, named for that plan; '
+                        help='write one complete spec per built feature plan, named for that plan; '
                              'with --write each replaces the plan\'s recorded spec, so reapply_feature re-lays the '
                              'plan from this read (the world repo\'s git diff is the record). Other ways stay one '
                              'row spec. Never places blocks')
     args = parser.parse_args(argv)
     if (args.ways is None) == (args.bbox is None):
         parser.error('pass exactly one of --ways or --bbox')
+    built, way_plan = {}, None
+    skipped = []
+    if args.replan:
+        import plan_specs
+        built, skipped = plan_specs.built_plans()
+        way_plan, more = plan_specs.way_plans(built)
+        skipped += more
+        if args.ways:
+            selected_plans = {way_plan[way] for way in args.ways if way in way_plan}
+            args.ways = sorted(set(args.ways) | {way for plan in selected_plans for way in built[plan]['ways']})
     import osm_footprints
     buildings, streets = load_buildings(
         osm_footprints.OSMIndex(),
@@ -319,13 +368,6 @@ def main(argv=None) -> int:
         import row_read
         reader = row_read.default_reader((buildings, streets), cache_dir=args.read_cache,
                                         fascia=args.fascia_read)
-    built, way_plan = {}, None
-    skipped = []
-    if args.replan:
-        import plan_specs
-        built, skipped = plan_specs.built_plans()
-        way_plan, more = plan_specs.way_plans(built)
-        skipped += more
     report = generate(buildings, streets, reader, way_plan)
     replace = None
     if args.replan:
@@ -855,6 +897,11 @@ def _closest(origin: tuple[float, float], streets) -> tuple[float, float, float]
     return best
 
 
+def _uses_feature_builder(row: dict, reader) -> bool:
+    """Whether a prepared row emits a feature spec, including bodies with per-building reads."""
+    return row['path'] == 'feature' or (row['path'] == 'body' and reader is not None)
+
+
 def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None, plans=None) -> list[dict]:
     """The house_build or feature_build spec(s) for a decided row: one, or one per built plan plus the rest."""
     ordered = _order(group, axis)
@@ -867,7 +914,7 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
         ways[row['way_id']] = label
         row['label'] = label
     kind, phrase = _kind(ordered)
-    name = _spec_name(kind, ordered)
+    name = _spec_name(kind, ordered, feature=_uses_feature_builder(ordered[0], reader))
     note = _note(ordered, phrase)
     if ordered[0]['path'] == 'house':
         pitch = PITCHED_RISE if ordered[0]['form'] in PITCHED_FORMS else FLAT_RISE
@@ -933,24 +980,28 @@ def _default_roof_stairs(spec: dict) -> None:
 
 
 def _split_plans(spec: dict, ordered: list[dict], plans: dict, phrase: str) -> list[dict]:
-    """One spec per building a built feature plan covers (named for the plan), then the rest as the row spec.
+    """One complete spec per built feature plan, then the rest as the row spec.
 
     A rebuild re-lays each existing plan from its own spec, so a row spec that no plan is named for is
-    never built (#461). Each split spec keeps the row's front and its building's own tables under a
-    fresh label ``a``; the notes name the one way. With no ``plans`` the row spec comes back whole.
+    never built (#461). Each split spec keeps the row's front and each building's
+    own tables under fresh labels. With no ``plans`` the row spec comes back whole.
     """
     covered = [row for row in ordered if str(row['way_id']) in plans]
     if not covered:
         return [{'builder': 'feature_build', 'spec': spec}]
     out = []
+    by_plan = defaultdict(list)
     for row in covered:
-        note = _read_note([row], phrase)
-        plan = plans[str(row['way_id'])]
+        by_plan[plans[str(row['way_id'])]].append(row)
+    for plan, rows in by_plan.items():
+        note = _read_note(rows, phrase)
         out.append({'builder': 'feature_build', 'plan': plan,
-                    'spec': _subset(spec, plan, note, {row['label']: 'a'})})
+                    'spec': _subset(spec, plan, note,
+                                    {row['label']: chr(ord('a') + i) if i < 26 else f'h{i + 1}'
+                                     for i, row in enumerate(rows)})})
     rest = [row for row in ordered if row not in covered]
     if rest:
-        name = _spec_name(_kind(rest)[0], rest)
+        name = _spec_name(_kind(rest)[0], rest, feature=True)
         note = _read_note(rest, phrase)
         out.append({'builder': 'feature_build',
                     'spec': _subset(spec, name, note, {row['label']: row['label'] for row in rest})})
@@ -1319,17 +1370,16 @@ def _cells_of(group: list[dict]) -> set[tuple[int, int]]:
     return cells
 
 
-def _spec_name(kind: str, ordered: list[dict]) -> str:
+def _spec_name(kind: str, ordered: list[dict], *, feature: bool) -> str:
     """Filename / registry id for a generated spec.
 
-    A single-way feature-path (commercial) building uses the map ref ``w<id>``, which is the
-    same id ``propose-features`` records in the cell registry (#501). Multi-way feature rows and
-    every house-path row keep the ``typology_<kind>_<slug>`` form.
+    Rows emitting feature specs use their lowest map ref, matching the cell
+    registry's combined plan ID. House specs keep ``typology_<kind>_<slug>``.
     """
     way_id = ordered[0]['way_id']
-    if ordered[0].get('path') not in ('house', 'body') and len(ordered) == 1:
+    if feature:
         from plan_refs import norm_ref
-        return norm_ref(way_id)
+        return min(norm_ref(row['way_id']) for row in ordered)
     return f'typology_{kind}_{_slug(way_id)}'
 
 
