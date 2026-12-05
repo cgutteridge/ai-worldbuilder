@@ -189,6 +189,8 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   block Y under the footprint; `floor_min` can raise it, never lower it. DTM
   cache is required. Group mode keeps the lowest unzoned floor in that group;
   zoned masses retain local ground and are not flattened to the group floor.
+  `floor_min` also raises each zoned building column below the minimum and its
+  storey/window reference; higher ground, outside terrain and lidar roof heights stay as sampled.
 - optional `facade_plan` — per-label plan the designer fills from portals and
   street photos (`lib/builds/facade_plan.py`). Shape:
   `{"SU": {"faces": {"S": {"glazing": [{"storey": 1, "glazed_h": 2, "pier": 1}]}},
@@ -245,6 +247,13 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   The old top-level table is refused.
 - optional `signs` — per-label shopfront / street-face sign options
   (`lib/builds/sign_options.py`, catalogue `config/sign-options.json`).
+  `shopfront: true` explicitly selects the commercial class's shop recipe for a
+  commercial or civic building whose own street photos show display glazing,
+  including an office or untagged premises. It does not change land-use class.
+  Omit it to keep tag defaults; `false` disables street-face dressing. No office,
+  civic or unknown building gains a shopfront from its name alone.
+  Recipe gap dispositions and the combined-run follow-up are recorded in
+  [task 556's recipe record](../docs/plans/556-shop-terrace-gaps.md).
   Shape: `{"A": {"wood": "dark_oak", "fascia_colour": "black",
   "text_colour": "white"}}`. `wood` is a wall-sign / hanging-sign family
   (default `oak`). `fascia_colour` overrides the hashed concrete band
@@ -312,6 +321,14 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   (kinds `none` / `awning` / `covered_area` / `porch_roof`; not a tree
   canopy; legacy key `canopy` and kind value `canopy` are refused).
   Placed after the shell; dry run prints each detail and its source.
+  An evidenced facade awning can use `details` kind `awning_like` with
+  `material: red_wool` (any known block id/state), `depth: 2` (integer >=1),
+  and `path: [[x,z], ...]`: adjacent wall anchors along a stepped/diagonal front.
+  Each anchor projects outward in `face` direction by 1..`depth` blocks at
+  `at[1]`. Omit `path` for the existing straight run from `at` and `size`;
+  omit `material` for the roof material's bottom-half slab/full block, and
+  `depth` for one block. Material is the exact block, so wool never invents slabs.
+  These explicit photo-based details do not add automatic shop awnings (#470).
   `vent` fills its specified box with gray concrete and caps it with iron
   trapdoors. Only drainpipes use iron bars. `skylight.at` is roof-top Y:
   glass replaces one roof layer and nothing is placed above it. Its entire
@@ -325,11 +342,12 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   seated base Y range and clipped column count. Lower floors beneath a missing
   membrane and other details do not count as roof support.
   For `chimney`, `at: [cx, base_y, cz]` names the centre block and first
-  layer above the roof. Specify `base_diameter`, `top_diameter` (integers >=3
-  so a hollow bore fits), `height` (>=1), `shape: round|square`, and optional
+  layer above the roof. Specify `base_diameter`, `top_diameter` (integers >=1),
+  `height` (>=1), `shape: round|square`, and optional
   `material` (default white_concrete), `rim: <block>` and
   `band: {offset: <layer>, block: <block>}`. `size` is derived. Tapers use
-  stepped one-block rings; the bore is air and the top stays open. Even
+  stepped one-block rings; one- and two-block layers are solid domestic stacks,
+  while larger layers have an air bore and open top. Even
   diameters centre half a block toward +X/+Z. The entire base must have solid
   roof support or the stack is skipped. The whole stack translates rigidly to
   one block above the highest built roof top under its base, preserving rings,

@@ -183,6 +183,35 @@ class BuildPlanTest(unittest.TestCase):
         self.assertIn(pos, plan.cells)
 
 
+class ZonedFloorMinimumTest(PitchedZonesFixture, unittest.TestCase):
+    """An explicit floor raises zoned walls and window bases, retaining lidar roof heights."""
+
+    def test_floor_min_raises_only_building_ground_and_keeps_higher_ground(self):
+        data = self.ridge_zone_data
+        data['A']['ground_y'][:, 1:3] = 42
+        roof_before = None
+        for minimum, base in ((None, 40), (41, 41), (39, 40)):
+            spec = self._spec('pitched', [48])
+            spec['floor_min'] = minimum
+            builder = F.Build(spec, footprints={'A': self.cells},
+                              world=_StoneWorld(), zone_data=data)
+            with mock.patch.object(FZ, 'metres_aod_to_y', side_effect=int), redirect_stdout(io.StringIO()):
+                plan = builder.build()
+            f = builder.features[0]
+            with self.subTest(floor_min=minimum):
+                self.assertEqual(f.b, base)
+                self.assertEqual(f.zone_ground[(14, 22)], base)
+                self.assertEqual(f.zone_ground[(10, 22)], 42)
+                self.assertEqual(f.zone_ground[(9, 19)], 40)
+                glass = [y for (_x, y, _z), state in plan.cells.items() if 'glass' in state]
+                self.assertTrue(glass)
+                self.assertTrue(all((y - base) % FS.STOREY_H == 2 for y in glass))
+                if roof_before is None:
+                    roof_before = dict(f.zone_roof)
+                self.assertEqual(f.zone_roof, roof_before)
+        self.assertEqual(data['A']['ground_y'][3, 5], 40)
+
+
 class CarpetFinishBuildTest(PitchedZonesFixture, unittest.TestCase):
     """Seam: ``roofs[label].finish`` carpet through ``Build`` (#455): flat decks only, on solid blocks."""
 

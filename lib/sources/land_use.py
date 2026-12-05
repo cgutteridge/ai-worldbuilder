@@ -941,7 +941,9 @@ def _shop_recipe(table: dict | None, tags: dict) -> dict | None:
     }
 
 
-def street_face_defaults(cls: str, tags: dict, *, columns: int, height: float) -> dict | None:
+def street_face_defaults(
+    cls: str, tags: dict, *, columns: int, height: float, shopfront: bool | None = None,
+) -> dict | None:
     """Industrial, big-box or shop street-face recipe for one classified building.
 
     A named shop kind other than ``supermarket`` stays a shop at any size. A large
@@ -952,8 +954,15 @@ def street_face_defaults(cls: str, tags: dict, *, columns: int, height: float) -
     @param tags: flattened building tags
     @param columns: footprint area in block columns
     @param height: shell height in blocks (lidar height when zoned)
+    @param shopfront: explicit photo-based selection for commercial or civic premises;
+        None keeps tag defaults, False disables street-face dressing
     @returns: class recipe, or None when no accepted default applies
     """
+    if shopfront is False:
+        return None
+    if shopfront is True and cls in ('commercial', 'civic'):
+        table = defaults('commercial')['street_face']['shop']
+        return _shop_recipe(table, {'building': 'retail'})
     recipe = defaults(cls).get('street_face')
     if not recipe:
         return None
