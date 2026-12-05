@@ -698,14 +698,16 @@ copied from a neighbour or the district default where the read has an answer.
   existing plan from *its own* recorded spec, so a combined row spec under a new name is never built (the cell
   plan has no such feature). `python3 scripts/typology_spec.py --world <w> --ways ... --replan` matches every
   way to the built `feature_build` plan that covers it (`lib/builds/plan_specs.py`, from the registry's recorded
-  builder spec, one-way plans only) and emits one spec per plan, named for the plan, with that building's own
-  read under label `a` and the row's front. Dry run lists `plan_summary` (plan, way, storeys, roof, stairs, the
-  file it would replace) and `plans_skipped` (house builds, several-way plans and the like, with the reason).
+  builder spec) and emits one complete spec per plan, named for the plan. Several-way plans keep every
+  building's own read and label tables together. Selecting one member with `--ways` expands to all ways
+  of that plan. An incomplete regeneration refuses before replacing any files. Dry run lists
+  `plan_summary` (plan, ways, storeys, roofs, stairs, replacement file) and `plans_skipped`
+  (other builders, conflicting claims or missing specs, with the reason).
   With `--write` each replaces its plan's recorded spec file (git in the world repo is the record); ways with no
   plan stay one row spec under `--out`, which still refuses to overwrite. Then each plan is an ordinary
   `reapply_feature.py <plan>` (dry run validates, `--apply` undoes then re-lays, so the old awning, sign and
   facade blocks go with the undo). The tool never places blocks; a live rebuild is the owner's call. No
-  question is asked anywhere on this route, so it runs unattended.
+  block writes occur during spec generation; live replay retains its readiness and confirmation gates.
 - **Default stair rule**: every generated pitched feature roof carries `roofs[label].stairs: "fit"` (the octant
   fit, one block higher in places is an accepted cost); a flat roof carries none; `frame` or an explicit rule
   in a hand spec is kept. The read's proposal (`roof_read.proposal`) also uses `"fit"`, no longer `"slope"`.

@@ -48,6 +48,22 @@ still counts. Trees and ground sampling refuse incomplete core-cell coverage and
 name the uncovered column count with the fraction; checks, preparation and queue
 selection never download imagery.
 
+## Combined non-house plans
+
+Touching non-house buildings of the same building tag and home cell are proposed
+as one feature, with at most 20 buildings. Longer runs split deterministically,
+preferring street changes, gaps and corners, then the nearest even split. The
+lowest map ref identifies each group. Explicit non-house `typology_spec --ways`
+lists keep their membership and use the same plan ID.
+
+Preparation records all member refs in the `plan_feature` note, so repeat
+preparation and readiness do not need a hand-written note or a builder spec.
+Existing recorded and landed plans retain their buildings. Remaining buildings
+are regrouped on each side of those plans. Cleanly undone or dismissed plans
+may yield buildings to a new combined run; a live or interrupted build stays
+protected. A dismissed standalone building remains deliberately excluded.
+This changes new proposals without invalidating preparations in built cells.
+
 ## Validation and completion
 
 Readiness validations are journal notes. Identities cover policy version, source

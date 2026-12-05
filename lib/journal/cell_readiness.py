@@ -151,7 +151,7 @@ def planned_elsewhere(reg, cell):
     cell = tuple(cell)
     ids = {fid for c, v in reg.view().items() if c != cell
            for fid in {f.id for f in v.features} | reg.plan_dismissed_ids(c)}
-    return covered_by_plans(reg.root, ids)
+    return covered_by_plans(reg.root, ids, registry=reg, cells=[c for c in reg.view() if c != cell])
 
 
 def planned_here(reg, cell):
@@ -162,7 +162,8 @@ def planned_here(reg, cell):
     @returns: set of feature ids and the map refs those plans cover
     """
     cell = tuple(cell)
-    return covered_by_plans(reg.root, {f.id for f in reg.cell(cell).features} | reg.plan_dismissed_ids(cell))
+    return covered_by_plans(reg.root, {f.id for f in reg.cell(cell).features} | reg.plan_dismissed_ids(cell),
+                            registry=reg, cells=[cell])
 
 
 def clearing_command(cell, blocker, *, registry, plan=None, layer=None, ref=None, owner_cell=None, stale=None,

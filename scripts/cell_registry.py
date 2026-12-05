@@ -597,6 +597,16 @@ def covers_candidate(reg: CellRegistry, cell: tuple[int, int], item: dict[str, A
     """
     from cell_readiness import planned_elsewhere, planned_here
     cell = tuple(cell)
+    if item.get('kind') == 'group' and item.get('members'):
+        # Only a real, connected non-house run can reclaim released buildings.
+        # A dismissed standalone candidate retains the deliberate exclusion.
+        cells = [cell] if candidate_home(item) == cell else list(reg.view())
+        out = set()
+        for c in cells:
+            ids = {f.id for f in reg.cell(c).features} | reg.plan_dismissed_ids(c)
+            ids -= plan_refs.released_nonhouse_plans(reg, c)
+            out |= plan_refs.covered_by_plans(reg.root, ids, registry=reg, cells=[c])
+        return out
     here = planned_here(reg, cell)
     if candidate_home(item) == cell:
         return here
@@ -622,6 +632,9 @@ def candidate_recorded(reg: CellRegistry, cell: tuple[int, int], item: dict[str,
     home = candidate_home(item)
     if home is not None and home != cell:
         return True
+    if (item.get('kind') == 'group' and item.get('members')
+            and fid in plan_refs.released_nonhouse_plans(reg, cell)):
+        return False
     on_cell = (any(f.id == fid for f in reg.cell(cell).features)
                or fid in reg.plan_dismissed_ids(cell))
     if home == cell:
@@ -711,16 +724,30 @@ def record_feature_candidates(reg: CellRegistry, cid: str,
     cell = cellmath.parse_cell(cid)
     items = candidates if candidates is not None else propose_feature_candidates(cid)
     items = drop_covered_candidates(reg, cell, items)
+    released = plan_refs.released_nonhouse_plans(reg, cell) if any(i.get('members') for i in items) else set()
+    released_refs = {old: plan_refs.covered_by_plans(reg.root, [old], registry=reg, cells=[cell])
+                          - (set() if plan_refs.NAME_REF.fullmatch(old) else {old})
+                     for old in released}
     recorded: list[dict[str, Any]] = []
     seen: set[str] = set()
+    combined_refs: set[str] = set()
     for item, fid in zip(items, plan_ids_for_candidates(reg, cell, items)):
         if fid in seen or candidate_recorded(reg, cell, item, fid):
             continue
-        note(reg, cell, 'plan_feature', str(item.get('label') or ''), fid)
+        body = str(item.get('label') or '')
+        if item.get('kind') == 'group':
+            body += '\nrefs: ' + ','.join(sorted(item['refs']))
+        note(reg, cell, 'plan_feature', body, fid)
+        if item.get('kind') == 'group' and item.get('members'):
+            combined_refs.update(item['refs'])
         if candidate_home(item) == cell:
             _release_stray_plan(reg, cell, fid)
         seen.add(fid)
         recorded.append({'id': fid, 'label': item.get('label'), 'kind': item.get('kind')})
+    for old, refs in sorted(released_refs.items()):
+        if (old not in seen and refs and refs <= combined_refs
+                and any(f.id == old for f in reg.cell(cell).features)):
+            note(reg, cell, 'plan_feature-dismiss', 'regrouped as combined features: ' + ', '.join(sorted(seen)), old)
     return recorded
 
 

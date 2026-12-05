@@ -2,12 +2,12 @@
 
 ``reapply_feature`` rebuilds a plan from the spec its landed build recorded. A row spec that
 ``typology_spec`` writes under a new name is therefore never built: no cell plan names it. The
-supported route is to regenerate one spec per way, called by the plan that already built that way
-(:func:`way_plans`), and write it over that plan's recorded spec (:func:`replace_paths`). The rebuild is
+supported route is to regenerate one spec for all ways covered by each existing plan, using that
+plan's name (:func:`way_plans`), and write it over the recorded spec (:func:`replace_paths`). The rebuild is
 then the ordinary ``reapply_feature`` (undo, then re-lay), so nothing of the old build is left behind.
 
-Only plans built by ``feature_build`` from a one-way spec are matched. A plan from several ways, from
-another builder, or one whose recorded spec is gone is listed as skipped with the reason and left alone.
+Only plans built by ``feature_build`` are matched. A plan from another builder,
+or one whose recorded spec is gone, is listed as skipped and left alone.
 Nothing here writes to the world; the caller writes the spec files.
 """
 from __future__ import annotations
@@ -51,7 +51,7 @@ def built_plans(registry=None) -> tuple[dict[str, dict], list[dict]]:
 
 
 def way_plans(plans: dict[str, dict]) -> tuple[dict[str, str], list[dict]]:
-    """``{way id: plan}`` for plans of exactly one way that no other plan also claims.
+    """``{way id: plan}`` for complete plans whose ways no other plan also claims.
 
     @param plans: :func:`built_plans` result
     @returns: the mapping and ``{'plan', 'reason'}`` rows for every plan left out
@@ -62,13 +62,13 @@ def way_plans(plans: dict[str, dict]) -> tuple[dict[str, str], list[dict]]:
             claims.setdefault(way, []).append(name)
     mapping, skipped = {}, []
     for name, info in plans.items():
-        if len(info['ways']) != 1:
-            skipped.append({'plan': name, 'reason': f"built from {len(info['ways'])} ways, not one"})
-        elif len(claims[info['ways'][0]]) > 1:
-            skipped.append({'plan': name, 'reason': f"way {info['ways'][0]} is claimed by plans "
-                                                    f"{', '.join(claims[info['ways'][0]])}"})
+        conflicts = [way for way in info['ways'] if len(claims[way]) > 1]
+        if not info['ways']:
+            skipped.append({'plan': name, 'reason': 'spec has no ways'})
+        elif conflicts:
+            skipped.append({'plan': name, 'reason': f"ways {', '.join(conflicts)} are claimed by several plans"})
         else:
-            mapping[info['ways'][0]] = name
+            mapping.update({way: name for way in info['ways']})
     return mapping, skipped
 
 
@@ -94,11 +94,16 @@ def replace_paths(report: dict, plans: dict[str, dict]) -> dict[str, Path]:
 
 
 def summary_line(item: dict, path: Path | None = None) -> str:
-    """One dry-run line: the plan, its way, and what a rebuild from the regenerated spec would build."""
+    """One dry-run line per plan, listing each building's regenerated roof and storeys."""
     spec = item['spec']
-    ((way, label),) = spec['ways'].items()
-    roof = spec['roofs'][label]
-    stairs = f", stairs {roof['stairs']}" if roof.get('stairs') else ''
     where = f'; replaces {path}' if path else ''
-    return (f"{item['plan']} (way {way}): {spec['storeys'][label]} storey(s), {roof['kind']} roof "
-            f"{roof['material']}{stairs}{where}")
+    parts = []
+    for way, label in spec['ways'].items():
+        roof = spec['roofs'][label]
+        stairs = f", stairs {roof['stairs']}" if roof.get('stairs') else ''
+        parts.append(f"way {way}: {spec['storeys'][label]} storey(s), {roof['kind']} roof "
+                     f"{roof['material']}{stairs}")
+    if len(parts) == 1:
+        way, detail = parts[0].split(': ', 1)
+        return f"{item['plan']} ({way}): {detail}{where}"
+    return f"{item['plan']} ({len(parts)} ways): {'; '.join(parts)}{where}"
