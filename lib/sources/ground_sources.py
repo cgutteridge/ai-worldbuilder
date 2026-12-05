@@ -581,6 +581,19 @@ def aerial_class(rgb) -> str:
     return 'light' if lum >= 0.45 else 'dark'
 
 
+HEDGE_HUE = (60.0, 170.0)   # yellow-green to green-cyan; building shadow reads blue-grey (hue 200-245)
+
+
+def is_hedge_green(rgb) -> bool:
+    """True when an aerial colour is dark *green* (hedge or shrub), not just dark and saturated.
+
+    ``aerial_class`` calls any dark saturated colour ``shade``, which includes the blue-grey of
+    building shadow on pavement (southampton 51,-37: hedges built in front of three shops from
+    pixels at hue 207-222). A hedge candidate needs the hue as well.
+    """
+    return aerial_class(rgb) == 'shade' and HEDGE_HUE[0] <= hsv(rgb)[0] <= HEDGE_HUE[1]
+
+
 def majority(grid: dict, free: set, passes: int = 2, need: int = 5) -> dict:
     """3×3 majority filter over ``free`` columns so single-pixel speckle does not become blocks."""
     cur = dict(grid)
