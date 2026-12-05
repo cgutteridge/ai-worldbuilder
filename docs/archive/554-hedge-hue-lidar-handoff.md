@@ -29,6 +29,10 @@ All three existing world registries were inspected. Sheffield and bakeoff had no
 
 A flag means at least one sampled column lies outside hue 60–170 or has zero DSM–DTM relief. These are review candidates, not confirmed errors; mixed items and independent vector-map evidence are retained. Current local cached evidence was used, without downloads or a live drift audit. No other flagged cells were rebuilt or authorized by this task. Per-cell counts and all item samples are in `worlds/southampton-build/verification/task-554/hedge-audit.md` and `hedge-audit.json`.
 
+### Unrelated gaps preserved at close
+
+Final local inventory found `task/555-combined-nonhouse-plans` and its worktree at `/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-555`; this belongs to the separate #555 work and was not inspected, merged or removed. A pre-existing in-flight ghost-ground entry for cell 50,-32, plan `ghost_50_m32_ground`, owner `orch-susu-run`, dated 2026-12-03, also remains untouched. Neither gap blocks closing completed task #554. The primary tool checkout and Southampton world checkout were clean; no #554 branch/worktree or world lock remains.
+
 ### Logs, actors and usage
 
 Checks: `/tmp/t554-full-suite.log`, `/tmp/t554-focused.log`, `/tmp/t554-commit.log`, `/tmp/t554-fix-before.log`, `/tmp/t554-fix-focused.log`, `/tmp/t554-fix-commit.log`, `/tmp/t554-merge.log`. The two live wrapper logs are committed with the world evidence.
