@@ -1154,6 +1154,7 @@ class RoofZonePlanning:
             gy: dict = {}
             zl: dict = {}
             zm: dict = {}
+            minimum = self.spec.get('floor_min')
             for z in range(depth):
                 for x in range(width):
                     if not readable[z, x]:
@@ -1173,7 +1174,8 @@ class RoofZonePlanning:
                             flat_cells.add((wx, wz))
                     else:
                         roof[(wx, wz)] = eave_y
-                    gy[(wx, wz)] = int(ground[z, x])
+                    floor = int(ground[z, x])
+                    gy[(wx, wz)] = max(floor, minimum) if minimum is not None else floor
                     zl[(wx, wz)] = int(round(float(zone[z, x])))
                     zm[(wx, wz)] = base_level
             if pitched:

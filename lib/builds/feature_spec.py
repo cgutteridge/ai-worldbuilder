@@ -8,6 +8,7 @@ import math
 
 from cellmath import DIRS
 from chimney import validate_chimney
+import block_reference
 import facade_plan as facade_plan_mod
 import sign_options as sign_options_mod
 
@@ -627,6 +628,21 @@ def _validate_details(path, spec: dict, labels: set) -> None:
                 face = row.get('face')
                 if face not in DIRS:
                     raise SystemExit(f'{pref} face must be one of N/S/E/W')
+            if kind == 'awning_like':
+                if 'material' in row and (not isinstance(row['material'], str)
+                                          or not block_reference.known_block(row['material'])):
+                    raise SystemExit(f'{pref} material must be a known block id')
+                if type(row.get('depth', 1)) is not int or row.get('depth', 1) < 1:
+                    raise SystemExit(f'{pref} depth must be an integer >= 1')
+                if 'path' in row:
+                    points = row['path']
+                    if (not isinstance(points, list) or not points
+                            or any(not isinstance(p, (list, tuple)) or len(p) != 2
+                                   or any(type(v) is not int for v in p) for p in points)):
+                        raise SystemExit(f'{pref} path must be a non-empty list of [x, z] ints')
+                    if any(max(abs(a[0] - b[0]), abs(a[1] - b[1])) > 1
+                           for a, b in zip(points, points[1:])):
+                        raise SystemExit(f'{pref} path must follow adjacent wall columns')
             if kind in ('sign', 'fascia_band'):
                 try:
                     sign_options_mod.validate_sign_row(
