@@ -524,14 +524,75 @@ def drop_unresolved_legacy_houses(reg: CellRegistry, cell: tuple[int, int],
     return partition_legacy_candidates(reg, cell, items)['eligible']
 
 
+def unresolved_legacy_nonhouses(reg: CellRegistry, cell: tuple[int, int],
+                               items: list[dict[str, Any]]) -> dict[str, set[str]]:
+    """Map candidate refs to old combined reservations whose membership is unknown.
+
+    Old notes stored only ``<tag> (N buildings)`` and the lowest ref. Current
+    touching components locate possible members, never establish coverage. Work
+    across all capped chunks before removing covered refs, so the old anchor
+    protects every chunk. Without that anchor, same-tag candidates remain an
+    explicit uncertainty rather than silently acquiring invented membership.
+
+    @param reg: registry
+    @param cell: cell being proposed
+    @param items: complete candidates before ref coverage removes old anchors
+    @returns: refs with colliding legacy plan ids; these are not coverage claims
+    """
+    import re
+    from cell_features import _split_runs, TOUCH_GAP
+    collisions: dict[str, set[str]] = {}
+    for other in reg.view():
+        candidates = [i for i in items if i.get('kind') in ('building', 'group')
+                      and (candidate_home(i) != tuple(cell) or tuple(other) == tuple(cell))]
+        if not candidates:
+            continue
+        notes = {n['ref']: n for n in reg.notes(other, kinds=('plan_feature',))}
+        legacy = {pid: match for pid, note in notes.items()
+                  if (match := re.fullmatch(r'(.+) \((\d+) buildings\)', note['body']))
+                  and int(match[2]) >= 2}
+        if not legacy:
+            continue
+        active = {f.id for f in reg.cell(other).features} | reg.plan_dismissed_ids(other)
+        active -= plan_refs.released_nonhouse_plans(reg, other)
+        sources = plan_refs.plan_ref_sources(reg.root, active & legacy.keys(), registry=reg, cells=[other])
+        for pid, match in legacy.items():
+            if pid not in sources or sources[pid][1] in (plan_refs.SPEC_REFS, plan_refs.NOTE_REFS):
+                continue
+            rows = []
+            for item in candidates:
+                label = re.fullmatch(r'(.+) \((\d+) buildings\)', item.get('label', ''))
+                tag = item.get('building') or (label[1] if label else None)
+                for member in item.get('members') or []:
+                    if (member['p'].get('building') or 'yes') == match[1]:
+                        rows.append(member)
+                if not item.get('members') and tag == match[1]:
+                    rows.extend({'ref': ref, 'bbox': item['bbox']} for ref in item.get('refs', []))
+            anchor = plan_refs.NAME_REF.search(pid)
+            containing = [run for run in _split_runs(rows, gap=TOUCH_GAP)
+                          if anchor and any(row['ref'] == anchor[1] for row in run)]
+            # Missing members may already be built, splitting the original run.
+            # Its count cannot identify which disconnected candidates remain.
+            anchored = [row for run in containing for row in run]
+            possible = anchored if len(anchored) >= int(match[2]) else rows
+            for row in possible:
+                collisions.setdefault(row['ref'], set()).add(pid)
+    return collisions
+
+
 def partition_legacy_candidates(reg: CellRegistry, cell: tuple[int, int],
-                                items: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+                                items: list[dict[str, Any]], *,
+                                nonhouse_collisions: dict[str, set[str]] | None = None
+                                ) -> dict[str, list[dict[str, Any]]]:
     """Keep every unaccounted group visible: eligible to plan, or deferred by legacy ambiguity."""
     known = feature_plan_ids(reg)
+    if nonhouse_collisions is None:
+        nonhouse_collisions = unresolved_legacy_nonhouses(reg, cell, items)
     eligible, deferred = [], []
     for item, fid in zip(items, plan_ids_for_candidates(reg, cell, items)):
         collisions = (_unresolved_legacy_house_pids(reg, item, fid, known)
-                      if item.get('kind') == 'houses' else [])
+                      if item.get('kind') == 'houses' else
+                      set().union(*(nonhouse_collisions.get(ref, set()) for ref in item.get('refs', []))))
         if collisions:
             deferred.append({**{key: item[key] for key in ('kind', 'label', 'street', 'refs') if key in item},
                              'id': fid, 'state': 'deferred',
@@ -654,7 +715,8 @@ def candidate_groups(reg: CellRegistry, cell: tuple[int, int],
     dropped only when every ref is covered; a partial hit keeps the uncovered refs
     as building candidates (#328). House groups match the same way (#233): a
     spec-backed plan under a different id covers its ways; a partial hit keeps the
-    uncovered houses.
+    uncovered houses. Old combined non-house notes without membership refs defer
+    possible members across capped chunks, without inventing coverage (#555).
 
     @param reg: registry
     @param cell: (tx, tz)
@@ -662,6 +724,7 @@ def candidate_groups(reg: CellRegistry, cell: tuple[int, int],
     @returns: eligible and deferred groups still to account for in this cell
     """
     from plan_refs import uncovered_candidates
+    nonhouse_collisions = unresolved_legacy_nonhouses(reg, cell, items)
     out: list[dict[str, Any]] = []
     for item in items:
         covered = covers_candidate(reg, cell, item)
@@ -675,7 +738,7 @@ def candidate_groups(reg: CellRegistry, cell: tuple[int, int],
             if fid in covered and plan_refs.spec_refs(reg.root, fid) is None:
                 continue
         out.extend(uncovered_candidates(item, covered))
-    return partition_legacy_candidates(reg, cell, out)
+    return partition_legacy_candidates(reg, cell, out, nonhouse_collisions=nonhouse_collisions)
 
 
 def drop_covered_candidates(reg: CellRegistry, cell: tuple[int, int],

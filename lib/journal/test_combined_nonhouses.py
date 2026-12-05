@@ -25,6 +25,121 @@ def packages(items):
 
 
 class CombinedNonhouses(unittest.TestCase):
+    def test_legacy_note_defers_old_run_without_rewriting_or_claiming_coverage(self):
+        items = packages([shop(i) for i in range(4)])
+        with JournalWorld() as world:
+            world.reg.change(Note((0, 0), 'plan_feature', 'retail (4 buildings)', 'w100'))
+            before = world.reg.journal_path.read_bytes()
+            for _ in range(2):
+                groups = CR.candidate_groups(world.reg, (0, 0), items)
+                self.assertEqual(groups['eligible'], [])
+                self.assertEqual([g['refs'] for g in groups['deferred']], [['w101', 'w102', 'w103']])
+                self.assertIn('w100', groups['deferred'][0]['reason'])
+                self.assertEqual(CR.record_feature_candidates(world.reg, '0,0', items), [])
+            self.assertEqual(planned_here(world.reg, (0, 0)), {'w100'})
+            self.assertEqual(world.reg.journal_path.read_bytes(), before)
+
+    def test_legacy_run_crosses_cap_chunks_and_leaves_unrelated_new_candidates(self):
+        # The new touching shop cannot be distinguished from old members; defer
+        # it visibly, while a nearby disconnected run remains eligible.
+        old_and_new = [shop(i) for i in range(42)]
+        unrelated = [shop(80), shop(81)]
+        items = packages(old_and_new + unrelated)
+        with JournalWorld() as world:
+            world.reg.change(Note((0, 0), 'plan_feature', 'retail (41 buildings)', 'w100'))
+            groups = CR.candidate_groups(world.reg, (0, 0), items)
+            self.assertEqual([g['refs'] for g in groups['eligible']], [['w180', 'w181']])
+            self.assertEqual({ref for g in groups['deferred'] for ref in g['refs']},
+                             {s['ref'] for s in old_and_new} - {'w100'})
+            self.assertTrue(all(len(g['refs']) <= 20 for g in groups['deferred']))
+            self.assertNotIn('w141', planned_here(world.reg, (0, 0)))
+            self.assertEqual([r['id'] for r in CR.record_feature_candidates(world.reg, '0,0', items)], ['w180'])
+            self.assertEqual(CR.record_feature_candidates(world.reg, '0,0', items), [])
+            self.assertEqual([n['body'] for n in world.reg.notes((0, 0), kinds=('plan_feature',))][0],
+                             'retail (41 buildings)')
+
+    def test_legacy_missing_anchor_keeps_uncertainty_visible_for_single_candidates(self):
+        church = shop(90)
+        church['p']['building'] = 'church'
+        items = packages([shop(1), shop(80), church])
+        with JournalWorld() as world:
+            world.reg.change(Note((0, 0), 'plan_feature', 'retail (4 buildings)', 'w100'))
+            groups = CR.candidate_groups(world.reg, (0, 0), items)
+            self.assertEqual([g['refs'] for g in groups['eligible']], [['w190']])
+            self.assertEqual({ref for g in groups['deferred'] for ref in g['refs']}, {'w101', 'w180'})
+            self.assertEqual(planned_here(world.reg, (0, 0)), {'w100'})
+
+    def test_legacy_missing_middle_does_not_release_disconnected_old_members(self):
+        items = packages([shop(0), shop(2), shop(3)])
+        with JournalWorld() as world:
+            world.reg.change(Note((0, 0), 'plan_feature', 'retail (4 buildings)', 'w100'))
+            groups = CR.candidate_groups(world.reg, (0, 0), items)
+            self.assertEqual(groups['eligible'], [])
+            self.assertEqual({ref for g in groups['deferred'] for ref in g['refs']}, {'w102', 'w103'})
+            self.assertEqual(CR.record_feature_candidates(world.reg, '0,0', items), [])
+
+    def test_legacy_reservation_releases_after_undo_or_dismissal(self):
+        items = packages([shop(i) for i in range(25)])
+        for undone in (False, True):
+            with self.subTest(undone=undone), JournalWorld() as world:
+                world.reg.change(Note((0, 0), 'plan_feature', 'retail (25 buildings)', 'w100'))
+                if undone:
+                    world.build('w100', 'feature', {(1, 60, 1): 'minecraft:stone'})
+                    world.reg.change(Undo('w100'), world.apply)
+                else:
+                    world.reg.change(Note((0, 0), 'plan_feature-dismiss', 'retired plan', 'w100'))
+                self.assertEqual(CR.candidate_groups(world.reg, (0, 0), items),
+                                 {'eligible': items, 'deferred': []})
+                self.assertEqual([r['id'] for r in CR.record_feature_candidates(world.reg, '0,0', items)],
+                                 ['w100', 'w112'])
+                self.assertEqual(CR.record_feature_candidates(world.reg, '0,0', items), [])
+
+    def test_legacy_live_dismissed_build_stays_reserved(self):
+        items = packages([shop(i) for i in range(4)])
+        with JournalWorld() as world:
+            world.reg.change(Note((0, 0), 'plan_feature', 'retail (4 buildings)', 'w100'))
+            world.build('w100', 'feature', {(1, 60, 1): 'minecraft:stone'})
+            world.reg.change(Note((0, 0), 'plan_feature-dismiss', 'retain live build', 'w100'))
+            groups = CR.candidate_groups(world.reg, (0, 0), items)
+            self.assertEqual(groups['eligible'], [])
+            self.assertEqual([g['refs'] for g in groups['deferred']], [['w101', 'w102', 'w103']])
+
+    def test_legacy_label_with_exact_spec_keeps_new_neighbour_eligible(self):
+        items = packages([shop(i) for i in range(5)])
+        for custom in (False, True):
+            with self.subTest(custom=custom), JournalWorld() as world:
+                world.reg.change(Note((0, 0), 'plan_feature', 'retail (4 buildings)', 'w100'))
+                path = world.root / 'custom.json' if custom else world.root / 'site' / 'builds' / 'w100.json'
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps({'name': 'w100', 'ways': {str(i): str(i) for i in range(100, 104)}}))
+                if custom:
+                    world.build('w100', 'feature', {(1, 60, 1): 'minecraft:stone'},
+                                meta={'builder_name': 'feature_build', 'spec_path': str(path)})
+                groups = CR.candidate_groups(world.reg, (0, 0), items)
+                self.assertEqual([g['refs'] for g in groups['eligible']], [['w104']])
+                self.assertEqual(groups['deferred'], [])
+
+    def test_new_refs_note_keeps_new_neighbour_eligible(self):
+        items = packages([shop(i) for i in range(5)])
+        with JournalWorld() as world:
+            CR.record_feature_candidates(world.reg, '0,0', packages([shop(i) for i in range(4)]))
+            groups = CR.candidate_groups(world.reg, (0, 0), items)
+            self.assertEqual([g['refs'] for g in groups['eligible']], [['w104']])
+            self.assertEqual(groups['deferred'], [])
+
+    def test_local_readiness_retains_anchor_before_deferring_legacy_run(self):
+        from types import SimpleNamespace
+        from readiness_evidence import LocalEvidence
+        items = packages([shop(i) for i in range(4)] + [shop(80)])
+        with JournalWorld() as world:
+            world.reg.change(Note((0, 0), 'plan_feature', 'retail (4 buildings)', 'w100'))
+            evidence = LocalEvidence(world.root)
+            evidence._index = SimpleNamespace(areas=[], buildings=[], streets=[])
+            with mock.patch.object(CF, 'footprint_progress', return_value={'unbuilt': items}):
+                candidates = evidence.candidates(world.reg, (0, 0))
+            self.assertEqual([g['refs'] for g in candidates], [['w180']])
+            self.assertEqual([g['refs'] for g in evidence.deferred((0, 0))], [['w101', 'w102', 'w103']])
+
     def test_cap_even_split_and_stable_ids(self):
         items = [shop(i) for i in range(41)]
         first = packages(items)

@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 
 NAME_REF = re.compile(r'(?:^|_)([wr]\d+)$')
-SPEC_REFS, NAME_REFS, NO_REFS = 'spec', 'name', 'none'
+SPEC_REFS, NOTE_REFS, NAME_REFS, NO_REFS = 'spec', 'note', 'name', 'none'
 
 
 def norm_ref(ref) -> str:
@@ -62,18 +62,19 @@ def plan_refs(root, plan_id: str) -> tuple[set[str], str]:
     return ({m.group(1)}, NAME_REFS) if m else (set(), NO_REFS)
 
 
-def covered_by_plans(root, plan_ids, *, registry=None, cells=None) -> set[str]:
-    """Plan ids themselves plus every map ref those plans cover.
+def plan_ref_sources(root, plan_ids, *, registry=None, cells=None) -> dict[str, tuple[set[str], str]]:
+    """Refs and their source, including recorded builder specs and preparation notes.
 
-    The ids stay in the set so a candidate keyed by a non-ref id (``water_<x>_<z>``) still matches
-    its own plan literally.
+    Consumers can distinguish durable membership from a legacy name fallback.
 
     @param root: world root
-    @param plan_ids: feature plan ids (planned, built or dismissed)
-    @returns: ids and refs
+    @param plan_ids: feature plan ids
+    @param registry: optional registry for landed builder provenance and notes
+    @param cells: optional cells whose preparation notes apply
+    @returns: plan ids mapped to refs and ``spec``, ``note``, ``name`` or ``none``
     """
     plan_ids = set(plan_ids)
-    refs_by_plan = {pid: plan_refs(root, pid)[0] for pid in plan_ids}
+    refs_by_plan = {pid: plan_refs(root, pid) for pid in plan_ids}
     if registry is not None:
         builds = {e.plan: e for e in registry.entries() if e.kind == 'build' and e.pass_ == 'feature'}
         from builder_provenance import describe_builder, resolve_builder_path
@@ -85,7 +86,7 @@ def covered_by_plans(root, plan_ids, *, registry=None, cells=None) -> set[str]:
                     spec = json.loads(resolve_builder_path(builder['path']).read_text())
                     ways = spec.get('ways')
                     if isinstance(ways, dict) and ways:
-                        refs_by_plan[pid] = {norm_ref(way) for way in ways}
+                        refs_by_plan[pid] = ({norm_ref(way) for way in ways}, SPEC_REFS)
                 except (OSError, ValueError, AttributeError):
                     pass  # Legacy name/spec coverage remains available.
         for cell in cells if cells is not None else registry.view():
@@ -100,8 +101,23 @@ def covered_by_plans(root, plan_ids, *, registry=None, cells=None) -> set[str]:
                 # Group membership is a journal fact even before a builder spec exists.
                 _label, sep, refs = note['body'].rpartition('\nrefs: ')
                 if sep:
-                    refs_by_plan[pid] = {norm_ref(ref) for ref in refs.split(',') if ref}
-    return plan_ids | {ref for refs in refs_by_plan.values() for ref in refs}
+                    refs_by_plan[pid] = ({norm_ref(ref) for ref in refs.split(',') if ref}, NOTE_REFS)
+    return refs_by_plan
+
+
+def covered_by_plans(root, plan_ids, *, registry=None, cells=None) -> set[str]:
+    """Plan ids themselves plus every map ref those plans cover.
+
+    The ids stay in the set so a candidate keyed by a non-ref id (``water_<x>_<z>``) still matches
+    its own plan literally.
+
+    @param root: world root
+    @param plan_ids: feature plan ids (planned, built or dismissed)
+    @returns: ids and refs
+    """
+    plan_ids = set(plan_ids)
+    sources = plan_ref_sources(root, plan_ids, registry=registry, cells=cells)
+    return plan_ids | {ref for refs, _source in sources.values() for ref in refs}
 
 
 def released_nonhouse_plans(registry, cell) -> set[str]:

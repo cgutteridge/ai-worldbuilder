@@ -212,7 +212,8 @@ def _single_building_row(s: dict) -> dict:
     """
     row = {k: v for k, v in s.items() if k not in _INTERNAL_KEYS}
     row.update({
-        'kind': 'building', 'label': s['label'], 'street': None, 'refs': [s['ref']],
+        'kind': 'building', 'building': s['p'].get('building') or 'yes',
+        'label': s['label'], 'street': None, 'refs': [s['ref']],
         'bbox': s['bbox'], 'area': s['area'], 'portals': s['portals'], 'pictures': s['pictures'],
     })
     home = _public_home(s)
@@ -240,7 +241,7 @@ def _group_building_row(run: list) -> dict:
                                               if k in extra and extra[k] == v}
     row = dict(shared or {})
     row.update({
-        'kind': 'group', 'street': None,
+        'kind': 'group', 'building': tag, 'street': None,
         'label': f'{tag} ({len(run)} buildings)',
         'refs': refs,
         'members': run,

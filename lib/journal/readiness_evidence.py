@@ -231,12 +231,11 @@ class LocalEvidence:
         """
         from cell_features import footprint_progress
         from cell_registry import (ambiguous_legacy_house_plans, candidate_recorded,
-                                   covers_candidate, candidate_groups,
+                                   candidate_groups,
                                    plan_ids_for_candidates)
         from coverage import osm_ref
         from feature_coverage import FeatureCoverage
         from osm_footprints import OSMIndex, osm_tags
-        from plan_refs import uncovered_candidates
         from vector_map_clips import vector_map_clip_root
         from water_candidates import polygon_water_candidates
         if self._index is None:
@@ -250,14 +249,11 @@ class LocalEvidence:
         items += polygon_water_candidates(polygons, tuple(cell), covered)
         from railway_feature import proposal
         items += proposal(cell, reg, root=self.root)
-        # Prefixed / house plans cover their map refs here and, except at the
-        # candidate's own home, in other cells (tasks 293, 233, 433).
-        items = [part for item in items
-                 for part in uncovered_candidates(item, covers_candidate(reg, cell, item))]
-        # Specless house plans: warn on a genuine unresolved collision, and do not propose
-        # another plan for that group (drop_covered / record do the same; #233).
-        self._warnings[tuple(cell)] = ambiguous_legacy_house_plans(reg, cell, items)
+        # Keep the complete runs until legacy reservations have been matched;
+        # removing their lowest ref first loses the only old membership anchor.
         groups = candidate_groups(reg, cell, items)
+        self._warnings[tuple(cell)] = ambiguous_legacy_house_plans(
+            reg, cell, groups['eligible'] + groups['deferred'])
         self._deferred[tuple(cell)] = groups['deferred']
         items = groups['eligible']
         ids = plan_ids_for_candidates(reg, cell, items)
