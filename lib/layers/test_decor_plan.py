@@ -40,6 +40,31 @@ class TestBuildingBorderHedges(unittest.TestCase):
         self.assertEqual(item['provenance']['evidence_ids'], ['aerial1'])
         self.assertFalse(prov.is_unresolved(item['provenance']))
 
+    def test_blue_grey_shadow_ring_is_not_a_hedge(self):
+        """Shadow beside a shopfront (hue ~215, classed shade) makes no hedge item (2026-12 51,-37)."""
+        footprint = {(x, z) for x in range(4, 7) for z in range(4, 9)}
+        border = [(3, z) for z in range(4, 9)]
+        rgb = {q: (0.14, 0.17, 0.23) for q in border}
+        self.assertEqual(dp.aerial_building_border_hedges(footprint, rgb, canopy=set()), [])
+
+    def test_green_strip_without_lidar_relief_is_unresolved(self):
+        """Green colour on flat lidar ground is listed unresolved, not built; raised strips stay resolved."""
+        import numpy as np
+        footprint = {(x, z) for x in range(4, 7) for z in range(4, 9)}
+        border = [(3, z) for z in range(4, 9)]
+        rgb = {q: (0.1, 0.4, 0.1) for q in border}
+
+        def hm(raise_):
+            n = 12
+            return {'x0': 0, 'z0': 0, 'h': np.full((n, n), 30 + raise_), 'terrain': np.full((n, n), 30),
+                    'kind': np.zeros((n, n), dtype=int)}
+        with mock.patch('ground_sources.aerial_class', return_value='shade'):
+            flat = dp.aerial_building_border_hedges(footprint, rgb, canopy=set(), lidar_hm=hm(0))
+            raised = dp.aerial_building_border_hedges(footprint, rgb, canopy=set(), lidar_hm=hm(2))
+        self.assertTrue(prov.is_unresolved(flat[0]['provenance']))
+        self.assertIn('lidar', flat[0]['provenance']['unresolved_reason'])
+        self.assertFalse(prov.is_unresolved(raised[0]['provenance']))
+
     def test_canopy_columns_are_not_building_border_hedges(self):
         footprint = {(5, 5)}
         border = [(4, 5), (6, 5), (5, 4), (5, 6)]

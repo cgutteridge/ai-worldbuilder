@@ -39,9 +39,23 @@ class TestHedgeShareIgnoresCanopy(unittest.TestCase):
     def test_mixed_ground_without_canopy_unchanged(self):
         """Without a canopy mask, behaviour matches the old shade fraction."""
         cells = [(0, 0), (1, 0), (2, 0), (3, 0)]
-        rgb = {q: (0, 0, 0) for q in cells}
+        rgb = {q: (20, 80, 20) for q in cells}
         with mock.patch('ground_sources.aerial_class', side_effect=['shade', 'shade', 'lawn', 'lawn']):
             self.assertEqual(gs.hedge_share(cells, rgb), 0.5)
+
+    def test_blue_grey_shadow_is_not_a_hedge(self):
+        """Dark saturated blue (building shadow, hue ~215) classes as shade but is not hedge evidence."""
+        cells = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]
+        rgb = {q: (0.14, 0.17, 0.23) for q in cells}      # southampton 51,-37 shadow under the shop row
+        self.assertEqual(gs.hedge_share(cells, rgb), 0.0)
+
+    def test_green_without_lidar_relief_is_not_a_hedge(self):
+        """Green columns need 1-3 blocks of lidar relief when lidar is available."""
+        cells = [(0, 0), (1, 0), (2, 0), (3, 0)]
+        rgb = {q: (0.1, 0.4, 0.1) for q in cells}
+        self.assertEqual(gs.hedge_share(cells, rgb, raised=set()), 0.0)
+        self.assertEqual(gs.hedge_share(cells, rgb, raised=set(cells)), 1.0)
+        self.assertEqual(gs.hedge_share(cells, rgb, raised=None), 1.0)
 
 
 class TestDesignerVeto(unittest.TestCase):
@@ -423,6 +437,34 @@ class TestTreeCanopyColumns(unittest.TestCase):
         maps.of.return_value = hm
         got = gs.tree_canopy_columns((1, -1), maps=maps)
         self.assertEqual(got, {(129, -126), (131, -128)})
+
+
+class TestRaisedColumns(unittest.TestCase):
+    """Only low vegetation relief in valid terrain can support an aerial hedge."""
+
+    def test_filters_height_kind_and_missing_terrain(self):
+        import numpy as np
+        import lidar_heightmap as L
+
+        terrain = np.full((3, 4), 30, dtype=np.int16)
+        terrain[2, 3] = 0
+        relief = np.array([[0, 1, 2, 3], [4, 2, 2, 2], [2, 2, -1, 2]])
+        kind = np.zeros((3, 4), dtype=np.uint8)
+        kind[1, 1], kind[1, 2], kind[1, 3], kind[2, 0] = L.ROOF, L.TREE, L.TREE_OVER_ROOF, L.STRUCTURE
+        maps = mock.Mock()
+        maps.of.return_value = {'x0': 128, 'z0': -128, 'h': terrain + relief,
+                                'terrain': terrain, 'kind': kind}
+        self.assertEqual(gs.raised_columns((1, -1), maps=maps),
+                         {(128, -127), (128, -126), (128, -125), (130, -127)})
+        maps.of.assert_called_once_with((1, -1))
+
+    def test_unavailable_lidar_preserves_colour_only_fallback(self):
+        maps = mock.Mock()
+        maps.of.side_effect = LookupError('tiles not cached')
+        self.assertIsNone(gs.raised_columns((1, -1), maps=maps))
+        maps.of.side_effect = None
+        maps.of.return_value = {'h': mock.Mock()}
+        self.assertIsNone(gs.raised_columns((1, -1), maps=maps))
 
 
 class TestFrontCornerJoin(unittest.TestCase):

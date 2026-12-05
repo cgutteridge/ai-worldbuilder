@@ -72,11 +72,16 @@ def aerial_building_border_hedges(
     rgb: Mapping[tuple[int, int], Any],
     canopy: set[tuple[int, int]] | None = None,
     *,
+    lidar_hm: Mapping[str, Any] | None = None,
     min_cells: int = MIN_BORDER_CELLS,
     evidence_ids: Sequence[str] = (),
     root=None,
 ) -> list[dict[str, Any]]:
     """Hedge plan items from dark-green aerial columns immediately outside footprints.
+
+    A column counts only when its aerial colour is green (``is_hedge_green``); dark blue-grey
+    building shadow does not. When a lidar heightmap is given, a strip must also stand 1-3
+    blocks above bare terrain, else it is listed unresolved (never built).
 
     Tree-canopy columns are ignored. Components shorter than ``min_cells`` are
     still returned, marked unresolved, so the gap is listed rather than skipped.
@@ -84,12 +89,14 @@ def aerial_building_border_hedges(
     @param footprint: building footprint columns
     @param rgb: aerial colour samples ``{(x, z): rgb}``
     @param canopy: lidar/nDSM tree-canopy columns to ignore
+    @param lidar_hm: optional DSM/DTM heightmap confirming the strip is raised
     @param min_cells: minimum connected columns for a resolved hedge strip
     @param evidence_ids: evidence ids attached to each item's provenance
     @param root: world root for evidence id checks; ``None`` skips the check
     @returns: hedge barrier items (resolved and unresolved)
     """
-    from ground_sources import aerial_class
+    from ground_sources import is_hedge_green
+    use_lidar = bool(lidar_hm) and 'terrain' in lidar_hm
 
     skip = canopy or set()
     shade: set[tuple[int, int]] = set()
@@ -98,7 +105,7 @@ def aerial_building_border_hedges(
             q = (x + dx, z + dz)
             if q in footprint or q in skip or q not in rgb:
                 continue
-            if aerial_class(rgb[q]) == 'shade':
+            if is_hedge_green(rgb[q]):
                 shade.add(q)
     if not shade:
         return []
@@ -120,6 +127,8 @@ def aerial_building_border_hedges(
         reason = ''
         if len(cells) < min_cells:
             reason = f'too short for a hedge strip ({len(cells)} < {min_cells} columns)'
+        elif use_lidar and _raised_fraction(lidar_hm, cells) < MIN_RAISED_SHARE:
+            reason = 'lidar shows no 1-3 block vegetation along the strip (colour alone is not a hedge)'
         prov.attach_provenance(
             item,
             source='aerial',
@@ -199,10 +208,10 @@ def aerial_free_hedges(
     @param root: world root for evidence id checks
     @returns: resolved hedge barrier items
     """
-    from ground_sources import aerial_class
+    from ground_sources import is_hedge_green
 
     skip = (canopy or set()) | (taken or set()) | footprint
-    shade = {q for q, c in rgb.items() if q not in skip and aerial_class(c) == 'shade'}
+    shade = {q for q, c in rgb.items() if q not in skip and is_hedge_green(c)}
     use_lidar = bool(lidar_hm) and 'terrain' in lidar_hm
     out: list[dict[str, Any]] = []
     for group in sorted(cellmath.components(shade, cellmath.N8), key=min):
@@ -580,7 +589,7 @@ def build_decor_plan(
         items.append({**garden_item, 'cells': [list(q) for q in cols]})
 
     border_items = aerial_building_border_hedges(
-        footprint, rgb, canopy,
+        footprint, rgb, canopy, lidar_hm=lidar_hm,
         evidence_ids=evidence_ids, root=root,
     )
     for item in border_items:

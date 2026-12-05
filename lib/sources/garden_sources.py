@@ -733,21 +733,49 @@ def straighten(cells) -> list:
     return out
 
 
-def hedge_share(cells: list, rgb: dict, canopy: set | None = None) -> float:
-    """Share of non-canopy cells whose aerial colour is dark saturated green (hedge/shrub strip).
+def raised_columns(cell: tuple[int, int], maps=None) -> set[tuple[int, int]] | None:
+    """Columns whose lidar surface stands 1-3 blocks above bare terrain (hedge height).
+
+    Tree, roof and structure columns and no-data columns are left out.
+
+    @param cell: ``(tx, tz)``
+    @param maps: optional ``lidar_heightmap.Maps`` (tests); default is the shared lidar Maps
+    @returns: set of ``(x, z)`` columns; ``None`` when lidar is unavailable (callers then use colour only)
+    """
+    import numpy as np
+    import lidar_heightmap as L
+    from decor_plan import HEDGE_RAISE
+
+    try:
+        hm = (maps or L.Maps()).of(cell)
+        raise_ = hm['h'].astype(int) - hm['terrain'].astype(int)
+    except Exception:
+        return None
+    kind = hm['kind']
+    ok = ((raise_ >= HEDGE_RAISE[0]) & (raise_ <= HEDGE_RAISE[1]) & (hm['terrain'] > 0)
+          & ~np.isin(kind, (L.TREE, L.TREE_OVER_ROOF, L.ROOF, L.STRUCTURE)))
+    x0, z0 = int(hm['x0']), int(hm['z0'])
+    return {(x0 + int(i), z0 + int(j)) for i, j in zip(*np.nonzero(ok))}
+
+
+def hedge_share(cells: list, rgb: dict, canopy: set | None = None, raised: set | None = None) -> float:
+    """Share of non-canopy cells whose aerial colour is dark *green* (hedge/shrub strip).
 
     Tree-canopy columns (nDSM / lidar tree mask) are excluded so woodland crowns are not
-    read as garden hedges.
+    read as garden hedges. Dark blue-grey (building shadow) is not green and never counts.
+    With ``raised`` given, a green column also needs lidar relief of hedge height.
 
     @param cells: candidate boundary columns
     @param rgb: ``{(x, z): (r, g, b)}`` aerial samples
     @param canopy: columns to ignore (tree canopy); None means ignore none
+    @param raised: columns lidar shows 1-3 blocks above terrain; None means no lidar test
     @returns: fraction in ``[0, 1]``, or 0 when no scorables remain
     """
-    from ground_sources import aerial_class
+    from ground_sources import is_hedge_green
     skip = canopy or ()
-    seen = [aerial_class(rgb[q]) for q in cells if q in rgb and q not in skip]
-    return (sum(1 for c in seen if c == 'shade') / len(seen)) if seen else 0.0
+    seen = [q for q in cells if q in rgb and q not in skip]
+    hits = [q for q in seen if is_hedge_green(rgb[q]) and (raised is None or q in raised)]
+    return (len(hits) / len(seen)) if seen else 0.0
 
 
 PUBLIC_ROLES = ('front', 'side_front')
@@ -1219,6 +1247,7 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
     box = cellmath.bounds(cell)
     rgb = rgb if rgb is not None else aerial_rgb(cell)
     canopy = tree_canopy_columns(cell)
+    raised = raised_columns(cell)
     owner, info, street, idx = plots_for(box)
     seg = segments(owner, info, street, idx, box)
     profile = load_district(cell)
@@ -1241,7 +1270,7 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
         spec = role_spec(conv, number, role, cls, district=district)
         vetoed = res['open'] and res['layer'] in ('property', 'street')
         near = [q for q in cells if math.hypot(q[0] - meta['centre'][0], q[1] - meta['centre'][1]) <= 30]
-        share = hedge_share(near, rgb, canopy=canopy) if len(near) >= 4 else 0.0
+        share = hedge_share(near, rgb, canopy=canopy, raised=raised) if len(near) >= 4 else 0.0
         src = ({'class': 'class default', 'district': 'district profile'}.get(res['layer'], 'convention')) if spec else 'none'
         if share >= HEDGE_SHARE and len(cells) >= 4 and not vetoed and not property_role:
             spec, src = {'type': 'hedge', 'block': bv.HEDGE_BLOCK, 'height': 2, 'depth': None}, 'aerial hedge'
