@@ -1,4 +1,4 @@
-"""Hollow industrial stack geometry; dimensions come from the designer's photos."""
+"""Chimney stack geometry; dimensions come from the designer's photos."""
 from __future__ import annotations
 
 import math
@@ -8,9 +8,8 @@ def validate_chimney(row: dict, context: str) -> None:
     """Validate a stack and fill its common detail-report dimensions."""
     for key in ('base_diameter', 'top_diameter', 'height'):
         value = row.get(key)
-        minimum = 1 if key == 'height' else 3
-        if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
-            raise SystemExit(f'{context}: chimney {key} must be an integer >= {minimum}')
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise SystemExit(f'{context}: chimney {key} must be an integer >= 1')
     if row.get('shape', 'round') not in ('round', 'square'):
         raise SystemExit(f'{context}: chimney shape must be round or square')
     if not isinstance(row.get('material', 'white_concrete'), str):
@@ -31,8 +30,8 @@ def validate_chimney(row: dict, context: str) -> None:
 def chimney_layers(row: dict) -> list[tuple[int, set, set]]:
     """Return (Y, outer ring, interior) layers around at's X/Z centre.
 
-    A one-block Manhattan erosion leaves connected stepped rings. Explicit
-    interior air keeps the stack hollow even when replacing an older detail.
+    One- and two-block stacks are solid domestic stacks. A one-block Manhattan
+    erosion leaves larger stacks hollow, including when replacing an older detail.
     """
     cx, by, cz = row['at']
     layers = []

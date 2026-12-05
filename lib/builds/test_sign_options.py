@@ -123,11 +123,20 @@ class SignSpecValidationTest(unittest.TestCase):
     def test_shop_front_rows_load_and_refuse_out_of_range_values(self):
         row = {'base_rows': 1, 'glass_rows': 2, 'fascia_rows': 1}
         self.assertEqual(FS.load_spec(self._write(signs={'A': row}))['signs']['A'], row)
+
         for key, bad in (('base_rows', 3), ('base_rows', -1), ('glass_rows', 0), ('glass_rows', 4),
                          ('fascia_rows', 0), ('fascia_rows', 3), ('glass_rows', 'two'), ('fascia_rows', True)):
             with self.subTest(key=key, value=bad), self.assertRaises(SystemExit) as raised:
                 FS.load_spec(self._write(signs={'A': {key: bad}}))
             self.assertIn(key, str(raised.exception))
+
+    def test_shopfront_selection_requires_an_explicit_boolean(self):
+        for choice in (True, False):
+            loaded = FS.load_spec(self._write(signs={'A': {'shopfront': choice}}))
+            self.assertIs(loaded['signs']['A']['shopfront'], choice)
+        for choice in (1, 'yes', None):
+            with self.subTest(choice=choice), self.assertRaisesRegex(SystemExit, 'shopfront'):
+                FS.load_spec(self._write(signs={'A': {'shopfront': choice}}))
 
     def test_an_opening_lower_than_the_door_is_refused(self):
         for row in ({'glass_rows': 1}, {'base_rows': 0, 'glass_rows': 1}):

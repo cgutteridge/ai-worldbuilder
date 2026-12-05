@@ -626,7 +626,9 @@ class FacadePlanning:
         cls = self.land_uses.get(f.no, land_use.classify_building(tags)['class'])
         roof = getattr(f, 'zone_roof', None)
         height = max(roof[c] - self._column_floor(f, c) for c in f.cells) if roof else f.storeys * STOREY_H
-        rule = land_use.street_face_defaults(cls, tags, columns=len(f.cells), height=height)
+        own = sign_options.label_sign_options(self.spec, f.no)
+        rule = land_use.street_face_defaults(
+            cls, tags, columns=len(f.cells), height=height, shopfront=own.get('shopfront'))
         return self._own_shop_look(f, rule) if rule and rule['kind'] == 'shop' else rule
 
     def _own_shop_look(self, f: Feature, rule: dict) -> dict:

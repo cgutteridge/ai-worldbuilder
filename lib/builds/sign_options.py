@@ -258,7 +258,7 @@ def label_sign_options(spec: dict | None, label: str) -> dict:
 
     @param spec: feature build spec
     @param label: way label
-    @returns: ``{wood?, fascia_colour?, text_colour?, door?, base_rows?, glass_rows?, fascia_rows?}`` (may be empty)
+    @returns: per-label palette, shopfront selection and row options (may be empty)
     """
     row = ((spec or {}).get('signs') or {}).get(label) or {}
     return dict(row) if isinstance(row, dict) else {}
@@ -345,6 +345,8 @@ def validate_sign_row(
         if (not isinstance(door, str) or not door.endswith('_door')
                 or not block_reference.known_block(door)):
             raise ValueError(f'{context}.door must be a door block id such as oxidized_copper_door')
+    if 'shopfront' in row and type(row['shopfront']) is not bool:
+        raise ValueError(f'{context}.shopfront must be a boolean from the building photo evidence')
     for key, (low, high) in SHOP_ROW_RANGES.items():
         if key in row:
             value = row[key]
@@ -353,7 +355,7 @@ def validate_sign_row(
     if 'glass_rows' in row and row.get('base_rows', 0) + row['glass_rows'] < SHOP_DOOR_ROWS:
         raise ValueError(f'{context}: base_rows + glass_rows must be at least {SHOP_DOOR_ROWS}, the height of the door')
     if strict_keys:
-        unknown = set(row) - {'wood', 'fascia_colour', 'text_colour', 'door', *SHOP_ROW_RANGES}
+        unknown = set(row) - {'wood', 'fascia_colour', 'text_colour', 'door', 'shopfront', *SHOP_ROW_RANGES}
         if unknown:
             raise ValueError(f'{context} unknown keys {sorted(unknown)}')
 

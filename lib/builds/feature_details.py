@@ -217,12 +217,14 @@ class DetailPlanning:
             )
         elif kind == 'awning_like':
             dx, dz = DIRS[face]
-            for i in range(max(sx, sz)):
-                if face in 'NS':
-                    x, z = ax + i, az
-                else:
-                    x, z = ax, az + i
-                place(x + dx, ay, z + dz, _bottom_slab_or_full(rm))
+            anchors = row.get('path')
+            if anchors is None:
+                anchors = [(ax + i, az) if face in 'NS' else (ax, az + i)
+                           for i in range(max(sx, sz))]
+            material = row.get('material') or _bottom_slab_or_full(rm)
+            for x, z in anchors:
+                for depth in range(1, row.get('depth', 1) + 1):
+                    place(x + dx * depth, ay, z + dz * depth, material)
         elif kind == 'ledge':
             for x, y, z in self._detail_box(at, (sx, 1, sz)):
                 place(x, y, z, _bottom_slab_or_full(rm))

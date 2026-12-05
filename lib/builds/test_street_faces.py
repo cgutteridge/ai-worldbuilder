@@ -189,6 +189,20 @@ class StraightRunTest(unittest.TestCase):
 
 
 class StreetFaceDefaultsTest(unittest.TestCase):
+    def test_photo_shopfront_uses_commercial_recipe_for_commercial_or_civic_only(self):
+        for cls, tags in (('commercial', {'office': 'estate_agent'}),
+                          ('commercial', {'building': 'yes'}),
+                          ('civic', {'amenity': 'library'})):
+            with self.subTest(cls=cls, tags=tags):
+                self.assertIsNone(L.street_face_defaults(cls, tags, columns=80, height=6))
+                rule = L.street_face_defaults(cls, tags, columns=80, height=6, shopfront=True)
+                self.assertEqual(rule['kind'], 'shop')
+        for cls in ('residential', 'unknown'):
+            self.assertIsNone(L.street_face_defaults(
+                cls, {}, columns=80, height=6, shopfront=True))
+        self.assertIsNone(L.street_face_defaults(
+            'commercial', {'shop': 'books'}, columns=80, height=6, shopfront=False))
+
     def build_context(self, tags, areas):
         idx = land_fixtures.index(
             areas=areas, buildings=[(land_fixtures.sq(10, 20, 25, 30), tags)])
@@ -425,6 +439,21 @@ class StreetFaceBuildTest(unittest.TestCase):
         tags.update(kwargs.pop('tags', {}))
         kwargs.setdefault('storeys', 2)
         return self.build('retail', tags=tags, **kwargs)
+
+    def test_office_photo_shopfront_dresses_glass_door_and_fascia(self):
+        for choice in (None, True, False):
+            spec = fixtures.build_spec(storeys=2)
+            spec['signs'] = {'A': {'fascia_colour': 'red'}}
+            if choice is not None:
+                spec['signs']['A']['shopfront'] = choice
+            builder, plan = self.build('office', spec=spec, tags={'office': 'estate_agent'})
+            with self.subTest(shopfront=choice):
+                self.assertEqual('street face shop:' in builder.output, choice is True)
+                doors = [state for state in plan.cells.values() if 'oxidized_copper_door' in state]
+                self.assertEqual(len(doors), 2 if choice is True else 0)
+                if choice is True:
+                    self.assertTrue(any(state == 'minecraft:glass' for state in plan.cells.values()))
+                    self.assertEqual(plan.cells[(14, 53, 20)], 'minecraft:red_concrete')
 
     def test_shop_front_is_glass_door_and_fascia_with_no_sign_or_awning(self):
         name = next(candidate for candidate in (
@@ -1005,7 +1034,7 @@ class StreetFaceBuildTest(unittest.TestCase):
     def test_forward_fascia_keeps_its_rows_and_continues_the_roof_carpet(self):
         cells = {(x, z) for z, x0 in [(20, 12), (21, 11), (22, 10), (23, 11)]
                  for x in range(x0, 25)}
-        spec = fixtures.build_spec(storeys=2, material='light_gray_concrete')
+        spec = fixtures.build_spec(storeys=2, material='light_gray_concrete', floor_y=49)
         spec['roofs']['A']['finish'] = 'carpet'
         spec['zones'] = {'A': {'from': 'lidar', 'levels': [54], 'bucket': 2, 'axis_deg': 0}}
         data = {'A': {'ground_y': np.full((60, 60), 49), 'dsm': np.full((60, 60), 54.0),

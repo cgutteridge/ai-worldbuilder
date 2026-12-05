@@ -64,6 +64,51 @@ class DetailsBuildTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'round or square'):
                 FS.load_spec(path)
 
+    def test_cloth_awning_follows_diagonal_wall_and_requested_depth(self):
+        cells = {(x, z) for x in range(10, 18) for z in range(20, 25 + (x - 10) // 2)}
+        path = [[x, 24 + (x - 10) // 2] for x in range(10, 18)]
+        row = {'kind': 'awning_like', 'at': [10, 54, 24], 'size': [8, 1, 1],
+               'face': 'S', 'material': 'red_wool', 'path': path, 'depth': 2,
+               'source': 'synthetic diagonal cloth awning'}
+        with tempfile.TemporaryDirectory() as temp:
+            file = Path(temp) / 'awning.json'
+            file.write_text(json.dumps(self.spec({'A': [row]})))
+            spec = FS.load_spec(file)
+        with redirect_stdout(io.StringIO()):
+            plan = F.build(spec, footprints={'A': cells}, world=_StoneWorld())
+        actual = {p for p, state in plan.cells.items() if state == 'minecraft:red_wool'}
+        self.assertEqual(actual, {(x, 54, z + d) for x, z in path for d in (1, 2)})
+
+    def test_awning_rejects_invalid_material_depth_or_disconnected_path(self):
+        row = {'kind': 'awning_like', 'at': [10, 54, 24], 'size': [2, 1, 1],
+               'face': 'S', 'source': 'synthetic awning'}
+        with tempfile.TemporaryDirectory() as temp:
+            file = Path(temp) / 'awning.json'
+            for bad in ({'material': 'made_up_wool'}, {'material': ''}, {'depth': 0},
+                        {'depth': True}, {'path': []}, {'path': [[10, True]]},
+                        {'path': [[10, 24], [13, 24]]}):
+                file.write_text(json.dumps(self.spec({'A': [{**row, **bad}]})))
+                with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                    FS.load_spec(file)
+
+    def test_small_domestic_chimneys_are_solid_and_seated_on_the_roof(self):
+        for diameter in (1, 2):
+            row = {'kind': 'chimney', 'at': [13, 57, 22], 'height': 2,
+                   'base_diameter': diameter, 'top_diameter': diameter,
+                   'material': 'bricks', 'shape': 'square', 'source': 'synthetic terrace stack'}
+            with tempfile.TemporaryDirectory() as temp:
+                file = Path(temp) / 'chimney.json'
+                file.write_text(json.dumps(self.spec({'A': [row]})))
+                loaded = FS.load_spec(file)['details']['A'][0]
+            supports = {(x, 56, z): 'smooth_stone_slab[type=bottom]'
+                        for x in range(13, 13 + diameter) for z in range(22, 22 + diameter)}
+            builder = self.detail_plan([loaded], supports)
+            with self.subTest(diameter=diameter):
+                bricks = {p for p, state in builder.p.cells.items() if state == 'minecraft:bricks'}
+                self.assertEqual(bricks, {(x, y, z) for x, _, z in supports for y in (57, 58)})
+                for pos in supports:
+                    self.assertEqual(builder.p.cells[pos], 'minecraft:smooth_stone')
+
     def test_roof_and_facade_details_place_and_dry_run_lists_source(self):
         # Flat roof membrane sits at floor + 2*STOREY_H = 56.
         details = {
