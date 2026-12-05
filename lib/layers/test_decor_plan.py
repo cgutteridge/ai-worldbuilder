@@ -354,6 +354,43 @@ class TestBuildDecorPlan(unittest.TestCase):
         ]
         self.assertEqual(len(border_items), 1)
 
+    def test_border_hedge_rechecks_relief_after_barrier_overlap(self):
+        """Raised columns claimed by another barrier cannot support the surviving hedge."""
+        import numpy as np
+
+        border = [(9, z) for z in range(10, 18)]
+        occupied, remaining = border[:4], border[4:]
+        rgb = {q: (0.1, 0.4, 0.1) for q in border}
+        for source in ('map', 'garden'):
+            for raised_remaining in (False, True):
+                with self.subTest(source=source, raised_remaining=raised_remaining):
+                    hm = {'x0': 0, 'z0': 0, 'terrain': np.full((32, 32), 30),
+                          'h': np.full((32, 32), 30), 'kind': np.zeros((32, 32), dtype=int)}
+                    for x, z in occupied + (remaining if raised_remaining else []):
+                        hm['h'][x, z] = 32
+                    garden = []
+                    if source == 'garden':
+                        garden = [prov.attach_provenance(
+                            {'id': 'garden-wall', 'kind': 'brick_wall', 'role': 'barrier',
+                             'cells': [list(q) for q in occupied], 'block': 'bricks', 'height': 2},
+                            source='photo_read', confidence='high', evidence_ids=['sv1'], root=self.root)]
+                    plan = dp.build_decor_plan(
+                        (0, 0), map_barriers={'wall': set(occupied)} if source == 'map' else {},
+                        garden=garden, rgb=rgb, footprint={(10, z) for z in range(10, 18)},
+                        canopy=set(), lidar_hm=hm, evidence_ids=['aerial1'], root=self.root)
+                    item, = [i for i in plan['items'] if i['id'].startswith('hedge-border-')]
+                    self.assertEqual(item['cells'], [list(q) for q in remaining])
+                    self.assertEqual(prov.is_unresolved(item['provenance']), not raised_remaining)
+                    self.assertEqual(item['provenance']['evidence_ids'], ['aerial1'])
+                    barriers = dp.resolved_barriers(plan)
+                    self.assertTrue(all(barriers[q][0] == 'brick_wall' for q in occupied))
+                    if raised_remaining:
+                        self.assertTrue(all(barriers[q][0] == 'hedge' for q in remaining))
+                    else:
+                        self.assertIn('lidar', item['provenance']['unresolved_reason'])
+                        self.assertIn(item, dp.unresolved_items(plan))
+                        self.assertTrue(all(q not in barriers for q in remaining))
+
     def test_resolved_barrier_and_furniture_feeds_layer_inputs(self):
         """resolved_barriers / resolved_furniture drop unresolved rows."""
         items = [

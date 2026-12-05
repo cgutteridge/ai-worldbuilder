@@ -599,15 +599,20 @@ def build_decor_plan(
             continue
         if fresh and len(fresh) != len(cells):
             item['cells'] = [list(c) for c in sorted(fresh)]
-            if len(fresh) < MIN_BORDER_CELLS and not prov.is_unresolved(item.get('provenance')):
+            reason = ''
+            if not prov.is_unresolved(item.get('provenance')):
+                if len(fresh) < MIN_BORDER_CELLS:
+                    reason = (f'too short for a hedge strip after map overlap '
+                              f'({len(fresh)} < {MIN_BORDER_CELLS} columns)')
+                elif (lidar_hm and 'terrain' in lidar_hm
+                      and _raised_fraction(lidar_hm, fresh) < MIN_RAISED_SHARE):
+                    reason = 'lidar shows no 1-3 block vegetation along the strip after barrier overlap'
+            if reason:
                 item['provenance'] = prov.provenance_record(
                     source='aerial',
                     confidence='low',
                     evidence_ids=evidence_ids,
-                    unresolved_reason=(
-                        f'too short for a hedge strip after map overlap '
-                        f'({len(fresh)} < {MIN_BORDER_CELLS} columns)'
-                    ),
+                    unresolved_reason=reason,
                     root=root,
                 )
         for c in fresh:
