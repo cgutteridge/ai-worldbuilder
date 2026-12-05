@@ -145,12 +145,12 @@
     {
       "id": 554,
       "title": "Aerial hedges: require green hue and lidar height, not dark colour alone",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Southampton 51,-37 / 52,-37: hedges placed in front of International Foods, Xionqi Hotpot and Trago Lounge were building shadow (aerial hue 207-222 deg, lidar GROUND, no evidence ids). Cause: ground_sources.aerial_class 'shade' = lum<0.50 and sat>=0.22 with no hue test; decor_plan.aerial_building_border_hedges and garden_sources.hedge_share use it alone (lidar tree mask only excludes canopy). Fix: hedge path needs hue band (~60-170 deg) and lidar above-ground vegetation at the column; keep shade class for other uses. Tests colocated. Then sweep other cells for non-green hedge items (report only), and in Southampton undo the bad decor hedges and re-run decor for 51,-37 and 52,-37.\n\nReturned to todo: handoff to codex Half-done on branch task/554-hedge-hue-lidar.\n\n[tasks CLI] Status update recorded; subject to human review."
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder-t554", "claimedChatId": "01a24621-8570-7210-997f-0dfe2b2b7262"}
   ]
 }
