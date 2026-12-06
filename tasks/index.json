@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 557,
+  "nextTaskId": 558,
   "tasks": [
     
     {
@@ -141,6 +141,16 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "Found 2026-12-02 from the West roof redo. The saved designer spec (16 Nov) took its roof shape from lidar zones, not from the photos, so the main hall, the two cross gables and the lower 45-degree roof were never named. A redesign that named them fixed most of the shape, but only after the owner described them. Needed: the designer step must list the roof's parts from the street photos and aerial before choosing spec vocabulary (main ridge direction and height, cross gables, secondary roofs with their angle, flat decks), say which part each spec entry builds, and report any roof part the spec vocabulary cannot express (this run found: a gabled roof at its own angle on part of a building, terrace railings, a glazed lantern, a porch outside the map footprint) instead of faking it. Also surface a warning when a spec predates roof-rule fixes, and when more than about a quarter of a face's window openings are dropped.\n\nAcceptance: an updated designer checklist in the designer brief or rules (rules/building-review.md or the feature-build rules), a roof-parts table required in the spec notes, the vocabulary-gap and stale-spec warnings in the dry run with tests, and a designer trial on West showing the table is filled from photos. Builder task: the designer trial uses the normal designer and builder models, so follow the dispatch gate in docs/agents/model-and-effort.md.\n"
+    },
+    {
+      "id": 557,
+      "title": "Legacy feature houses: opt-in flat rear-extension compatibility",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Owner authorized resolving the builder incompatibility found during builder trial #521. Implement explicit optional rear-extension parts on the legacy feature builder so a historically feature-path house can use the same conservative house_parts.resolve contract without converting its main spec or changing existing defaults.\n\nNon-builder: synthetic fixtures and source inspection only. No place evidence interpretation, real-world coordinates/IDs/names in code/tests, representative dry runs, live commands, world repo writes or model-built place judgments. Those remain in #521 after this lands.\n\nScope: preserve feature-path specs, excludes, facade_plan, original roof/floor datums and main roof plan. Only one explicit rear_extension per parent, mode each, no parent zones/volumes. Feature adapter supports outside-parent masses only; refuse in-way intersections here (house_build remains responsible for partitioning). Reuse the existing pure resolver, cached DSM reading and real-feature ownership seam. Treat parent excluded columns as protected and do not reclaim them. Keep house_build feature-spec guard unchanged. No universal house routing or broad parts framework.\n\nAcceptance: no-parts feature plans remain byte-equivalent; a synthetic valid attached flat rear mass preserves the parent roof/floor/entrances while closing shared lower faces except the explicit usable internal connection; suppress/report shared-face glazing only as necessary. Validate evidence, one part/unique name/parent, height 3 or 4/full flat roof, connected geometry/rear plane, all-column DSM and >=2 main height separation, foreign/fringe/feature ownership, excluded columns, unchanged home cell and all requested input cells (including refused/cross-cell). Invalid requests are visibly omitted as whole parts and leave the parent plan intact, with part_reports and journal house_parts metadata. Ensure additions participate in normal clearing/clash/modifies/bounds/guards and do not create an exterior entrance.\n\nMeaningful synthetic tests cover rotated/mirrored directions, differing dimensions/heights, unchanged legacy plans, main roof preservation and connection, excluded/inside-way/zone/volume refusals, missing/conflicting/nonfinite DSM, absent/uncertain evidence, overlap/multiple/duplicate/missing parent, neighbours/real feature ownership/cross-cell home movement and captured refused input cells. Document the explicitly limited opt-in path and omissions. Use a small helper module if it keeps feature_build orchestration readable. No silent stripping or interpretation of feature-spec fields, no detector thresholds or global defaults, and no weakened guard or source-date invention. Ship through standard tests, independent review and local merge without push. #521 retains actual example data and findings."
     }
   ]
 }
