@@ -206,14 +206,17 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   rear plane, per-column cached DSM within one block of the roof and at least two
   above the join, neighbour/fringe/real-feature ownership, unchanged home cell
   counted over every original way column before excludes) plus: unsupported kind
-  or roof, parent zones or volumes, an entrance, window-less detail or earlier
+  or roof, parent zones or volumes, an entrance, other detail or earlier
   block already on the part columns or its shared face. A refusal omits the whole
   part, leaves the parent plan byte-identical and is recorded in
   `plan.part_reports`, a `feature part` dry-run line and journal metadata
   `house_parts`. Specs without `parts` plan exactly as before.
   An accepted part is staged after the parent's shell, doors, roof, windows and
   details: stone footing, walls, floor, air and a flat roof deck, with
-  clearing above it. The shared lower faces (floor+1 up to the part's roof)
+  clearing above it of cells the parent plan left empty (parent eave overhangs
+  and details above the deck stay; any parent block from footing to deck refuses
+  the part). Parts are admitted in spec order only while their combined columns
+  keep the plan's home cell; a part that would move it is refused whole. The shared lower faces (floor+1 up to the part's roof)
   are closed in the parent's wall; glazing there is replaced and counted as
   `suppressed_glazing`; only the connection column is a two-high passable
   opening, never an exterior entrance. No windows or details are invented on the

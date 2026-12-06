@@ -59,7 +59,7 @@ def parent_cells(centre=CENTRE):
 class Fixture(unittest.TestCase):
     def plan(self, parts=None, *, front='S', storeys=2, centre=CENTRE, cells=None, spec_extra=None,
              heights=None, part_height=3, owners=None, foreign=None, inject=None, part_cols=None,
-             second=False):
+             second=False, second_centre=(60, 22)):
         cells = cells if cells is not None else parent_cells(centre)
         spec = build_spec(storeys=storeys, kind='flat')
         spec['groups'][0]['front'] = front
@@ -70,7 +70,7 @@ class Fixture(unittest.TestCase):
             spec['storeys']['B'] = storeys
             spec['roofs']['B'] = dict(spec['roofs']['A'])
             spec['groups'].append({'nos': ['B'], 'front': front, 'mode': 'each'})
-            footprints['B'] = parent_cells((60, 22))
+            footprints['B'] = parent_cells(second_centre)
         if parts is not None:
             spec['parts'] = parts
         if heights is None:
@@ -192,6 +192,91 @@ class AcceptedTest(Fixture):
             builder.set(col[0], 50, col[1], 'stone_stairs')
         plan = self.plan([row], inject=stoop)[0]
         self.assertIn('occupies', plan.part_reports[0]['reason'])
+
+
+class PitchedParentTest(Fixture):
+    PITCHED = {'roofs': {'A': {'kind': 'pitched', 'material': 'brick'}}}
+
+    def run_case(self, inject=None, **row_kw):
+        row, part, _, _ = part_row(**row_kw)
+        base = self.plan(spec_extra=self.PITCHED, inject=inject)
+        plan, builder, *_ = self.plan([row], spec_extra=self.PITCHED, inject=inject)
+        return row, part, base[0].cells, plan, builder
+
+    def test_parent_roof_and_details_survive_over_part_columns(self):
+        def details(builder):
+            b = builder.features[0].b
+            for x, z in sorted(part_row()[1]):
+                if any((x, y, z) in builder.p.cells for y in range(b + 6, b + 9)):
+                    builder.set(x, b + 5, z, 'lantern')    # under an eave overhang
+                    builder.set(x, b + 8, z, 'lantern')    # above the old clear range start
+                    return
+        row, part, base, plan, builder = self.run_case(details)
+        self.assertEqual(plan.part_reports[0]['status'], 'accepted', plan.part_reports[0])
+        b, height = builder.features[0].b, row['wall_height']
+        fringe = {q for q in base if (q[0], q[2]) in part and q[1] > b + height and base[q] != 'minecraft:air'}
+        self.assertTrue(any('_stairs' in s for s in (base[q] for q in fringe)), 'fixture lacks overhang')
+        self.assertTrue(any(base[q] == 'minecraft:lantern' for q in fringe), 'fixture lacks detail')
+        # the complete parent above the deck, part columns included, is unchanged
+        above = lambda cs: {q: s for q, s in cs.items() if q[1] > b + height and s != 'minecraft:air'}
+        self.assertEqual(above(plan.cells), above(base))
+
+    def test_writes_stay_inside_the_shared_extent(self):
+        row, part, base, plan, builder = self.run_case()
+        b, height = builder.features[0].b, row['wall_height']
+        low, solid, top = FP._extent(b, height)
+        changed = {q for q in set(plan.cells) | set(base) if plan.cells.get(q) != base.get(q)}
+        self.assertTrue(changed)
+        self.assertTrue(all(low <= q[1] <= top for q in changed))
+        self.assertEqual({q[1] for q in changed if (q[0], q[2]) in part and q[1] < b}, set(range(low, b)))
+
+    def test_any_parent_block_from_footing_to_deck_refuses_whole_part(self):
+        row, part, _, _ = part_row()
+        col = sorted(part)[0]
+        b = 50
+        low, solid, _ = FP._extent(b, row['wall_height'])
+        for y in range(low, solid + 1):
+            with self.subTest(y=y):
+                def inject(builder, y=y):
+                    builder.set(col[0], y, col[1], 'lantern')
+                base = self.plan(spec_extra=self.PITCHED, inject=inject)[0].cells
+                plan = self.plan([row], spec_extra=self.PITCHED, inject=inject)[0]
+                self.assertEqual(plan.part_reports[0]['status'], 'refused')
+                self.assertEqual(plan.cells, base)
+
+
+class CombinedHomeCellTest(Fixture):
+    def pair(self, second_w=range(3, 13)):
+        a = part_row(centre=(12, 2), w=range(3, 13))[0]
+        b = {**part_row(centre=(60, 2), w=second_w, name='rear_b')[0], 'parent': 'B'}
+        return a, b
+
+    def test_union_moving_home_cell_refuses_later_part_and_keeps_plan(self):
+        import house_parts
+        from cellmath import majority_cell
+        a, b = self.pair()
+        kw = dict(second=True, second_centre=(60, 2), centre=(12, 2))
+        cols_a, cols_b = (house_parts.requested_columns(r) for r in (a, b))
+        original = parent_cells((12, 2)) | parent_cells((60, 2))
+        self.assertEqual(majority_cell(original | cols_a), majority_cell(original))
+        self.assertEqual(majority_cell(original | cols_b), majority_cell(original))
+        self.assertNotEqual(majority_cell(original | cols_a | cols_b), majority_cell(original))
+        base = self.base_cells(**kw)
+        plan, builder, *_ = self.plan([a, b], **kw)
+        self.assertEqual([r['status'] for r in plan.part_reports], ['accepted', 'refused'])
+        self.assertIn('home cell', plan.part_reports[1]['reason'])
+        done = {q for q in plan.cells if plan.cells.get(q) != base.get(q)}
+        self.assertTrue(done and all((q[0], q[2]) not in cols_b for q in done
+                                     if (q[0], q[2]) not in parent_cells((12, 2)) | cols_a))
+        for q in base:      # parent B is untouched
+            if (q[0], q[2]) in parent_cells((60, 2)):
+                self.assertEqual(plan.cells[q], base[q])
+        self.assertTrue({cell_of(*c) for c in cols_b} <= set(plan._input_cells))
+
+    def test_independent_parts_that_keep_the_home_cell_both_stage(self):
+        a, b = self.pair(second_w=range(3, 5))
+        plan, *_ = self.plan([a, b], second=True, second_centre=(60, 2), centre=(12, 2))
+        self.assertEqual([r['status'] for r in plan.part_reports], ['accepted', 'accepted'])
 
 
 class LegacyTest(Fixture):

@@ -14,12 +14,21 @@ from __future__ import annotations
 import json
 
 import house_parts
-from cellmath import N4, N8, cell_of
+from cellmath import N4, N8, cell_of, majority_cell
 from feature_volumes import feature_build_owners
 from roof_material import family_variants
 import place_config
 
 OMITTED = ['external entrance, windows and other unrequested details']
+
+
+def _extent(b: int, height: int) -> tuple[int, int, int]:
+    """Return (lowest write y, highest solid write y, highest air-clear y) for a part.
+
+    Staging scans ``lowest..highest solid`` and refuses on any parent block; the air clear
+    above the deck only fills cells the parent plan left empty. One source for both sides.
+    """
+    return b - 4, b + height, b + height + 4
 
 
 def _name(state) -> str:
@@ -51,6 +60,7 @@ class PartPlanning:
                 report['reason'] = reason
             else:
                 accepted.append((row, reason, report))
+        accepted = self._keep_stable_home_cell(accepted)
         for row, found, report in accepted:
             self._place_part(found, report)
         self.p.capture_inputs({cell_of(x, z) for x, z in self.way_columns | self.part_input_columns})
@@ -62,6 +72,22 @@ class PartPlanning:
                 ', '.join(r['name'] for r in self.part_reports if r['status'] == 'accepted'))
         for report in self.part_reports:
             print('feature part', json.dumps(report, sort_keys=True))
+
+    def _keep_stable_home_cell(self, accepted):
+        """Admit parts in spec order while their cumulative union keeps the home cell.
+
+        Each part is already checked alone; several together can still move the plan's
+        majority cell. A part that would is refused whole, before any staging.
+        """
+        home = majority_cell(self.way_columns)
+        kept, columns = [], set(self.way_columns)
+        for row, found, report in accepted:
+            if majority_cell(columns | found['part']) != home:
+                report['reason'] = 'combined parts would move the plan home cell; omitted'
+                continue
+            columns |= found['part']
+            kept.append((row, found, report))
+        return kept
 
     def _resolve_part(self, row, rows, by_label, report):
         """Return a refusal reason (str) or the accepted placement dict; never mutates the plan."""
@@ -117,8 +143,9 @@ class PartPlanning:
     def _check_staging(self, f, found):
         """Refuse when a parent entrance/detail occupies the mass or its shared face."""
         b, height = f.b, found['height']
+        low, solid, _ = _extent(b, height)
         for x, z in found['part']:
-            for y in range(b - 1, b + height + 1):
+            for y in range(low, solid + 1):
                 if _name(self.p.cells.get((x, y, z))) != 'air':
                     return 'parent plan already occupies the part columns (entrance, stoop or detail)'
         glazing = 0
@@ -149,11 +176,16 @@ class PartPlanning:
         union = f.cells | part
         walls = {c for c in part if any((c[0] + u, c[1] + v) not in union for u, v in N8)}
         deck = family_variants(found['material'])['full']
+        low, _, clear_top = _extent(b, height)
         for x, z in part:
-            for y in range(b - 4, b):
+            for y in range(low, b):
                 self.set(x, y, z, 'stone')
-            for y in range(b, b + height + 5):
+            for y in range(b, b + height):
                 self.set(x, y, z, 'air')
+            for y in range(b + height + 1, clear_top + 1):
+                # Keep parent geometry (eave overhangs, details) above the lower mass.
+                if _name(self.p.cells.get((x, y, z))) == 'air':
+                    self.set(x, y, z, 'air')
             for y in range(b, b + height):
                 self.set(x, y, z, self.wall if (x, z) in walls else
                          self.floor_mat if y == b else 'air')
