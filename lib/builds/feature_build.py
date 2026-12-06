@@ -28,6 +28,7 @@ from feature_roof_zones import (
     roof_zone_colour_lines,
 )
 from feature_roof_fit import fit_hip, fit_roof, fit_states, zoned_top
+from feature_parts import PartPlanning
 from feature_roof_closed import closed_roof_gaps, closed_roof_lines, guard_closed_roof
 from feature_spec import STOREY_H, load_spec
 from feature_volumes import VolumePlanning
@@ -112,7 +113,7 @@ class Feature:
         self.carpet_cells: dict[tuple[int, int], int] = {}
 
 
-class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, DetailPlanning):
+class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, DetailPlanning, PartPlanning):
     """Plan a non-house feature from a validated spec."""
 
     def __init__(
@@ -203,6 +204,8 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             for c in f.cells:
                 self.owner[c] = k
         self.by_no_all = by_no
+        # every original way column, before excludes: home-cell identity for explicit parts
+        self.way_columns = {c for lab in spec['ways'].values() for c in by_no.get(lab, ())} | self.excluded
         self._zone_pad_lines: list[str] = []
         self._roof_warnings: list[str] = []
         self._roof_levels: dict[tuple[int, int], int] = {}
@@ -1005,6 +1008,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         guard_door_frames(self.p, self.live.block)
         self.p.keep = set(self.keep)
         self._preserve_real_owners()
+        self.stage_parts()
         # Last word on stair shapes: later steps (pv rows, entrance covers, the street face, the
         # real-owner prune) may have added or removed stairs, so shape them all once more (#415).
         for (x, y, z), state in align_stair_shapes(
@@ -1190,7 +1194,8 @@ def run(
     print(json.dumps(plan.summary())[:600])
     apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']),
           meta={'builder': builder_record('spec', spec_path), **provenance(FEATURE_BUILDER, spec_path),
-                'evidence_summary': getattr(plan, 'evidence_summary', [])})      # ghost owners yield in the journal
+                'evidence_summary': getattr(plan, 'evidence_summary', []),
+                **({'house_parts': plan.part_reports} if spec.get('parts') else {})})      # ghost owners yield in the journal
     return plan
 
 

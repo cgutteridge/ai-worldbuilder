@@ -191,6 +191,37 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   zoned masses retain local ground and are not flattened to the group floor.
   `floor_min` also raises each zoned building column below the minimum and its
   storey/window reference; higher ground, outside terrain and lidar roof heights stay as sampled.
+- optional `parts` — explicit, opt-in rear extension on a feature-path parent
+  (`lib/builds/feature_parts.py`; same row shape and conservative resolver as
+  `parts` in [house builds](house-builds.md#explicit-rear-extension-opt-in), via
+  `house_parts.resolve`). Deliberately narrower here: the main spec, `exclude`,
+  `facade_plan`, floor and roof datums and the main roof plan are untouched, and
+  a part is never converted into a house spec. Supported: one `rear_extension`
+  per parent (unique name), parent `mode: each` with no `zones` or `volumes`, a
+  flat full-block roof with `wall_height` 3 or 4 strictly below the parent eave
+  (so a parent needs at least two storeys), a mass **entirely outside the
+  parent's original way**. A mass touching the original way, or any column
+  `exclude` removed from it, is refused: partitioning in-way columns stays in
+  `house_build`. The refusals are the resolver's (evidence, height, connection,
+  rear plane, per-column cached DSM within one block of the roof and at least two
+  above the join, neighbour/fringe/real-feature ownership, unchanged home cell
+  counted over every original way column before excludes) plus: unsupported kind
+  or roof, parent zones or volumes, an entrance, other detail or earlier
+  block already on the part columns or its shared face. A refusal omits the whole
+  part, leaves the parent plan byte-identical and is recorded in
+  `plan.part_reports`, a `feature part` dry-run line and journal metadata
+  `house_parts`. Specs without `parts` plan exactly as before.
+  An accepted part is staged after the parent's shell, doors, roof, windows and
+  details: stone footing, walls, floor, air and a flat roof deck, with
+  clearing above it of cells the parent plan left empty (parent eave overhangs
+  and details above the deck stay; any parent block from footing to deck refuses
+  the part). Parts are admitted in spec order only while their combined columns
+  keep the plan's home cell; a part that would move it is refused whole. The shared lower faces (floor+1 up to the part's roof)
+  are closed in the parent's wall; glazing there is replaced and counted as
+  `suppressed_glazing`; only the connection column is a two-high passable
+  opening, never an exterior entrance. No windows or details are invented on the
+  part. Every requested column, including a refused or cross-cell one, is
+  stamped as a plan input cell. Mass is also recorded in `outside_footprint_ok`.
 - optional `facade_plan` — per-label plan the designer fills from portals and
   street photos (`lib/builds/facade_plan.py`). Shape:
   `{"SU": {"faces": {"S": {"glazing": [{"storey": 1, "glazed_h": 2, "pier": 1}]}},
