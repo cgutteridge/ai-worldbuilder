@@ -71,6 +71,9 @@ def load_spec(path) -> dict:
             f'(lib/builds/facade_plan.py)'
         )
     labels = set(spec['ways'].values())
+    if 'parts' in spec and (not isinstance(spec['parts'], list)
+                            or any(not isinstance(p, dict) for p in spec['parts'])):
+        raise SystemExit(f'{path}: parts must be a list of named rear-extension objects')
     from build_evidence import validate_reads
     validate_reads(spec, path)
     for lab, n in spec['storeys'].items():
