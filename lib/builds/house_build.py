@@ -71,7 +71,7 @@ WALL, FLOOR = 'bricks', 'spruce_planks'
 TOP = 20
 STOREY = terrace_body.STOREY_H
 CHIMNEY_MODES = ('per_house', 'per_pair', 'party_walls', 'none')
-from cellmath import DIRS, N4, N8, OPP  # noqa: E402
+from cellmath import DIRS, N4, N8, OPP, majority_cell  # noqa: E402
 
 
 def footprint_party_walls(footprints):
@@ -321,6 +321,28 @@ class House:
         self.upper_row = terrace_body.front_row(self.body, self.front) if self.strip else set()
 
 
+def _block_parts(state):
+    """Return (block id without the minecraft: prefix, {property: value}) of a block state."""
+    name, _, props = state.partition('[')
+    pairs = (kv.partition('=') for kv in props.rstrip(']').split(',') if kv)
+    return name.removeprefix('minecraft:'), {k: v for k, _, v in pairs}
+
+
+def same_roof_block(expected, actual):
+    """True when ``actual`` is the planned roof block; stairs may differ only in ``shape``.
+
+    Stair shape is rewritten at the end of every plan from neighbouring stairs, so it is
+    the one intended normalisation. Every property the roof planner named must match.
+    """
+    want, want_props = _block_parts(expected)
+    got, got_props = _block_parts(actual)
+    if want != got:
+        return False
+    if want.endswith('_stairs'):
+        want_props.pop('shape', None)
+    return all(got_props.get(k) == v for k, v in want_props.items())
+
+
 class JunctionCoverage(Exception):
     """The unchanged parent roof does not cover an accepted junction band."""
 
@@ -369,12 +391,17 @@ class Build:
         rows = self.spec.get('parts', [])
         by_label = {h.no: h for h in self.houses}
         original = set(self.owner)
-        for row in rows:
+        home = majority_cell(original) if rows else None
+        low_total, junction_accepted = set(), False
+        reports = {}
+        # Junction rows are decided first, in request order, so the cumulative home check
+        # gives the same answer whatever order mixed legacy and junction rows are listed in.
+        for index, row in sorted(enumerate(rows), key=lambda t: ('junction' not in t[1], t[0])):
             label, name = row.get('parent'), row.get('name')
             report = {'name': name, 'parent': label, 'status': 'refused',
                       'evidence': row.get('evidence', []),
                       'omitted': ['external entrance, windows and other unrequested details']}
-            self.part_reports.append(report)
+            reports[index] = report
             try:
                 cols = house_parts.requested_columns(row)
             except (ValueError, TypeError) as exc:
@@ -431,6 +458,14 @@ class Build:
             if result['reason']:
                 report['reason'] = result['reason']
                 continue
+            # Cumulative home: the accepted junction geometry must keep the original home cell.
+            # Without any junction, each legacy part keeps its independent check unchanged.
+            if ((result['junction'] or junction_accepted)
+                    and majority_cell(original | low_total | result['low']) != home):
+                report['reason'] = 'combined parts and junctions would move the plan home cell; omitted'
+                continue
+            low_total |= result['low']
+            junction_accepted |= bool(result['junction'])
             h.original_cells = set(h.cells)
             h.part = result
             h.cells = result['body'] | result['low']
@@ -443,6 +478,7 @@ class Build:
                 report.update(junction_columns=sorted(map(list, result['junction'])),
                               junction_kind='roof_overhang',
                               junction_evidence=row['junction']['evidence'])
+        self.part_reports.extend(reports[i] for i in range(len(rows)))
         if rows:
             import cellmath
             self.p.capture_inputs({cellmath.cell_of(x, z)
@@ -478,7 +514,8 @@ class Build:
 
         Coverage is read from the parent roof planned in ``roof()``, never from the
         final plan's highest block, so a wall, chimney, neighbour or part cannot pass it.
-        The planned cell must also survive every later deletion step.
+        The planned block (stair shape aside) must also survive every later step: a chimney,
+        wall, decoration or other replacement is not evidence of the parent roof.
         """
         failed = []
         for h in self.houses:
@@ -486,9 +523,9 @@ class Build:
                 continue
             p, roof = h.part, getattr(h, 'parent_roof', {})
             for c in p['junction']:
-                y = roof.get(c, (None,))[0]
+                y, state = roof.get(c, (None, None))
                 if (y is None or abs(y - p['junction_heights'][c]) > 1 or y < h.b + p['height'] + 2
-                        or self.p.cells.get((c[0], y, c[1]), 'minecraft:air').split('[')[0].endswith('air')):
+                        or not same_roof_block(state, self.p.cells.get((c[0], y, c[1]), 'minecraft:air'))):
                     failed.append(next(r['name'] for r in self.part_reports
                                        if r['parent'] == h.no and r['status'] == 'accepted'))
                     break
