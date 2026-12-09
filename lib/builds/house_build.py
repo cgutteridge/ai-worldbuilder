@@ -34,6 +34,7 @@ instead of a script copy:
                  `body` recipe (config/land-use-classes.json) for the typology generator
   parts          optional named rear-extension requests; see rules/house-builds.md.
                  One explicit flat, single-storey rear mass per parent; no automatic parts.
+                 A part may carry an opt-in evidenced `junction` roof-overhang band.
   chimneys       optional {"<label>": "per_house"|"per_pair"|"party_walls"|"none"|[{"at": [x, z]|[x, y, z]}, ...]}
                  Domestic one-by-one brick stacks through the roof (WALL to ridge+2, flower_pot cap).
                  Default when omitted: no stacks. party_walls / per_pair read
@@ -320,9 +321,18 @@ class House:
         self.upper_row = terrace_body.front_row(self.body, self.front) if self.strip else set()
 
 
+class JunctionCoverage(Exception):
+    """The unchanged parent roof does not cover an accepted junction band."""
+
+    def __init__(self, names):
+        super().__init__('main roof does not cover junction band; omitted')
+        self.names = names
+
+
 class Build:
-    def __init__(self, spec):
+    def __init__(self, spec, refused=frozenset()):
         self.spec = spec
+        self.refused = refused   # part names forced out after a junction coverage failure
         self.name = spec['name']
         self.groups = spec['groups']
         self.keep = set()
@@ -371,6 +381,10 @@ class Build:
                 report['reason'] = str(exc)
                 continue
             self.part_input_columns |= cols
+            try:
+                self.part_input_columns |= house_parts.junction_columns(row) or set()
+            except ValueError:
+                pass   # refused below by resolve(); nothing to stamp
             h = by_label.get(label) if isinstance(label, str) else None
             reason = None
             overlapping = False
@@ -393,6 +407,10 @@ class Build:
                 reason = 'part name must be unique'
             elif h.group['mode'] != 'each' or h.recipe:
                 reason = 'parts require mode each and no terrace body recipe'
+            elif name in self.refused:
+                reason = 'main roof does not cover junction band; omitted'
+            elif 'junction' in row and self.spec.get('roof_fit', {}).get(label) == 'octant':
+                reason = 'junction needs column roof planner'
             if reason:
                 report['reason'] = reason
                 continue
@@ -404,6 +422,7 @@ class Build:
             if check['reason'] != house_parts.MISSING_HEIGHT:
                 report['reason'] = check['reason']
                 continue
+            cols = cols | (house_parts.junction_columns(row) or set())   # validated by the check above
             positions = {(x, y, z) for x, z in cols
                          for y in range(place_config.base_y(), h.b + max(TOP, h.storeys * STOREY + 14) + 1)}
             owned = feature_build_owners(self.name, positions)
@@ -414,12 +433,16 @@ class Build:
                 continue
             h.original_cells = set(h.cells)
             h.part = result
-            h.cells = result['body'] | result['part']
+            h.cells = result['body'] | result['low']
             h.body = result['body']
             for c in h.cells:
                 self.owner[c] = self.houses.index(h)
             report.update(status='accepted', columns=len(result['part']),
                           floor=h.b, roof_y=h.b + result['height'], reason=None)
+            if result['junction']:
+                report.update(junction_columns=sorted(map(list, result['junction'])),
+                              junction_kind='roof_overhang',
+                              junction_evidence=row['junction']['evidence'])
         if rows:
             import cellmath
             self.p.capture_inputs({cellmath.cell_of(x, z)
@@ -434,10 +457,13 @@ class Build:
             if not hasattr(h, 'part'):
                 continue
             p, b = h.part, h.b
-            for x, z in p['part']:
+            for x, z in p['low']:
                 for y in range(b, b + p['height']):
                     self.set(x, y, z, WALL if (x, z) in h.walls else FLOOR if y == b else 'air')
-                self.set(x, b + p['height'], z, family_variants(p['material'])['full'])
+                deck = (x, b + p['height'], z)
+                # A band deck never replaces a roof block of the main overhang.
+                if (x, z) not in p['junction'] or self.p.cells.get(deck, 'air').split('[')[0].endswith('air'):
+                    self.set(*deck, family_variants(p['material'])['full'])
             # Close the upper main shell where the lower mass was partitioned out.
             for x, z in p['upper']:
                 for y in range(b + p['height'], b + STOREY * h.storeys):
@@ -446,6 +472,28 @@ class Build:
                 self.set(x, b, z, FLOOR)
                 for y in range(b + 1, b + p['height']):
                     self.set(x, y, z, 'air')
+
+    def check_junctions(self):
+        """Raise JunctionCoverage unless the parent's own roof covers every junction band.
+
+        Coverage is read from the parent roof planned in ``roof()``, never from the
+        final plan's highest block, so a wall, chimney, neighbour or part cannot pass it.
+        The planned cell must also survive every later deletion step.
+        """
+        failed = []
+        for h in self.houses:
+            if not hasattr(h, 'part') or not h.part['junction']:
+                continue
+            p, roof = h.part, getattr(h, 'parent_roof', {})
+            for c in p['junction']:
+                y = roof.get(c, (None,))[0]
+                if (y is None or abs(y - p['junction_heights'][c]) > 1 or y < h.b + p['height'] + 2
+                        or self.p.cells.get((c[0], y, c[1]), 'minecraft:air').split('[')[0].endswith('air')):
+                    failed.append(next(r['name'] for r in self.part_reports
+                                       if r['parent'] == h.no and r['status'] == 'accepted'))
+                    break
+        if failed:
+            raise JunctionCoverage(failed)
 
     def set(self, x, y, z, s):
         self.p.set(x, y, z, s)
@@ -517,13 +565,13 @@ class Build:
         top = b + STOREY * h.storeys
         for x, z in h.walls:
             # a front strip's walls stop under its flat roof; the body's rise to the eave
-            wall_top = (b + h.part['height'] if hasattr(h, 'part') and (x, z) in h.part['part']
+            wall_top = (b + h.part['height'] if hasattr(h, 'part') and (x, z) in h.part['low']
                         else top if (x, z) in h.body else b + STOREY)
             for y in range(b, wall_top):
                 self.set(x, y, z, WALL)
         for x, z in h.inner:
             self.set(x, b, z, FLOOR)
-            storeys = (1 if (x, z) in h.strip or (hasattr(h, 'part') and (x, z) in h.part['part'])
+            storeys = (1 if (x, z) in h.strip or (hasattr(h, 'part') and (x, z) in h.part['low'])
                        else h.storeys)
             for y in range(b + 1, b + STOREY * storeys):
                 self.set(x, y, z, 'air')
@@ -685,7 +733,7 @@ class Build:
                 if (c[0] if face in 'NS' else c[1]) % 2:
                     continue
                 for dy in rows:
-                    if (c in h.strip and dy >= STOREY) or (hasattr(h, 'part') and c in h.part['part']):
+                    if (c in h.strip and dy >= STOREY) or (hasattr(h, 'part') and c in h.part['low']):
                         continue   # the front strip's walls stop under its flat roof: no wall to glaze above it
                     candidates.append(Window((c[0], h.b + dy, c[1]), face, stepped))
         positions = {(w.pos[0] + DIRS[w.face][0], w.pos[2] + DIRS[w.face][1])
@@ -837,8 +885,9 @@ class Build:
             blocked = set(self.owner) | self.foreign | self.shared
             if len(hs) == 1 and hasattr(hs[0], 'part'):
                 # The low roof must not shorten the main roof's eave ring or ridge.
-                blocked -= hs[0].part['part']
+                blocked -= hs[0].part['low']
             dist = edge_distance_field(own, blocked)
+            parent_roof = {}
             # b + 6 is the eave everywhere below: shift b for a body of more or fewer than two storeys
             b = hs[0].b + STOREY * (hs[0].storeys - 2)
             rm = self.spec['roofs'][hs[0].no]
@@ -905,9 +954,12 @@ class Build:
                     key = (y, 1 if t == 'top' else 0)
                     state = (f'{variants["slab"]}[type={t}]' if 'slab' in variants
                              else variants['full'])
+                parent_roof[c] = (y, state)
                 cur = done.get(c)
                 if cur is None or key > cur[0]:
                     done[c] = (key, b, c in self.owner, rm, state, pitched, dist[c] == 0)
+            if len(hs) == 1 and hasattr(hs[0], 'part') and hs[0].part['junction']:
+                hs[0].parent_roof = parent_roof
             depth = rotated if pitched and rotated is not None else dist
             for site in chimney_sites(chimney_opt, hs, own, dist, depth):
                 chim.append((site, b))
@@ -1001,6 +1053,7 @@ class Build:
         guard_roof_jogs(self.p)
         for h in self.houses:
             print(h.no, 'b', h.b, 'cells', len(h.cells), 'door', getattr(h, 'door', None), 'rear', getattr(h, 'rear', None))
+        self.check_junctions()
         from build_evidence import attach_summary
         attach_summary(self.p, self.spec, self.houses, self.window_reports)
         # Re-stamp from the finished geometry so roof overhangs into neighbours are
@@ -1011,7 +1064,20 @@ class Build:
 
 
 def build(spec):
-    return Build(spec).build()
+    """Plan a house build; a failed junction coverage check rebuilds without that part.
+
+    Each failure adds one distinct part name to ``refused``, so the retries are
+    bounded by the number of part rows and never recurse.
+    """
+    refused = frozenset()
+    for _ in range(len(spec.get('parts', [])) + 1):
+        try:
+            return Build(spec, refused).build()
+        except JunctionCoverage as failure:
+            if refused >= set(failure.names):
+                raise
+            refused |= set(failure.names)
+    raise AssertionError('junction retry bound exceeded')
 
 
 def run(spec_path, do_apply=False, overwrite=False):

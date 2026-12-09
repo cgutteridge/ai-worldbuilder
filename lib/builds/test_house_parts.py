@@ -155,10 +155,17 @@ class SurfaceHeightTest(unittest.TestCase):
 
 class HouseIntegrationTest(unittest.TestCase):
     def plan(self, parts=None, *, in_way=False, blocked=None, owners=None, height_missing=False,
-             builder=H, offset=0, main_polygon=None):
+             builder=H, offset=0, main_polygon=None, band_height=36, omit=(), fit=None,
+             main_cells=None, retry=False, heights_update=None):
         main = P.requested_columns({'polygon': main_polygon or rect(0, 0, 8, 10)})
         part = P.requested_columns(parts[0] if parts else request())
         main = {(x, z + offset) for x, z in main}
+        if main_cells is not None:
+            main = set(main_cells)
+        band = set()
+        if parts and 'junction' in parts[0]:
+            band = {tuple(c) for c in parts[0]['junction'].get('columns', [])
+                    if isinstance(c, list) and len(c) == 2 and all(type(v) is int for v in c)}
         if not parts:
             part = {(x, z + offset) for x, z in part}
         footprint = main | part if in_way else main
@@ -170,12 +177,18 @@ class HouseIntegrationTest(unittest.TestCase):
                 'groups': [{'nos': ['A'], 'front': 'N', 'mode': 'each'}], 'floor_min': 30}
         if parts is not None:
             spec['parts'] = parts
+        if fit:
+            spec['roof_fit'] = {'A': fit}
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'spec.json'
             path.write_text(json.dumps(spec))
             spec = builder.load_spec(path)
         live = mock.Mock(block=lambda x, y, z: 'minecraft:stone' if y < 30 else 'minecraft:air')
-        heights = dict.fromkeys(main, 38) | dict.fromkeys(part, 33)
+        heights = dict.fromkeys(main, 38) | dict.fromkeys(part, 33) | dict.fromkeys(band, band_height)
+        heights.update(heights_update or {})
+        for c in omit:
+            heights.pop(c, None)
+        self.height_calls = []
         registry = mock.Mock(owned=lambda *a, **kw: owners or {},
                              entries=lambda **kw: [mock.Mock(kind='build', pass_='feature')])
         with mock.patch.object(builder.osm_footprints, 'OSMIndex', return_value=index), \
@@ -183,10 +196,14 @@ class HouseIntegrationTest(unittest.TestCase):
                 mock.patch.object(builder, 'fresh_planning_world', return_value=live), \
                 mock.patch('floor_reference.floor_reference', return_value=30) as floors, \
                 mock.patch('floor_reference.outside_ground', side_effect=lambda ps: dict.fromkeys(ps, 30)), \
-                mock.patch('house_parts.surface_heights', return_value={} if height_missing else heights), \
+                mock.patch('house_parts.surface_heights',
+                           side_effect=lambda cols: self.height_calls.append(cols) or
+                           ({} if height_missing else heights)), \
                 mock.patch('site_kit.interior_ground_clears', return_value=set()), \
                 mock.patch('cell_registry.view_registry', return_value=registry), \
                 redirect_stdout(io.StringIO()):
+            if retry:   # the public entry point, including the coverage retry
+                return builder.build(spec), None, floors
             b = builder.Build(spec)
             plan = b.build()
             return plan, b, floors
@@ -264,6 +281,319 @@ class HouseIntegrationTest(unittest.TestCase):
         serialize = lambda p: json.dumps(sorted(p.cells.items()), separators=(',', ':')).encode()
         self.assertEqual(serialize(legacy), serialize(empty))
         self.assertEqual(hashlib.sha256(serialize(legacy)).hexdigest(), '69ba5e25f9b64c79629efd88fbc87917bc916cb5dea5bdfcbc1b1c446b2abd60')
+
+
+def jrequest(columns=None, polygon=None, connection=None, junction=None, **updates):
+    """Rear part behind a one-column roof-overhang band, evidence complete (synthetic)."""
+    band = {'kind': 'roof_overhang', 'columns': columns or [[x, 10] for x in range(2, 6)],
+            'evidence': [{'source': 'synthetic band', 'date': '2000-01-01',
+                          'supports': ['extent', 'surface_height', 'roof_overhang', 'low_room']}],
+            'unresolved': []}
+    band.update(junction or {})
+    return request(polygon or rect(2, 11, 6, 15), connection or [[3, 9], [3, 10]], junction=band, **updates)
+
+
+class SpyHeights(dict):
+    """Fails the test if resolve reads any height for a request that must refuse first."""
+    def get(self, *args):
+        raise AssertionError('height read before refusal')
+
+
+class JunctionResolveTest(unittest.TestCase):
+    MAIN = P.requested_columns({'polygon': rect(0, 0, 8, 10)})
+
+    def resolve(self, row=None, cells=None, heights=None, **changes):
+        row = row or jrequest()
+        cells = cells or self.MAIN
+        band = {tuple(c) for c in (row.get('junction') if isinstance(row.get('junction'), dict) else {}).get('columns', [])
+                if isinstance(c, list) and len(c) == 2 and all(type(v) is int for v in c)}
+        if heights is None:
+            heights = (dict.fromkeys(cells, 38) | dict.fromkeys(P.requested_columns(row), 33)
+                       | dict.fromkeys(band, 36))
+        args = dict(cells=cells, front='N', floor=30, eave=36, way_columns=cells,
+                    blocked=set(), owned=set(), heights=heights)
+        args.update(changes)
+        return P.resolve(row, **args)
+
+    def test_supported_band_is_accepted_with_separate_semantics(self):
+        r = self.resolve()
+        self.assertIsNone(r['reason'], r)
+        self.assertEqual(r['body'], self.MAIN)
+        self.assertEqual(r['junction'], {(x, 10) for x in range(2, 6)})
+        self.assertEqual(r['low'], r['part'] | r['junction'])
+        self.assertTrue(r['junction'].isdisjoint(r['body'] | r['part']))
+        self.assertEqual(r['junction_heights'], dict.fromkeys(r['junction'], 36))
+        self.assertEqual(r['connection'], ((3, 9), (3, 10)))
+        self.assertEqual(r['upper'], {(x, 9) for x in range(1, 7)})
+
+    def test_without_the_key_the_same_geometry_keeps_the_legacy_refusal(self):
+        row = jrequest()
+        del row['junction']
+        legacy = self.resolve(row)
+        self.assertIn('cross the rear main-to-part boundary', legacy['reason'])
+        merged = jrequest(polygon=rect(2, 10, 6, 15))
+        del merged['junction']
+        low = self.resolve(merged, heights=dict.fromkeys(self.MAIN, 38)
+                           | dict.fromkeys(P.requested_columns(merged), 36))
+        self.assertIn('lidar height conflicts', low['reason'])
+
+    def test_unproven_or_malformed_junction_refuses_before_any_height_read(self):
+        full = ['extent', 'surface_height', 'roof_overhang', 'low_room']
+        cols = [[x, 10] for x in range(2, 6)]
+        bad = [None, [], 'x', {'kind': 'parent_body'}, {'kind': None}, {'columns': []},
+               {'columns': cols + [[2, 10]]}, {'columns': [[2.0, 10]]},
+               {'columns': [[True, 10]]}, {'columns': [[2]]}, {'columns': 'x'},
+               {'columns': [[x, 10] for x in range(2, 2 + 65)]},
+               {'evidence': []}, {'evidence': None},
+               {'unresolved': ['wall or overhang']}, {'unresolved': None}, {'unresolved': 'x'}]
+        bad += [{'evidence': [{'source': 's', 'date': '2000', 'supports': [a for a in full if a != m]}]}
+                for m in full]
+        bad += [{'evidence': [{'source': 's', 'date': '', 'supports': full}]},
+                {'evidence': [{'source': ' ', 'date': '2000', 'supports': full}]},
+                {'evidence': [{'source': 's', 'date': '2000'}]},
+                {'evidence': [{'source': 's', 'date': '2000', 'supports': [1]}]},
+                {'evidence': ['s']}]
+        for junction in bad:
+            row = jrequest()
+            if isinstance(junction, dict):
+                row['junction'] = {**row['junction'], **junction}
+            else:
+                row['junction'] = junction
+            with self.subTest(junction=junction):
+                r = self.resolve(row, heights=SpyHeights())
+                self.assertIn('junction', r['reason'])
+
+    def test_valid_request_still_reports_missing_height_for_the_precheck(self):
+        self.assertEqual(self.resolve(heights={})['reason'], P.MISSING_HEIGHT)
+
+    def test_band_heights_must_be_finite_and_a_main_roof_overhang(self):
+        part = P.requested_columns(jrequest())
+        base = dict.fromkeys(self.MAIN, 38) | dict.fromkeys(part, 33)
+        band = {(x, 10) for x in range(2, 6)}
+        for value, expect in ((None, 'MISSING'), (float('nan'), 'MISSING'), (float('inf'), 'MISSING'),
+                              (34, 'overhang'), (39, 'overhang'), (35, None), (38, None)):
+            heights = base | dict.fromkeys(band, value)
+            if value is None:
+                heights.pop((3, 10))
+                heights |= dict.fromkeys(band - {(3, 10)}, 36)
+            with self.subTest(value=value):
+                r = self.resolve(heights=heights)
+                if expect == 'MISSING':
+                    self.assertEqual(r['reason'], P.MISSING_HEIGHT)
+                elif expect:
+                    self.assertIn(expect, r['reason'])
+                else:
+                    self.assertIsNone(r['reason'])
+
+    def test_true_high_low_part_column_and_narrow_passage_still_refuse(self):
+        part = P.requested_columns(jrequest())
+        heights = dict.fromkeys(self.MAIN, 38) | dict.fromkeys(part, 33) | dict.fromkeys(
+            {(x, 10) for x in range(2, 6)}, 36)
+        heights[(3, 12)] = 36
+        self.assertIn('lidar height conflicts', self.resolve(heights=heights)['reason'])
+        narrow = jrequest(columns=[[3, 10]])
+        self.assertIn('interior clearance', self.resolve(narrow)['reason'])
+
+    def test_band_must_be_one_bounded_connected_rear_strip(self):
+        cases = {
+            'front': [[x, -1] for x in range(2, 6)],
+            'side': [[8, z] for z in range(5, 9)],
+            'rear corner': [[8, 9], [3, 10]],
+            'remote': [[x, 12] for x in range(2, 6)],
+            'two deep': [[x, 10] for x in range(2, 6)] + [[3, 11]],
+            'disconnected': [[2, 10], [5, 10]],
+            'overlaps parent': [[3, 9], [3, 10]],
+            'overlaps part': [[3, 10], [3, 11]],
+            'too wide': [[x, 10] for x in range(-1, 9)],
+        }
+        for name, cols in cases.items():
+            with self.subTest(name):
+                part = rect(2, 11, 6, 15)
+                r = self.resolve(jrequest(columns=cols, polygon=part))
+                self.assertTrue(r['reason'] and 'junction' in r['reason'], r)
+
+    def test_notch_predicate_admits_a_recess_but_not_a_side_or_corner_column(self):
+        body = self.MAIN - {(4, 8), (4, 9)}
+        geometry = lambda band, front='N': P._junction_geometry(
+            band, body, {(4, 10), (3, 10), (5, 10)}, front, set(), set(), body)
+        geometry({(4, 9)})
+        geometry({(4, 8), (4, 9)})
+        for band in ({(8, 9)}, {(8, 5)}, {(4, 11)}):
+            with self.subTest(band=band), self.assertRaises(ValueError):
+                geometry(band)
+
+    def test_protection_and_home_cell_cover_the_band(self):
+        for kw in ({'blocked': {(3, 10)}}, {'owned': {(3, 10)}}):
+            with self.subTest(kw=kw):
+                self.assertIn('junction intersects', self.resolve(**kw)['reason'])
+        main = P.requested_columns({'polygon': rect(0, 118, 8, 128)})
+        row = jrequest([[x, 128] for x in range(2, 6)], rect(2, 129, 6, 133), [[3, 127], [3, 128]])
+        part_only = {tuple(c) for c in P.requested_columns(row)}
+        way = main | part_only
+        r = self.resolve(row, main, way_columns=main | {(2, 129)})
+        self.assertIsNone(r['reason'], r)
+        row = jrequest([[x, 128] for x in range(2, 6)] + [[x, 129] for x in range(2, 6)],
+                       rect(2, 130, 6, 134), [[3, 127], [3, 128]])
+        r = self.resolve(row, main, way_columns=main, heights=SpyHeights())
+        self.assertIsNotNone(r['reason'])
+
+
+class JunctionIntegrationTest(unittest.TestCase):
+    """Normal ``Build`` with the real roof planner; only footprints, heights and world are doubles."""
+
+    helper = HouseIntegrationTest()
+    BAND = {(x, 10) for x in range(2, 6)}
+
+    def plan(self, parts=None, **kw):
+        return self.helper.plan(parts, **kw)
+
+    def test_supported_band_is_accepted_with_unchanged_main_roof(self):
+        baseline, _, _ = self.plan()
+        plan, b, _ = self.plan([jrequest()])
+        self.assertEqual(plan.part_reports[0]['status'], 'accepted', plan.part_reports)
+        report = plan.part_reports[0]
+        self.assertEqual(report['junction_kind'], 'roof_overhang')
+        self.assertEqual(report['junction_columns'], sorted(map(list, self.BAND)))
+        self.assertTrue(report['junction_evidence'])
+        h = b.houses[0]
+        self.assertEqual(h.part['junction'], self.BAND)
+        self.assertEqual(h.body, P.requested_columns({'polygon': rect(0, 0, 8, 10)}))
+        # parent's own roof covers each band column at the observed height
+        for c in self.BAND:
+            y, state = h.parent_roof[c]
+            self.assertLessEqual(abs(y - 36), 1)
+            self.assertGreaterEqual(y, 35)
+            self.assertEqual(plan.cells[c[0], y, c[1]].split('[')[0].replace('minecraft:', ''),
+                             state.split('[')[0].replace('minecraft:', ''))
+        # floor, air, walls and a fully passable connection
+        solid = lambda st: not st.endswith('air')
+        for x, z in self.BAND | P.requested_columns(jrequest()):
+            self.assertEqual(plan.cells[x, 29, z], 'minecraft:stone')
+            self.assertEqual(plan.cells[x, 30, z] != 'minecraft:air', True)
+        for c in ((3, 10), (4, 10)):
+            self.assertEqual(plan.cells[c[0], 30, c[1]], 'minecraft:spruce_planks')
+            for y in (31, 32):
+                self.assertEqual(plan.cells[c[0], y, c[1]], 'minecraft:air')
+        for c in ((2, 10), (5, 10)):   # band ends are exterior low-room walls, part height
+            self.assertTrue(all(solid(plan.cells[c[0], y, c[1]]) for y in (30, 31, 32)))
+            self.assertEqual(plan.cells[c[0], 33, c[1]], 'minecraft:bricks')
+        for q in ((3, 8), (3, 9), (3, 10), (3, 11)):   # walkable path through the join
+            self.assertEqual(plan.cells[q[0], 30, q[1]], 'minecraft:spruce_planks', q)
+            for y in (31, 32):
+                self.assertEqual(plan.cells[q[0], y, q[1]], 'minecraft:air', (q, y))
+        for a in ((3, 9), (3, 10)):    # both connection columns have full N8 clearance, all built
+            for dx in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    q = (a[0] + dx, a[1] + dz)
+                    self.assertIn((q[0], q[1]), b.owner)
+                    self.assertTrue(solid(plan.cells[q[0], 30, q[1]]), q)
+        # main roof, eave and fringe are identical to the same body without any part
+        main = P.requested_columns({'polygon': rect(0, 0, 8, 10)})
+        roof = lambda p: {q: st for q, st in p.cells.items()
+                          if (q[1] >= 36 or q[1] >= 35 and (q[0], q[2]) not in main)
+                          and st != 'minecraft:air'}
+        self.assertEqual(roof(plan), roof(baseline))
+        self.assertEqual(max(y for (x, y, z), st in plan.cells.items() if st != 'minecraft:air'),
+                         max(y for (x, y, z), st in baseline.cells.items() if st != 'minecraft:air'))
+        # nothing new is built outside the low room and its own fringe
+        fringe = {(x + dx, z + dz) for x, z in h.part['low'] for dx in (-1, 0, 1) for dz in (-1, 0, 1)}
+        live = lambda p: {(x, z) for (x, y, z), st in p.cells.items() if st != 'minecraft:air'}
+        self.assertTrue(live(plan) - live(baseline) <= fringe | h.part['low'])
+        self.assertIsNone(h.rear)
+
+    def test_missing_or_unresolved_evidence_and_bad_types_keep_the_legacy_plan(self):
+        baseline, _, _ = self.plan()
+        no_key = jrequest()
+        del no_key['junction']
+        variants = [no_key, jrequest(junction={'unresolved': ['wall or overhang']}),
+                    jrequest(junction={'evidence': [{'source': 's', 'date': '2000',
+                                                     'supports': ['extent']}]}),
+                    jrequest(junction={'kind': 'parent_body'}), jrequest(columns=[[2.5, 10]]),
+                    jrequest(junction={'columns': 'x'})]
+        for row in variants:
+            with self.subTest(row=row.get('junction')):
+                plan, b, _ = self.plan([row])
+                self.assertEqual(plan.cells, baseline.cells)
+                self.assertEqual(plan.part_reports[0]['status'], 'refused')
+                self.assertNotIn('junction_kind', plan.part_reports[0])
+                self.assertFalse(hasattr(b.houses[0], 'part'))
+
+    def test_foreign_fringe_owned_missing_and_true_high_columns_refuse_whole_part(self):
+        cases = [dict(blocked={(3, 10)}),
+                 dict(owners={(3, 31, 10): ('neighbour', 'minecraft:bricks')}),
+                 dict(omit={(3, 10)}), dict(band_height=34), dict(band_height=40)]
+        for kw in cases:
+            with self.subTest(kw=kw):
+                baseline, _, _ = self.plan(**{k: v for k, v in kw.items()
+                                              if k in ('blocked', 'owners')})
+                plan, b, _ = self.plan([jrequest()], **kw)
+                self.assertEqual(plan.cells, baseline.cells)
+                self.assertEqual(plan.part_reports[0]['status'], 'refused')
+        # a genuinely high low-part column is still refused despite the band
+        baseline, _, _ = self.plan()
+        plan, _, _ = self.plan([jrequest()], heights_update={(3, 12): 36})
+        self.assertEqual(plan.cells, baseline.cells)
+        self.assertEqual(plan.part_reports[0]['status'], 'refused')
+
+    def test_octant_parent_refuses_before_any_height_is_read(self):
+        helper = HouseIntegrationTest()
+        baseline, _, _ = helper.plan(fit='octant')
+        plan, _, _ = helper.plan([jrequest()], fit='octant')
+        self.assertEqual(plan.cells, baseline.cells)
+        self.assertEqual(plan.part_reports[0]['reason'], 'junction needs column roof planner')
+        self.assertEqual(helper.height_calls, [])
+
+    def test_uncovered_band_rebuilds_the_exact_legacy_plan(self):
+        baseline, _, _ = self.plan()
+        # DSM says 38; the real eave roof is at 35-36, so the parent roof cannot cover it.
+        with self.assertRaises(H.JunctionCoverage):
+            self.plan([jrequest()], band_height=38)   # a single Build refuses loudly
+        plan, _, _ = self.plan([jrequest()], band_height=38, retry=True)
+        self.assertEqual(plan.cells, baseline.cells)
+        report = plan.part_reports[0]
+        self.assertEqual(report['status'], 'refused')
+        self.assertEqual(report['reason'], 'main roof does not cover junction band; omitted')
+        self.assertNotIn('junction_kind', report)
+
+    def test_coverage_comes_from_the_parent_roof_not_other_blocks(self):
+        plan, b, _ = self.plan([jrequest()])
+        h = b.houses[0]
+        # An unrelated tall block in the band column must not stand in for roof coverage.
+        h.parent_roof = {}
+        b.p.set(3, 36, 10, 'minecraft:stone_bricks')
+        with self.assertRaises(H.JunctionCoverage):
+            b.check_junctions()
+
+    def test_retries_are_bounded_per_part_name(self):
+        seen = []
+
+        class Fake:
+            def __init__(self, spec, refused=frozenset()):
+                seen.append(refused)
+                self.refused = refused
+
+            def build(self):
+                for name in ('a', 'b'):
+                    if name not in self.refused:
+                        raise H.JunctionCoverage([name])
+                return 'plan'
+
+        with mock.patch.object(H, 'Build', Fake):
+            self.assertEqual(H.build({'parts': [{}, {}]}), 'plan')
+            self.assertEqual(seen, [frozenset(), frozenset('a'), frozenset('ab')])
+        class Stubborn(Fake):
+            def build(self):
+                raise H.JunctionCoverage(['a'])
+        seen.clear()
+        with mock.patch.object(H, 'Build', Stubborn), self.assertRaises(H.JunctionCoverage):
+            H.build({'parts': [{}, {}]})
+        self.assertEqual(len(seen), 2)
+
+    def test_legacy_parts_without_a_junction_report_nothing_new(self):
+        plan, _, _ = self.plan([request()])
+        self.assertEqual(plan.part_reports[0]['status'], 'accepted')
+        self.assertFalse({'junction_kind', 'junction_columns', 'junction_evidence'}
+                         & set(plan.part_reports[0]))
 
 
 if __name__ == '__main__':
