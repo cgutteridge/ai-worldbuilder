@@ -94,12 +94,12 @@
     {
       "id": 559,
       "title": "Evidence-gated rear-extension junction geometry",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-on from task 521, explicitly authorized by owner on 2026-12-09. Add an opt-in, evidence-gated geometry capability for rear-extension junctions where the original parent footprint and observed main-height surface disagree by a bounded rear-edge band. This is a supported-form design extension, not a fix justified by a failed trial alone. Final interface and geometry must be designed before implementation. Keep place identities, measurements, imagery and representative trials in the world repo; tool tests must use synthetic inputs only. Scope builderTask false: tool contract/code/synthetic tests only; task 521 owns all actual place interpretation and representative planning/apply.\n\nAcceptance: explicit bounded geometry and provenance; missing or unresolved required evidence refuses the whole opt-in request; no automatic OSM correction, source shift, floor/height tuning or global threshold relaxation. Preserve legacy no-opt-in plans. Retain real neighbour/ownership/fringe and home-cell protection, full usable passage, supported roof forms and all original main datums. Define separate semantics for main-height junction versus low extension so observed roof surface does not silently become an invented wall/body. Unknown wall/overhang identity remains unknown unless required semantics are independently justified. Support inside/outside-way cases only where coherent with each normal builder contract; unsupported legacy paths must refuse explicitly.\n\nSynthetic contrasts: justified bounded junction accepted through normal planner; same geometry without evidence or with unresolved attributes refused; unbounded/disconnected/front/remote/foreign/owned junction refused; true narrow passage and high low-roof columns still refused; missing height context refused; ordinary parent/control unchanged; main roof/fringe preservation and junction write/clearance interactions checked. Document contract and limits. Focused/full checks, independent review and ship-branch merge required. No live changes, world artifacts, broad roof fixes or tracker edits from worker. After landing, return to 521 for configured Claude designer/builder trial without presuming a Sirdar positive. Design location: docs/plans/evidenced-rear-junctions.md. Existing blanket owner approval covers necessary configured Claude use; no effort/model increase or remote push.\n"
-    }
+    , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-task559", "claimedChatId": "01a24c4f-16e2-7d13-bb19-9bc043953704"}
   ]
 }
