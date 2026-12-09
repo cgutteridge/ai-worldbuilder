@@ -344,6 +344,16 @@ class RefusalTest(Fixture):
             with self.subTest(changes=changes):
                 self.refused([part_row(**changes)[0]])
 
+    def test_junction_rows_are_refused_not_ignored(self):
+        junction = {'kind': 'roof_overhang', 'columns': [[12, 25]], 'unresolved': [],
+                    'evidence': [{'source': 's', 'date': '2000-01-01',
+                                  'supports': ['extent', 'surface_height', 'roof_overhang', 'low_room']}]}
+        plan, *_, dsm, _own = self.plan([part_row(junction=junction)[0]])
+        self.assertEqual(plan.part_reports[0]['status'], 'refused')
+        self.assertEqual(plan.part_reports[0]['reason'], 'junction bands supported only by house_build')
+        self.assertEqual(plan.cells, self.base_cells())
+        dsm.assert_not_called()
+
     def test_parent_zone_and_volume_requests_refuse(self):
         row = part_row()[0]
         volume = {'polygon': polygon(columns('S', CENTRE, (0,), (4, 5))), 'kind': 'flat', 'storeys': 1}

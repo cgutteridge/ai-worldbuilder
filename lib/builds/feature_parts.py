@@ -96,6 +96,8 @@ class PartPlanning:
         except (ValueError, TypeError) as exc:
             return str(exc)
         self.part_input_columns |= cols
+        if 'junction' in row:
+            return 'junction bands supported only by house_build'
         label, name = row.get('parent'), row.get('name')
         f = by_label.get(label) if isinstance(label, str) else None
         overlapping = False

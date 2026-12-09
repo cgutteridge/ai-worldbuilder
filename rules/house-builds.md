@@ -164,6 +164,37 @@ available on `plan.part_reports` and journal metadata `house_parts`. A refused
 part leaves the parent's legacy block plan intact. No `parts` retains the
 byte-equivalent legacy plan.
 
+### `junction`: evidenced roof-overhang band (house_build only)
+
+A part row may carry an optional `junction` object. Only the key opts in; without
+it every plan, report and refusal is unchanged. It declares explicit columns
+directly behind the parent's rear edge whose observed main-height surface is the
+parent roof's own eave overhang, with the ground storey continuing the low room:
+
+```json
+"junction": {"kind": "roof_overhang", "columns": [[x, z], ...],
+  "evidence": [{"source": "...", "date": "...",
+                "supports": ["extent", "surface_height", "roof_overhang", "low_room"]}],
+  "unresolved": []}
+```
+
+The caller must hold evidence for all four supports; the tool cannot tell an
+overhang from a wall. `unresolved` must be an empty list. Missing, malformed or
+unresolved input refuses the whole part before any height is read. Limits: kind
+`roof_overhang` only, 1 to 64 unique integer columns, one connected band touching the part, at most
+the parent's rear-edge width, one column deep (a notch needs a rear-edge column
+beside it and a second parent neighbour), behind the parent mean, outside
+foreign, fringe, other-house and feature-owned columns, home cell unchanged,
+every connection column with full N8 clearance. Part columns keep the
+low-height rule; band heights must be finite and between `floor + height + 2` and
+`eave + 2`. The band gets low-room floor, air and walls only; the parent roof,
+datums, material, fit and `own` are unchanged and no wall or high mass is added.
+After roofing, the parent's own roof must cover every band column within one block
+of the observed height; otherwise the build is replanned once without that part
+(reason `main roof does not cover junction band; omitted`). `roof_fit: octant`
+parents, the feature builder and group/terrace paths refuse. Reports gain
+`junction_columns`, `junction_kind` and `junction_evidence` only when opted in.
+
 If something looks wrong, fix the **spec** (or `house_build.py` if the bug is
 shared) and re-apply the same build name. Never stack `_b`/`_c` patch builds.
 
