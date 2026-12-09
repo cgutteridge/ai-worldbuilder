@@ -589,6 +589,171 @@ class JunctionIntegrationTest(unittest.TestCase):
             H.build({'parts': [{}, {}]})
         self.assertEqual(len(seen), 2)
 
+    def multi(self, parts, retry=False, band_heights=None):
+        """Three far-apart parents A, B, C through the real roof planner (synthetic doubles)."""
+        mains = {'A': P.requested_columns({'polygon': rect(0, 118, 8, 128)}),
+                 'B': P.requested_columns({'polygon': rect(20, 118, 28, 128)}),
+                 'C': P.requested_columns({'polygon': rect(40, 140, 54, 150)})}
+        index = mock.Mock()
+        index.cells.return_value = {c: i for i, cols in enumerate(mains.values()) for c in cols}
+        index.buildings = [(None, {'osm_way_id': 99 + i}) for i in range(3)]
+        spec = {'name': 'synthetic_multi', 'ways': {'99': 'A', '100': 'B', '101': 'C'},
+                'roofs': dict.fromkeys('ABC', 'brick'), 'roof_pitch': dict.fromkeys('ABC', .75),
+                'chimneys': dict.fromkeys('ABC', 'none'), 'parts': parts,
+                'groups': [{'nos': ['A', 'B', 'C'], 'front': 'N', 'mode': 'each'}], 'floor_min': 30}
+        if not parts:
+            del spec['parts']
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'spec.json'
+            path.write_text(json.dumps(spec))
+            spec = H.load_spec(path)
+        heights = {}
+        for row in parts:
+            heights |= dict.fromkeys(P.requested_columns(row), 33)
+            band = map(tuple, row.get('junction', {}).get('columns', []))
+            heights |= dict.fromkeys(band, (band_heights or {}).get(row['name'], 36))
+        for cols in mains.values():
+            heights |= dict.fromkeys(cols, 38)
+        live = mock.Mock(block=lambda x, y, z: 'minecraft:stone' if y < 30 else 'minecraft:air')
+        registry = mock.Mock(owned=lambda *a, **kw: {},
+                             entries=lambda **kw: [mock.Mock(kind='build', pass_='feature')])
+        with mock.patch.object(H.osm_footprints, 'OSMIndex', return_value=index), \
+                mock.patch.object(H.osm_footprints, 'guard', return_value={'outside': {}}), \
+                mock.patch.object(H, 'fresh_planning_world', return_value=live), \
+                mock.patch('floor_reference.floor_reference', return_value=30), \
+                mock.patch('floor_reference.outside_ground', side_effect=lambda ps: dict.fromkeys(ps, 30)), \
+                mock.patch('house_parts.surface_heights', return_value=heights), \
+                mock.patch('site_kit.interior_ground_clears', return_value=set()), \
+                mock.patch('cell_registry.view_registry', return_value=registry), \
+                redirect_stdout(io.StringIO()):
+            if retry:
+                return H.build(spec), mains
+            builder = H.Build(spec)
+            return builder.build(), builder
+
+    def jpart(self, label, x, name):
+        """Junction row: 4-column band at z=128 plus a 4x2 part; adds 12 columns to cell (0, 1)."""
+        return jrequest([[x + i, 128] for i in range(2, 6)], rect(x + 2, 129, x + 6, 131),
+                        [[x + 3, 127], [x + 3, 128]], name=name, parent=label)
+
+    def lpart(self, label, x, name):
+        """Legacy row: 4x4 part from z=128; alone it keeps home, with a junction it would not."""
+        return request(rect(x + 2, 128, x + 6, 132), [[x + 3, 127], [x + 3, 128]],
+                       name=name, parent=label)
+
+    @staticmethod
+    def home(owner):
+        from cellmath import majority_cell
+        return majority_cell(set(owner))
+
+    def test_two_individually_safe_junctions_cannot_combine_to_move_home(self):
+        ra, rb = self.jpart('A', 0, 'ra'), self.jpart('B', 20, 'rb')
+        for single in (ra, rb):   # each is safe alone
+            plan, b = self.multi([single])
+            self.assertEqual([r['status'] for r in plan.part_reports], ['accepted'], plan.part_reports)
+            self.assertEqual(self.home(b.owner), (0, 0))
+        for order in ([ra, rb], [rb, ra]):
+            plan, b = self.multi(order)
+            by = {r['name']: r for r in plan.part_reports}
+            first, second = order[0]['name'], order[1]['name']
+            # junction rows are decided in request order, so the first listed is kept
+            self.assertEqual(by[first]['status'], 'accepted')
+            self.assertEqual(by[second]['status'], 'refused')
+            self.assertIn('home cell', by[second]['reason'])
+            self.assertEqual([r['name'] for r in plan.part_reports], [first, second])
+            self.assertEqual(self.home(b.owner), (0, 0))   # combined final geometry keeps home
+
+    def test_mixed_legacy_and_junction_rows_keep_home_in_both_orders(self):
+        ja, lb = self.jpart('A', 0, 'ra'), self.lpart('B', 20, 'rb')
+        alone, b = self.multi([lb])
+        self.assertEqual(alone.part_reports[0]['status'], 'accepted')
+        for order in ([ja, lb], [lb, ja]):
+            plan, b = self.multi(order)
+            by = {r['name']: r for r in plan.part_reports}
+            self.assertEqual(by['ra']['status'], 'accepted')
+            self.assertEqual(by['rb']['status'], 'refused')
+            self.assertIn('home cell', by['rb']['reason'])
+            self.assertEqual([r['name'] for r in plan.part_reports], [r['name'] for r in order])
+            self.assertEqual(self.home(b.owner), (0, 0))
+
+    def test_pure_legacy_and_all_refused_junctions_match_the_ordinary_plan(self):
+        # Legacy rows keep their independent per-part home check: both are accepted.
+        legacy = [self.lpart('A', 0, 'ra'), self.lpart('B', 20, 'rb')]
+        plan, _ = self.multi(legacy)
+        self.assertEqual([r['status'] for r in plan.part_reports], ['accepted', 'accepted'])
+        ordinary, _ = self.multi([])
+        refused = [self.jpart('A', 0, 'ra'), self.jpart('B', 20, 'rb')]
+        for row in refused:
+            row['junction']['unresolved'] = ['wall or overhang']
+        again, _ = self.multi(refused)
+        self.assertEqual([r['status'] for r in again.part_reports], ['refused', 'refused'])
+        self.assertEqual(again.cells, ordinary.cells)
+        mixed, _ = self.multi([refused[0], self.lpart('B', 20, 'rb')])
+        self.assertEqual({r['name']: r['status'] for r in mixed.part_reports},
+                         {'ra': 'refused', 'rb': 'accepted'})
+        only_legacy, _ = self.multi([self.lpart('B', 20, 'rb')])
+        self.assertEqual(mixed.cells, only_legacy.cells)
+
+    def test_failed_junction_rebuild_restores_the_home_refused_legacy_part(self):
+        ja, lb = self.jpart('A', 0, 'ra'), self.lpart('B', 20, 'rb')
+        # Band DSM 38 cannot be covered by the real roof, so the junction fails after acceptance.
+        for order in ([ja, lb], [lb, ja]):
+            plan, _ = self.multi(order, retry=True, band_heights={'ra': 38})
+            by = {r['name']: r for r in plan.part_reports}
+            self.assertEqual(by['ra']['status'], 'refused')
+            self.assertEqual(by['ra']['reason'], 'main roof does not cover junction band; omitted')
+            self.assertEqual(by['rb']['status'], 'accepted')
+            fresh, _ = self.multi([lb])
+            self.assertEqual(plan.cells, fresh.cells)   # no clear/write leak from the failed band
+        both_fail, _ = self.multi([ja], retry=True, band_heights={'ra': 38})
+        ordinary, _ = self.multi([])
+        self.assertEqual(both_fail.cells, ordinary.cells)
+
+    def test_chimney_over_a_band_refuses_and_replans_the_exact_fallback(self):
+        original = H.load_spec
+
+        def chimney(at):
+            def load(path):
+                spec = original(path)
+                spec['chimneys'] = {'A': [{'at': at}]}
+                return spec
+            return load
+
+        helper = HouseIntegrationTest()
+        with mock.patch.object(H, 'load_spec', chimney([3, 10])):
+            baseline, _, _ = helper.plan()
+            plan, _, _ = helper.plan([jrequest()], retry=True)
+        self.assertEqual(plan.cells, baseline.cells)
+        self.assertEqual(plan.part_reports[0]['status'], 'refused')
+        self.assertEqual(plan.part_reports[0]['reason'], 'main roof does not cover junction band; omitted')
+        self.assertIn('minecraft:flower_pot', baseline.cells.values())   # the chimney is real
+        # control: an ordinary chimney elsewhere on the parent does not block the band
+        with mock.patch.object(H, 'load_spec', chimney([3, 3])):
+            control, b, _ = helper.plan([jrequest()])
+        self.assertEqual(control.part_reports[0]['status'], 'accepted')
+        self.assertIn('minecraft:flower_pot', control.cells.values())
+        for c in self.BAND:
+            y, state = b.houses[0].parent_roof[c]
+            self.assertTrue(H.same_roof_block(state, control.cells[c[0], y, c[1]]))
+
+    def test_roof_identity_allows_only_prefix_and_stair_shape_differences(self):
+        same = H.same_roof_block
+        self.assertTrue(same('brick_slab[type=bottom]', 'minecraft:brick_slab[type=bottom,waterlogged=false]'))
+        self.assertTrue(same('minecraft:bricks', 'bricks'))
+        stair = 'brick_stairs[facing=north,half=bottom,shape=straight]'
+        self.assertTrue(same(stair, 'minecraft:brick_stairs[facing=north,half=bottom,shape=inner_left,waterlogged=false]'))
+        for expected, actual in (
+                ('brick_slab[type=bottom]', 'minecraft:bricks'),
+                ('brick_slab[type=bottom]', 'minecraft:brick_slab[type=top]'),
+                ('brick_slab[type=bottom]', 'minecraft:stone_brick_slab[type=bottom]'),
+                ('brick_slab[type=bottom]', 'minecraft:air'),
+                ('brick_slab[type=bottom]', 'minecraft:flower_pot'),
+                (stair, 'minecraft:brick_stairs[facing=south,half=bottom,shape=straight]'),
+                (stair, 'minecraft:brick_stairs[facing=north,half=top,shape=straight]'),
+                (stair, 'minecraft:brick_slab[type=bottom]')):
+            with self.subTest(actual=actual):
+                self.assertFalse(same(expected, actual))
+
     def test_legacy_parts_without_a_junction_report_nothing_new(self):
         plan, _, _ = self.plan([request()])
         self.assertEqual(plan.part_reports[0]['status'], 'accepted')
