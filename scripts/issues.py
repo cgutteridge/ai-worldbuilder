@@ -17,6 +17,7 @@ Archive moves structured closed issues and pictures; site_archive.py archives da
   python3 scripts/issues.py --world W review I-004               # the packet: every snag, its check, where to teleport
   python3 scripts/issues.py --world W verdict I-004 (--all-fixed | --fixed S-001 S-002 [--not-fixed S-003])
   python3 scripts/issues.py --world W move   S-007 (--to I-002 | --new TITLE)
+  python3 scripts/issues.py --world W retag  S-007 --from feature:old --to feature:new --reason TEXT
   python3 scripts/issues.py --world W merge  I-002 I-004         # fold the second into the first
   python3 scripts/issues.py --world W wontfix I-004 --reason T   # the owner's call
   python3 scripts/issues.py --world W list [--status open|fix-landed|confirmed|wontfix] [--cell tx,tz]
@@ -24,6 +25,10 @@ Archive moves structured closed issues and pictures; site_archive.py archives da
   python3 scripts/issues.py --world W digest                     # one line for a run summary (includes held count)
   python3 scripts/issues.py --world W archive                    # confirmed/wontfix issues and pictures
   python3 scripts/issues.py --world W verify
+
+Retag replaces one exact element on a live open/fix-landed issue. Each actual mapping needs
+owner approval during sherlock; no replacement is inferred. Verdicts and fix checks are preserved.
+The issue returns to open for normal sync; retag never confirms a fix or changes blocks.
 """
 from __future__ import annotations
 
@@ -139,6 +144,13 @@ def main(argv: list[str] | None = None) -> int:
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument('--to')
     g.add_argument('--new', metavar='TITLE')
+    p = sub.add_parser('retag', help='explicitly replace one snag element (live open/fix-landed issues only)')
+    p.add_argument('snag')
+    p.add_argument('--from', dest='from_element', required=True, metavar='E',
+                   help='exact existing feature:<plan> or ground|trees|decor:<tx,tz>')
+    p.add_argument('--to', dest='to_element', required=True, metavar='E',
+                   help='explicit replacement element; an existing target is de-duplicated')
+    p.add_argument('--reason', required=True, help='reason for the owner-approved mapping')
     p = sub.add_parser('merge', help='fold the second issue into the first')
     p.add_argument('keep')
     p.add_argument('absorb')
@@ -206,6 +218,9 @@ def main(argv: list[str] | None = None) -> int:
                                   not_fixed=args.not_fixed)))
         elif args.cmd == 'move':
             print(f'{args.snag} -> {_line(L.move_snag(root, args.snag, to_issue=args.to, new_title=args.new))}')
+        elif args.cmd == 'retag':
+            print(_line(L.retag_snag(root, args.snag, from_element=args.from_element,
+                                    to_element=args.to_element, reason=args.reason)))
         elif args.cmd == 'merge':
             print(_line(L.merge_issues(root, args.keep, args.absorb)))
         elif args.cmd == 'wontfix':

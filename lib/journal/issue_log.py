@@ -805,6 +805,43 @@ def set_wontfix(root: Path | str, issue_id: str, reason: str) -> dict[str, Any]:
 
 
 @_locked
+def retag_snag(root: Path | str, snag_id: str, *, from_element: str, to_element: str,
+               reason: str) -> dict[str, Any]:
+    """Replace one explicitly named element on a live snag, preserving verdicts and fixes.
+
+    @param root: world root
+    @param snag_id: snag to retag
+    @param from_element: exact existing element spec, parsed by :func:`parse_element`
+    @param to_element: replacement element spec
+    @param reason: why this explicit mapping is appropriate
+    @returns: the issue containing the snag, open for normal sync
+    @raises IssueError: empty reason, invalid elements, missing source or closed/archived issue
+    """
+    if not reason.strip():
+        raise IssueError('retag needs a reason')
+    old, new = parse_element(from_element), parse_element(to_element)
+    store = load(root, include_closed=True)
+    issue, snag = find_snag(store, snag_id)
+    if issue['id'] in store.closed_ids or issue['status'] not in ('open', 'fix-landed'):
+        raise IssueError(f'{issue["id"]} is closed or archived; retag needs a live open or fix-landed issue')
+    if not any(_same_element(el, old) for el in snag['elements']):
+        raise IssueError(f'{snag["id"]} has no element {element_label(old)}')
+    elements = []
+    for el in snag['elements']:
+        replacement = new if _same_element(el, old) else el
+        if _same_element(replacement, new) and any(_same_element(e, new) for e in elements):
+            continue
+        elements.append(replacement)
+    snag['elements'] = elements
+    # Re-evaluate the same active fix without judging it or changing any snag verdict.
+    issue['status'] = 'open'
+    _touch(issue, 'snag-retagged',
+           f'{snag["id"]}: {element_label(old)} -> {element_label(new)}; {reason.strip()}')
+    save(root, store)
+    return issue
+
+
+@_locked
 def move_snag(root: Path | str, snag_id: str, *, to_issue: str | None, new_title: str | None) -> dict[str, Any]:
     """Re-home a snag to another issue or to a new one (a split).
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 import issue_log as L
@@ -233,6 +234,188 @@ class ReviewTest(_Root):
                   checks={'S-001': 'x'})
         self.assertEqual(L.load(self.root)['issues'][0]['status'], 'open')
         self.assertTrue(any('not agreed fixed' in m for m in L.verify(self.root)) is False)
+
+
+class RetagTest(_Root):
+    def retag(self, snag_id='S-001', **kwargs):
+        kwargs.setdefault('from_element', 'feature:old')
+        kwargs.setdefault('to_element', 'feature:new')
+        kwargs.setdefault('reason', 'owner approved the replacement plan')
+        return L.retag_snag(self.root, snag_id, **kwargs)
+
+    def test_replacement_requires_a_newer_landed_changed_build(self):
+        before = build(1, '2026-10-26T09:00:00Z', 'feature', 'new', [48, -44], 'aaa')
+        after = build(3, '2026-10-26T11:00:00Z', 'feature', 'new', [48, -44], 'bbb')
+        cases = [
+            ('redesigned', before + after),
+            ('not-rebuilt', before),
+            ('not-rebuilt', before + undo(3, '2026-10-26T12:00:00Z', [1])),
+            ('not-rebuilt', before + after + undo(5, '2026-10-26T12:00:00Z', [3])),
+            ('not-rebuilt', before + build(3, '2026-10-26T10:00:00Z', 'feature', 'new', [48, -44], 'bbb')),
+            ('not-rebuilt', before + build(3, '2026-10-26T11:00:00Z', 'feature', 'new', [48, -44],
+                                          'bbb', status='mismatched')),
+            ('rerun-unchanged', before + build(3, '2026-10-26T11:00:00Z', 'feature', 'new', [48, -44], 'aaa')),
+        ]
+        for expected, journal in cases:
+            with self.subTest(expected=expected, journal=journal):
+                issue, snag = self.snag(elements=[L.parse_element('feature:old')])
+                L.log_fix(self.root, issue['id'], summary='fix', merged_at='2026-10-26T10:00:00Z',
+                          checks={snag['id']: 'frontage matches the reference'})
+                self.journal(*journal)
+                original = L.find_issue(L.load(self.root), issue['id'])
+                self.assertEqual(L.rebuild_report(self.root, original)['elements'], [('feature old', 'not-rebuilt')])
+                changed = self.retag(snag['id'])
+                report = L.rebuild_report(self.root, changed)
+                self.assertEqual(report['elements'], [('feature new', expected)])
+                self.assertEqual(report['ready'], expected == 'redesigned')
+                L.sync(self.root)
+                persisted = L.find_issue(L.load(self.root), issue['id'])
+                self.assertEqual(persisted['status'], 'fix-landed' if expected == 'redesigned' else 'open')
+                self.assertIsNone(persisted['snags'][0]['resolution'])
+                self.assertEqual(L.verify(self.root), [])
+
+    def test_preserves_evidence_unrelated_elements_snags_and_fix_history(self):
+        issue, _ = self.snag(elements=[GROUND, L.parse_element('feature:old'), FEATURE],
+                             pos=[1, 2, 3], facing=[90, 0], cell=[48, -44], agent_notes='notes')
+        self.snag(issue_id=issue['id'], words='separate evidence', source='agent', confidence='suspected')
+        L.log_fix(self.root, issue['id'], summary='fix', merged_at='2026-10-26T10:00:00Z',
+                  checks={'S-001': 'check one', 'S-002': 'check two'})
+        original = L.load(self.root)
+        expected = deepcopy(original)
+        changed = self.retag(reason='specific replacement reason')
+        expected_issue = expected['issues'][0]
+        expected_issue['snags'][0]['elements'][1] = L.parse_element('feature:new')
+        expected_issue['updated'] = changed['updated']
+        event = changed['history'][-1]
+        self.assertEqual(event['event'], 'snag-retagged')
+        self.assertEqual(event['detail'], 'S-001: feature old -> feature new; specific replacement reason')
+        self.assertTrue(event['ts'])
+        expected_issue['history'].append(event)
+        self.assertEqual(L.load(self.root), expected)
+        self.assertEqual(L.verify(self.root), [])
+
+    def test_de_duplicates_existing_target_on_either_side(self):
+        old, new = L.parse_element('feature:old'), L.parse_element('feature:new')
+        for elements in ([old, GROUND, new], [new, GROUND, old]):
+            with self.subTest(elements=elements):
+                _, snag = self.snag(elements=elements)
+                changed = self.retag(snag['id'])
+                self.assertEqual(changed['snags'][0]['elements'], [new, GROUND])
+        self.assertEqual(L.verify(self.root), [])
+
+    def test_parsed_layer_match_and_cross_kind_replacement(self):
+        self.snag(elements=[GROUND, FEATURE])
+        changed = self.retag(from_element='ground:048, -044', to_element='feature:new')
+        self.assertEqual(changed['snags'][0]['elements'], [L.parse_element('feature:new'), FEATURE])
+        self.assertEqual(L.verify(self.root), [])
+
+    def test_invalid_requests_leave_records_unchanged(self):
+        self.snag(elements=[L.parse_element('feature:old-longer')])
+        for kwargs in ({}, {'reason': ''}, {'reason': '  '}, {'from_element': 'ground:48,-44'},
+                       {'from_element': 'bad'}, {'to_element': 'trees:bad'}, {'snag_id': 'S-999'}):
+            with self.subTest(kwargs=kwargs):
+                before = L.issues_path(self.root).read_bytes()
+                with self.assertRaises(L.IssueError):
+                    self.retag(**kwargs)
+                self.assertEqual(L.issues_path(self.root).read_bytes(), before)
+                self.assertFalse(L.closed_path(self.root).exists())
+
+    def test_refuses_closed_and_archived_issues_without_writes(self):
+        for status in ('confirmed', 'wontfix', 'open'):
+            for archived in (False, True):
+                if status == 'open' and not archived:
+                    continue
+                with self.subTest(status=status, archived=archived):
+                    issue, snag = self.snag(elements=[L.parse_element('feature:old')])
+                    L.set_wontfix(self.root, issue['id'], 'closed')
+                    if archived:
+                        L.archive(self.root)
+                    store = L.load(self.root, include_closed=True)
+                    L.find_issue(store, issue['id'])['status'] = status
+                    if archived and status == 'open':
+                        # Even a malformed open record in the archive must not be retagged.
+                        closed = json.loads(L.closed_path(self.root).read_text())
+                        next(it for it in closed['issues'] if it['id'] == issue['id'])['status'] = status
+                        L.closed_path(self.root).write_text(json.dumps(closed))
+                    else:
+                        L.save(self.root, store)
+                    paths = [L.issues_path(self.root), L.closed_path(self.root)]
+                    before = [p.read_bytes() if p.exists() else None for p in paths]
+                    with self.assertRaisesRegex(L.IssueError, 'closed or archived'):
+                        self.retag(snag['id'])
+                    self.assertEqual([p.read_bytes() if p.exists() else None for p in paths], before)
+
+    def test_landed_demotion_preserves_all_fix_flags_then_syncs(self):
+        for qualifies in (True, False):
+            with self.subTest(qualifies=qualifies):
+                issue, snag = self.snag(elements=[L.parse_element('feature:old')])
+                for number in range(3):
+                    L.log_fix(self.root, issue['id'], summary=f'fix {number}', merged_at='2026-10-26T10:00:00Z',
+                              checks={snag['id']: 'check'})
+                store = L.load(self.root)
+                it = L.find_issue(store, issue['id'])
+                it['fixes'][0]['judged'] = True
+                it['fixes'][2]['withdrawn'] = True
+                it['fixes'][2]['withdrawn_reason'] = 'wrong log'
+                L.save(self.root, store)
+                self.journal(*build(1, '2026-10-26T11:00:00Z', 'feature', 'old', [48, -44], 'aaa'),
+                             *build(3, '2026-10-26T11:00:00Z' if qualifies else '2026-10-26T09:00:00Z',
+                                    'feature', 'new', [48, -44], 'bbb'))
+                L.sync(self.root)
+                original = L.find_issue(L.load(self.root), issue['id'])
+                self.assertEqual(original['status'], 'fix-landed')
+                changed = self.retag(snag['id'])
+                self.assertEqual(changed['status'], 'open')
+                self.assertEqual(changed['fixes'], original['fixes'])
+                self.assertEqual(L.active_fix(changed)['id'], 'F-2')
+                moved = L.sync(self.root)
+                self.assertEqual(issue['id'] in moved, qualifies)
+                persisted = L.find_issue(L.load(self.root), issue['id'])
+                self.assertEqual(persisted['status'], 'fix-landed' if qualifies else 'open')
+                self.assertEqual(persisted['fixes'], original['fixes'])
+                self.assertEqual(L.verify(self.root), [])
+
+    def test_accepted_individual_verdict_survives_retag_and_normal_sync(self):
+        issue, _ = self.snag(elements=[L.parse_element('feature:old')])
+        self.snag(issue_id=issue['id'])
+        self.journal(*build(1, '2026-10-26T11:00:00Z', 'feature', 'old', [48, -44], 'aaa'),
+                     *build(3, '2026-10-26T11:00:00Z', 'ground', 'g1', [48, -44], 'bbb'))
+        L.log_fix(self.root, issue['id'], summary='first', merged_at='2026-10-26T10:00:00Z',
+                  checks={'S-001': 'frontage', 'S-002': 'plaza'})
+        L.sync(self.root)
+        L.verdict(self.root, issue['id'], fixed=['S-001'], not_fixed=['S-002'])
+        original = L.find_issue(L.load(self.root), issue['id'])
+        changed = self.retag()
+        self.assertEqual(changed['fixes'], original['fixes'])
+        self.assertEqual([s['resolution'] for s in changed['snags']], ['fixed', 'unresolved'])
+        self.assertEqual(L.sync(self.root), [])   # judged fix stays judged
+        L.log_fix(self.root, issue['id'], summary='second', merged_at='2026-10-26T10:30:00Z',
+                  checks={'S-002': 'plaza'})
+        self.assertEqual(L.sync(self.root), [issue['id']])  # accepted uncovered snag remains accepted
+        packet = L.review_packet(self.root, issue['id'])
+        self.assertEqual(packet['snags'][0]['resolution'], 'fixed')
+        self.assertEqual(packet['snags'][0]['check'], '(not covered by the last fix)')
+        self.assertEqual(L.verify(self.root), [])
+
+    def test_retag_does_not_transfer_earlier_check_coverage(self):
+        issue, _ = self.snag(elements=[L.parse_element('feature:old')])
+        self.snag(issue_id=issue['id'])
+        L.log_fix(self.root, issue['id'], summary='earlier', merged_at='2026-10-26T10:00:00Z',
+                  checks={'S-001': 'frontage'})
+        L.log_fix(self.root, issue['id'], summary='latest', merged_at='2026-10-26T10:30:00Z',
+                  checks={'S-002': 'plaza'})
+        self.journal(*build(1, '2026-10-26T11:00:00Z', 'feature', 'new', [48, -44], 'aaa'),
+                     *build(3, '2026-10-26T11:00:00Z', 'ground', 'g1', [48, -44], 'bbb'))
+        changed = self.retag()
+        report = L.rebuild_report(self.root, changed)
+        self.assertEqual(report['fix']['id'], 'F-2')
+        self.assertEqual(report['elements'], [('ground 48,-44', 'redesigned')])
+        self.assertEqual(report['uncovered'], ['S-001'])
+        self.assertFalse(report['ready'])
+        self.assertEqual(L.sync(self.root), [])
+        self.assertEqual(L.review_packet(self.root, issue['id'])['snags'][0]['check'],
+                         '(not covered by the last fix)')
+        self.assertEqual(L.verify(self.root), [])
 
 
 class RestructureTest(_Root):
@@ -664,6 +847,56 @@ class ArchiveCliTest(_Root):
         self.assertIn('registry/issues/img-closed/', self.command('show', iid)[1])
         self.assertIn(iid, self.command('match', '--words', 'brick plaza', '--element', 'ground:48,-44')[1])
         self.assertEqual(self.command('verify'), (0, 'issues: OK\n'))
+
+    def test_retag_changes_only_explicit_snag_and_preserves_unrelated_elements(self):
+        issue, snag = self.snag(elements=[GROUND, L.parse_element('feature:old'), FEATURE])
+        result, output = self.command('retag', snag['id'], '--from', 'feature:old', '--to', 'feature:new',
+                                      '--reason', 'owner approved replacement')
+        self.assertEqual(result, 0)
+        self.assertIn(f"{issue['id']}  [open]", output)
+        got = L.find_issue(L.load(self.root), issue['id'])
+        self.assertEqual(got['snags'][0]['elements'], [GROUND, L.parse_element('feature:new'), FEATURE])
+        self.assertIn('owner approved replacement', got['history'][-1]['detail'])
+        self.assertEqual(self.command('verify'), (0, 'issues: OK\n'))
+
+    def test_retag_errors_do_not_write_records(self):
+        import contextlib
+        import io
+        issue, snag = self.snag(elements=[L.parse_element('feature:old')])
+        args = ['retag', snag['id'], '--from', 'feature:old', '--to', 'feature:new', '--reason', 'mapping']
+        for failure in ('mismatch', 'no-reason', 'closed', 'archived'):
+            with self.subTest(failure=failure):
+                request = args.copy()
+                if failure == 'mismatch':
+                    request[3] = 'feature:old-prefix'
+                elif failure == 'no-reason':
+                    request[-1] = '  '
+                elif failure == 'closed':
+                    L.set_wontfix(self.root, issue['id'], 'close')
+                else:
+                    L.archive(self.root)
+                paths = [L.issues_path(self.root), L.closed_path(self.root)]
+                before = [p.read_bytes() if p.exists() else None for p in paths]
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    result, output = self.command(*request)
+                self.assertEqual(result, 2)
+                self.assertEqual(output, '')
+                self.assertIn('issues error:', stderr.getvalue())
+                self.assertEqual([p.read_bytes() if p.exists() else None for p in paths], before)
+
+    def test_retag_help_documents_required_arguments_and_live_scope(self):
+        import contextlib
+        import io
+        import issues
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(SystemExit) as exited:
+            issues.main(['--world', 'unit-test', '--root', str(self.root), 'retag', '--help'])
+        self.assertEqual(exited.exception.code, 0)
+        for argument in ('--from', '--to', '--reason'):
+            self.assertIn(argument, output.getvalue())
+        self.assertIn('retag  S-007 --from feature:old --to feature:new --reason TEXT', issues.__doc__)
+        self.assertIn('owner approval during sherlock', issues.__doc__)
 
 
 if __name__ == '__main__':
