@@ -29,8 +29,8 @@ image alike), so every attribute of every volume is checked against more than on
    position, and speaks only when both neighbours agree. A smooth canopy passes the roughness test, so
    green over the volume plus a row disagreement also makes lidar suspect. When both lidar and the image
    are degraded, the value falls back to the row, then the land-use class default.
-5. **Propose.** A ``feature_build`` spec proposal: one zone region per continuous roof inside the way with
-   ``surface: "fit"`` for pitched roofs or supported stepped flats, ``stairs: "fit"`` on a pitched roof,
+5. **Propose.** A ``feature_build`` spec proposal: automatic lidar plateau zoning for supported stepped
+   flats; one region per continuous pitched roof inside the way with ``surface: "fit"`` and ``stairs: "fit"``,
    ``finish: "carpet"`` for a flat volume on a zoned roof, and ``volumes`` for a volume beyond the way whose height rests on lidar. It is written
    beside the read, never over a world spec.
 
@@ -1115,9 +1115,14 @@ def proposal(result: dict, *, name: str, way_id: str, front: str | None, wall: s
         spans = _joined_spans(divided, frame, mass_cells)
         regions = [frame.polygon(s0, s1, t0, t1) for s0, s1, _forms in spans]
         spec['zones'] = {'a': {'from': 'lidar', 'levels': 'auto', 'bucket': 4, 'axis_deg': 'auto',
-                               'regions': regions, 'surface': 'fit'}}
+                               'regions': regions}}
         if pitched:
+            spec['zones']['a']['surface'] = 'fit'
             roofs['stairs'] = 'fit'
+        else:
+            # Flat zones already retain lidar plateaus. Region eave percentiles include the wall
+            # blend and can pull a taller deck down; keep the plateau zoning without that override.
+            spec['zones']['a'].pop('regions')
         # a flat volume in the read, alone or joined to a neighbour region (#516): the builder lays the carpet
         # only on the columns the surface fit finds flat, so a joined span costs nothing and a front that
         # the fit finds flat still gets its carpet deck (and the one-row fascia that goes with it)

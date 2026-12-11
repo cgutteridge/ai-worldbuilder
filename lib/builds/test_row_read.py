@@ -95,7 +95,7 @@ class ReadBuilding(unittest.TestCase):
                 self.assertEqual(runner.calls, 1)
                 self.assertEqual(record['patch']['storeys'], 3)
                 self.assertEqual(record['patch']['roofs']['kind'], 'flat')
-                self.assertEqual(len(record['patch']['zones']['regions']), 2)
+                self.assertEqual(record['patch']['zones']['levels'], 'auto')
                 for key in ('storeys', 'roof_kind'):
                     self.assertEqual(record['fields'][key]['rests_on'], 'lidar')
                     self.assertIn('image silent', record['fields'][key]['evidence'])
@@ -285,6 +285,28 @@ class Generator(unittest.TestCase):
         self.assertEqual(len(report['read_summary']), 3)
         self.assertIn('read total: 2 building(s), 2 ask(s) (0 cached), 2110 tokens', report['read_summary'][-1])
         self.assertIn('own read', spec['notes'])
+
+    def test_hidden_stepped_flat_read_generates_a_valid_plan_with_both_heights(self):
+        for neighbours in (False, True):
+            with self.subTest(neighbours=neighbours):
+                ev = TR.stepped_flat_evidence(neighbours=neighbours)
+                load = {'evidence': ev, 'tags': RETAIL, 'front': 'W', 'cells': TR.CELLS}
+                reader = RW.make_reader(loader=lambda way: load, role_id=ROLE,
+                                        runner=Runner(json.dumps(TR.hidden_answer(ev))))
+                rows = [building(1, TR.CELLS, dict(RETAIL), lidar=4.0)]
+                report = T.generate(rows, STREET, reader)
+                spec = report['specs'][0]['spec']
+                self.assertEqual(report['reads'][0]['fields']['storeys']['rests_on'], 'lidar')
+                self.assertNotIn('surface', spec['zones']['a'])
+                builder, plan = TR.plan_roof_spec(spec, ev)
+                roof = builder.features[0].zone_roof
+                self.assertEqual((roof[(3, 2)], roof[(15, 2)]), (54, 60))
+                self.assertEqual(set(roof.values()), {54, 60})
+                for x, z in ((3, 2), (15, 2)):
+                    state = plan.cells[(x, roof[(x, z)], z)]
+                    self.assertNotIn('air', state)
+                    self.assertNotIn('glass', state)
+                    self.assertIn('_carpet', plan.cells[(x, roof[(x, z)] + 1, z)])
 
     def test_each_shops_read_family_reaches_the_spec_and_the_measured_colour_only_flags(self):
         def coloured(rgb255):

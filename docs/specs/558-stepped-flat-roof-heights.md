@@ -17,7 +17,12 @@ failure was at run merging, not proof of a record-status consumer defect.
 The repair preserves flat-to-flat wall boundaries through cleanup and pitched
 surface joining. The replay then retains separate flat measurements at 9.30 m
 and 3.18 m, and the tallest block's three storeys rest on lidar. Supported stepped
-flats use the existing lidar zone interface to retain both regions. The trust
+flats use the existing automatic lidar plateau zoning to retain both heights.
+Flat zones omit `surface` and region overrides; the region eave percentile would
+otherwise include blurred wall and footprint-edge samples and lower the taller
+plateau. Consumer fixtures demonstrate that automatic zoning keeps both measured
+heights. Fitted regions, `surface: "fit"` and fitted stairs remain pitched-only
+options. The trust
 spread guard remains for unresolved uneven flats; roughness, leaf, row, tag and
 class-default precedence remain in place. The later measured-colour step also
 honours a hidden image label so it cannot override the silent roof material read.
@@ -26,7 +31,9 @@ Record status and schema stay unchanged.
 Colocated tests construct anonymized synthetic plateaus and wall blends from
 closed-form functions, with and without pitched row neighbours. They assert
 separate heights, geometry, provenance and hidden-image silence through the roof
-and complete per-building readers. Controls retain single-flat behavior,
+and complete per-building readers. Direct proposals and generated row specs also
+pass the actual feature-spec loader and offline planner, asserting solid roof
+blocks at both plateau heights. Controls retain single-flat behavior,
 unresolved-flat fallback, absent-height defaults, noisy/leafy canopy rejection,
 and pitched segmentation including #502. Tests do not load world artifacts.
 

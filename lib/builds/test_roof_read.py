@@ -75,6 +75,29 @@ def hidden_answer(ev):
                         for v in R.segment(ev)], 'front': 'unsure', 'note': ''}
 
 
+def plan_roof_spec(spec, ev):
+    """Validate and plan a synthetic roof spec with injected native lidar columns and terrain."""
+    import feature_build as F
+    import feature_roof_zones as FZ
+    import feature_spec as FS
+    import world_frame as WF
+    from feature_build_fixtures import _StoneWorld
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'unit.json'
+        path.write_text(json.dumps({**spec, 'floor_min': 50}))
+        validated = FS.load_spec(path)
+    x0, z0, width, depth = -4, -6, 28, 17
+    dsm = np.array([[50.0 + ev.columns[(x, z)][2] for x in range(x0, x0 + width)]
+                    for z in range(z0, z0 + depth)])
+    grids = {'dsm': dsm, 'ground_y': np.full((depth, width), 50), 'x0': x0, 'z0': z0}
+    builder = F.Build(validated, footprints={'a': CELLS}, world=_StoneWorld(),
+                      zone_data={'a': grids}, aerial_rgb={})
+    with mock.patch.object(FZ, 'metres_aod_to_y', side_effect=int), \
+            mock.patch.object(WF, 'y_to_metres_aod', side_effect=float), redirect_stdout(io.StringIO()):
+        plan = builder.build()
+    return builder, plan
+
+
 def canopy(base, s0, s1, rise=5.0, noisy=True, t_reach=3.0):
     """Staged tree crown over ``s0..s1``: a dome, with texture and gaps when ``noisy``."""
     rng = np.random.default_rng(7)
@@ -349,14 +372,26 @@ class SteppedFlatTest(unittest.TestCase):
                     self.assertEqual(spec['storeys']['a'], 3)
                     self.assertEqual(spec['roofs']['a']['kind'], 'flat')
                     self.assertNotIn('stairs', spec['roofs']['a'])
-                    regions = spec['zones']['a']['regions']
-                    self.assertEqual(len(regions), 2)
-                    frame = R.PlotFrame(**result['frame'])
-                    extents = [(min(float(frame.plot(x, z)[0]) for x, z in region),
-                                max(float(frame.plot(x, z)[0]) for x, z in region)) for region in regions]
-                    self.assertAlmostEqual(extents[0][1], extents[1][0], delta=0.02)
-                    self.assertLess(extents[0][0], -4)
-                    self.assertGreater(extents[1][1], 4)
+                    self.assertEqual(spec['zones']['a']['levels'], 'auto')
+                    self.assertNotIn('regions', spec['zones']['a'])
+                    self.assertAlmostEqual(vols[0]['s1'], vols[1]['s0'])
+                    self.assertLess(vols[0]['s0'], -4)
+                    self.assertGreater(vols[1]['s1'], 4)
+
+    def test_flat_proposal_validates_and_plans_both_plateau_heights(self):
+        for neighbours in (False, True):
+            with self.subTest(neighbours=neighbours):
+                ev = stepped_flat_evidence(neighbours=neighbours)
+                spec = R.proposal(run(ev, hidden_answer(ev)), name='unit', way_id='99',
+                                  front='W', wall='bricks', mass_cells=CELLS)
+                self.assertNotIn('surface', spec['zones']['a'])
+                builder, plan = plan_roof_spec(spec, ev)
+                roof = builder.features[0].zone_roof
+                self.assertEqual((roof[(3, 2)], roof[(15, 2)]), (54, 60))
+                self.assertEqual(set(roof.values()), {54, 60})
+                for x, z in ((3, 2), (15, 2)):
+                    self.assertEqual(plan.cells[(x, roof[(x, z)], z)], 'minecraft:bricks')
+                    self.assertIn('_carpet', plan.cells[(x, roof[(x, z)] + 1, z)])
 
     def test_a_single_flat_roof_remains_one_plain_roof(self):
         ev = evidence(lambda s, t: np.where((np.abs(t) <= 2.5) & (np.abs(s) <= 9), 6.5, 0))
