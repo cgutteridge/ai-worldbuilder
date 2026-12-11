@@ -16,7 +16,8 @@ image alike), so every attribute of every volume is checked against more than on
    along-plot height variations cannot cut a ridge running along the plot into separate decks.
     Each volume is then fitted with :func:`roof_surface.fit_surface` to name its form. Continuous
     roof measurements share a zoning region even when intersecting ridges cannot fit one gable;
-    coherent wall steps remain boundaries, including steps absorbed inside a profile volume.
+    coherent wall steps remain boundaries, including steps absorbed inside a profile volume. Flat
+    plateaus on either side of a classified wall keep separate measurements through run cleanup.
 3. **Decide.** One designer-model call per building (:mod:`designer_ask`): the rotated aerial crop with
    the volumes drawn and numbered, plus a short lidar table. It answers per volume: roof form, roof type
    (colour), hidden by trees or shadow, storeys if the image shows them; and bay or dormer at the front.
@@ -28,9 +29,9 @@ image alike), so every attribute of every volume is checked against more than on
    position, and speaks only when both neighbours agree. A smooth canopy passes the roughness test, so
    green over the volume plus a row disagreement also makes lidar suspect. When both lidar and the image
    are degraded, the value falls back to the row, then the land-use class default.
-5. **Propose.** A ``feature_build`` spec proposal: one zone region per continuous roof inside the way with
-   ``surface: "fit"``, ``stairs: "fit"`` on a pitched roof, ``finish: "carpet"`` for a flat volume on a
-   zoned roof, and ``volumes`` for a volume beyond the way whose height rests on lidar. It is written
+5. **Propose.** A ``feature_build`` spec proposal: automatic lidar plateau zoning for supported stepped
+   flats; one region per continuous pitched roof inside the way with ``surface: "fit"`` and ``stairs: "fit"``,
+   ``finish: "carpet"`` for a flat volume on a zoned roof, and ``volumes`` for a volume beyond the way whose height rests on lidar. It is written
    beside the read, never over a world spec.
 
 Storeys use the terrace-body rules (:func:`terrace_body.storeys_from_eave`), read per volume in the plot
@@ -300,17 +301,17 @@ def _length(run) -> float:
     return (run[2] - run[1] + 1) * STEP_S
 
 
-def _merge_same(runs):
+def _merge_same(runs, boundaries=()):
     out = []
     for run in runs:
-        if out and out[-1][0] == run[0]:
+        if out and out[-1][0] == run[0] and run[1] not in boundaries:
             out[-1][2] = run[2]
         else:
             out.append(list(run))
     return out
 
 
-def _absorb_short(runs, level, *, into_steps: bool):
+def _absorb_short(runs, level, *, into_steps: bool, boundaries=()):
     """Runs shorter than ``MIN_RUN_M`` join the mass neighbour nearest their level.
 
     With ``into_steps`` False a wall step is neither absorbed nor absorbs, so a narrow flat front
@@ -323,14 +324,15 @@ def _absorb_short(runs, level, *, into_steps: bool):
             if run[0] in ('none', 'step') or _length(run) >= MIN_RUN_M:
                 continue
             nbrs = [j for j in (k - 1, k + 1) if 0 <= j < len(runs) and runs[j][0] != 'none'
-                    and (into_steps or runs[j][0] != 'step')]
+                    and (into_steps or runs[j][0] != 'step')
+                    and max(run[1], runs[j][1]) not in boundaries]
             if not nbrs:
                 continue
             here = np.nanmean(level[run[1]:run[2] + 1])
             j = min(nbrs, key=lambda n: abs(np.nanmean(level[runs[n][1]:runs[n][2] + 1]) - here))
             runs[j][1], runs[j][2] = min(runs[j][1], run[1]), max(runs[j][2], run[2])
             del runs[k]
-            runs = _merge_same(runs)
+            runs = _merge_same(runs, boundaries)
             changed = True
             break
     return runs
@@ -347,6 +349,7 @@ def segment(ev: Evidence) -> list[Volume]:
     # 1. a short run beside a roof joins it; then a wall step is shared between the volumes either side
     #    of it (all of it to the only one); then any short run left joins its neighbour
     runs = _absorb_short(runs, level, into_steps=False)
+    boundaries = set()
     out = []
     for k, run in enumerate(runs):
         if run[0] != 'step':
@@ -359,11 +362,16 @@ def segment(ev: Evidence) -> list[Volume]:
             continue
         mid = (run[1] + run[2]) // 2 if prev is not None and nxt is not None else (
             run[2] if nxt is None else run[1] - 1)
+        if prev is not None and nxt is not None and prev[0] == nxt[0] == 'flat':
+            boundaries.add(mid + 1)
         if prev is not None:
             prev[2] = mid
         if nxt is not None:
             nxt[1] = mid + 1
-    runs = _absorb_short(_merge_same([r for r in out if r[2] >= r[1]]), level, into_steps=True)
+    # Equal row classes can describe distinct roof heights on either side of a wall. Keep that
+    # boundary through short-run cleanup and surface joining instead of treating both as one flat.
+    runs = _absorb_short(_merge_same([r for r in out if r[2] >= r[1]], boundaries), level,
+                         into_steps=True, boundaries=boundaries)
     # 2. up then down is one roof: a ridge across the plot when the top between them is short, a hip when
     #    a longer top (a ridge along the plot) joins them at the ramps' height
     out = []
@@ -411,10 +419,10 @@ def segment(ev: Evidence) -> list[Volume]:
             continue
         kind = {'up': 'slope_along', 'down': 'slope_along'}.get(kind, kind)
         vols.append(Volume(0, kind, i0, i1, float(ev.s[i0] - STEP_S / 2), float(ev.s[i1] + STEP_S / 2)))
-    return _attached(_join_pitched(ev, _attached(vols, ev.frame)), ev.frame)
+    return _attached(_join_pitched(ev, _attached(vols, ev.frame), boundaries), ev.frame)
 
 
-def _join_pitched(ev: Evidence, vols: list[Volume]) -> list[Volume]:
+def _join_pitched(ev: Evidence, vols: list[Volume], boundaries=()) -> list[Volume]:
     """Prefer one supported ridge over row-gradient slices of the same pitched surface.
 
     A symmetric cross-profile has almost no linear cross slope. Small along-plot lidar variations
@@ -429,6 +437,7 @@ def _join_pitched(ev: Evidence, vols: list[Volume]) -> list[Volume]:
     while k < len(vols):
         end = k + 1
         while (end < len(vols) and vols[end].i0 == vols[end - 1].i1 + 1
+               and vols[end].i0 not in boundaries
                and vols[end].beyond == vols[k].beyond):
             end += 1
         joined = None
@@ -873,7 +882,7 @@ def trust(vol: Volume, label: dict | None, *, defaults: dict, tag_levels: int | 
     if vol.rough_m is not None and vol.rough_m > ROUGH_MAX_M:
         why.append(f'lidar rough {vol.rough_m:.2f} m')
     uneven = vol.form == 'flat' and vol.top_m is not None and vol.top_m - vol.eave_m > FLAT_SPREAD_M
-    if uneven:                    # too small to test roughness, and no flat roof spreads this much
+    if uneven:                    # no separate supported plateaus: an unresolved flat is not height evidence
         lidar_ok = False
         why.append(f'lidar uneven for a flat ({vol.eave_m:.1f} to {vol.top_m:.1f} m)')
     leafy = vol.green is not None and vol.green > GREEN_MAX
@@ -1069,7 +1078,9 @@ def proposal(result: dict, *, name: str, way_id: str, front: str | None, wall: s
         'wall': wall,
     }
     t0, t1 = frame.t_min - 1.0, frame.t_max + 1.0
-    if pitched:
+    stepped_flat = sum(v['trust']['height']['rests_on'] == 'lidar'
+                       and v['trust']['form']['value'] == 'flat' for v in inside) > 1
+    if pitched or stepped_flat:
         spans = []
         previous_region = None
         for k, vol in enumerate(inside):
@@ -1104,8 +1115,14 @@ def proposal(result: dict, *, name: str, way_id: str, front: str | None, wall: s
         spans = _joined_spans(divided, frame, mass_cells)
         regions = [frame.polygon(s0, s1, t0, t1) for s0, s1, _forms in spans]
         spec['zones'] = {'a': {'from': 'lidar', 'levels': 'auto', 'bucket': 4, 'axis_deg': 'auto',
-                               'regions': regions, 'surface': 'fit'}}
-        roofs['stairs'] = 'fit'
+                               'regions': regions}}
+        if pitched:
+            spec['zones']['a']['surface'] = 'fit'
+            roofs['stairs'] = 'fit'
+        else:
+            # Flat zones already retain lidar plateaus. Region eave percentiles include the wall
+            # blend and can pull a taller deck down; keep the plateau zoning without that override.
+            spec['zones']['a'].pop('regions')
         # a flat volume in the read, alone or joined to a neighbour region (#516): the builder lays the carpet
         # only on the columns the surface fit finds flat, so a joined span costs nothing and a front that
         # the fit finds flat still gets its carpet deck (and the one-row fascia that goes with it)
