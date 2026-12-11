@@ -16,7 +16,7 @@
     {
       "id": 432,
       "title": "Terrace recipe trial: one ridge along each run of houses and party-wall chimneys on Northcote Road",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "l",
       "blockedBy": [
@@ -24,7 +24,7 @@
       ],
       "builderTask": true,
       "notes": "Builder task, stretch: do not raise model or effort without asking.\n\nCURRENT BRIEF (consolidated 2026-12-01; replaces the earlier review corrections, which said one roof per house or per pair and are superseded).\nGoal: rebuild the Northcote Road west terrace (cell 54,-41, 20 houses; trial #257, docs/plans/typology-buildings.md) from the terrace recipe and judge it in game. Owner rule (2026-11-29, sherlock): a terrace gets one ridge along each run of houses with the same roof family and a shallow floor step (#506, landed), not a roof per house or per pair. Alternating roof colour per pair from the class default is not wanted: it is not evidence.\nMethod as trial #257: rule-built spec through the existing builders under the site lock; state minutes and session tokens with the measurement method; record the owner's in-game verdict in the findings.\nJudge in game: whether the real terrace shows one continuous ridge; how group mode looks around windows, doors and party-wall chimneys (one stack per party wall or pair); the central chimney the owner flagged in #257.\nRoof colour: any per-house colour must come from the image read, not measured aerial colour. The aerial reads blue-purple on this imagery and turns red clay into deepslate (memory: aerial-season-colour). The aerial (54_-41.png) shows red tile and grey slate in pairs: treat that as a hint the image read confirms, and record the source of each roof's colour in the findings.\nBlockers: #427, #428, #429, #430, #441, #483, #506 have landed. #465 (roof edges on noisy lidar) is recorded as blockedBy: do not dispatch until it lands, so the roof stair and edge rules do not change mid-trial. #462 has landed.\nDispatch gate: Claude Sonnet/Opus access and budget evidence required (docs/agents/model-and-effort.md#task-model-requirement); owner present for the in-game judgement.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
     {
       "id": 461,
       "title": "Parade live rebuild and owner check: Portswood Road shops, cell 50,-36 (split from #447)",
