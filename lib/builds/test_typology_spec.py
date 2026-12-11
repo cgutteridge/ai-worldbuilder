@@ -19,6 +19,7 @@ import feature_spec as FS
 import house_build as H
 import land_use
 import typology_spec as T
+from roof_material import family_variants
 
 
 STREET = [[(-20.0, 30.0), (80.0, 30.0)]]
@@ -203,26 +204,67 @@ class TypologySpecs(unittest.TestCase):
         self.assertEqual(set(spec['roofs'].values()), {'brick'})
         self.assertEqual(spec['groups'][0]['mode'], 'group')
 
-    def test_terrace_family_change_starts_a_new_group(self):
-        ordered = terrace_ordered(4, family=['brick', 'brick', 'deepslate_brick', 'deepslate_brick'])
+    def test_terrace_family_change_keeps_one_ridge_and_each_house_its_tile(self):
+        """#562: tile material never breaks a ridge; the stack still stands on every party wall."""
+        families = ['brick', 'brick', 'deepslate_brick', 'deepslate_brick']
+        ordered = terrace_ordered(4, family=families)
         ways = {row['way_id']: row['label'] for row in ordered}
         labels = [row['label'] for row in ordered]
         spec, summary = T._terrace_spec(
             't', 'n', ordered, ways, labels, 'S', T.PITCHED_RISE, floor_y=lambda _row: 40)
-        self.assertEqual(spec['groups'], [
-            {'nos': ['a', 'b'], 'mode': 'group', 'front': 'S'},
-            {'nos': ['c', 'd'], 'mode': 'group', 'front': 'S'},
-        ])
-        self.assertEqual(spec['chimneys']['a'], 'party_walls')
-        self.assertEqual(spec['chimneys']['c'], 'party_walls')
-        # Wall between b and c is between groups: no stack there.
+        self.assertEqual(spec['groups'], [{'nos': ['a', 'b', 'c', 'd'], 'mode': 'group', 'front': 'S'}])
+        self.assertEqual(spec['roofs'], dict(zip(labels, families)))
+        self.assertEqual(set(spec['chimneys'].values()), {'party_walls'})
+        self.assertEqual(len(summary), 1)
+
+    def test_two_tiles_on_one_ridge_change_only_the_roof_blocks(self):
+        """A mixed-family group has the same roof heights and shapes as a single-family one."""
+        ordered = terrace_ordered(4)
+        ways = {row['way_id']: row['label'] for row in ordered}
+        labels = [row['label'] for row in ordered]
         footprints = {row['way_id']: row['cells'] for row in ordered}
-        plan = plan_house(spec, footprints)
-        pots = {(x, z) for (x, _y, z), state in plan.cells.items() if 'flower_pot' in state}
-        between = H.footprint_party_walls([ordered[1]['cells'], ordered[2]['cells']])
-        self.assertEqual(len(between), 1)
-        self.assertFalse(pots & between[0][2])
-        self.assertEqual(len(summary), 2)
+
+        def plan_with(families):
+            rows = terrace_ordered(4, family=families)
+            spec, _ = T._terrace_spec('t', 'n', rows, ways, labels, 'S', T.PITCHED_RISE, floor_y=lambda _row: 40)
+            return plan_house(spec, footprints), spec
+
+        plain, plain_spec = plan_with('brick')
+        mixed, mixed_spec = plan_with(['brick', 'brick', 'deepslate_brick', 'deepslate_brick'])
+        self.assertEqual(len(mixed_spec['groups']), 1)
+
+        def roof_cells(plan, family):
+            blocks = set(family_variants(family).values())
+            return {pos for pos, state in plan.cells.items()
+                    if pos[1] > 46 and state.split('[')[0].removeprefix('minecraft:') in blocks}
+
+        # the same cells carry roof blocks; only the family differs
+        brick = roof_cells(plain, 'brick')
+        self.assertTrue(brick)
+        self.assertEqual(roof_cells(mixed, 'brick') | roof_cells(mixed, 'deepslate_brick'), brick)
+        split_x = 10   # houses a, b span x 0-9, c, d span x 10-19
+        def stairs(plan, family):
+            # stairs belong to the roof alone (chimney stacks are full blocks and slabs)
+            name = family_variants(family)['stairs']
+            return {pos for pos, state in plan.cells.items()
+                    if pos[1] > 46 and state.split('[')[0].removeprefix('minecraft:') == name}
+        self.assertTrue(stairs(mixed, 'brick'))
+        self.assertTrue(all(x < split_x for x, _y, _z in stairs(mixed, 'brick')))
+        self.assertTrue(stairs(mixed, 'deepslate_brick'))
+        self.assertTrue(all(x >= split_x for x, _y, _z in stairs(mixed, 'deepslate_brick')))
+        deep = roof_cells(mixed, 'deepslate_brick')
+        self.assertTrue(deep)
+        self.assertTrue(all(x >= split_x for x, _y, _z in deep))
+        # the front and back eave rows change tile at the same x as the wall behind them (no one-block shift)
+        eave_z = min(z for _x, _y, z in roof_cells(mixed, 'deepslate_brick'))
+        eave_deep = {x for x, _y, z in roof_cells(mixed, 'deepslate_brick') if z == eave_z}
+        eave_brick = {x for x, _y, z in roof_cells(mixed, 'brick') if z == eave_z}
+        self.assertEqual(min(eave_deep), split_x)
+        self.assertEqual(max(eave_brick), split_x - 1)
+        # one continuous ridge: the highest roof layer is the same height at both ends
+        top = max(y for _x, y, _z in brick)
+        self.assertTrue(any(y == top and x < split_x for x, y, _z in brick))
+        self.assertTrue(any(y == top and x >= split_x for x, y, _z in brick))
 
     def test_terrace_pitch_change_splits_groups(self):
         ordered = terrace_ordered(3, form=['gable', 'gable', 'flat'])
