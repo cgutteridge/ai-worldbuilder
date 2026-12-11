@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 562,
+  "nextTaskId": 563,
   "tasks": [
     {
       "id": 385,
@@ -20,7 +20,7 @@
       "priority": "medium",
       "complexity": "l",
       "blockedBy": [
-        
+        562
       ],
       "builderTask": true,
       "notes": "Builder task, stretch: do not raise model or effort without asking.\n\nCURRENT BRIEF (consolidated 2026-12-01; replaces the earlier review corrections, which said one roof per house or per pair and are superseded).\nGoal: rebuild the Northcote Road west terrace (cell 54,-41, 20 houses; trial #257, docs/plans/typology-buildings.md) from the terrace recipe and judge it in game. Owner rule (2026-11-29, sherlock): a terrace gets one ridge along each run of houses with the same roof family and a shallow floor step (#506, landed), not a roof per house or per pair. Alternating roof colour per pair from the class default is not wanted: it is not evidence.\nMethod as trial #257: rule-built spec through the existing builders under the site lock; state minutes and session tokens with the measurement method; record the owner's in-game verdict in the findings.\nJudge in game: whether the real terrace shows one continuous ridge; how group mode looks around windows, doors and party-wall chimneys (one stack per party wall or pair); the central chimney the owner flagged in #257.\nRoof colour: any per-house colour must come from the image read, not measured aerial colour. The aerial reads blue-purple on this imagery and turns red clay into deepslate (memory: aerial-season-colour). The aerial (54_-41.png) shows red tile and grey slate in pairs: treat that as a hint the image read confirms, and record the source of each roof's colour in the findings.\nBlockers: #427, #428, #429, #430, #441, #483, #506 have landed. #465 (roof edges on noisy lidar) is recorded as blockedBy: do not dispatch until it lands, so the roof stair and edge rules do not change mid-trial. #462 has landed.\nDispatch gate: Claude Sonnet/Opus access and budget evidence required (docs/agents/model-and-effort.md#task-model-requirement); owner present for the in-game judgement.\n"
@@ -60,6 +60,16 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "Found 2026-12-02 from the West roof redo. The saved designer spec (16 Nov) took its roof shape from lidar zones, not from the photos, so the main hall, the two cross gables and the lower 45-degree roof were never named. A redesign that named them fixed most of the shape, but only after the owner described them. Needed: the designer step must list the roof's parts from the street photos and aerial before choosing spec vocabulary (main ridge direction and height, cross gables, secondary roofs with their angle, flat decks), say which part each spec entry builds, and report any roof part the spec vocabulary cannot express (this run found: a gabled roof at its own angle on part of a building, terrace railings, a glazed lantern, a porch outside the map footprint) instead of faking it. Also surface a warning when a spec predates roof-rule fixes, and when more than about a quarter of a face's window openings are dropped.\n\nAcceptance: an updated designer checklist in the designer brief or rules (rules/building-review.md or the feature-build rules), a roof-parts table required in the spec notes, the vocabulary-gap and stale-spec warnings in the dry run with tests, and a designer trial on West showing the table is filled from photos. Builder task: the designer trial uses the normal designer and builder models, so follow the dispatch gate in docs/agents/model-and-effort.md.\n"
+    },
+    {
+      "id": 562,
+      "title": "Terrace roofs: one ridge across a run of houses with per-house tile material",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found by trial #432 (Northcote Road west, 22 houses, 2026-12-11). A terrace should have one ridge along the row with different tile materials on different houses. Today house_build gives a joined (mode: group) roof one material for the whole group, taken from the first house (house_build.py roof units: rm = spec['roofs'][hs[0].no]). The #506 terrace recipe works around that by starting a new group whenever the roof family changes, so tile material breaks ridges. With the per-house image read (designer model names a family per house) the five family names for about two real looks gave 14 groups, seven of them one house.\n\nNeeded:\n1. house_build: a mode: group roof unit lays each house's own roofs[label] material over that house's columns. Ridge, stairs, eave and chimneys stay continuous across the group; only the roof blocks change colour at a house boundary. A material with no pitched triad for the group's pitch is refused with the same message as today. Default stays unchanged when every house in a group has the same material.\n2. typology_spec._terrace_runs: split runs on geometry only (pitch change, floor spread above TERRACE_FLOOR_SPREAD_MAX), not on family. Keep per-house family in roofs. Update #506 text in docs/plans/typology-buildings.md.\n3. Tests with a Build fixture: a two-material group has one continuous ridge and the right material per house; same-material group output is byte-identical to before; recipe gives one group for a mixed-family row with equal pitch and floors.\n\nNon-builder: fixtures, tests and a typology_spec dry run on the Northcote ways with the stored reads (worlds/southampton-build/instance/row-read-cache); no live apply. #432 re-runs its trial after this lands and takes the owner's in-game verdict then. Out of scope: making the family names less noisy (a separate idea: merge look-alike families), and a house-row reader in typology_spec (the read currently runs only for shop rows).\n"
     }
   ]
 }
