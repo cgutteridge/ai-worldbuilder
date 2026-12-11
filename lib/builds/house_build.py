@@ -930,10 +930,22 @@ class Build:
             rm = self.spec['roofs'][hs[0].no]
             pitch = self.spec.get('roof_pitch', {}).get(hs[0].no, 0.5)
             pitched = roof_class(pitch, 1) == 'pitched'
-            resolved = roof_blocks(rm, 'pitched' if pitched else 'flatish')
-            if not resolved['ok']:
-                raise SystemExit('; '.join(resolved['messages']))
-            variants = family_variants(rm)
+            # One ridge, one tile per house (#562): a group roof lays each house's own material over its
+            # columns; the ridge, stairs and eave stay continuous across the party walls.
+            col_rm = {}
+            for h in hs:
+                for c in h.cells:
+                    col_rm.setdefault(c, self.spec['roofs'][h.no])
+            if len({self.spec['roofs'][h.no] for h in hs}) > 1:
+                # eave-ring columns beside a house take that house's tile (nearest cell; the first wins a tie)
+                for (x, z) in dist:
+                    if (x, z) not in col_rm:
+                        col_rm[(x, z)] = col_rm[min(
+                            col_rm, key=lambda q: (max(abs(q[0] - x), abs(q[1] - z)), q))]
+            for material in dict.fromkeys(self.spec['roofs'][h.no] for h in hs):
+                resolved = roof_blocks(material, 'pitched' if pitched else 'flatish')
+                if not resolved['ok']:
+                    raise SystemExit('; '.join(resolved['messages']))
             chimney_opt = self._chimney_option(hs)
             rotated = None
             if pitched and self.spec.get('roof_fit', {}).get(hs[0].no) == 'octant':
@@ -967,7 +979,7 @@ class Build:
                 # its fitted axes so the ridge and hips are straight (#415). The eave ring keeps the
                 # start height (#414), and a rotated roof that would jog its ridge falls back to the
                 # grid field, so this never refuses a roof the grid field would plan.
-                materials = dict.fromkeys(dist, rm)
+                materials = {c: col_rm.get(c, rm) for c in dist}
                 rule = SlopeStairRule(dist, gradient=hip_roof_gradient(own, pitch))
                 rotated = rotated_hip_depth(own, set(dist))
                 if rotated is not None:
@@ -989,12 +1001,13 @@ class Build:
                     y = b + 6 + d // 2
                     t = 'bottom' if d % 2 == 0 else 'top'
                     key = (y, 1 if t == 'top' else 0)
-                    state = (f'{variants["slab"]}[type={t}]' if 'slab' in variants
-                             else variants['full'])
+                    cv = family_variants(col_rm.get(c, rm))
+                    state = (f'{cv["slab"]}[type={t}]' if 'slab' in cv
+                             else cv['full'])
                 parent_roof[c] = (y, state)
                 cur = done.get(c)
                 if cur is None or key > cur[0]:
-                    done[c] = (key, b, c in self.owner, rm, state, pitched, dist[c] == 0)
+                    done[c] = (key, b, c in self.owner, col_rm.get(c, rm), state, pitched, dist[c] == 0)
             if len(hs) == 1 and hasattr(hs[0], 'part') and hs[0].part['junction']:
                 hs[0].parent_roof = parent_roof
             depth = rotated if pitched and rotated is not None else dist

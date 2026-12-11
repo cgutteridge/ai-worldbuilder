@@ -247,10 +247,12 @@ stale neighbouring cell (51,-36).
    nearest street when the axes are close; (f) take rows from a street, not from a connected component.
 2. **Write the district profile.** The world had none (`site/districts/` does not exist), so every building
    stopped at "no district profile" before the other gates. #255 is the prerequisite for any rule route.
-3. **Terrace recipe (#506):** one shared ridge (`mode: group`) along each maximal run of the same roof
-   family and pitch with at most one storey of floor burial; `party_walls` chimneys inside each group (none
+3. **Terrace recipe (#506):** one shared ridge (`mode: group`) along each maximal run of the same
+   pitch with at most one storey of floor burial; `party_walls` chimneys inside each group (none
    on a wall between groups). Do not invent pair colour alternation from the class default; per-house family
-   from an image read (or a hand split) starts a new group when it changes.
+   comes from an image read (or a hand split) and changes the tiles, not the ridge (#562: `house_build`
+   lays each house's own family along the group roof; the first #506 version split groups on family, and
+   trial #432 run 1 gave 14 groups for 22 houses).
 4. **Shop recipe:** a class default for a shopfront (ground glazing of height 3, upper storeys of height 2
    with piers), an entrance with awning, and a roof form chosen from the aerial (flat with PV rows, or pitched).
    Revised by the parade snags: the shop typology is a two-storey pitched building body plus a one-storey flat

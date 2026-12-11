@@ -6,8 +6,8 @@ No model chooses a design. A footprint of any orientation is taken as drawn
 House tags (terrace, semi-detached, detached, or a plain
 house whose shared walls make the row obvious) become one house_build spec.
 A terrace row uses the terrace recipe (#506): one shared roof (mode group) along
-each maximal run of consecutive houses with the same roof family and pitch and
-a shallow floor step (at most one storey of burial under the shared floor). A
+each maximal run of consecutive houses with the same pitch and
+a shallow floor step (tile family never breaks a ridge, #562) (at most one storey of burial under the shared floor). A
 group of two or more houses uses chimney mode ``party_walls`` (stacks only on
 walls inside that group, so a wall between two groups gets none); a one-house
 group uses ``none``. Class-default rows keep one family per house from the row
@@ -1141,11 +1141,12 @@ def _facade_plan(recipe: dict, storeys: int, front: str) -> dict:
 def _terrace_spec(
         name: str, note: str, ordered: list[dict], ways: dict, labels: list[str],
         front: str, pitch: float, floor_y=None) -> tuple[dict, list[str]]:
-    """House_build terrace recipe: shared ridges along family/pitch/floor runs (#506).
+    """House_build terrace recipe: shared ridges along pitch/floor runs (#506, #562).
 
-    Each maximal consecutive run with the same roof family and pitch, and with
+    Each maximal consecutive run with the same pitch, and with
     floor spread at most ``TERRACE_FLOOR_SPREAD_MAX`` blocks, is one ``mode:
-    group`` roof. Class-default rows keep each house's ordinary family (no pair
+    group`` roof; each house keeps its own family, laid along the shared ridge by
+    ``house_build``. Class-default rows keep each house's ordinary family (no pair
     alternation from ``terrace_roofs``). Multi-house groups use chimney mode
     ``party_walls`` (only walls inside the group); a one-house group uses
     ``none``. Ridge jog from a staggered or bent union is out of scope here:
@@ -1219,7 +1220,7 @@ def _terrace_floors(name: str, ordered: list[dict], floor_y) -> tuple[dict, bool
 
 def _terrace_runs(
         ordered: list[dict], pitches: dict, floors: dict, floor_known: bool) -> list[list[dict]]:
-    """Split a terrace into maximal same-family, same-pitch, shallow-floor runs.
+    """Split a terrace into maximal same-pitch, shallow-floor runs (tile family does not split, #562).
 
     @param ordered: houses left-to-right (or southwards)
     @param pitches: roof pitch per label
@@ -1230,10 +1231,8 @@ def _terrace_runs(
     runs = [[ordered[0]]]
     for row in ordered[1:]:
         prev = runs[-1][-1]
-        split = (
-            row['family'] != prev['family']
-            or pitches[row['label']] != pitches[prev['label']]
-        )
+        # Tile material never breaks a ridge (#562): house_build lays each house's own family along one roof.
+        split = pitches[row['label']] != pitches[prev['label']]
         if not split and floor_known:
             ys = [floors[item['label']] for item in runs[-1]] + [floors[row['label']]]
             if max(ys) - min(ys) > TERRACE_FLOOR_SPREAD_MAX:
