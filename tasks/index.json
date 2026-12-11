@@ -64,12 +64,12 @@
     {
       "id": 562,
       "title": "Terrace roofs: one ridge across a run of houses with per-house tile material",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found by trial #432 (Northcote Road west, 22 houses, 2026-12-11). A terrace should have one ridge along the row with different tile materials on different houses. Today house_build gives a joined (mode: group) roof one material for the whole group, taken from the first house (house_build.py roof units: rm = spec['roofs'][hs[0].no]). The #506 terrace recipe works around that by starting a new group whenever the roof family changes, so tile material breaks ridges. With the per-house image read (designer model names a family per house) the five family names for about two real looks gave 14 groups, seven of them one house.\n\nNeeded:\n1. house_build: a mode: group roof unit lays each house's own roofs[label] material over that house's columns. Ridge, stairs, eave and chimneys stay continuous across the group; only the roof blocks change colour at a house boundary. A material with no pitched triad for the group's pitch is refused with the same message as today. Default stays unchanged when every house in a group has the same material.\n2. typology_spec._terrace_runs: split runs on geometry only (pitch change, floor spread above TERRACE_FLOOR_SPREAD_MAX), not on family. Keep per-house family in roofs. Update #506 text in docs/plans/typology-buildings.md.\n3. Tests with a Build fixture: a two-material group has one continuous ridge and the right material per house; same-material group output is byte-identical to before; recipe gives one group for a mixed-family row with equal pitch and floors.\n\nNon-builder: fixtures, tests and a typology_spec dry run on the Northcote ways with the stored reads (worlds/southampton-build/instance/row-read-cache); no live apply. #432 re-runs its trial after this lands and takes the owner's in-game verdict then. Out of scope: making the family names less noisy (a separate idea: merge look-alike families), and a house-row reader in typology_spec (the read currently runs only for shop rows).\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
   ]
 }
