@@ -12,7 +12,9 @@ Street View, the configured ``streetlevel`` providers; no new host), crops each 
 
 They are written as ``record['patch']['signs'] = {'fascia_colour', 'door', 'base_rows', 'glass_rows',
 'fascia_rows'}`` with the frame ids as evidence. Each answer has its own sure/unsure flag: no frame, an unseen
-part, a failed ask or an unsure answer keeps the class default for that part and says so on the record.
+part or a failed ask omits the fascia when presence is unknown. Colour uncertainty keeps the hashed
+colour fallback when the fascia or usable front shares establish presence. Door and glass defaults
+remain independent; each fallback is recorded.
 Frames are fetched into the world's gitignored ``instance/fascia-frames`` and never committed. Nothing here
 names a shop: the shop's own ``name`` tag is the only hint the designer gets.
 
@@ -168,7 +170,9 @@ def prompt(tags: dict, frames: list[dict], names: list[str]) -> str:
             f'"front": {{"visible": true|false, "base": share, "glass": share, "fascia": share, '
             f'"confident": true|false, "why": "few words"}}}}. '
             f'Say visible false for a part when no crop shows it clearly; say confident false when lighting, '
-            f'distance or a mixed look leaves it in doubt.')
+            f'distance or a mixed look leaves it in doubt. Top-level confident describes fascia colour '
+            f'certainty only; visible describes whether the board is seen. Keep the front shares independent '
+            f'of colour confidence, and use fascia 0 when no board is seen on a visible front.')
 
 
 def parse_answer(text: str) -> dict:
@@ -207,17 +211,20 @@ def resolve(answer: dict, table: dict) -> tuple[str | None, str | None]:
 
 
 def _fascia_part(answer: dict, table: dict, used: list[str], evidence: str, record: dict) -> None:
-    """The fascia colour from its part of the answer; the class palette stays when unseen or unsure."""
+    """Keep visible fascia geometry independently of colour confidence; disclose the hashed colour fallback."""
+    if answer.get('visible') is True:
+        record['patch']['signs']['fascia_rows'] = 2
     if not answer.get('visible', True) or answer.get('confident') is False:
         record['unsure'].append(f'fascia colour: unsure from {", ".join(used)} '
                                 f'({"fascia not visible" if not answer.get("visible", True) else "designer not confident"}): '
-                                f'class default fascia')
+                                f'hashed fascia colour fallback if a band is supported')
         return
     colour, note = resolve(answer, table)
     if colour is None:
-        record['unsure'].append(f'fascia colour: {note}: class default fascia')
+        record['unsure'].append(f'fascia colour: {note}: hashed fascia colour fallback if a band is supported')
         return
     flags = [note] if note else []
+    record['patch']['signs']['fascia_rows'] = 2
     record['fields']['fascia_colour'] = {'value': colour, 'rests_on': 'street-level imagery',
                                          'flags': flags, 'evidence': evidence}
     record['patch'].setdefault('signs', {})['fascia_colour'] = colour
@@ -227,9 +234,9 @@ def _fascia_part(answer: dict, table: dict, used: list[str], evidence: str, reco
 def rows_from_shares(base, glass, fascia, total: int = SHOP_BAND_ROWS) -> tuple[int, int, int] | None:
     """Whole block rows ``(base, glass, fascia)`` of a shop band from the shares the designer read.
 
-    The shares are normalised and turned into rows of a ``total``-row band: a fascia is always at least one
-    row and at most two, a wall base is at most two (none when thinner than half a row), and glass keeps what
-    is left, never less than one row. Chaiiwala-like 0 / 0.75 / 0.25 gives 0 / 3 / 1; 0.25 / 0.5 / 0.25 gives 1 / 2 / 1.
+    Positive fascia shares use one or two rows; a zero share omits the board. A wall base is at most two
+    (none when thinner than half a row), and glass keeps what is left, between one and three rows.
+    Chaiiwala-like 0 / 0.75 / 0.25 gives 0 / 3 / 1; 0.25 / 0.5 / 0.25 gives 1 / 2 / 1.
 
     @returns: None when a share is not a non-negative number or all are zero
     """
@@ -244,9 +251,9 @@ def rows_from_shares(base, glass, fascia, total: int = SHOP_BAND_ROWS) -> tuple[
     if whole <= 0:
         return None
     ideal_base, _ideal_glass, ideal_fascia = (v / whole * total for v in shares)
-    fascia_rows = min(2, max(1, math.floor(ideal_fascia + 0.5)))
+    fascia_rows = min(2, max(1, math.floor(ideal_fascia + 0.5))) if fascia > 0 else 0
     base_rows = min(2, math.floor(ideal_base + 0.5)) if ideal_base >= MIN_BASE_ROWS else 0
-    glass_rows = total - base_rows - fascia_rows
+    glass_rows = min(3, total - base_rows - fascia_rows)
     if glass_rows < 1:
         base_rows -= 1 - glass_rows
         glass_rows = 1
@@ -287,7 +294,7 @@ def _door_part(answer: dict, used: list[str], record: dict) -> None:
 
 
 def _front_part(answer: dict, used: list[str], record: dict) -> None:
-    """The shop's wall base, glass and fascia rows from its shares; the class recipe stays when unsure."""
+    """Keep usable front shares independently of colour; unseen or unusable shares keep door/glass defaults."""
     part = answer.get('front')
     if not isinstance(part, dict):
         record['unsure'].append('shop front rows: no answer: class default rows')
@@ -314,9 +321,11 @@ def _front_part(answer: dict, used: list[str], record: dict) -> None:
 def make_step(sources=None, out_dir: Path | None = None):
     """A row-read step ``step(ctx, record)``; ``sources`` and ``out_dir`` default to the world's providers."""
     def step(ctx, record):
+        record['patch'].setdefault('signs', {})['fascia_rows'] = 0
         tgt = target(ctx)
         if tgt is None:
-            record['unsure'].append('fascia colour: no street front to look from: class default fascia, door and rows')
+            record['unsure'].append('fascia presence unknown: band omitted (no street front to look from); '
+                                    'class default door and glass rows')
             return
         frames_dir = out_dir
         frames = []
@@ -333,7 +342,8 @@ def make_step(sources=None, out_dir: Path | None = None):
             if frames:
                 break
         if not frames:
-            record['unsure'].append('fascia colour: no street-level frame of the shop front: class default fascia, door and rows')
+            record['unsure'].append('fascia presence unknown: band omitted (no street-level frame of the shop front); '
+                                    'class default door and glass rows')
             return
         table = catalogue()
         png = ctx.work_dir / f'{ctx.way_id}-fascia.png'
@@ -342,7 +352,8 @@ def make_step(sources=None, out_dir: Path | None = None):
             call = ctx.ask('fascia', png, prompt(ctx.tags, frames, sorted(table)))
             answer = parse_answer(call['text'])
         except (RuntimeError, ValueError) as exc:
-            record['unsure'].append(f'fascia colour: designer ask failed ({str(exc)[:100]}): class default fascia, door and rows')
+            record['unsure'].append(f'fascia presence unknown: band omitted (designer ask failed: {str(exc)[:100]}); '
+                                    'class default door and glass rows')
             return
         used = [f['id'] for f in frames if f['id'] in (answer.get('frames') or [])] or [f['id'] for f in frames]
         record['patch'].setdefault('evidence_reads', {})['street_photos'] = used
@@ -350,6 +361,8 @@ def make_step(sources=None, out_dir: Path | None = None):
         _fascia_part(answer, table, used, evidence, record)
         _door_part(answer, used, record)
         _front_part(answer, used, record)
+        if record['patch']['signs']['fascia_rows'] == 0:
+            record['unsure'].append('fascia presence unknown or no positive fascia share: band omitted')
     step.__name__ = 'fascia_step'
     return step
 

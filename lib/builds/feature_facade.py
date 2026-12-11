@@ -636,7 +636,8 @@ class FacadePlanning:
 
         ``signs[label]`` may carry ``base_rows`` (wall under the glass), ``glass_rows`` and ``fascia_rows``, read
         from the building's own street-level frames. A key that is absent keeps the class recipe; there is no
-        look shared between buildings. ``glass_height`` is the whole opening from the shop floor to the underside
+        look shared between buildings. Zero fascia rows omit the band without increasing the glass rows.
+        ``glass_height`` is the whole opening from the shop floor to the underside
         of the fascia, so base and glass together, which is what band fitting and window planning measure.
 
         @param f: feature mass
@@ -702,7 +703,7 @@ class FacadePlanning:
         """
         floor = self._column_floor(f, cell) if floor is None else floor
         wanted = SHOP_FASCIA_ROWS if fascia_rows is None else fascia_rows
-        rows = 1 if cell in (getattr(f, 'carpet_cells', None) or {}) else wanted
+        rows = min(1, wanted) if cell in (getattr(f, 'carpet_cells', None) or {}) else wanted
         return floor + glass_height + rows <= self._band_top(f, cell)
 
     def _shop_front_fits(self, f: Feature, fronts: dict, rule: dict) -> bool:
@@ -1065,8 +1066,8 @@ class FacadePlanning:
                     if '_door[' not in self.p.cells.get((cell[0], y, cell[1]), ''):
                         self.set(cell[0], y, cell[1], 'air')
         for cell, (floor, fascia_y, fascia_top) in {**risers, **rows}.items():
-            write(cell, fascia_y, fascia)
-            write(cell, fascia_top, fascia)
+            for y in range(fascia_y, fascia_top + 1):
+                write(cell, y, fascia)
             if cell in door_line:
                 # the door's lintel is fascia too, so the band is unbroken over the door (#471)
                 for y in range(fascia_y, fascia_top + 1):
@@ -1078,7 +1079,8 @@ class FacadePlanning:
         for cell in door_line:
             lx, lz = (1, 0) if face_of[cell] in 'NS' else (0, 1)
             finish_cells.update((cell[0] + lx * side, cell[1] + lz * side) for side in (-1, 1))
-        self._finish_shop_fascia(f, finish_cells, fascia)
+        if fascia_rows:
+            self._finish_shop_fascia(f, finish_cells, fascia)
 
     def _finish_shop_fascia(self, f: Feature, cells: set, fascia: str) -> None:
         """Continue a roof carpet onto exposed fascia tops outside its footprint (#515).
@@ -1246,9 +1248,10 @@ class FacadePlanning:
                     print(f'{f.no} street face shop: shell too low for a fascia band; left the window grid')
                 return
             self._dress_shop_front(f, fronts, rule, name)
+            band = 'fascia only' if rule.get('fascia_rows', SHOP_FASCIA_ROWS) else 'fascia omitted (zero rows)'
             print(
                 f'{f.no} street face shop: {len(fronts)} columns; '
-                f'kind={rule.get("shop_kind")}; fascia only (no awning, no wall sign); name={name}'
+                f'kind={rule.get("shop_kind")}; {band} (no awning, no wall sign); name={name}'
             )
             return
         sign = sign_options.resolve_label_sign(

@@ -829,6 +829,49 @@ class StreetFaceBuildTest(unittest.TestCase):
         self.assertEqual([col[y] for y in (51, 52)], ['glass', 'glass'])
         self.assertEqual([col[y] for y in (53, 54)], ['black_concrete'] * 2)
 
+    def test_zero_fascia_rows_keep_glass_doors_and_lintels_on_straight_and_stepped_fronts(self):
+        stepped = {(x, z) for z, x0 in [(20, 12), (21, 11), (22, 10), (23, 11)]
+                   for x in range(x0, 25)}
+        for cells, streets in ((self.cells, [street()]),
+                               (stepped, [street(((0, -30), (0, 50)))])):
+            with self.subTest(stepped=cells == stepped):
+                spec = fixtures.build_spec(storeys=2)
+                spec['signs'] = {'A': {'fascia_rows': 0, 'fascia_colour': 'lime',
+                                       'door': 'iron_door', 'base_rows': 0, 'glass_rows': 2}}
+                builder, plan = self._shop(shop='books', cells=cells, streets=streets, spec=spec)
+                self.assertFalse(any(state == 'minecraft:lime_concrete' for state in plan.cells.values()))
+                self.assertTrue(any(state == 'minecraft:glass' for state in plan.cells.values()))
+                self.assertIn('fascia omitted (zero rows)', builder.output)
+                x, y, z, state = self._door(plan)
+                self.assertTrue(state.startswith('minecraft:iron_door['))
+                self.assertEqual(plan.cells[(x, y + 1, z)].split('half=')[1].split(',')[0], 'upper')
+                self.assertEqual(plan.cells[(x, y + 2, z)], 'minecraft:bricks', 'lintel stays wall, not fascia')
+                f = builder.features[0]
+                face = builder._fronts_for(f)[(x, z)]
+                self.assertFalse(builder._door_framed((x, z), face, (y, y + 1), True))
+                self.assertNotIn('no solid block or bottom slab over the door', builder.output)
+
+    def test_zero_rows_do_not_gain_a_band_or_carpet_extension_under_low_eaves(self):
+        for finish in (None, 'carpet'):
+            with self.subTest(finish=finish):
+                spec = fixtures.build_spec(storeys=1, material='light_gray_concrete')
+                spec['signs'] = {'A': {'fascia_rows': 0, 'fascia_colour': 'lime'}}
+                if finish:
+                    spec['roofs']['A']['finish'] = finish
+                with mock.patch.object(F.Build, '_finish_shop_fascia') as continuation:
+                    builder, plan = self._shop(shop='cafe', storeys=1, spec=spec)
+                continuation.assert_not_called()
+                self.assertFalse(any(state == 'minecraft:lime_concrete' for state in plan.cells.values()))
+                self.assertTrue(any('_door[' in state for state in plan.cells.values()))
+                self.assertNotIn('shell too low for a fascia band', builder.output)
+                f = builder.features[0]
+                # Carpet's one-row fit shortcut must respect an explicit zero.
+                self.assertTrue(builder._shop_band_fits(f, (12, 20), 3 if finish else 2, fascia_rows=0))
+                if finish:
+                    self.assertEqual(plan.cells[(12, 53, 20)], 'minecraft:bricks')
+                    self.assertEqual(plan.cells[(12, 54, 20)], 'minecraft:light_gray_carpet')
+                    self.assertEqual(set(f.carpet_cells), self.cells)
+
     def test_an_opening_lower_than_the_door_never_cuts_the_door_in_half(self):
         spec = fixtures.build_spec(storeys=2)
         spec['signs'] = {'A': {'fascia_colour': 'black', 'glass_rows': 1, 'fascia_rows': 2}}   # not loaded: no validation

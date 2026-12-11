@@ -313,8 +313,16 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   street-level frames, and each is optional (the class recipe, two glass and two
   fascia rows with no wall base, stands where it is absent): `base_rows` 0..2 is a
   wall-material base under the glass (never in the door's column), `glass_rows`
-  1..3 the glass above it, `fascia_rows` 1..2 the board; band fitting and window
-  planning use all three. `door`, the rows and `fascia_colour` are written by
+  1..3 the glass above it, `fascia_rows` 0..2 the board (zero omits it); band fitting and window
+  planning use all three. Newly generated feature-build shop specs always set `fascia_rows`: zero
+  when fascia presence is unknown, with an omission reason in `notes`, including skipped or failed
+  reads. Omission retains the independently read door/base/glass rows and does not fill the missing
+  band with extra glass. A visible fascia or usable positive front-row fascia share supports a band
+  even when its colour is uncertain; that case retains the hashed colour fallback and reports it.
+  Saved specs without `fascia_rows` keep the class recipe. An authored override supplied to the builder
+  can set positive `fascia_rows` and any supported colour, including lime. `fascia_colour` alone changes
+  colour, not an explicit zero-row presence decision. No historical authorship is inferred from colours.
+  `door`, the rows and `fascia_colour` are written by
   the opt-in `typology_spec.py --fascia-read` (one designer ask per shop over
   cropped street-level frames; door blocks come from the `doors` catalogue in
   `config/sign-options.json`, and a glass door has no block so it takes its
@@ -783,9 +791,12 @@ over the class palette for that shop only) with `record['fields']['fascia_colour
   12 blocks in front; keep requests few, its terms apply). A failing source falls to the next. Frames are saved
   under the world's `instance/fascia-frames` (gitignored; never commit them). No new provider or host.
 - The only hint the designer gets is the shop's own `name` tag; no shop name is in code.
-- No frame, no street front, a failed ask, `visible: false` or `confident: false` keeps the class default
-  and says so in `unsure` (`fascia colour: ... class default fascia`); the dry run lists it. A colour name
-  outside the catalogue is mapped by rgb and flagged.
+- No frame, no street front or a failed ask leaves fascia presence unknown and omits the generated
+  band (`fascia_rows: 0`), with the reason in `unsure`; the dry run lists it. An unseen fascia also omits
+  the band unless independently usable front shares establish its presence. `confident: false` in the
+  fascia colour answer means colour uncertainty: a visible board still gets its supported rows and
+  the disclosed hashed colour fallback. Door and front answers are independent. A colour name outside
+  the catalogue is mapped by rgb and flagged.
 - `python3 scripts/fascia_read.py --world W --way <map way id> [--spec path]` runs only this step for one
   building and prints the colour, frame ids, cost and a `spec_patch` (`signs.<label>.fascia_colour`, the
   label taken from `--spec`, read only). This is how a hand-specced shop gets a read: the CLI never edits a

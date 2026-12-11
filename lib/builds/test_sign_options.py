@@ -124,8 +124,11 @@ class SignSpecValidationTest(unittest.TestCase):
         row = {'base_rows': 1, 'glass_rows': 2, 'fascia_rows': 1}
         self.assertEqual(FS.load_spec(self._write(signs={'A': row}))['signs']['A'], row)
 
+        omitted = {**row, 'fascia_rows': 0}
+        self.assertEqual(FS.load_spec(self._write(signs={'A': omitted}))['signs']['A'], omitted)
+
         for key, bad in (('base_rows', 3), ('base_rows', -1), ('glass_rows', 0), ('glass_rows', 4),
-                         ('fascia_rows', 0), ('fascia_rows', 3), ('glass_rows', 'two'), ('fascia_rows', True)):
+                         ('fascia_rows', -1), ('fascia_rows', 3), ('glass_rows', 'two'), ('fascia_rows', True)):
             with self.subTest(key=key, value=bad), self.assertRaises(SystemExit) as raised:
                 FS.load_spec(self._write(signs={'A': {key: bad}}))
             self.assertIn(key, str(raised.exception))
