@@ -339,6 +339,30 @@ class GenerationPresence(unittest.TestCase):
             self.assertEqual(T.main(['--ways', '1', '--no-read']), 0)
         self.assert_omitted(json.loads(output.getvalue()))
 
+    def test_skipped_fascia_reads_keep_the_omission_reason_when_split_into_an_existing_plan(self):
+        reader = RW.make_reader(loader=lambda _way: loaded(TR.shop), role_id=ROLE,
+                                steps=[lambda _ctx, _record: None])
+        for skipped_reader in (None, reader):
+            with self.subTest(reader_disabled=skipped_reader is None):
+                report = T.generate(self.rows, self.streets, skipped_reader, plans={'1': 'existing-plan'})
+                item, = report['specs']
+                self.assertEqual(item['plan'], 'existing-plan')
+                self.assertEqual(item['spec']['name'], 'existing-plan')
+                self.assert_omitted(report)
+
+    def test_split_plans_keep_only_their_own_buildings_omission_notes(self):
+        rows = [*self.rows, building(2, rect(25, 20, 15, 10), self.tags, lidar=8.0)]
+        report = T.generate(rows, self.streets, plans={'1': 'existing-plan'})
+        self.assertEqual(len(report['specs']), 2)
+        for item in report['specs']:
+            spec = item['spec']
+            way, = spec['ways']
+            label = spec['ways'][way]
+            self.assertEqual(spec['signs'][label]['fascia_rows'], 0)
+            self.assertIn(f'way {way}: fascia presence unknown: band omitted', spec['notes'])
+            other_way = '2' if way == '1' else '1'
+            self.assertNotIn(f'way {other_way}: fascia presence unknown', spec['notes'])
+
     def test_failed_and_unknown_reads_omit_the_band(self):
         for options, text in (({'failed_loader': True}, answer()), ({'source': False}, answer()),
                               ({'front': False}, answer()), ({'failed_ask': True}, answer()), ({}, 'not JSON'), ({}, '{}'),

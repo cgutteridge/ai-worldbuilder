@@ -964,15 +964,17 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
             if 'fascia_rows' not in signs:
                 signs['fascia_rows'] = 0
             if signs['fascia_rows'] == 0:
-                spec['notes'] += (f"; way {row['way_id']}: fascia presence unknown: band omitted "
-                                  '(no positive fascia presence read)')
+                row['fascia_omission'] = (f"way {row['way_id']}: fascia presence unknown: band omitted "
+                                         '(no positive fascia presence read)')
+                spec['notes'] += '; ' + row['fascia_omission']
     _default_roof_stairs(spec)
     return _split_plans(spec, ordered, plans or {}, phrase)
 
 
 def _read_note(rows: list[dict], phrase: str) -> str:
     """The spec note for these buildings with each one's own read notes appended."""
-    return ' '.join([_note(rows, phrase)] + [x['read']['notes'] for x in rows if x.get('read', {}).get('notes')])
+    return ' '.join([_note(rows, phrase)] + [x['read']['notes'] for x in rows if x.get('read', {}).get('notes')]
+                    + [row['fascia_omission'] for row in rows if row.get('fascia_omission')])
 
 
 def _default_roof_stairs(spec: dict) -> None:
