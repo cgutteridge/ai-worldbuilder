@@ -1,12 +1,17 @@
 """Task #475: shop fascia colour from street-level frames (source, runner and loader doubles; no network)."""
 from __future__ import annotations
 
+from contextlib import redirect_stdout
+import io
 import json
 import ssl
 import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
+from unittest import mock
+
+import numpy as np
 
 from PIL import Image
 
@@ -62,7 +67,7 @@ class Step(unittest.TestCase):
 
     def test_the_answer_becomes_a_signs_patch_with_the_frame_ids_as_evidence(self):
         record, runner = read(self.step(frame_source(self.tmp.name)), answer(), self.tmp.name)
-        self.assertEqual(record['patch'], {'signs': {'fascia_colour': 'black'},
+        self.assertEqual(record['patch'], {'signs': {'fascia_rows': 2, 'fascia_colour': 'black'},
                                           'evidence_reads': {'street_photos': ['kartaview-1']}})
         field = record['fields']['fascia_colour']
         self.assertEqual((field['value'], field['rests_on']), ('black', 'street-level imagery'))
@@ -78,10 +83,10 @@ class Step(unittest.TestCase):
         self.assertEqual(runner.calls, 0)
         self.assertEqual(RW.cost(record)['tokens'], 0)
 
-    def test_no_frame_means_no_ask_and_the_class_default_is_said(self):
+    def test_no_frame_means_no_ask_and_unknown_presence_omits_the_band(self):
         record, runner = read(self.step(lambda *_a: []), answer(), self.tmp.name)
-        self.assertEqual((runner.calls, record['patch']), (0, {'evidence_reads': {'street_photos': []}}))
-        self.assertIn('class default fascia', ' '.join(record['unsure']))
+        self.assertEqual((runner.calls, record['patch']), (0, {'evidence_reads': {'street_photos': []}, 'signs': {'fascia_rows': 0}}))
+        self.assertIn('fascia presence unknown: band omitted', ' '.join(record['unsure']))
 
     def test_a_failing_source_falls_to_the_next(self):
         def broken(*_a):
@@ -103,13 +108,13 @@ class Step(unittest.TestCase):
         self.assertIn('certificate verify failed', note)
         self.assertEqual(record['patch']['signs']['fascia_colour'], 'black')
 
-    def test_an_unsure_or_unseen_answer_keeps_the_class_default(self):
-        for text in (answer(confident=False), answer(visible=False), 'no idea'):
+    def test_unknown_presence_omits_the_band(self):
+        for text in (answer(visible=False), 'no idea', '{}'):
             record, _runner = read(self.step(frame_source(self.tmp.name)), text, self.tmp.name)
-            self.assertNotIn('signs', record['patch'], text)
+            self.assertEqual(record['patch']['signs'], {'fascia_rows': 0}, text)
             self.assertEqual(record['patch']['evidence_reads']['street_photos'],
                              [] if text == 'no idea' else ['kartaview-1'])
-            self.assertIn('class default fascia', ' '.join(record['unsure']), text)
+            self.assertIn('band omitted', ' '.join(record['unsure']), text)
 
     def test_a_name_outside_the_catalogue_maps_to_the_nearest_colour_and_says_so(self):
         text = json.dumps({'visible': True, 'fascia_colour': 'charcoal', 'rgb': [28, 24, 26], 'confident': True,
@@ -149,8 +154,8 @@ class DoorAndFront(unittest.TestCase):
         for shares, rows in (((0.0, 0.75, 0.25), (0, 3, 1)),      # glass to fascia 3 to 1
                              ((0.25, 0.5, 0.25), (1, 2, 1)),      # one brick, two glass, one fascia
                              ((0.0, 0.5, 0.5), (0, 2, 2)),        # the class look
-                             ((0.0, 1.0, 0.0), (0, 3, 1)),        # a fascia is always there
-                             ((0.5, 0.5, 0.0), (2, 1, 1)),        # a base never eats the last glass row
+                             ((0.0, 1.0, 0.0), (0, 3, 0)),        # zero fascia never forces a board
+                             ((0.5, 0.5, 0.0), (2, 2, 0)),        # a base never eats the last glass row
                              ((0.9, 0.05, 0.05), (2, 1, 1)),
                              ((0.05, 0.5, 0.45), (0, 2, 2))):     # a sliver of base is no base row
             with self.subTest(shares=shares):
@@ -180,7 +185,7 @@ class DoorAndFront(unittest.TestCase):
 
     def test_an_answer_with_no_door_or_front_keeps_both_class_defaults_and_says_so(self):
         record, _runner = self.read(answer())
-        self.assertEqual(record['patch']['signs'], {'fascia_colour': 'black'})
+        self.assertEqual(record['patch']['signs'], {'fascia_rows': 2, 'fascia_colour': 'black'})
         text = ' '.join(record['unsure'])
         self.assertIn('door: no answer', text)
         self.assertIn('shop front rows: no answer', text)
@@ -209,7 +214,7 @@ class DoorAndFront(unittest.TestCase):
         front_unseen = json.loads(front_answer())
         front_unseen['front']['visible'] = False
         record, _runner = self.read(json.dumps(front_unseen))
-        self.assertEqual(record['patch']['signs'], {'fascia_colour': 'black', 'door': 'iron_door'})
+        self.assertEqual(record['patch']['signs'], {'fascia_rows': 2, 'fascia_colour': 'black', 'door': 'iron_door'})
         self.assertIn('class default rows', ' '.join(record['unsure']))
 
         fascia_unsure = json.loads(front_answer())
@@ -251,6 +256,181 @@ class DoorAndFront(unittest.TestCase):
         path = Path(self.tmp.name) / 'row.json'
         path.write_text(json.dumps(spec))
         FS.load_spec(path)
+
+
+class GenerationPresence(unittest.TestCase):
+    """Generate, validate and plan synthetic shops through every skipped/failed read path (#561)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cells = rect(10, 20, 15, 10)
+        self.tags = {'building': 'retail', 'shop': 'books', 'building:levels': '2'}
+        self.rows = [building(1, self.cells, self.tags, lidar=8.0)]
+        self.streets = [[(-30, 10), (50, 10)]]
+
+    def reader(self, text=None, *, source=True, front=True, failed_loader=False, failed_ask=False):
+        evidence = loaded(TR.shop)
+        evidence['front'] = 'W' if front else None
+        runner = Runner(text, fail=failed_ask)
+
+        def loader(_way):
+            if failed_loader:
+                raise OSError('synthetic loader failure')
+            return evidence
+        step = FR.make_step([frame_source(self.tmp.name)] if source else [], Path(self.tmp.name))
+        reader = RW.make_reader(loader=loader, role_id=ROLE, runner=runner, steps=[step])
+        return reader, runner
+
+    def plan(self, report):
+        import feature_build as F
+        import feature_spec as FS
+        import feature_build_fixtures as fixtures
+        self.assertEqual(report['needs_designer'], [])
+        item, = report['specs']
+        self.assertEqual(item['builder'], 'feature_build')
+        spec = item['spec']
+        path = Path(self.tmp.name) / 'generated.json'
+        path.write_text(json.dumps(spec))
+        validated = FS.load_spec(path)
+        with redirect_stdout(io.StringIO()):
+            builder = F.Build(validated, footprints={'a': self.cells}, world=fixtures._StoneWorld(),
+                              building_tags={'a': self.tags}, streets=[('residential', self.streets[0], {})],
+                              zone_data={'a': {'ground_y': np.full((60, 60), 50), 'dsm': np.full((60, 60), 59),
+                                               'x0': -10, 'z0': -10}})
+            plan = builder.build()
+        return spec, plan
+
+    def assert_omitted(self, report):
+        spec, plan = self.plan(report)
+        self.assertEqual(spec['signs']['a']['fascia_rows'], 0)
+        self.assertIn('fascia presence unknown: band omitted', spec['notes'])
+        self.assertFalse(any(state.endswith('_concrete') for state in plan.cells.values()))
+        self.assertTrue(any('_door[' in state for state in plan.cells.values()))
+        # Omission keeps the two class glass rows rather than filling the missing board with glass.
+        self.assertEqual([plan.cells[(12, y, 20)] for y in (51, 52)], ['minecraft:glass'] * 2)
+        self.assertNotEqual(plan.cells[(12, 53, 20)], 'minecraft:glass')
+
+    def test_default_reader_omits_fascia_without_fetching_street_frames(self):
+        make_reader = RW.make_reader
+        runner = Runner(json.dumps({'volumes': [{'id': 1, 'form': 'flat', 'roof': 'flat_deck',
+                                                'hidden': False, 'storeys': 2}], 'front': 'none'}))
+        frame = RW.RR.plot_frame(self.cells, (17.5, 10))
+
+        def height(s, t):
+            return np.where((s >= frame.s_min - 0.5) & (s <= frame.s_max + 0.5)
+                            & (t >= frame.t_min - 0.5) & (t <= frame.t_max + 0.5), 6.0, 0.0)
+        ev = TR.evidence(height, cells=self.cells, street=(17.5, 10))
+        ev.columns.update({cell: (*frame.plot(cell[0] + 0.5, cell[1] + 0.5), 6.0) for cell in self.cells})
+        evidence = {'evidence': ev, 'cells': self.cells, 'tags': self.tags, 'front': 'N'}
+        with mock.patch.object(RW.RR, 'load', return_value=evidence), \
+                mock.patch.object(RW, 'make_reader', side_effect=lambda **kw: make_reader(runner=runner, **kw)), \
+                mock.patch.object(FR, 'default_sources', side_effect=AssertionError('unexpected street frames')):
+            reader = RW.default_reader((self.rows, self.streets), role_id=ROLE, cache_dir=Path(self.tmp.name))
+            report = T.generate(self.rows, self.streets, reader)
+        self.assert_omitted(report)
+
+    def test_cli_no_read_omits_fascia_in_actual_output(self):
+        output = io.StringIO()
+        with mock.patch.object(T, 'load_buildings', return_value=(self.rows, self.streets)), \
+                mock.patch('osm_footprints.OSMIndex'), \
+                mock.patch.object(RW, 'default_reader', side_effect=AssertionError('unexpected reader')), \
+                redirect_stdout(output):
+            self.assertEqual(T.main(['--ways', '1', '--no-read']), 0)
+        self.assert_omitted(json.loads(output.getvalue()))
+
+    def test_skipped_fascia_reads_keep_the_omission_reason_when_split_into_an_existing_plan(self):
+        reader = RW.make_reader(loader=lambda _way: loaded(TR.shop), role_id=ROLE,
+                                steps=[lambda _ctx, _record: None])
+        for skipped_reader in (None, reader):
+            with self.subTest(reader_disabled=skipped_reader is None):
+                report = T.generate(self.rows, self.streets, skipped_reader, plans={'1': 'existing-plan'})
+                item, = report['specs']
+                self.assertEqual(item['plan'], 'existing-plan')
+                self.assertEqual(item['spec']['name'], 'existing-plan')
+                self.assert_omitted(report)
+
+    def test_split_plans_keep_only_their_own_buildings_omission_notes(self):
+        rows = [*self.rows, building(2, rect(25, 20, 15, 10), self.tags, lidar=8.0)]
+        report = T.generate(rows, self.streets, plans={'1': 'existing-plan'})
+        self.assertEqual(len(report['specs']), 2)
+        for item in report['specs']:
+            spec = item['spec']
+            way, = spec['ways']
+            label = spec['ways'][way]
+            self.assertEqual(spec['signs'][label]['fascia_rows'], 0)
+            self.assertIn(f'way {way}: fascia presence unknown: band omitted', spec['notes'])
+            other_way = '2' if way == '1' else '1'
+            self.assertNotIn(f'way {other_way}: fascia presence unknown', spec['notes'])
+
+    def test_failed_and_unknown_reads_omit_the_band(self):
+        for options, text in (({'failed_loader': True}, answer()), ({'source': False}, answer()),
+                              ({'front': False}, answer()), ({'failed_ask': True}, answer()), ({}, 'not JSON'), ({}, '{}'),
+                              ({}, answer(visible=False))):
+            with self.subTest(options=options, text=text):
+                reader, runner = self.reader(text, **options)
+                self.assert_omitted(T.generate(self.rows, self.streets, reader))
+                if options and not options.get('failed_ask'):
+                    self.assertEqual(runner.calls, 0)
+
+    def test_known_black_and_teal_rgb_keep_their_bands(self):
+        for text, expected in ((answer(), 'black'), (answer('teal', rgb=[76, 127, 153]), 'cyan')):
+            with self.subTest(colour=expected):
+                reader, _ = self.reader(text)
+                spec, plan = self.plan(T.generate(self.rows, self.streets, reader))
+                self.assertEqual(spec['signs']['a']['fascia_rows'], 2)
+                self.assertEqual(plan.cells[(12, 53, 20)], f'minecraft:{expected}_concrete')
+                self.assertEqual(plan.cells[(12, 54, 20)], f'minecraft:{expected}_concrete')
+
+    def test_visible_fascia_with_uncertain_or_unresolved_colour_keeps_geometry(self):
+        for text in (answer(confident=False), answer('unknown', rgb=None)):
+            with self.subTest(text=text):
+                reader, _ = self.reader(text)
+                report = T.generate(self.rows, self.streets, reader)
+                spec, plan = self.plan(report)
+                self.assertEqual(spec['signs']['a']['fascia_rows'], 2)
+                self.assertNotIn('fascia_colour', spec['signs']['a'])
+                self.assertTrue(plan.cells[(12, 53, 20)].endswith('_concrete'))
+                self.assertIn('hashed fascia colour fallback', ' '.join(report['reads'][0]['unsure']))
+
+    def test_front_shares_preserve_presence_door_and_glass_independently_of_colour(self):
+        text = front_answer(visible=False, confident=False)
+        reader, _ = self.reader(text)
+        report = T.generate(self.rows, self.streets, reader)
+        spec, plan = self.plan(report)
+        self.assertEqual({k: spec['signs']['a'][k] for k in ('base_rows', 'glass_rows', 'fascia_rows', 'door')},
+                         {'base_rows': 1, 'glass_rows': 2, 'fascia_rows': 1, 'door': 'iron_door'})
+        self.assertEqual([plan.cells[(12, y, 20)] for y in (51, 52, 53)],
+                         ['minecraft:bricks', 'minecraft:glass', 'minecraft:glass'])
+        self.assertTrue(plan.cells[(12, 54, 20)].endswith('_concrete'))
+        self.assertTrue(any('iron_door[' in state for state in plan.cells.values()))
+
+    def test_zero_front_share_preserves_independent_door_and_rows(self):
+        text = front_answer(base=0.5, glass=0.5, fascia=0, visible=False)
+        reader, _ = self.reader(text)
+        spec, plan = self.plan(T.generate(self.rows, self.streets, reader))
+        self.assertEqual(spec['signs']['a']['fascia_rows'], 0)
+        self.assertEqual((spec['signs']['a']['base_rows'], spec['signs']['a']['glass_rows']), (2, 2))
+        self.assertFalse(any(state.endswith('_concrete') for state in plan.cells.values()))
+        self.assertTrue(any('iron_door[' in state for state in plan.cells.values()))
+
+    def test_authored_lime_presence_overrides_generated_omission_and_legacy_still_works(self):
+        import copy
+        report = T.generate(self.rows, self.streets)
+        self.assert_omitted(report)
+        authored = copy.deepcopy(report)
+        authored['specs'][0]['spec']['signs']['a'].update(fascia_rows=1, fascia_colour='lime')
+        _, plan = self.plan(authored)
+        self.assertEqual(plan.cells[(12, 53, 20)], 'minecraft:lime_concrete')
+        self.assertNotEqual(plan.cells[(12, 54, 20)], 'minecraft:lime_concrete')
+        legacy = copy.deepcopy(report)
+        del legacy['specs'][0]['spec']['signs']['a']['fascia_rows']
+        legacy['specs'][0]['spec']['signs']['a']['fascia_colour'] = 'lime'
+        _, plan = self.plan(legacy)
+        self.assertEqual([plan.cells[(12, y, 20)] for y in (53, 54)], ['minecraft:lime_concrete'] * 2)
+        # Colour is independent of presence: setting a colour alone does not turn an omitted band on.
+        report['specs'][0]['spec']['signs']['a']['fascia_colour'] = 'lime'
+        self.assert_omitted(report)
 
 
 class Frames(unittest.TestCase):
@@ -316,7 +496,7 @@ class OptIn(unittest.TestCase):
     def test_with_the_fascia_step_the_source_double_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             record, runner = read(FR.make_step([frame_source(tmp)], Path(tmp) / 'f'), answer(), tmp)
-        self.assertEqual(record['patch'], {'signs': {'fascia_colour': 'black'},
+        self.assertEqual(record['patch'], {'signs': {'fascia_rows': 2, 'fascia_colour': 'black'},
                                           'evidence_reads': {'street_photos': ['kartaview-1']}})
         self.assertEqual(runner.calls, 1)
 

@@ -332,7 +332,7 @@ def main(argv=None) -> int:
     parser.add_argument('--write', action='store_true', help='write spec files (default: print only)')
     parser.add_argument('--no-read', action='store_true',
                         help='skip the per-building read of shop rows (lidar, aerial and one designer ask each, '
-                             'cached); rows then use the class and district defaults')
+                             'cached); use class and district defaults, omitting unsupported shop fascias')
     parser.add_argument('--read-cache', type=Path,
                         help='directory for cached read asks (default: the world instance/row-read-cache)')
     parser.add_argument('--fascia-read', action='store_true',
@@ -957,13 +957,24 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
     spec.update(_class_facade(ordered, front))
     for row in ordered:
         _merge_patch(spec, row['label'], row.get('read', {}).get('patch', {}))
+        dressed = land_use.street_face_defaults(
+            row['cls'], row['tags'], columns=len(row['cells']), height=row['levels'] * STOREY_M)
+        if dressed and dressed['kind'] == 'shop':
+            signs = spec.setdefault('signs', {}).setdefault(row['label'], {})
+            if 'fascia_rows' not in signs:
+                signs['fascia_rows'] = 0
+            if signs['fascia_rows'] == 0:
+                row['fascia_omission'] = (f"way {row['way_id']}: fascia presence unknown: band omitted "
+                                         '(no positive fascia presence read)')
+                spec['notes'] += '; ' + row['fascia_omission']
     _default_roof_stairs(spec)
     return _split_plans(spec, ordered, plans or {}, phrase)
 
 
 def _read_note(rows: list[dict], phrase: str) -> str:
     """The spec note for these buildings with each one's own read notes appended."""
-    return ' '.join([_note(rows, phrase)] + [x['read']['notes'] for x in rows if x.get('read', {}).get('notes')])
+    return ' '.join([_note(rows, phrase)] + [x['read']['notes'] for x in rows if x.get('read', {}).get('notes')]
+                    + [row['fascia_omission'] for row in rows if row.get('fascia_omission')])
 
 
 def _default_roof_stairs(spec: dict) -> None:

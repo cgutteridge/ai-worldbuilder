@@ -358,6 +358,7 @@ class TypologySpecs(unittest.TestCase):
         report = T.generate(shops, STREET)
         self.assertEqual(report['needs_designer'], [])
         spec = report['specs'][0]['spec']
+        self.assertNotIn('fascia_rows', spec['signs']['a'], 'office facade generation keeps its own path')
         front = spec['groups'][0]['front']
         self.assertEqual(front, 'S')
         plan = spec['facade_plan']['a']

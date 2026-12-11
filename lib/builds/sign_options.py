@@ -21,7 +21,7 @@ BLOCK_IDS_PATH = TOOL_ROOT / 'config' / 'minecraft-block-ids-26.2.txt'
 AUTO_TEXT_COLOURS = ('black', 'white')
 # a shop front's own ground-floor rows (#512): wall base under the glass, glass, fascia board
 SHOP_DOOR_ROWS = 2   # a shop door is two blocks tall: the opening under the fascia is never lower
-SHOP_ROW_RANGES = {'base_rows': (0, 2), 'glass_rows': (1, 3), 'fascia_rows': (1, 2)}
+SHOP_ROW_RANGES = {'base_rows': (0, 2), 'glass_rows': (1, 3), 'fascia_rows': (0, 2)}
 
 _CACHE: dict[str, dict] = {}
 
