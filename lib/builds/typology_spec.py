@@ -7,7 +7,8 @@ House tags (terrace, semi-detached, detached, or a plain
 house whose shared walls make the row obvious) become one house_build spec.
 A terrace row uses the terrace recipe (#506): one shared roof (mode group) along
 each maximal run of consecutive houses with the same pitch and
-a shallow floor step (tile family never breaks a ridge, #562) (at most one storey of burial under the shared floor). A
+a shallow floor step (at most one storey of burial under the shared floor); tile family never breaks a
+ridge (#562). A
 group of two or more houses uses chimney mode ``party_walls`` (stacks only on
 walls inside that group, so a wall between two groups gets none); a one-house
 group uses ``none``. Class-default rows keep one family per house from the row

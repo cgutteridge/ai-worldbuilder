@@ -19,6 +19,7 @@ import feature_spec as FS
 import house_build as H
 import land_use
 import typology_spec as T
+from roof_material import family_variants
 
 
 STREET = [[(-20.0, 30.0), (80.0, 30.0)]]
@@ -232,8 +233,6 @@ class TypologySpecs(unittest.TestCase):
         mixed, mixed_spec = plan_with(['brick', 'brick', 'deepslate_brick', 'deepslate_brick'])
         self.assertEqual(len(mixed_spec['groups']), 1)
 
-        from roof_material import family_variants
-
         def roof_cells(plan, family):
             blocks = set(family_variants(family).values())
             return {pos for pos, state in plan.cells.items()
@@ -244,8 +243,8 @@ class TypologySpecs(unittest.TestCase):
         self.assertTrue(brick)
         self.assertEqual(roof_cells(mixed, 'brick') | roof_cells(mixed, 'deepslate_brick'), brick)
         split_x = 10   # houses a, b span x 0-9, c, d span x 10-19
-        # stairs belong to the roof alone (chimney stacks are full blocks and slabs)
         def stairs(plan, family):
+            # stairs belong to the roof alone (chimney stacks are full blocks and slabs)
             name = family_variants(family)['stairs']
             return {pos for pos, state in plan.cells.items()
                     if pos[1] > 46 and state.split('[')[0].removeprefix('minecraft:') == name}
@@ -256,6 +255,12 @@ class TypologySpecs(unittest.TestCase):
         deep = roof_cells(mixed, 'deepslate_brick')
         self.assertTrue(deep)
         self.assertTrue(all(x >= split_x for x, _y, _z in deep))
+        # the front and back eave rows change tile at the same x as the wall behind them (no one-block shift)
+        eave_z = min(z for _x, _y, z in roof_cells(mixed, 'deepslate_brick'))
+        eave_deep = {x for x, _y, z in roof_cells(mixed, 'deepslate_brick') if z == eave_z}
+        eave_brick = {x for x, _y, z in roof_cells(mixed, 'brick') if z == eave_z}
+        self.assertEqual(min(eave_deep), split_x)
+        self.assertEqual(max(eave_brick), split_x - 1)
         # one continuous ridge: the highest roof layer is the same height at both ends
         top = max(y for _x, y, _z in brick)
         self.assertTrue(any(y == top and x < split_x for x, y, _z in brick))

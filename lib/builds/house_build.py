@@ -937,11 +937,13 @@ class Build:
                 for c in h.cells:
                     col_rm.setdefault(c, self.spec['roofs'][h.no])
             if len({self.spec['roofs'][h.no] for h in hs}) > 1:
-                # eave-ring columns beside a house take that house's tile (nearest cell; the first wins a tie)
+                # eave-ring columns take the tile of the house they stand in front of: the nearest cell by
+                # orthogonal steps first (so a boundary column lines up with the wall behind it), then by
+                # Chebyshev distance, then the lowest coordinate
                 for (x, z) in dist:
                     if (x, z) not in col_rm:
-                        col_rm[(x, z)] = col_rm[min(
-                            col_rm, key=lambda q: (max(abs(q[0] - x), abs(q[1] - z)), q))]
+                        col_rm[(x, z)] = col_rm[min(col_rm, key=lambda q: (
+                            abs(q[0] - x) + abs(q[1] - z), max(abs(q[0] - x), abs(q[1] - z)), q))]
             for material in dict.fromkeys(self.spec['roofs'][h.no] for h in hs):
                 resolved = roof_blocks(material, 'pitched' if pitched else 'flatish')
                 if not resolved['ok']:
