@@ -352,3 +352,15 @@ Glazing and sign defaults are class data, beside `body`, in `config/land-use-cla
   `facade_plan` only for a building `land_use.street_face_defaults` does not dress (offices, hotels, other
   commercial): it cannot tell which faces the builder treats as street faces, and on a corner shop a storey-1
   side row on the second street would switch the shopfront off. Tagged shops take only the sign palette.
+
+## Task 432: Northcote Road terrace recipe trial (run 1 findings, 2026-12-11)
+
+Cell 54,-41, west side, 22 houses (ways 176446985 to 176446933; the 2026-11 spec had 20). World `southampton-build`.
+Models: designer `claude-opus-5-5-low` (the per-house image read), builder `claude-sonnet-5-5-medium`, per `build_roles.py show`; host Claude Code.
+
+- **Generator without a read:** one group of 22, class-default `brick` roofs, `party_walls` chimneys. The house path never calls the per-building reader, so no house had an image-read family.
+- **Image read (existing `row_read` roof step, run on each house by a scratch script):** 22 designer asks, 52.5k tokens, $0.48, 119 s of asks and 6.5 min wall time. Token and cost figures are the CLI `result` usage stored on each record. The read gave five families for about two real looks: grey slate on houses a–n (`deepslate_brick`, `stone_brick`, `cobbled_deepslate`) and red clay on o–v (`mud_brick`, `cinnabar_brick`), with house c red. The aerial hint of red and grey pairs did not show on this side. The measured aerial colour disagreed with the read on 19 of 22 houses; the read stood each time.
+- **Colour source per roof:** image read for 21 houses. House e (way 176446979, `cobbled_deepslate`) came from the measured aerial colour because the read gave it no family; the brief bars that, so it is to be re-asked before any apply.
+- **Recipe outcome (#506 as first landed):** 14 ridge groups, seven of them one house, because the recipe split on family name and `house_build` gave a group one material. Owner insight: the right outcome is one ridge with different tiles on different houses.
+- **Fix:** #562 (merged): `house_build` lays each house's own family along a group roof; the recipe splits on pitch and floor spread only. Dry run on the 22 houses with the stored reads now gives one group (floor spread 2 blocks, within the limit), `party_walls` chimneys everywhere. The group shares the lowest floor, so the two-block fall along the road is a thing to judge in game.
+- **Open:** re-ask house e; generate and apply the spec under the site lock; the owner's in-game verdict on the single ridge, tile changes, party-wall chimneys and the two-block floor step. Tool gaps found: no house-row reader in `typology_spec` (the scratch script stands in), and look-alike family names are not merged.
