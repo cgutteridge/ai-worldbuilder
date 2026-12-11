@@ -58,6 +58,46 @@ def evidence(height=shop, colour=None, cells=CELLS, street=STREET):
     return R.Evidence(frame, s, t, h, band, columns, img, img_s, img_t)
 
 
+def stepped_flat_evidence(*, neighbours=True, blur=2.5):
+    """Two flat plateaus with a sampled wall blend, plus optional low-eave pitched neighbours."""
+    def height(s, t):
+        s, t = np.broadcast_arrays(np.asarray(s, dtype=float), np.asarray(t, dtype=float))
+        transition = ((s >= -1).astype(float) if not blur else np.clip((s + 1) / blur + 0.5, 0, 1))
+        own = np.abs(t) <= 2.5
+        roof = np.where(own, 4.0 + 6.0 * transition, 10.0 - 0.7 * np.abs(s))
+        return np.where((s >= -9.5) & (s < 9.5) & (own | neighbours), roof, 0.0)
+    return evidence(height)
+
+
+def hidden_answer(ev):
+    """An anonymized replay of a hidden/unsure/null response for each proposed volume."""
+    return {'volumes': [{'id': v.id, 'form': 'unsure', 'roof': 'unsure', 'hidden': True, 'storeys': None}
+                        for v in R.segment(ev)], 'front': 'unsure', 'note': ''}
+
+
+def plan_roof_spec(spec, ev):
+    """Validate and plan a synthetic roof spec with injected native lidar columns and terrain."""
+    import feature_build as F
+    import feature_roof_zones as FZ
+    import feature_spec as FS
+    import world_frame as WF
+    from feature_build_fixtures import _StoneWorld
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'unit.json'
+        path.write_text(json.dumps({**spec, 'floor_min': 50}))
+        validated = FS.load_spec(path)
+    x0, z0, width, depth = -4, -6, 28, 17
+    dsm = np.array([[50.0 + ev.columns[(x, z)][2] for x in range(x0, x0 + width)]
+                    for z in range(z0, z0 + depth)])
+    grids = {'dsm': dsm, 'ground_y': np.full((depth, width), 50), 'x0': x0, 'z0': z0}
+    builder = F.Build(validated, footprints={'a': CELLS}, world=_StoneWorld(),
+                      zone_data={'a': grids}, aerial_rgb={})
+    with mock.patch.object(FZ, 'metres_aod_to_y', side_effect=int), \
+            mock.patch.object(WF, 'y_to_metres_aod', side_effect=float), redirect_stdout(io.StringIO()):
+        plan = builder.build()
+    return builder, plan
+
+
 def canopy(base, s0, s1, rise=5.0, noisy=True, t_reach=3.0):
     """Staged tree crown over ``s0..s1``: a dome, with texture and gaps when ``noisy``."""
     rng = np.random.default_rng(7)
@@ -303,6 +343,83 @@ class SegmentTest(unittest.TestCase):
         vols = R.measure(crowned, R.segment(crowned))
         main = max((v for v in vols if not v.beyond), key=lambda v: v.s1 - v.s0)
         self.assertGreater(main.rough_m, R.ROUGH_MAX_M)
+
+
+class SteppedFlatTest(unittest.TestCase):
+    def test_hidden_plateaus_keep_their_own_heights_with_or_without_row_evidence(self):
+        for neighbours in (False, True):
+            for blur in (0, 1.0, 2.5):
+                with self.subTest(neighbours=neighbours, blur=blur):
+                    ev = stepped_flat_evidence(neighbours=neighbours, blur=blur)
+                    result = run(ev, hidden_answer(ev))
+                    vols = result['volumes']
+                    self.assertEqual(len(vols), 2)
+                    self.assertEqual([v['form'] for v in vols], ['flat', 'flat'])
+                    self.assertEqual([v['top_m'] for v in vols], [4.0, 10.0])
+                    self.assertEqual([v['eave_m'] for v in vols], [4.0, 10.0])
+                    self.assertEqual([v['trust']['storeys']['value'] for v in vols], [1, 3])
+                    for vol in vols:
+                        tr = vol['trust']
+                        self.assertEqual(tr['height']['rests_on'], 'lidar')
+                        self.assertEqual(tr['storeys']['rests_on'], 'lidar')
+                        for attr in ('height', 'storeys', 'form', 'colour'):
+                            self.assertEqual(tr[attr]['image'], 'silent')
+                        self.assertEqual(tr['colour']['measured'], 'silent')
+                        self.assertFalse(any('uneven' in f for f in tr['flags']))
+                    self.assertEqual('silent' not in vols[0]['row'], neighbours)
+                    spec = R.proposal(result, name='unit', way_id='99', front='W', wall='bricks',
+                                      mass_cells=CELLS)
+                    self.assertEqual(spec['storeys']['a'], 3)
+                    self.assertEqual(spec['roofs']['a']['kind'], 'flat')
+                    self.assertNotIn('stairs', spec['roofs']['a'])
+                    self.assertEqual(spec['zones']['a']['levels'], 'auto')
+                    self.assertNotIn('regions', spec['zones']['a'])
+                    self.assertAlmostEqual(vols[0]['s1'], vols[1]['s0'])
+                    self.assertLess(vols[0]['s0'], -4)
+                    self.assertGreater(vols[1]['s1'], 4)
+
+    def test_flat_proposal_validates_and_plans_both_plateau_heights(self):
+        for neighbours in (False, True):
+            with self.subTest(neighbours=neighbours):
+                ev = stepped_flat_evidence(neighbours=neighbours)
+                spec = R.proposal(run(ev, hidden_answer(ev)), name='unit', way_id='99',
+                                  front='W', wall='bricks', mass_cells=CELLS)
+                self.assertNotIn('surface', spec['zones']['a'])
+                builder, plan = plan_roof_spec(spec, ev)
+                roof = builder.features[0].zone_roof
+                self.assertEqual((roof[(3, 2)], roof[(15, 2)]), (54, 60))
+                self.assertEqual(set(roof.values()), {54, 60})
+                for x, z in ((3, 2), (15, 2)):
+                    self.assertEqual(plan.cells[(x, roof[(x, z)], z)], 'minecraft:bricks')
+                    self.assertIn('_carpet', plan.cells[(x, roof[(x, z)] + 1, z)])
+
+    def test_a_single_flat_roof_remains_one_plain_roof(self):
+        ev = evidence(lambda s, t: np.where((np.abs(t) <= 2.5) & (np.abs(s) <= 9), 6.5, 0))
+        result = run(ev, hidden_answer(ev))
+        self.assertEqual(len(result['volumes']), 1)
+        self.assertEqual(result['volumes'][0]['trust']['height']['rests_on'], 'lidar')
+        spec = R.proposal(result, name='unit', way_id='99', front='W', wall='bricks')
+        self.assertNotIn('zones', spec)
+
+    def test_an_unresolved_uneven_flat_still_falls_back(self):
+        vol = R.Volume(1, 'flat', 0, 10, 0, 5, form='flat', eave_m=3, top_m=9, rough_m=0)
+        hidden = {'form': 'unsure', 'roof': 'unsure', 'hidden': True, 'storeys': None}
+        for row in (None, {'eave_m': 3.5, 'top_m': 9.5, 'form': None, 'colour_class': None}):
+            with self.subTest(row=row):
+                vol.row = row
+                tr = R.trust(vol, hidden, defaults=DEFAULTS)
+                self.assertEqual(tr['height']['rests_on'], 'row' if row else 'class default')
+                self.assertEqual(tr['storeys']['value'], 1 if row else DEFAULTS['storeys'])
+                self.assertEqual(tr['height']['lidar'], 'silent')
+                self.assertTrue(any('uneven' in f for f in tr['flags']))
+
+    def test_absent_height_remains_a_disclosed_class_default(self):
+        vol = R.Volume(1, 'flat', 0, 10, 0, 5, form='flat')
+        tr = R.trust(vol, None, defaults=DEFAULTS)
+        self.assertEqual(tr['height']['value'], {'eave_m': None, 'top_m': None})
+        self.assertEqual(tr['storeys']['value'], DEFAULTS['storeys'])
+        self.assertEqual(tr['storeys']['rests_on'], 'class default')
+        self.assertIn('storeys unread: class default', tr['flags'])
 
 
 class TrustTest(unittest.TestCase):

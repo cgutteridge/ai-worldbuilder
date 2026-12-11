@@ -84,6 +84,29 @@ class ReadBuilding(unittest.TestCase):
         self.assertEqual(record['asks'][0]['model'], 'claude-opus-5-5')
         self.assertIn('way 1: read', RW.summary_line(record))
 
+    def test_hidden_stepped_flats_keep_lidar_height_and_do_not_reuse_hidden_rgb(self):
+        for neighbours in (False, True):
+            with self.subTest(neighbours=neighbours):
+                ev = TR.stepped_flat_evidence(neighbours=neighbours)
+                load = {'evidence': ev, 'tags': RETAIL, 'front': 'W', 'cells': TR.CELLS}
+                runner = Runner(json.dumps(TR.hidden_answer(ev)))
+                record = self.read(load, runner)
+                self.assertEqual(record['status'], 'read')
+                self.assertEqual(runner.calls, 1)
+                self.assertEqual(record['patch']['storeys'], 3)
+                self.assertEqual(record['patch']['roofs']['kind'], 'flat')
+                self.assertEqual(record['patch']['zones']['levels'], 'auto')
+                for key in ('storeys', 'roof_kind'):
+                    self.assertEqual(record['fields'][key]['rests_on'], 'lidar')
+                    self.assertIn('image silent', record['fields'][key]['evidence'])
+                material = record['fields']['roof_material']
+                self.assertEqual(material['rests_on'], 'class default')
+                self.assertEqual(material['value'], RW.RR._family(RW.RR._defaults(RETAIL)[0]['roof']['flat']))
+                self.assertNotIn('measured_rgb', material)
+                self.assertIn('model: hidden', record['unsure'])
+                self.assertIn('top 4.0 m (lidar)', record['notes'])
+                self.assertIn('top 10.0 m (lidar)', record['notes'])
+
     def test_a_rerun_with_the_same_plan_and_image_is_cached_and_free(self):
         with tempfile.TemporaryDirectory() as tmp:
             runner = Runner(pitched_text())
@@ -263,6 +286,28 @@ class Generator(unittest.TestCase):
         self.assertIn('read total: 2 building(s), 2 ask(s) (0 cached), 2110 tokens', report['read_summary'][-1])
         self.assertIn('own read', spec['notes'])
 
+    def test_hidden_stepped_flat_read_generates_a_valid_plan_with_both_heights(self):
+        for neighbours in (False, True):
+            with self.subTest(neighbours=neighbours):
+                ev = TR.stepped_flat_evidence(neighbours=neighbours)
+                load = {'evidence': ev, 'tags': RETAIL, 'front': 'W', 'cells': TR.CELLS}
+                reader = RW.make_reader(loader=lambda way: load, role_id=ROLE,
+                                        runner=Runner(json.dumps(TR.hidden_answer(ev))))
+                rows = [building(1, TR.CELLS, dict(RETAIL), lidar=4.0)]
+                report = T.generate(rows, STREET, reader)
+                spec = report['specs'][0]['spec']
+                self.assertEqual(report['reads'][0]['fields']['storeys']['rests_on'], 'lidar')
+                self.assertNotIn('surface', spec['zones']['a'])
+                builder, plan = TR.plan_roof_spec(spec, ev)
+                roof = builder.features[0].zone_roof
+                self.assertEqual((roof[(3, 2)], roof[(15, 2)]), (54, 60))
+                self.assertEqual(set(roof.values()), {54, 60})
+                for x, z in ((3, 2), (15, 2)):
+                    state = plan.cells[(x, roof[(x, z)], z)]
+                    self.assertNotIn('air', state)
+                    self.assertNotIn('glass', state)
+                    self.assertIn('_carpet', plan.cells[(x, roof[(x, z)] + 1, z)])
+
     def test_each_shops_read_family_reaches_the_spec_and_the_measured_colour_only_flags(self):
         def coloured(rgb255):
             ev = loaded(TR.shop)
@@ -282,6 +327,29 @@ class Generator(unittest.TestCase):
         self.assertEqual([f['agreement'] for f in fields], ['disagree', 'disagree'])
         self.assertIn('roof_material stone_brick (image; measured deepslate_tile rgb=(105, 102, 128), disagree)',
                       report['read_summary'][0])
+
+    def test_absent_height_read_preserves_and_discloses_the_generated_class_default(self):
+        from unittest import mock
+        rows = [building(1, rect(0, 0, 8, 7), {'building': 'retail'}, lidar=None, profile=None)]
+        defaults = {'palette': ['bricks'], 'roofs': ['flat'], 'storeys': {'min': 2, 'max': 2}}
+        empty = loaded(lambda s, t: np.full(np.broadcast(s, t).shape, np.nan),
+                       tags={'building': 'retail'}, no_image=True)
+        runner = Runner(fail=True)
+        reader = RW.make_reader(loader=lambda way: empty, role_id=ROLE, runner=runner)
+        with mock.patch.object(T.land_use, 'typology_defaults', return_value=defaults):
+            baseline = T.generate(rows, STREET)['specs'][0]['spec']
+            report = T.generate(rows, STREET, reader)
+        record = report['reads'][0]
+        spec = report['specs'][0]['spec']
+        self.assertEqual(runner.calls, 0)
+        self.assertEqual(spec['storeys'], {'a': 2})
+        self.assertEqual(spec['storeys'], baseline['storeys'])
+        self.assertEqual(spec['roofs'], baseline['roofs'])
+        self.assertNotIn('storeys', record['patch'])
+        self.assertTrue(any('class default' in flag for flag in record['unsure']))
+        self.assertIn('Storeys 2 from the land-use class default', spec['notes'])
+        self.assertIn('Lidar height missing', spec['notes'])
+        self.assertNotIn('zones', spec)
 
     def test_the_roof_note_names_ways_that_were_not_read(self):
         def loader(way):

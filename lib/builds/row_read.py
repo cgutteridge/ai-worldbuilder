@@ -183,11 +183,13 @@ def roof_colour_step(ctx: Ctx, record: dict) -> None:
 
     Either way ``fields['roof_material']`` records the family, what it rests on, the measured colour and
     whether the two agree. Nothing is changed when there is no usable colour (no image, leaf cover or deep
-    shadow over the volume).
+    shadow over the volume, or a hidden image read).
     """
     main = ctx.main_volume
     roofs = record['patch'].get('roofs')
     if not main or not roofs:
+        return
+    if (main.get('label') or {}).get('hidden'):
         return
     rgb = main.get('rgb')
     if rgb is None or ctx.image_share() < MIN_IMAGE_SHARE:
