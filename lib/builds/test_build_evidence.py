@@ -36,9 +36,17 @@ class SummaryTest(unittest.TestCase):
             'source': 'photo_read', 'evidence_ids': ['street-1'], 'unresolved_reason': ''}}]}}
         self.assertEqual(E.read_parts(spec, 'hall')[0], 'street photo read: street-1')
         for change in ({'street_photos': True}, {'front_aerial': True},
-                       {'roof_colour_override': {'image': 'brick'}}, {'typo': True}):
+                       {'roof_colour_override': {'image': 'brick'}},
+                       {'roof_colour': {'source': 'image (measured colour)', 'family': 'brick'}},
+                       {'roof_colour': {'source': 'image', 'family': ''}}, {'typo': True}):
             with self.subTest(change=change), self.assertRaises(SystemExit):
                 E.validate_reads({**spec, 'evidence_reads': {'hall': change}}, 'fixture')
+
+    def test_house_roof_colour_source_survives_summary(self):
+        spec = {'ways': {'1': 'a'}, 'evidence_reads': {'a': {'roof_colour': {
+            'source': 'image', 'family': 'deepslate_brick', 'look': 'grey_slate'}}}}
+        E.validate_reads(spec, 'fixture')
+        self.assertIn('roof colour deepslate_brick (image)', E.read_parts(spec, 'a')[-1])
 
     def test_counts_are_per_building_and_face_and_do_not_change_the_plan(self):
         spec = {'name': 'pair', 'ways': {'1': 'hall', '2': 'house'},

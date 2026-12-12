@@ -52,13 +52,18 @@ def validate_reads(spec: dict, path) -> None:
     for label, row in reads.items():
         if label not in spec['ways'].values() or not isinstance(row, dict):
             raise SystemExit(f'{path}: evidence_reads[{label}] needs a known label and object')
-        if set(row) - {'street_photos', 'front_aerial', 'roof_colour_override'}:
+        if set(row) - {'street_photos', 'front_aerial', 'roof_colour_override', 'roof_colour'}:
             raise SystemExit(f'{path}: unknown evidence_reads[{label}] field')
         photos = row.get('street_photos', [])
         if not isinstance(photos, list) or any(not isinstance(p, str) or not p.strip() for p in photos):
             raise SystemExit(f'{path}: evidence_reads[{label}].street_photos needs read evidence ids')
         if 'front_aerial' in row and (not isinstance(row['front_aerial'], str) or not row['front_aerial'].strip()):
             raise SystemExit(f'{path}: evidence_reads[{label}].front_aerial needs checked aerial evidence id')
+        colour = row.get('roof_colour')
+        if colour is not None and (not isinstance(colour, dict)
+                or colour.get('source') not in ('image', 'class default', 'district default')
+                or not isinstance(colour.get('family'), str) or not colour['family'].strip()):
+            raise SystemExit(f'{path}: roof_colour needs an image or default source and family')
         override = row.get('roof_colour_override')
         if override is not None and (not isinstance(override, dict) or any(
                 not isinstance(override.get(k), str) or not override[k].strip()
@@ -99,6 +104,9 @@ def read_parts(spec: dict, label: str) -> list[str]:
     roof = (f'roof colour image override: measured {override["measured"]} -> '
             f'{override["image"]} ({override["reason"]})' if override else
             'roof colour image override: none recorded')
+    colour = reads.get('roof_colour')
+    if colour:
+        roof += f"; roof colour {colour['family']} ({colour['source']})"
     return [street, front, roof]
 
 
