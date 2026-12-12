@@ -12,6 +12,17 @@ Both builders accept the optional `evidence_reads` table and print evidence
 handback lines described in `rules/feature-builds.md`. House door positions are
 guessed by the house builder; reading a street photo does not make those generated
 positions measured. No-door and dropped-window warnings do not block ready.
+
+For inspection, `--plan-only` builds and prints the summary without calling apply
+(even dry apply) or writing a preview PNG. Repeat `--column X,Z` to print planned
+states and earlier real owners in selected columns, including neighbour fringe
+cells preserved by the ownership filter. Use `--column=-2,-3` for negative coordinates.
+`--compact-windows` folds the per-face window report into one count line; counts
+are face candidates, so a shared corner can count on both faces. Missing door-frame
+pieces are printed individually. `--plan-only --allow-missing-door-frames` continues
+past those pieces for inspection; ownership and other guards still apply. This flag
+cannot accompany apply and does not authorize an unframed live build.
+
 Spec keys (full list in the `house_build` module
 docstring):
 
