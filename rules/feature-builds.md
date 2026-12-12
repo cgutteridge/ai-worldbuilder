@@ -706,15 +706,28 @@ way whose height rests on lidar).
   `roof:shape` its form family). Fallback order: lidar (height, form), the image (form, colour), the row, the
   land-use class default. A value resting on one source is flagged (`height rests on lidar alone`).
 
-## Row read: typology specs read each shop on its own (#474)
+## Row read: typology specs read each building on its own (#474, #566)
 
 `python3 scripts/typology_spec.py --world <w> --ways ...` reads every building of a commercial (feature)
-row by default; houses are not read. `lib/builds/row_read.py` loads that building's lidar and aerial, runs the
+row and each house roof by default. `lib/builds/row_read.py` loads that building's lidar and aerial, runs the
 read step above with **one designer ask per building** (the `config/build-roles.json` designer, no
 hard-coded model) and writes its own storeys, roof kind (`pitched` or `flat`), roof material and, for a
 pitched roof, `zones[label]` (`surface: "fit"`, regions) and `volumes[label]` into the spec. Nothing is
 copied from a neighbour or the district default where the read has an answer.
 
+- Houses stay on `house_build`: their own read supplies roof kind and colour, while the house storeys,
+  geometry, shared terrace ridge and party-wall chimney recipe stay in the house builder. Each image roof
+  type (look) uses its catalogue family throughout the run, consolidating alternate family names for the
+  same look without a measured-RGB decision. Different image-read roof types keep distinct tiles.
+  `evidence_reads[label].roof_colour` records `source`, final `family`, the original `read_family`, `look`
+  and supporting evidence. House roof colour comes from the image read only; measured aerial colour
+  never supplies it. A missing or unusable family triggers one additional cached designer ask; if still
+  unresolved, the report says `roof family unresolved` and records the retained class/district default.
+  Missing imagery makes no ask. `--no-read` skips house and shop reads.
+- A box selection keeps the complete touching house row. `outside_selection` lists every house with
+  columns beyond the box, its `outside_columns` and `total_columns`, and whether it is fully `outside`
+  or `crosses edge`. The generator therefore reports houses drawn across cell edges rather than
+  silently extending the requested cell.
 - Commercial rows on the terrace-body path become `feature_build` specs when read (a per-building `zones`/
   `volumes` body, not a `house_build` body spec); `--no-read` skips the read and restores the `house_build`
   body spec (class and district defaults, as before). `--read-cache DIR` sets the cache
@@ -730,7 +743,7 @@ copied from a neighbour or the district default where the read has an answer.
 - The dry-run report gains `reads` (per building: status, fields with value, `rests_on`, flags and evidence,
   asks with model, effort, tokens, cost, elapsed seconds and `cached`, unsure, patch) and `read_summary`
   (one line per building and a total of tokens, dollars and seconds actually spent).
-- **Roof material from the measured aerial colour (#476)**: `row_read.roof_colour_step` (after the read, no
+- **Commercial roof material from measured aerial colour (#476)**: `row_read.roof_colour_step` (after the read, no
   extra ask) takes the mean aerial colour over the building's main-volume roof pixels and picks a family with
   `roof_material.pick_from_colour(rgb, slope)`. The pick overrides the type-derived `roof_material` (kept when it
   already is the pick, or the runner-up of a weak pick) and is written as `fields.roof_material` (value,
