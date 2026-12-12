@@ -84,13 +84,13 @@
     {
       "id": 565,
       "title": "site_recover ignores its own wrapper's lock",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found by trial #432 (2026-12-12). site_recover.py recover --apply run inside site_apply.py run reported \"lock held by <own owner> with a fresh heartbeat ... Nothing done\" and exited 0 in the wrapper. Running it bare worked.\nDone when: site_recover ignores a lock held by its own wrapper's SITE_OWNER (or the wrapper is refused for site_recover with a message saying to run it bare), tested; docs/agents/world-and-live-commands.md says which commands run inside site_apply run and which run bare.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-565", "claimedChatId": "01a26b57-050f-7af2-b4e3-a0a8237a61e4"},
     {
       "id": 566,
       "title": "Typology generator reads each house roof from the image (cached, colour source recorded)",
