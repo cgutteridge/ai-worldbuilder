@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -178,6 +179,26 @@ class ApplyCommandTest(unittest.TestCase):
 
 class LockRunnerChildTest(unittest.TestCase):
     """A child that selects the runner's world can see the lock file."""
+
+    def test_recovery_inside_apply_run_fails_with_bare_command_guidance(self):
+        world = '_site_apply_recover'
+        with unit_test_cli_checkout('scripts/site_apply.py', world) as checkout:
+            shutil.copyfile(
+                Path(__file__).resolve().parents[2] / 'scripts' / 'site_recover.py',
+                checkout / 'scripts' / 'site_recover.py',
+            )
+            report = checkout / 'recover.log'
+            proc = subprocess.run(
+                [PY, '-B', 'scripts/site_apply.py', '--world', world,
+                 'run', '--owner', 'recover-test', '--task', 'recover', '--log', str(report), '--',
+                 PY, '-B', 'scripts/site_recover.py', '--world', world, 'recover', '0,0', '--apply'],
+                cwd=checkout, capture_output=True, text=True, check=False, env=_git_scrubbed_env(),
+            )
+            self.assertEqual(proc.returncode, 1, msg=proc.stderr + proc.stdout)
+            self.assertIn('Run site_recover.py recover bare', report.read_text(encoding='utf-8'))
+            self.assertIn('APPLY_EXIT=1, lock released', proc.stdout)
+            self.assertFalse((checkout / 'worlds' / world / 'site' / 'LOCK.json').exists())
+            self.assertFalse((checkout / 'worlds' / world / 'registry').exists())
 
     def test_same_world_child_checks_the_lock_and_release_removes_it(self):
         world = '_site_apply_lock'
