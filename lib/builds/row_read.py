@@ -1,8 +1,10 @@
-"""Per-building read for a generated shop row (#474): each building is read on its own, never copied.
+"""Per-building roof read for generated house and shop rows (#474, #566).
 
-``typology_spec.generate`` calls a *reader* for every building of a feature-path (commercial) row. The reader
-loads that building's lidar and aerial, runs the read step (:mod:`roof_read`) with one designer ask, and
-returns a *record*: what was read, what it rests on, what is unsure, what the ask cost, and a *patch* of
+Each building is read on its own, never copied.
+
+``typology_spec.generate`` calls a *reader* for every requested house and every building of a
+feature-path (commercial) row. The reader loads that building's lidar and aerial, runs the read step
+(:mod:`roof_read`) with one designer ask (plus one bounded house-family retry when needed), and returns a *record*: what was read, what it rests on, what is unsure, what the ask cost, and a *patch* of
 spec keys for that building's label. A missing image or a failed ask drops to lidar alone, and a failed
 read to the class default; one building's design is never taken from its neighbour.
 
@@ -38,6 +40,8 @@ class Ctx:
         self.loaded = loaded
         self.evidence = loaded['evidence']
         self.tags = loaded['tags']
+        self.is_house = self.tags.get('building') in {
+            'house', 'residential', 'terrace', 'semidetached_house', 'detached'}
         self.cells = loaded['cells']
         self.front = loaded.get('front')
         self.wall = wall
@@ -116,6 +120,24 @@ def roof_step(ctx: Ctx, record: dict) -> None:
             record['unsure'].append(f'designer ask failed ({str(exc)[:120]}): lidar and class default only')
     defaults, _wall, body = RR._defaults(ctx.tags)
     result = RR.read(ev, answer, defaults=defaults, tags=ctx.tags, body=body)
+    if ctx.is_house and share >= MIN_IMAGE_SHARE:
+        main = next(v for v in result['volumes'] if v['id'] == result['main'])
+        from roof_material import roof_blocks
+        slope = 'pitched' if any(v['trust']['form']['value'] in RR.PITCHED
+                                 for v in result['volumes'] if not v['beyond']) else 'flatish'
+        if (main['trust']['colour']['rests_on'] != 'image'
+                or not roof_blocks(RR._family(main['trust']['colour']['value']), slope).get('ok')):
+            # A separate prompt/key leaves a valid cached first read free on reruns.
+            retry = question + ('\nThe house roof family was missing or unusable. Read its roof type from '
+                                'the IMAGE again; do not infer colour from measured aerial RGB. '
+                                'Use unsure only when the image cannot support a roof type.')
+            try:
+                call = ctx.ask('roof-family', png, retry,
+                               validate=lambda c: RR.parse_answer(c['text'], vols, types))
+                answer = RR.parse_answer(call['text'], vols, types)
+                result = RR.read(ev, answer, defaults=defaults, tags=ctx.tags, body=body)
+            except (RuntimeError, ValueError) as exc:
+                record['unsure'].append(f'house roof family retry failed ({str(exc)[:120]})')
     import feature_roof_zones as FZ
     mass = RR.roof_columns(ctx.cells, ev.columns, mass_m=FZ.ZONE_LIDAR_MASS_M)   # the builder's own zone threshold
     proposal = RR.proposal(result, name='read', way_id=ctx.way_id, front=ctx.front, wall=ctx.wall, mass_cells=mass)
@@ -124,6 +146,12 @@ def roof_step(ctx: Ctx, record: dict) -> None:
     tr = main['trust']
     roofs = proposal['roofs']['a']
     substituted = False
+    if ctx.is_house and tr['colour']['rests_on'] != 'image':
+        # RR.read may use measured colour for shops. House colour must come from an image read.
+        slope = 'pitched' if roofs['kind'] == 'pitched' else 'flat'
+        roofs = {**roofs, 'material': RR._family(defaults['roof'][slope])}
+        substituted = True
+        record['unsure'].append('house roof family unresolved: image read missing; class default colour')
     if roofs['kind'] == 'pitched':
         from roof_material import roof_blocks
         if not roof_blocks(roofs['material'], 'pitched').get('ok'):
@@ -147,6 +175,11 @@ def roof_step(ctx: Ctx, record: dict) -> None:
                           'rests_on': 'class default' if substituted else tr['colour']['rests_on'],
                           'flags': list(tr['flags']), 'evidence': _evidence_text(tr['colour'])},
     })
+    if ctx.is_house:
+        field = record['fields']['roof_material']
+        field['look'] = tr['colour']['value'] if field['rests_on'] == 'image' else None
+        if substituted:
+            field['evidence'] = 'image roof family unavailable; class default colour'
     record['unsure'] += [f'{flag}' for flag in tr['flags']]
     patch = {'storeys': proposal['storeys']['a'], 'roofs': roofs}
     for key in ('zones', 'volumes'):
@@ -159,7 +192,12 @@ def roof_step(ctx: Ctx, record: dict) -> None:
         record['unsure'].append('lidar shows too little roof mass for roof zones: plain roof of the read kind')
     record['patch'].update(patch)
     record['notes'] = proposal['notes']
-    record['status'] = 'read' if answer is not None else 'lidar only'
+    if ctx.is_house:
+        field = record['fields']['roof_material']
+        record['notes'] = (f"Way {ctx.way_id}: roof colour {roofs['material']} ({field['rests_on']}); "
+                           + field['evidence'])
+    record['status'] = ('roof family unresolved' if ctx.is_house and substituted
+                        else 'read' if answer is not None else 'lidar only')
 
 
 def _zone_mass(ctx: Ctx) -> bool:
@@ -181,10 +219,14 @@ def roof_colour_step(ctx: Ctx, record: dict) -> None:
       measured colour may replace the type-derived material unless that already is the pick (or, for a weak
       pick, its runner-up).
 
+    Houses skip this step: their roof colour comes only from the image read (#566).
+
     Either way ``fields['roof_material']`` records the family, what it rests on, the measured colour and
     whether the two agree. Nothing is changed when there is no usable colour (no image, leaf cover or deep
     shadow over the volume, or a hidden image read).
     """
+    if getattr(ctx, 'is_house', False):
+        return
     main = ctx.main_volume
     roofs = record['patch'].get('roofs')
     if not main or not roofs:
@@ -265,6 +307,8 @@ def read_building(way_id, wall, *, loader, role_id, cache_dir=None, runner=None,
         work.mkdir(parents=True, exist_ok=True)
         ctx = Ctx(way_id, loaded, wall, role_id, Path(cache_dir) if cache_dir else None, runner, work)
         for step in steps or STEPS:
+            if ctx.is_house and step is FR.fascia_step:
+                continue
             try:
                 step(ctx, record)
             except Exception as exc:  # noqa: BLE001

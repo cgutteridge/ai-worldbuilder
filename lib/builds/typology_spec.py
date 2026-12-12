@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Rules-only specs for house_build and feature_build.
+"""Rule-based specs for house_build and feature_build, with optional per-building image reads.
 
-No model chooses a design. A footprint of any orientation is taken as drawn
+Rules choose the builder and grouping; a requested reader supplies appearance evidence.
+A footprint of any orientation is taken as drawn
 (the builder fits it); a sliver or a multi-part shape comes back as needs-designer.
 House tags (terrace, semi-detached, detached, or a plain
 house whose shared walls make the row obvious) become one house_build spec.
@@ -117,16 +118,18 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
 
     @param buildings: one mapping per footprint
     @param streets: polylines, each a sequence of (x, z) points
-    @param reader: optional ``(building, streets) -> record`` (:mod:`row_read`), called once per building of a
+    @param reader: optional ``(building, streets) -> record`` (:mod:`row_read`), called once per house or building of a
         feature-path (commercial) row. Its storeys, roof and other label keys go into the spec; where it is
-        unsure or has no image the building keeps its own lidar and class values, never a neighbour's (#474)
+        unsure or has no image the building keeps its own lidar and class values, never a neighbour's (#474).
+        Houses take only roof kind and image-read colour, retaining house_build storeys and geometry (#566).
     @param plans: optional ``{way_id: plan name}`` of ways a built feature plan already covers (:mod:`plan_specs`).
         Each feature plan keeps all its buildings in one spec under its existing name,
         so ``reapply_feature`` re-lays the complete plan. Houses are not split (#461, #555).
     @returns: ``specs`` (``builder`` plus ``spec``; ``plan`` when the spec is a built plan's), ``needs_designer``
         (``way_id`` plus ``reason``) and, when a reader ran, ``reads`` (one record per read building) and
-        ``read_summary`` (dry-run lines)
+        ``read_summary`` (dry-run lines). ``outside_selection`` names houses outside or crossing a requested box.
     """
+    buildings = list(buildings)
     prepared = []
     seen = set()
     for raw in buildings:
@@ -180,12 +183,18 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
     groups = capped
     specs = []
     reads = []
+    house_looks = {}
     for group in groups:
         reason, axis = _row_reason(group, streets)
         if reason:
             for row in group:
                 row['reason'] = reason
             continue
+        if reader is not None and group[0]['path'] == 'house':
+            for row in _order(group, axis):
+                record = reader(row, streets)
+                reads.append(record)
+                _apply_house_read(row, record, house_looks)
         specs.extend(_emit(group, axis, streets, reader, reads, plans))
     needs = [{'way_id': row['way_id'], 'reason': row['reason']}
              for row in prepared if row.get('reason')]
@@ -193,10 +202,19 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
         table = item['spec'].setdefault('evidence_reads', {})
         for label in item['spec']['ways'].values():
             table.setdefault(label, {}).setdefault('street_photos', [])
+        if item['builder'] == 'house_build':
+            for row in prepared:
+                label = item['spec']['ways'].get(row['way_id'])
+                if label is not None and row.get('roof_colour'):
+                    table[label].update(row.get('read', {}).get('patch', {}).get('evidence_reads', {}))
+                    table[label]['roof_colour'] = row['roof_colour']
     report = {
         'specs': sorted(specs, key=lambda item: item['spec']['name']),
         'needs_designer': sorted(needs, key=lambda item: (item['way_id'], item['reason'])),
     }
+    outside = [row['selection_boundary'] for row in buildings if row.get('selection_boundary')]
+    if outside:
+        report['outside_selection'] = outside
     if reads:
         import row_read
         report['reads'] = reads
@@ -223,7 +241,8 @@ def load_buildings(index, *, way_ids=None, bbox=None, lidar=None, profile_at=Non
     """Read the footprints a request needs, including a row that crosses the edge.
 
     Pass way ids or an inclusive block box, not both. A selected footprint pulls
-    in touching houses so a terrace is not cut into a shorter row. Explicit
+    in touching houses so a terrace is not cut into a shorter row. Box requests mark each house with
+    columns outside the box; generate reports those ways as outside_selection. Explicit
     non-house way lists retain their exact membership. A missing way is returned with ``absent`` set, and
     :func:`generate` reports it as not in the vector map. Lidar and the district
     profile are sampled per footprint that was found.
@@ -279,6 +298,14 @@ def load_buildings(index, *, way_ids=None, bbox=None, lidar=None, profile_at=Non
             'lidar_m': sample,
             'profile': profiles[cell],
         })
+        if bbox is not None and row['tags'].get('building') in HOUSE_TAGS:
+            outside = sum(not (lo_x <= x <= hi_x and lo_z <= z <= hi_z) for x, z in row['cells'])
+            if outside:
+                buildings[-1]['selection_boundary'] = {
+                    'way_id': row['way_id'], 'outside_columns': outside,
+                    'total_columns': len(row['cells']),
+                    'relation': 'outside' if outside == len(row['cells']) else 'crosses edge',
+                }
         if _body_params(row['tags']):
             heights = rises_fn(row['cells'])
             if heights:
@@ -332,8 +359,8 @@ def main(argv=None) -> int:
     parser.add_argument('--out', type=Path, help='spec directory (default: the world site/builds)')
     parser.add_argument('--write', action='store_true', help='write spec files (default: print only)')
     parser.add_argument('--no-read', action='store_true',
-                        help='skip the per-building read of shop rows (lidar, aerial and one designer ask each, '
-                             'cached); use class and district defaults, omitting unsupported shop fascias')
+                        help='skip per-building house roof and shop reads (lidar, aerial and cached designer asks); '
+                             'use class and district defaults, omitting unsupported shop fascias')
     parser.add_argument('--read-cache', type=Path,
                         help='directory for cached read asks (default: the world instance/row-read-cache)')
     parser.add_argument('--fascia-read', action='store_true',
@@ -458,6 +485,9 @@ def _prepare(raw: dict, way_id: str, streets=()) -> dict:
         profile_name=profile_name, section_source=source, levels_source=levels_source,
         lidar_note=lidar_note,
     )
+    if house:
+        base['roof_colour'] = {'source': source + ' default', 'family': family,
+                               'evidence': 'image roof family not read'}
     return base
 
 
@@ -918,6 +948,7 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
     name = _spec_name(kind, ordered, feature=_uses_feature_builder(ordered[0], reader))
     note = _note(ordered, phrase)
     if ordered[0]['path'] == 'house':
+        note = _read_note(ordered, phrase)
         pitch = PITCHED_RISE if ordered[0]['form'] in PITCHED_FORMS else FLAT_RISE
         if kind == 'terrace':
             spec, summary = _terrace_spec(
@@ -928,7 +959,7 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
             'notes': note,
             'ways': ways,
             'roofs': {row['label']: row['family'] for row in ordered},
-            'roof_pitch': {row['label']: pitch for row in ordered},
+            'roof_pitch': {row['label']: _terrace_pitch(row, pitch) for row in ordered},
             'groups': [{'nos': labels, 'mode': 'each', 'front': front}],
         }
         return [{'builder': 'house_build', 'spec': spec}]
@@ -1042,6 +1073,35 @@ def _subset(spec: dict, name: str, note: str, relabel: dict[str, str]) -> dict:
         else:
             out[key] = value
     return out
+
+
+def _apply_house_read(row: dict, record: dict, looks: dict) -> None:
+    """Take only a house's own image roof colour and roof kind; share one family per read look.
+
+    The roof type is the look key, so family spellings cannot create extra tiles for one look.
+    Missing image reads retain a clearly recorded class/district fallback, never measured colour.
+    """
+    row['read'] = record
+    field = record.get('fields', {}).get('roof_material') or {}
+    roof = record.get('patch', {}).get('roofs') or {}
+    source = field.get('rests_on')
+    family = roof.get('material')
+    look = field.get('look')
+    if source == 'image' and family:
+        from roof_material import roof_type_blocks
+        if look in load_catalogue()['types']:
+            family = looks.setdefault(look, roof_type_blocks(look)['family'])
+        slope = 'pitched' if roof.get('kind') == 'pitched' else 'flatish'
+        if roof_blocks(family, slope).get('ok'):
+            row['family'] = family
+            row['form'] = 'gable' if roof.get('kind') == 'pitched' else 'flat'
+            row['roof_source'] = 'read'
+            row['roof_colour'] = {'source': 'image', 'family': family, 'read_family': roof['material'],
+                                  'look': look, 'evidence': field.get('evidence', '')}
+            return
+    record.setdefault('unsure', []).append('house roof colour unresolved: class or district default retained')
+    row['roof_colour'] = {'source': row['section_source'] + ' default', 'family': row['family'],
+                          'evidence': 'image roof family unavailable'}
 
 
 def _apply_read(row: dict, record: dict) -> None:
@@ -1317,6 +1377,8 @@ def _roof_sentence(group: list[dict]) -> str:
     if 'read' in sources:
         unread = [row['way_id'] for row in group if row['roof_source'] != 'read']
         tail = f" Not read, class or district default: ways {', '.join(unread)}." if unread else ''
+        if group[0]['path'] == 'house':
+            return f"Roof kind per house from its own read (lidar and aerial, where read).{tail}"
         return ("Roof kind and storeys per building from its own read (lidar and aerial, where read), "
                 f"not from its neighbours.{tail}")
     if len(sources) == 1:

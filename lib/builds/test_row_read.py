@@ -503,12 +503,143 @@ class Generator(unittest.TestCase):
             emitted.extend(spec['ways'])
         self.assertEqual(sorted(emitted), sorted(str(shop['way_id']) for shop in shops))
 
-    def test_houses_are_not_read(self):
+    def test_houses_are_read_when_a_reader_is_supplied(self):
         houses = [building(i + 1, rect(i * 5, 0, 5, 8), {'building': 'house', 'building:levels': '2'}, profile=None)
                   for i in range(2)]
         called = []
-        report = T.generate(houses, STREET, lambda row, streets: called.append(row) or {})
-        self.assertEqual((called, 'reads' in report), ([], False))
+        def reader(row, streets):
+            called.append(row['way_id'])
+            return {'way_id': row['way_id'], 'status': 'unread', 'fields': {}, 'patch': {},
+                    'unsure': [], 'asks': []}
+        report = T.generate(houses, STREET, reader)
+        self.assertEqual(called, ['1', '2'])
+        self.assertEqual(len(report['reads']), 2)
+
+
+class HouseRoofs(unittest.TestCase):
+    """#566: synthetic roof images and designer doubles, without world or model calls."""
+
+    TAGS = {'building': 'house', 'building:levels': '2'}
+
+    def row(self, count=3):
+        return [building(i + 1, rect(i * 5, 0, 5, 8), self.TAGS, profile=None)
+                for i in range(count)]
+
+    def reader(self, runner, cache=None, no_image=False):
+        return RW.make_reader(loader=lambda _way: loaded(TR.shop, self.TAGS, no_image),
+                              role_id=ROLE, cache_dir=cache, runner=runner)
+
+    def test_house_roofs_use_cached_designer_and_keep_house_specs_and_sources(self):
+        import house_build as H
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = Runner(pitched_text())
+            reader = self.reader(runner, Path(tmp))
+            first = T.generate(self.row(), STREET, reader)
+            second = T.generate(self.row(), STREET, reader)
+            self.assertEqual(runner.calls, 3)
+            self.assertEqual(sum(RW.cost(r)['tokens'] for r in second['reads']), 0)
+            item = first['specs'][0]
+            self.assertEqual(item['builder'], 'house_build')
+            self.assertEqual(set(item['spec']['ways']), {'1', '2', '3'})
+            self.assertEqual(len(item['spec']['groups']), 1)
+            for label, family in item['spec']['roofs'].items():
+                evidence = item['spec']['evidence_reads'][label]['roof_colour']
+                self.assertEqual(evidence['source'], 'image')
+                self.assertEqual(evidence['family'], family)
+            path = Path(tmp) / 'spec.json'
+            path.write_text(json.dumps(item['spec']))
+            H.load_spec(path)
+
+    def test_missing_family_reasks_once_and_successful_retry_is_cached(self):
+        class Retry(Runner):
+            def __call__(self, cmd, stdin):
+                self.text = (json.dumps(TR.answer(volumes=[{'id': 2, 'roof': 'unsure'}]))
+                             if self.calls == 0 else pitched_text())
+                return super().__call__(cmd, stdin)
+        runner = Retry()
+        with tempfile.TemporaryDirectory() as tmp:
+            reader = self.reader(runner, Path(tmp))
+            first = T.generate(self.row(1), STREET, reader)
+            again = T.generate(self.row(1), STREET, reader)
+        self.assertEqual(runner.calls, 2)
+        self.assertEqual(len(first['reads'][0]['asks']), 2)
+        self.assertEqual(again['reads'][0]['fields']['roof_material']['rests_on'], 'image')
+        self.assertEqual(RW.cost(again['reads'][0])['tokens'], 0)
+
+    def test_missing_family_is_bounded_and_never_uses_measured_aerial_colour(self):
+        text = json.dumps(TR.answer(volumes=[{'id': 2, 'roof': 'unsure'}]))
+        runner = Runner(text)
+        report = T.generate(self.row(1), STREET, self.reader(runner))
+        record = report['reads'][0]
+        self.assertEqual(runner.calls, 2)
+        self.assertEqual(record['status'], 'roof family unresolved')
+        self.assertEqual(record['fields']['roof_material']['rests_on'], 'class default')
+        self.assertNotIn('measured', record['fields']['roof_material'])
+        colour = report['specs'][0]['spec']['evidence_reads']['a']['roof_colour']
+        self.assertEqual(colour['source'], 'class default')
+        self.assertIn('unresolved', ' '.join(record['unsure']))
+
+    def test_missing_image_and_failed_designer_keep_explicit_default(self):
+        for no_image, fail, calls in ((True, False, 0), (False, True, 2)):
+            with self.subTest(no_image=no_image):
+                runner = Runner(pitched_text(), fail=fail)
+                report = T.generate(self.row(1), STREET, self.reader(runner, no_image=no_image))
+                self.assertEqual(runner.calls, calls)
+                self.assertEqual(report['specs'][0]['spec']['evidence_reads']['a']['roof_colour']['source'],
+                                 'class default')
+
+    def test_unusable_pitched_family_retries_and_reports_unresolved(self):
+        answer = TR.answer()
+        answer['volumes'][1]['roof'] = 'flat_deck'
+        runner = Runner(json.dumps(answer))
+        report = T.generate(self.row(1), STREET, self.reader(runner))
+        self.assertEqual(runner.calls, 2)
+        self.assertEqual(report['reads'][0]['status'], 'roof family unresolved')
+        self.assertEqual(report['specs'][0]['spec']['evidence_reads']['a']['roof_colour']['source'],
+                         'class default')
+
+    def test_house_never_runs_the_opt_in_shop_fascia_step(self):
+        from unittest import mock
+        with mock.patch.object(FR, 'fascia_step') as fascia:
+            reader = RW.make_reader(loader=lambda _way: loaded(TR.shop, self.TAGS), role_id=ROLE,
+                                    runner=Runner(pitched_text()), steps=[*RW.STEPS, fascia])
+            T.generate(self.row(1), STREET, reader)
+            fascia.assert_not_called()
+
+    def test_one_look_consolidates_family_names_across_disconnected_specs(self):
+        rows = self.row(1) + [building('2', rect(40, 0, 5, 8), self.TAGS, profile=None)]
+        families = {'1': 'stone_brick', '2': 'cobbled_deepslate'}
+        def reader(row, streets):
+            return {'way_id': row['way_id'], 'status': 'read', 'asks': [], 'unsure': [],
+                    'fields': {'roof_material': {'value': families[row['way_id']], 'rests_on': 'image', 'look': 'grey_slate'}},
+                    'patch': {'roofs': {'kind': 'pitched', 'material': families[row['way_id']]}}}
+        report = T.generate(rows, STREET, reader)
+        self.assertEqual(len(report['specs']), 2)
+        for item in report['specs']:
+            self.assertEqual(item['spec']['roofs']['a'], 'deepslate_brick')
+            colour = item['spec']['evidence_reads']['a']['roof_colour']
+            self.assertEqual(colour['read_family'], families[next(iter(item['spec']['ways']))])
+
+    def test_a_different_image_look_keeps_a_different_tile(self):
+        rows = self.row(2)
+        def reader(row, streets):
+            look = 'grey_slate' if row['way_id'] == '1' else 'red_clay_tile'
+            return {'way_id': row['way_id'], 'status': 'read', 'asks': [], 'unsure': [],
+                    'fields': {'roof_material': {'value': RW.RR._family(look), 'rests_on': 'image', 'look': look}},
+                    'patch': {'roofs': {'kind': 'pitched', 'material': RW.RR._family(look)}}}
+        report = T.generate(rows, STREET, reader)
+        self.assertEqual(set(report['specs'][0]['spec']['roofs'].values()),
+                         {'deepslate_brick', 'cinnabar_brick'})
+
+    def test_measured_only_material_from_a_reader_is_not_used_for_a_house(self):
+        def reader(row, streets):
+            return {'way_id': row['way_id'], 'status': 'read', 'asks': [], 'unsure': [],
+                    'fields': {'roof_material': {'value': 'cinnabar_brick', 'rests_on': 'image (measured colour)'}},
+                    'patch': {'roofs': {'kind': 'pitched', 'material': 'cinnabar_brick'}}}
+        report = T.generate(self.row(1), STREET, reader)
+        self.assertNotEqual(report['specs'][0]['spec']['roofs']['a'], 'cinnabar_brick')
+        self.assertEqual(report['specs'][0]['spec']['evidence_reads']['a']['roof_colour']['source'],
+                         'class default')
 
 
 class RoofColourStep(unittest.TestCase):

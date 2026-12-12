@@ -917,6 +917,18 @@ class LoadAndWrite(unittest.TestCase):
         report = T.generate(buildings, streets)
         self.assertEqual(report['needs_designer'], [])
         self.assertEqual(set(report['specs'][0]['spec']['ways']), {'1', '2', '3'})
+        self.assertEqual({r['way_id']: r['relation'] for r in report['outside_selection']},
+                         {'2': 'outside', '3': 'outside'})
+        self.assertTrue(all(r['outside_columns'] == r['total_columns']
+                            for r in report['outside_selection']))
+
+    def test_partial_house_at_bbox_edge_is_reported(self):
+        buildings, streets = T.load_buildings(
+            self.index(), bbox=(0, 0, 2, 7), lidar=lambda _cells: 8.0, profile_at=lambda _cell: PROFILE)
+        report = T.generate(buildings, streets)
+        house = next(r for r in report['outside_selection'] if r['way_id'] == '1')
+        self.assertEqual(house['relation'], 'crosses edge')
+        self.assertLess(house['outside_columns'], house['total_columns'])
 
     def test_a_missing_way_is_reported(self):
         buildings, streets = T.load_buildings(
@@ -938,12 +950,12 @@ class LoadAndWrite(unittest.TestCase):
                 mock.patch.object(T, 'load_buildings', side_effect=fake):
             printed = io.StringIO()
             with redirect_stdout(printed):
-                self.assertEqual(T.main(['--ways', '1', '2', '3']), 0)
+                self.assertEqual(T.main(['--ways', '1', '2', '3', '--no-read']), 0)
             report = json.loads(printed.getvalue())
             self.assertEqual(report['specs'][0]['builder'], 'house_build')
             self.assertNotIn('wrote', report)
             with redirect_stdout(io.StringIO()):
-                self.assertEqual(T.main(['--ways', '1', '--write', '--out', tmp]), 0)
+                self.assertEqual(T.main(['--ways', '1', '--write', '--out', tmp, '--no-read']), 0)
             spec_path = Path(tmp) / 'typology_terrace_1.json'
             self.assertTrue(spec_path.is_file())
             H.load_spec(spec_path)
