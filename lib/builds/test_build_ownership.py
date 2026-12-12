@@ -1,0 +1,150 @@
+"""Synthetic journal regressions for building plans meeting earlier owners."""
+from contextlib import ExitStack, redirect_stdout
+import io
+import json
+from pathlib import Path
+import shlex
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+from build_ownership import preserve_real_owners
+from cell_journal import Undo
+from feature_build_fixtures import _StoneWorld, build_spec
+import feature_build as F
+import house_build as H
+from journal_testkit import JournalWorld
+
+
+class PreserveOwnersTest(unittest.TestCase):
+    def plan(self, count=8, state='minecraft:bricks'):
+        return SimpleNamespace(name='new_house', cells={(x, 60, 0): state for x in range(count)})
+
+    def test_significant_loss_names_each_owner_and_exact_undo_without_mutation(self):
+        plan = self.plan()
+        before = dict(plan.cells)
+        with JournalWorld() as world:
+            world.build('old_house', 'feature', {q: 'minecraft:stone' for q in list(before)[:5]})
+            world.build('old roof', 'feature', {q: 'minecraft:stone' for q in list(before)[5:]})
+            journal = world.reg.journal_path.read_bytes()
+            with mock.patch('active_world.world_root', return_value=Path('/synthetic/test-world')), \
+                    self.assertRaises(SystemExit) as caught:
+                preserve_real_owners(plan)
+            message = str(caught.exception)
+            self.assertIn('refusing to drop 8 planned cells', message)
+            self.assertIn('old_house: 5 cells', message)
+            self.assertIn('old roof: 3 cells', message)
+            for name in ('old_house', 'old roof'):
+                command = shlex.join(['python3', 'scripts/element_undo.py', '--world',
+                                      'test-world', name, '--apply'])
+                self.assertIn(command, message)
+            self.assertEqual(world.reg.journal_path.read_bytes(), journal)
+            self.assertEqual(plan.cells, before)
+
+    def test_small_roof_fringe_preserves_the_neighbour(self):
+        plan = self.plan(count=4, state='minecraft:brick_slab[type=bottom]')
+        positions = set(plan.cells)
+        with JournalWorld() as world:
+            world.build('neighbour_roof', 'feature', {q: 'minecraft:stone_slab[type=bottom]' for q in plan.cells})
+            preserve_real_owners(plan)
+            self.assertEqual(plan.cells, {})
+            self.assertEqual(len(world.reg.owned(positions)), 4)
+
+    def test_intentional_overlap_keeps_replacement_even_with_an_under_owner(self):
+        plan = self.plan()
+        before = dict(plan.cells)
+        with JournalWorld() as world:
+            world.build('under_owner', 'feature', {q: 'minecraft:stone' for q in before})
+            world.build('intentional_overlap', 'feature', {q: 'minecraft:gold_block' for q in before},
+                        modifies=('under_owner',))
+            preserve_real_owners(plan, modifies=['intentional_overlap'])
+            self.assertEqual(plan.cells, before)
+
+    def test_same_state_same_plan_undone_ghost_and_kept_cells_do_not_count(self):
+        for reason in ('same_state', 'same_plan', 'undone', 'ghost', 'keep'):
+            with self.subTest(reason=reason), JournalWorld() as world:
+                plan = self.plan()
+                before = dict(plan.cells)
+                name = plan.name if reason == 'same_plan' else 'earlier_house'
+                state = 'minecraft:bricks' if reason == 'same_state' else 'minecraft:stone'
+                if reason == 'ghost':
+                    world.build('ghost_0_0_ground', 'ghost-ground', {q: state for q in before}, cell=(0, 0))
+                else:
+                    world.build(name, 'feature', {q: state for q in before})
+                if reason == 'undone':
+                    world.reg.change(Undo(name), world.apply)
+                preserve_real_owners(plan, keep=before if reason == 'keep' else ())
+                self.assertEqual(plan.cells, before)
+
+    def test_loss_accumulates_across_shell_and_late_details_without_double_counting(self):
+        plan = self.plan()
+        before = dict(plan.cells)
+        with JournalWorld() as world:
+            world.build('earlier_house', 'feature', {q: 'minecraft:stone' for q in before})
+            plan.cells = dict(list(before.items())[:4])
+            preserve_real_owners(plan)
+            # Re-adding an already preserved position does not increase the loss count.
+            plan.cells = dict(list(before.items())[:4])
+            preserve_real_owners(plan)
+            plan.cells = dict(list(before.items())[4:])
+            with self.assertRaisesRegex(SystemExit, 'refusing to drop 8 planned cells'):
+                preserve_real_owners(plan)
+
+
+class BuilderOwnershipTest(unittest.TestCase):
+    """Exercise both complete planners against landed synthetic owners."""
+
+    def plan(self, builder, modifies=()):
+        cells = {(x, z) for x in range(10, 17) for z in range(20, 27)}
+        with ExitStack() as stack:
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            stack.enter_context(mock.patch('floor_reference.floor_reference', return_value=50))
+            stack.enter_context(mock.patch('floor_reference.outside_ground',
+                                           side_effect=lambda ps, *args: dict.fromkeys(ps, 49)))
+            if builder == 'feature':
+                spec = build_spec(floor_y=50)
+                spec['modifies'] = list(modifies)
+                return F.build(spec, footprints={'A': cells}, world=_StoneWorld())
+            index = mock.Mock()
+            index.cells.return_value = dict.fromkeys(cells, 0)
+            index.buildings = [(None, {'osm_way_id': 99})]
+            stack.enter_context(mock.patch.object(H.osm_footprints, 'OSMIndex', return_value=index))
+            stack.enter_context(mock.patch.object(H.osm_footprints, 'guard', return_value={'outside': {}}))
+            stack.enter_context(mock.patch.object(H, 'fresh_planning_world', return_value=_StoneWorld()))
+            spec = {'name': 'new_house', 'ways': {'99': 'A'}, 'roofs': {'A': 'brick'},
+                    'groups': [{'nos': ['A'], 'front': 'S'}], 'floor_min': 50,
+                    'modifies': list(modifies)}
+            temp = stack.enter_context(tempfile.TemporaryDirectory())
+            path = Path(temp) / 'house.json'
+            path.write_text(json.dumps(spec))
+            return H.build(H.load_spec(path))
+
+    def test_both_planners_refuse_a_registered_overlapping_build(self):
+        for builder in ('house', 'feature'):
+            with self.subTest(builder=builder), JournalWorld() as world:
+                base = self.plan(builder)
+                positions = [q for q, st in base.cells.items()
+                             if st != 'minecraft:air' and q not in base.keep][:8]
+                self.assertEqual(len(positions), 8)
+                world.build('earlier_terrace', 'feature', dict.fromkeys(positions, 'minecraft:gold_block'))
+                journal = world.reg.journal_path.read_bytes()
+                with self.assertRaisesRegex(SystemExit, 'earlier_terrace: 8 cells'):
+                    self.plan(builder)
+                self.assertEqual(world.reg.journal_path.read_bytes(), journal)
+
+    def test_both_planners_allow_beside_intentional_same_plan_and_undone_builds(self):
+        for builder in ('house', 'feature'):
+            for reason in ('beside', 'intentional', 'same_plan', 'undone'):
+                with self.subTest(builder=builder, reason=reason), JournalWorld() as world:
+                    base = self.plan(builder)
+                    positions = [q for q, st in base.cells.items()
+                                 if st != 'minecraft:air' and q not in base.keep][:8]
+                    name = base.name if reason == 'same_plan' else 'earlier_terrace'
+                    old = (dict.fromkeys(((x + 40, y, z) for x, y, z in positions), 'minecraft:gold_block')
+                           if reason == 'beside' else dict.fromkeys(positions, 'minecraft:gold_block'))
+                    world.build(name, 'feature', old)
+                    if reason == 'undone':
+                        world.reg.change(Undo(name), world.apply)
+                    result = self.plan(builder, modifies=[name] if reason == 'intentional' else [])
+                    self.assertEqual(result.cells, base.cells)
