@@ -126,6 +126,8 @@ did not find the cause; another session was using the same world during the firs
 
 ## In-game verdicts (owner)
 
+Trial rule: the recipe runs as written. A weak result is a finding and a tool task; the owner is asked only for the in-game verdict, never to choose grouping, tiles or other parameters the recipe should decide (owner, 2026-12-11, task 432).
+
 - **Estate, Begonia Road:** "yes, they read as the real streets and are good," except that the roof material
   appears to be applied one layer below the roof (Roof layer).
 - **Terrace, Northcote Road:** "looks great," except for one chimney right in the middle of the whole group

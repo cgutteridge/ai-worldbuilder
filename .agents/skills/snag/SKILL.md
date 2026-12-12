@@ -9,7 +9,7 @@ Snags live only inside issues (live: `registry/issues.json` and `registry/issues
 
 1. **Capture.** `player_get_info` for position and facing, `view_capture` for the picture (the player has moved to look at it; do not move them). Cell from the position.
 2. **Tag the element** from where the player stands: the feature footprint under the crosshair, else the layer the thing belongs to (ground, trees, decor). Say it in the prompt so the owner can correct it. A snag with no element is refused.
-3. **Match.** `issues.py match --words "<their words>" --element <E> ...` (closed issues included).
+3. **Match.** `issues.py match --words "<their words>" --element <E>` (closed issues included; `match` takes no `--cell`, only `add` does). A match whose `why` is shared wording alone, with a different cause, is no candidate: file a new issue.
 4. **Ask once, in words a person can decide on.** Never an ID alone. Show: the new picture and words; the closest issue's plain title, its cause, its status, the pics of its snags, and why it matches (the `why` field). Options: **yes, add it** / **no, new issue** / **regression, reopen** (offered when the match is `confirmed`; show the old fix and what was supposed to be fixed). Recommend one so "yes" accepts it. No good candidate: say "new problem" and propose a plain title.
 5. **File.** `issues.py add --issue I-nnn | --new "<title>" --words "<verbatim>" --element ... --image <png> --pos x,y,z --facing yaw,pitch --cell tx,tz`. Their words go in verbatim; your notes go in `--agent-notes`, never mixed.
 6. A snag is never left loose: it is filed or it does not exist. Unsure and unreachable owner: file it `--confidence suspected` and let sherlock check the grouping.
