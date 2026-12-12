@@ -5596,5 +5596,16 @@
       "builderTask": false,
       "notes": "Found by trial #432 (2026-12-12). site_recover.py recover --apply run inside site_apply.py run reported \"lock held by <own owner> with a fresh heartbeat ... Nothing done\" and exited 0 in the wrapper. Running it bare worked.\nDone when: site_recover ignores a lock held by its own wrapper's SITE_OWNER (or the wrapper is refused for site_recover with a message saying to run it bare), tested; docs/agents/world-and-live-commands.md says which commands run inside site_apply run and which run bare.\n\n\nClosed at 4528b5aa77dcdfb9de61ebecd9509ae8c5d93bde: Recovery refuses inherited lock wrappers before access, with nonzero exit and bare/site_apply recovery guidance. Independent review approved a4eaa8d; focused, hook, tip and main suites passed. Local merge only.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-565", "claimedChatId": "01a26b57-050f-7af2-b4e3-a0a8237a61e4"}
+  ,
+    {
+      "id": 563,
+      "title": "House build refuses when an earlier landed build owns cells the plan would drop",
+      "status": "done",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found by trial #432 (2026-12-12), issue I-081. house_build silently drops every planned cell that another landed, not-undone build owns with a different block (the earlier-build filter in Build.build, house_build.py near \"owned = view_registry().owned\"). The new Northcote west terrace was applied while houses_northcote_road_w176446882 (journal seq 1948) was still landed: each chimney stack lost the two blocks that sit in the old roof and floated, and 19 front-door lower halves were dropped. The apply proceeded; only the post-apply readback and the offline door-frame guard hinted at it.\nDone when: a plan refuses (names the owning plan and the element_undo command) when more than a few of its cells are dropped by that filter because another landed, non-undone plan owns them, unless the spec lists that plan as intentionally overlapped (roof-overhang fringe onto a neighbour stays allowed). Test: a plan over a registered earlier build refuses; a plan beside one does not. Applies to feature_build too if it shares the filter.\n\n\nClosed at 5e6588ea37b481354c5f7e90eb903578abcebee0: Shared house/feature ownership guard refuses significant silent loss, names owner and undo, preserves fringe and explicit modifies. Review approved 53cd1103; focused, hook, tip and main suites passed; local merge only.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-563", "claimedChatId": "01a26b57-050f-7af2-b4e3-a0a8237a61e4"}
   ]
 }

@@ -50,16 +50,7 @@
       "builderTask": true,
       "notes": "Found 2026-12-02 from the West roof redo. The saved designer spec (16 Nov) took its roof shape from lidar zones, not from the photos, so the main hall, the two cross gables and the lower 45-degree roof were never named. A redesign that named them fixed most of the shape, but only after the owner described them. Needed: the designer step must list the roof's parts from the street photos and aerial before choosing spec vocabulary (main ridge direction and height, cross gables, secondary roofs with their angle, flat decks), say which part each spec entry builds, and report any roof part the spec vocabulary cannot express (this run found: a gabled roof at its own angle on part of a building, terrace railings, a glazed lantern, a porch outside the map footprint) instead of faking it. Also surface a warning when a spec predates roof-rule fixes, and when more than about a quarter of a face's window openings are dropped.\n\nAcceptance: an updated designer checklist in the designer brief or rules (rules/building-review.md or the feature-build rules), a roof-parts table required in the spec notes, the vocabulary-gap and stale-spec warnings in the dry run with tests, and a designer trial on West showing the table is filled from photos. Builder task: the designer trial uses the normal designer and builder models, so follow the dispatch gate in docs/agents/model-and-effort.md.\n"
     },
-    {
-      "id": 563,
-      "title": "House build refuses when an earlier landed build owns cells the plan would drop",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Found by trial #432 (2026-12-12), issue I-081. house_build silently drops every planned cell that another landed, not-undone build owns with a different block (the earlier-build filter in Build.build, house_build.py near \"owned = view_registry().owned\"). The new Northcote west terrace was applied while houses_northcote_road_w176446882 (journal seq 1948) was still landed: each chimney stack lost the two blocks that sit in the old roof and floated, and 19 front-door lower halves were dropped. The apply proceeded; only the post-apply readback and the offline door-frame guard hinted at it.\nDone when: a plan refuses (names the owning plan and the element_undo command) when more than a few of its cells are dropped by that filter because another landed, non-undone plan owns them, unless the spec lists that plan as intentionally overlapped (roof-overhang fringe onto a neighbour stays allowed). Test: a plan over a registered earlier build refuses; a plan beside one does not. Applies to feature_build too if it shares the filter.\n"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-563", "claimedChatId": "01a26b57-050f-7af2-b4e3-a0a8237a61e4"},
+    
     {
       "id": 564,
       "title": "house_build --plan-only with per-column plan and cell owners",
