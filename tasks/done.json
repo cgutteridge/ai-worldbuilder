@@ -5618,5 +5618,16 @@
       "builderTask": false,
       "notes": "Found by trial #432 (2026-12-12). The typology generator never calls the per-building reader (row_read roof_step / roof_colour_step) for houses, only shop and feature rows, so the trial ran it from a scratch script (22 asks, 52.5k tokens, $0.48 on claude-opus-5-5-low). Look-alike family names from the read (deepslate_brick, stone_brick, cobbled_deepslate for one grey slate look) are also not merged. House e's family came from the measured aerial because the read gave none.\nDone when: typology_spec reads each house roof through the designer path with a cache (as shop rows do) when asked, records colour source per roof (image read, never measured aerial for roof colour), re-asks a house whose read gives no family, and merges look-alike families to one tile per look within a run. Cell-edge handling: the generator pulls the whole touching row across cell edges (22 houses vs 20 in the cell); either trim to the cell or report which houses fall outside.\n\n\nClosed at beb77b58ff397e563cd3e421f5699df9e54d476f: Opt-in cached house roof image read, bounded missing-family retry, explicit provenance, same-look family consolidation and outside-cell reporting. Review approved e9edb57b; focused, hook, tip and main suites passed. Local merge, synthetic checks only.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-566", "claimedChatId": "01a26b57-050f-7af2-b4e3-a0a8237a61e4"}
+  ,
+    {
+      "id": 564,
+      "title": "house_build --plan-only with per-column plan and cell owners",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found by trial #432 (2026-12-12). Diagnosing a house spec needed scratch scripts that monkeypatched guard_door_frames and parsed ~100 per-face window report lines from stdout.\nDone when: house_build.py gains --plan-only (build and print the summary, no apply, no preview png) with --column x,z (repeatable) that prints the planned blocks in that column and each cell's owning earlier plan, and a flag (or default) that folds the per-face window report into one count line. Door-frame refusal prints the missing pieces and still lets --plan-only continue under an explicit flag.\n\n\nClosed at 054b0e7d6d07889682b7c4845d03b1b33f4ed935: Plan-only builds summary without apply or PNG, repeatable column diagnostics include earlier owners, compact windows and explicit inspection-only missing-door-frame override. Review approved 1f3eff3; focused, hook, independent rerun, tip and main suites passed. Local merge only.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-564", "claimedChatId": "01a26b57-050f-7af2-b4e3-a0a8237a61e4"}
   ]
 }
