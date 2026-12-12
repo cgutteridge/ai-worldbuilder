@@ -64,13 +64,13 @@
     {
       "id": 563,
       "title": "House build refuses when an earlier landed build owns cells the plan would drop",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found by trial #432 (2026-12-12), issue I-081. house_build silently drops every planned cell that another landed, not-undone build owns with a different block (the earlier-build filter in Build.build, house_build.py near \"owned = view_registry().owned\"). The new Northcote west terrace was applied while houses_northcote_road_w176446882 (journal seq 1948) was still landed: each chimney stack lost the two blocks that sit in the old roof and floated, and 19 front-door lower halves were dropped. The apply proceeded; only the post-apply readback and the offline door-frame guard hinted at it.\nDone when: a plan refuses (names the owning plan and the element_undo command) when more than a few of its cells are dropped by that filter because another landed, non-undone plan owns them, unless the spec lists that plan as intentionally overlapped (roof-overhang fringe onto a neighbour stays allowed). Test: a plan over a registered earlier build refuses; a plan beside one does not. Applies to feature_build too if it shares the filter.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-563", "claimedChatId": "01a26b57-050f-7af2-b4e3-a0a8237a61e4"},
     {
       "id": 564,
       "title": "house_build --plan-only with per-column plan and cell owners",
