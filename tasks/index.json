@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 563,
+  "nextTaskId": 567,
   "tasks": [
     {
       "id": 385,
@@ -60,6 +60,46 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "Found 2026-12-02 from the West roof redo. The saved designer spec (16 Nov) took its roof shape from lidar zones, not from the photos, so the main hall, the two cross gables and the lower 45-degree roof were never named. A redesign that named them fixed most of the shape, but only after the owner described them. Needed: the designer step must list the roof's parts from the street photos and aerial before choosing spec vocabulary (main ridge direction and height, cross gables, secondary roofs with their angle, flat decks), say which part each spec entry builds, and report any roof part the spec vocabulary cannot express (this run found: a gabled roof at its own angle on part of a building, terrace railings, a glazed lantern, a porch outside the map footprint) instead of faking it. Also surface a warning when a spec predates roof-rule fixes, and when more than about a quarter of a face's window openings are dropped.\n\nAcceptance: an updated designer checklist in the designer brief or rules (rules/building-review.md or the feature-build rules), a roof-parts table required in the spec notes, the vocabulary-gap and stale-spec warnings in the dry run with tests, and a designer trial on West showing the table is filled from photos. Builder task: the designer trial uses the normal designer and builder models, so follow the dispatch gate in docs/agents/model-and-effort.md.\n"
+    },
+    {
+      "id": 563,
+      "title": "House build refuses when an earlier landed build owns cells the plan would drop",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found by trial #432 (2026-12-12), issue I-081. house_build silently drops every planned cell that another landed, not-undone build owns with a different block (the earlier-build filter in Build.build, house_build.py near \"owned = view_registry().owned\"). The new Northcote west terrace was applied while houses_northcote_road_w176446882 (journal seq 1948) was still landed: each chimney stack lost the two blocks that sit in the old roof and floated, and 19 front-door lower halves were dropped. The apply proceeded; only the post-apply readback and the offline door-frame guard hinted at it.\nDone when: a plan refuses (names the owning plan and the element_undo command) when more than a few of its cells are dropped by that filter because another landed, non-undone plan owns them, unless the spec lists that plan as intentionally overlapped (roof-overhang fringe onto a neighbour stays allowed). Test: a plan over a registered earlier build refuses; a plan beside one does not. Applies to feature_build too if it shares the filter.\n"
+    },
+    {
+      "id": 564,
+      "title": "house_build --plan-only with per-column plan and cell owners",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found by trial #432 (2026-12-12). Diagnosing a house spec needed scratch scripts that monkeypatched guard_door_frames and parsed ~100 per-face window report lines from stdout.\nDone when: house_build.py gains --plan-only (build and print the summary, no apply, no preview png) with --column x,z (repeatable) that prints the planned blocks in that column and each cell's owning earlier plan, and a flag (or default) that folds the per-face window report into one count line. Door-frame refusal prints the missing pieces and still lets --plan-only continue under an explicit flag.\n"
+    },
+    {
+      "id": 565,
+      "title": "site_recover ignores its own wrapper's lock",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found by trial #432 (2026-12-12). site_recover.py recover --apply run inside site_apply.py run reported \"lock held by <own owner> with a fresh heartbeat ... Nothing done\" and exited 0 in the wrapper. Running it bare worked.\nDone when: site_recover ignores a lock held by its own wrapper's SITE_OWNER (or the wrapper is refused for site_recover with a message saying to run it bare), tested; docs/agents/world-and-live-commands.md says which commands run inside site_apply run and which run bare.\n"
+    },
+    {
+      "id": 566,
+      "title": "Typology generator reads each house roof from the image (cached, colour source recorded)",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found by trial #432 (2026-12-12). The typology generator never calls the per-building reader (row_read roof_step / roof_colour_step) for houses, only shop and feature rows, so the trial ran it from a scratch script (22 asks, 52.5k tokens, $0.48 on claude-opus-5-5-low). Look-alike family names from the read (deepslate_brick, stone_brick, cobbled_deepslate for one grey slate look) are also not merged. House e's family came from the measured aerial because the read gave none.\nDone when: typology_spec reads each house roof through the designer path with a cache (as shop rows do) when asked, records colour source per roof (image read, never measured aerial for roof colour), re-asks a house whose read gives no family, and merges look-alike families to one tile per look within a run. Cell-edge handling: the generator pulls the whole touching row across cell edges (22 houses vs 20 in the cell); either trim to the cell or report which houses fall outside.\n"
     }
   ]
 }
