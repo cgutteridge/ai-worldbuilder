@@ -19,7 +19,23 @@ python3 scripts/site_apply.py --world <world> run --owner <owner> --task "<what>
 
 Give `<owner>` a name no other session is using. If another owner holds the lock, the command prints who and does not start the apply.
 
-Recover an unfinished journal entry without claiming first. A fresh lock, including one you already hold, makes recover refuse and do nothing. Chain recover and the apply so a failed recover does not continue:
+Choose the runner by command:
+
+| Command | How to run it |
+| --- | --- |
+| `feature_build.py --apply` | Inside `site_apply.py run`; it claims and releases the lock. |
+| `site_recover.py recover <tx,tz> [--apply]` | Bare, without `site_apply.py run` or `site_lock.py run`. Recovery refuses an inherited lock-runner environment and exits nonzero. |
+| `site_recover.py status`, dry-run planners and other read-only inspection | Bare; no apply wrapper or lock claim is needed. |
+| Other live writes (layers, ghost baseline) | Inside `site_lock.py run`, as described in [locked execution](../../rules/slow-commands.md#execution). |
+| `redo_layer.py --apply`, `reapply_feature.py --apply` | Bare; these commands own their sequence locks. |
+
+Recover an unfinished journal entry without claiming first:
+
+```sh
+python3 scripts/site_recover.py --world <world> recover <tx,tz> --apply
+```
+
+A fresh lock, including one you already hold, makes bare recovery refuse and do nothing. For a command log, `site_apply.py recover -- <recovery command>` runs recovery without claiming a lock. Chain recover and the apply so a failed recover does not continue:
 
 ```sh
 python3 scripts/site_apply.py --world <world> chain --owner <owner> --task "<what>" -- \
