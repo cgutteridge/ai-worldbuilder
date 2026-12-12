@@ -67,7 +67,11 @@ docstring):
   changes, or where the floor step under a shared floor would bury more than
   one storey (3 blocks). Semi-detached and detached stay `mode: each`.
 - `modifies` — earlier builds this plan may overwrite (explicit list;
-  `site_kit.apply` refuses cells owned by builds not listed here)
+  `site_kit.apply` refuses cells owned by builds not listed here). House and feature
+  planning preserve up to four differing block positions owned by other builds,
+  allowing a small neighbour roof fringe. Greater loss refuses before apply and
+  names each owning plan and its `element_undo` command. Intentional overlaps must
+  name the earlier plan in `modifies`; those positions remain in the new plan.
 - optional: `floor_min`, `step_max`, `ledge_stair`, `door_frame`, `keep_edits`,
   `notes`
 

@@ -1087,11 +1087,8 @@ class Build:
         self.keep.update(interior_ground_clears(
             self.p, {c: h.b for h in self.houses for c in h.inner}))
         self.p.keep = set(self.keep)   # #243: stoop cells may overwrite earlier ground at apply, as in feature_build
-        # roof-overhang slabs of a neighbouring earlier build that spill onto our corner are theirs: leave them
-        from cell_registry import view_registry
-        owned = view_registry().owned(self.p.cells, exclude={self.name}, real_only=True)
-        for q in [q for q, st in self.p.cells.items() if q in owned and owned[q][1] != st and q not in self.keep]:
-            del self.p.cells[q]
+        from build_ownership import preserve_real_owners
+        preserve_real_owners(self.p, keep=self.keep, modifies=self.spec.get('modifies', ()))
         # Every stair, roof or step, takes the shape the game gives it from the stairs beside it in
         # the plan and in the world, whatever their material (#415).
         aligned = align_stair_shapes(self.p.cells, self.live.block, getattr(self.live, 'prefetch', None))

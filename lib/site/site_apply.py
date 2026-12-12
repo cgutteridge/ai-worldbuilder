@@ -4,7 +4,8 @@
 Claims the world lock, runs the apply with its output in a command log, always
 releases the lock, and prints one result line last. Recover does not claim:
 a fresh lock already held, including by this same owner, makes
-``site_recover.py`` treat the run as still alive and do nothing. A chain stops
+``site_recover.py`` treat the run as still alive and do nothing. Recovery inside
+``run`` is refused: use a bare recovery command, ``recover``, or ``chain``. A chain stops
 when recover fails, so the apply does not start on an unfinished journal entry.
 
   python3 scripts/site_apply.py --world <world> run --owner <owner> --task "<what>" -- <cmd>
