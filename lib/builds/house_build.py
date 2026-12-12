@@ -42,12 +42,14 @@ instead of a script copy:
                  matching options when more than one label sets chimneys.
 
 Usage: python3 scripts/house_build.py --world <world> site/builds/<name>.json [--apply [--overwrite]]
+       Add --plan-only [--column X,Z ...] [--compact-windows] for text inspection.
        (absolute or cwd-relative paths to the same file are also accepted)
 Direct apply refuses an existing landed build unless --overwrite is explicit; undo first to remove old blocks.
 """
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import math
 import sys
@@ -65,7 +67,8 @@ import terrace_body  # noqa: E402
 import house_parts  # noqa: E402
 import stoop  # noqa: E402
 from stoop import FACE, GROUND, TOWARD, stair  # noqa: E402
-from site_kit import Plan, apply, fresh_planning_world, full, guard_door_frames, guard_roof_jogs, preview  # noqa: E402
+from site_kit import (Plan, apply, fresh_planning_world, full, door_frame_issues,  # noqa: E402
+                      guard_door_frames, guard_roof_jogs, preview)
 
 WALL, FLOOR = 'bricks', 'spruce_planks'
 TOP = 20
@@ -784,8 +787,9 @@ class Build:
         self.window_reports[h.no] = window_fit_summary(candidates, writes, report)
         for pos, state in writes.items():
             self.set(*pos, state)
-        for line in report_lines(h.no, report):
-            print(line)
+        if not getattr(self, 'compact_windows', False):
+            for line in report_lines(h.no, report):
+                print(line)
 
     def body_details(self, h):
         """Front-range roof, upper bay window and roof dormers of a terrace-house body (#333)."""
@@ -1097,8 +1101,21 @@ class Build:
                 self.p.cells[pos] = state
         for line in stair_effect_lines(self.p.cells, self.live.block):
             print(line)
-        # same refusals as the live apply, so the designer sees them before hand-off (#99)
-        guard_door_frames(self.p, self.live.block)
+        if getattr(self, 'compact_windows', False):
+            counts = Counter()
+            for faces in self.window_reports.values():
+                for fit in faces.values():
+                    counts.update(fit['outcomes'])
+            detail = ', '.join(f'{key}={value}' for key, value in sorted(counts.items()))
+            print(f'windows: {sum(counts.values())} face candidates' + (f'; {detail}' if detail else ''))
+        # Report every missing piece, including those beyond the guard's short example.
+        missing = door_frame_issues(self.p, self.live.block)
+        for x, y, z, piece in missing:
+            print(f'door frame missing: {piece} at {x},{y},{z}')
+        if missing and getattr(self, 'allow_missing_door_frames', False):
+            print('door frames: continuing for plan-only inspection (--allow-missing-door-frames)')
+        else:
+            guard_door_frames(self.p, self.live.block)
         guard_roof_jogs(self.p)
         for h in self.houses:
             print(h.no, 'b', h.b, 'cells', len(h.cells), 'door', getattr(h, 'door', None), 'rear', getattr(h, 'rear', None))
@@ -1112,16 +1129,20 @@ class Build:
 
 
 
-def build(spec):
+def build(spec, *, compact_windows=False, allow_missing_door_frames=False):
     """Plan a house build; a failed junction coverage check rebuilds without that part.
 
     Each failure adds one distinct part name to ``refused``, so the retries are
-    bounded by the number of part rows and never recurse.
+    bounded by the number of part rows and never recurse. Missing door frames may
+    be retained for inspection; the returned plan carries no live-apply override.
     """
     refused = frozenset()
     for _ in range(len(spec.get('parts', [])) + 1):
         try:
-            return Build(spec, refused).build()
+            builder = Build(spec, refused)
+            builder.compact_windows = compact_windows
+            builder.allow_missing_door_frames = allow_missing_door_frames
+            return builder.build()
         except JunctionCoverage as failure:
             if refused >= set(failure.names):
                 raise
@@ -1129,11 +1150,37 @@ def build(spec):
     raise AssertionError('junction retry bound exceeded')
 
 
-def run(spec_path, do_apply=False, overwrite=False):
-    """Preview or apply a world-relative, absolute, or cwd-relative spec.
+def column_report(plan, columns):
+    """Print planned states and earlier real owners, including preserved fringe cells."""
+    from cell_registry import view_registry
 
-    Replacing a live build requires an override.
+    preserved = getattr(plan, '_preserved_owner_cells', {})
+    requested = set(columns)
+    positions = {q for q in set(plan.cells) | set(preserved) if (q[0], q[2]) in requested}
+    owned = view_registry().owned(positions, exclude={plan.name}, real_only=True)
+    for x, z in columns:
+        print(f'column {x},{z}:')
+        cells = sorted((q for q in positions if (q[0], q[2]) == (x, z)), key=lambda q: q[1])
+        if not cells:
+            print('  no planned or preserved cells')
+        for q in cells:
+            owner, state = owned.get(q, (preserved.get(q), None))
+            planned = plan.cells.get(q, '(preserved; omitted from plan)')
+            prior = f'{owner} ({state})' if state is not None else (owner or 'none')
+            print(f'  y={q[1]} planned={planned}; earlier owner={prior}')
+
+
+def run(spec_path, do_apply=False, overwrite=False, *, plan_only=False, columns=(),
+        compact_windows=False, allow_missing_door_frames=False):
+    """Inspect, preview or apply a world-relative, absolute, or cwd-relative spec.
+
+    Plan-only returns before preview or apply. Only this mode permits continuing
+    past missing door frames. Replacing a live build requires an override.
     """
+    if plan_only and do_apply:
+        raise SystemExit('--plan-only cannot be combined with --apply')
+    if allow_missing_door_frames and not plan_only:
+        raise SystemExit('--allow-missing-door-frames requires --plan-only')
     from builder_provenance import (
         HOUSE_BUILDER, missing_builder_path_message, resolve_builder_path, provenance,
     )
@@ -1155,10 +1202,19 @@ def run(spec_path, do_apply=False, overwrite=False):
     if do_apply:
         from readiness_evidence import require_feature_ready
         require_feature_ready(spec['name'])
-    plan = build(spec)
+    options = {}
+    if compact_windows:
+        options['compact_windows'] = True
+    if allow_missing_door_frames:
+        options['allow_missing_door_frames'] = True
+    plan = build(spec, **options)
+    print(json.dumps(plan.summary())[:600])
+    if columns:
+        column_report(plan, columns)
+    if plan_only:
+        return plan
     out = ROOT / f'verification/site/{spec["name"]}-preview.png'
     preview(plan, out, scale=4)
-    print(json.dumps(plan.summary())[:600])
     result = apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']), strict=True,
                    meta={**provenance(HOUSE_BUILDER, spec_path),
                          'evidence_summary': getattr(plan, 'evidence_summary', []),
@@ -1168,6 +1224,15 @@ def run(spec_path, do_apply=False, overwrite=False):
     return plan
 
 
+def parse_column(value):
+    """Parse one CLI column as a pair of integer block coordinates."""
+    try:
+        x, z = value.split(',')
+        return int(x), int(z)
+    except ValueError:
+        raise argparse.ArgumentTypeError('column must be X,Z (two integer block coordinates)') from None
+
+
 def main(argv=None):
     """Run the house builder CLI (world activation belongs to the scripts wrapper)."""
     ap = argparse.ArgumentParser()
@@ -1175,11 +1240,24 @@ def main(argv=None):
         'spec',
         help='site/builds/<name>.json (world-relative), or an absolute / cwd-relative path to that file',
     )
-    ap.add_argument('--apply', action='store_true')
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument('--apply', action='store_true')
+    mode.add_argument('--plan-only', action='store_true',
+                      help='build and summarize without apply (including dry apply) or preview PNG')
+    ap.add_argument('--column', action='append', type=parse_column, default=[], metavar='X,Z',
+                    help='print planned blocks and earlier owners in this column (repeatable)')
+    ap.add_argument('--compact-windows', action='store_true',
+                    help='fold per-face window reports into one count line')
+    ap.add_argument('--allow-missing-door-frames', action='store_true',
+                    help='continue past missing door frames for --plan-only inspection only')
     ap.add_argument('--overwrite', action='store_true',
                     help='apply over an existing build (leaves old blocks outside the new plan)')
     a = ap.parse_args(argv)
-    run(a.spec, do_apply=a.apply, overwrite=a.overwrite)
+    if a.allow_missing_door_frames and not a.plan_only:
+        ap.error('--allow-missing-door-frames requires --plan-only')
+    run(a.spec, do_apply=a.apply, overwrite=a.overwrite, plan_only=a.plan_only,
+        columns=a.column, compact_windows=a.compact_windows,
+        allow_missing_door_frames=a.allow_missing_door_frames)
 
 
 if __name__ == '__main__':
