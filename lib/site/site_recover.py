@@ -17,6 +17,8 @@ land-or-not decision here reads the world through ``reconcile`` (its in-flight f
   python3 scripts/site_recover.py recover 46,-43 --apply  # do it
 
 Decision, per in-flight entry touching the cell (conservative: when unsure it reports and does nothing):
+  * inside a lock runner (SITE_LOCK_FILE set) -> refuse; run recovery bare or through
+    site_apply.py recover / chain, which do not claim a lock before recovery.
   * lock held and fresh (heartbeat < site_lock.STALE_MIN) -> refuse; the run may still be alive.
   * lock stale but owned by someone other than the entry's owner -> refuse (unsure).
   * flush the world, compare the recorded plan via BlockStore (MCP):
@@ -38,6 +40,7 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager, nullcontext
 import json
+import os
 import shutil
 import sys
 import time
@@ -159,18 +162,25 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=No
     flush / world_factory / loader are injectable for tests.
     observe receives optional stage timing records; it does not select a block store.
     """
+    cell = tuple(cell)
+    res = {'cell': list(cell), 'action': 'none', 'detail': []}
+    say = res['detail'].append
+    if os.environ.get('SITE_LOCK_FILE'):
+        res['action'] = 'unsure'
+        say('Recovery cannot run inside a lock runner (SITE_LOCK_FILE is set). '
+            'Run site_recover.py recover bare, without site_apply.py run or site_lock.py run. '
+            'For a command log, use site_apply.py recover or chain, which do not claim before recovery. '
+            'Nothing done.')
+        return res
     import cell_registry
     import site_kit
     flush = flush or _flush
     world_factory = world_factory or site_kit.live_blocks
-    cell = tuple(cell)
     store = _SavedWorld(flush, world_factory, observe)
     with timing_stage('open-registry', observe):
         reg = cell_registry.open_registry(blocks=store, ghosts=None)
     with timing_stage('entries', observe):
         flying = [e for e in reg.entries(cells=[cell]) if e.status == 'begun']
-    res = {'cell': list(cell), 'action': 'none', 'detail': []}
-    say = res['detail'].append
     if not flying:
         say('no journal entry is in flight')
         return res

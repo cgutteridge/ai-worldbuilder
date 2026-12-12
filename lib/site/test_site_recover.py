@@ -2,6 +2,7 @@
 fail-closed mask undo. Everything runs against FakePaced over MemoryBlocks and a tmp world root
 (journal_testkit.LiveApplyCase): no Minecraft, no real site/ files, no lock claim, no world write."""
 import json
+import os
 import time
 import unittest
 from unittest import mock
@@ -308,6 +309,24 @@ class TestRecover(Aborted):
             self.assertEqual(res['action'], 'unsure')
             self.assertEqual(site_lock.LOCK.read_text(), before)
             self.assertEqual(self.entry().status, 'begun')
+
+    def test_recovery_inside_own_lock_runner_refuses_before_registry_or_world_access(self):
+        self.abort(fill_limit=1)
+        self.set_lock('alice')
+        before_lock = site_lock.LOCK.read_bytes()
+        before_journal = (self.t / 'registry' / 'journal.jsonl').read_bytes()
+        before_blocks = dict(self.blocks._blocks)
+        with mock.patch.dict(os.environ, {'SITE_OWNER': 'alice', 'SITE_LOCK_FILE': str(site_lock.LOCK)}), \
+                mock.patch('cell_registry.open_registry') as open_registry:
+            for apply in (False, True):
+                with self.subTest(apply=apply):
+                    res = self.recover(apply=apply)
+                    self.assertEqual(res['action'], 'unsure')
+                    self.assertIn('Run site_recover.py recover bare', ' '.join(res['detail']))
+            open_registry.assert_not_called()
+        self.assertEqual(site_lock.LOCK.read_bytes(), before_lock)
+        self.assertEqual((self.t / 'registry' / 'journal.jsonl').read_bytes(), before_journal)
+        self.assertEqual(dict(self.blocks._blocks), before_blocks)
 
     def test_stale_lock_of_another_owner_is_not_ours_to_clear(self):
         self.abort(fill_limit=1)
