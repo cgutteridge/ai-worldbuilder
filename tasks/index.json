@@ -94,12 +94,12 @@
     {
       "id": 566,
       "title": "Typology generator reads each house roof from the image (cached, colour source recorded)",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found by trial #432 (2026-12-12). The typology generator never calls the per-building reader (row_read roof_step / roof_colour_step) for houses, only shop and feature rows, so the trial ran it from a scratch script (22 asks, 52.5k tokens, $0.48 on claude-opus-5-5-low). Look-alike family names from the read (deepslate_brick, stone_brick, cobbled_deepslate for one grey slate look) are also not merged. House e's family came from the measured aerial because the read gave none.\nDone when: typology_spec reads each house roof through the designer path with a cache (as shop rows do) when asked, records colour source per roof (image read, never measured aerial for roof colour), re-asks a house whose read gives no family, and merges look-alike families to one tile per look within a run. Cell-edge handling: the generator pulls the whole touching row across cell edges (22 houses vs 20 in the cell); either trim to the cell or report which houses fall outside.\n"
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-566", "claimedChatId": "01a26b57-050f-7af2-b4e3-a0a8237a61e4"}
   ]
 }
