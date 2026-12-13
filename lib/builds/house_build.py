@@ -307,6 +307,11 @@ def load_spec(path):
         raise SystemExit(f'{path}: parts must be a list of named rear-extension objects')
     from build_evidence import validate_reads
     validate_reads(spec, path)
+    from lidar_notes import validate_notes
+    try:
+        validate_notes(spec, path)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     return spec
 
 

@@ -63,6 +63,8 @@ def complete_spec(spec: dict, brief: dict, street_frame_reads: dict | None = Non
     spec notes. No prepared brief means legacy evidence fields stay untouched.
     """
     result = deepcopy(spec)
+    from lidar_notes import validate_notes
+    validate_notes(result, 'feature designer handback')
     if 'street_frames' not in brief:
         return result
     outcomes = street_frame_reads or {}
