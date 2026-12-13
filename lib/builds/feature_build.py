@@ -1035,6 +1035,9 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             print(line)
         for line in self._roof_warnings:
             print(line)
+        from roof_parts import lines as roof_part_lines
+        for line in roof_part_lines(self.spec):
+            print(line)
         from build_evidence import door_columns
         for f in self.features:
             placed_doors = len(door_columns(self.p, f))

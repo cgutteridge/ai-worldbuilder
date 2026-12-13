@@ -20,6 +20,15 @@ Church, cathedral, chapel, cinema and shopping-centre candidates (`building=chur
    A review run of buildings uses all three: aerial sheet (greeblies, roof colour), a second configured aerial (footprint, roof form) and
    lidar (heights: plinth, plant and wing heights from national lidar composite DTM/DSM via `lidar_heightmap.py`, never guessed).
    Greeblies are the decor step of a feature (`rules/craftsmanship.md`): unusual blocks welcome, plants matched by colour and size.
+   **Name the roof parts first (#533).** Before choosing any spec vocabulary, read the street photos and the aerial and list every roof
+   part: main ridge (direction, height), cross gables, secondary roofs with their angle, flat decks, lantern or porch roofs. Write them as
+   the spec's `roof_parts` table, one row per part: `part`, `sources` (street frame ids, `aerial`, `lidar`; lidar alone is a measurement,
+   not a read) and either `builds` (the spec entry that builds it, e.g. `roofs.w40 region 3`) or `gap` (why the spec vocabulary cannot
+   express it). Never fake a part the vocabulary cannot express: record the gap and leave it unbuilt (found so far: a gabled roof at its
+   own angle on part of a building, terrace railings, a glazed lantern, a porch outside the map footprint). Quote the table in the spec
+   `notes`, and set `roof_rules` to `ROOF_RULES_VERSION` (`lib/builds/roof_parts.py`). The dry run warns on a missing table, each gap, a
+   lidar-only part, a spec whose `roof_rules` is older than the current version (bump the constant when a roof-rule fix changes how an
+   existing spec builds), and a face that loses more than a quarter of its window openings.
    Roof levels and their extents come from the lidar cell by cell (3x3 majority filter, rim cells take their neighbour's level), never
    from boxes drawn on a picture; the aerial sheet decides colours and greeblies, not heights (user, 2026-10-16: "you ignored the lidar").
    Before painting or adding to a roof, print the live columns (top block and Y per cell) and compare with the lidar grid; a

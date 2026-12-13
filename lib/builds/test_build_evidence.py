@@ -164,6 +164,8 @@ class BuilderOutputTest(unittest.TestCase):
                 self.assertIn('street photo absent (none read)', out.getvalue())
                 self.assertIn('WARNING: no door', out.getvalue())
                 self.assertIn('front unverified', out.getvalue())
+                self.assertIn('WARNING no roof_parts table', out.getvalue())
+                self.assertIn('spec predates roof-rule fixes', out.getvalue())
                 self.assertEqual(writer.call_args.kwargs['dry'], not apply)
                 self.assertEqual(writer.call_args.kwargs['meta']['evidence_summary'], plan.evidence_summary)
 
