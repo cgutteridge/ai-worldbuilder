@@ -31,13 +31,13 @@
     {
       "id": 568,
       "title": "Make lidar eave/ridge notes in specs datum-explicit",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up from #525 (owner-accepted 2026-12-13). Evidence: worlds/southampton-build/site/trials/525-school-street-frames/FINDINGS.md and measurement/. A kindergarten spec claimed eave 31-32 over ground 28 (3-4 blocks); cached DSM minus DTM gives about 9-10 m above ground. The old figures matched raw DSM percentiles against a ground value from a different datum. Two existing designs measured the same way reproduce their own claims.\n\nScope: spec evidence notes that quote lidar eave/ridge must state the datum (above ground = DSM minus DTM; or raw DSM with its DTM and y_offset) and refuse to mix raw DSM with a world-Y ground. Reusable code only; do not branch on the kindergarten or any building ID.\n\nAcceptance: synthetic-fixture regression cases covering (a) a case that reproduces, such as the two #525 controls recast as fixtures, (b) a datum-mixed claim that is flagged, (c) a hilly case where DTM varies across the footprint. No change to any storey, roof, palette or frontage default. Do not hand-edit existing specs; stale ones are found by the check and reported.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder", "claimedChatId": "01a27139-daa8-7b92-b48c-9db2eb04b562"},
     {
       "id": 569,
       "title": "Flag storeys x 3 m against measured eave in the designer brief",
