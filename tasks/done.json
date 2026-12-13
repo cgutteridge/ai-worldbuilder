@@ -5675,5 +5675,18 @@
       "builderTask": false,
       "notes": "Follow-up from #525 (owner-accepted 2026-12-13). Evidence: worlds/southampton-build/site/trials/525-school-street-frames/FINDINGS.md and measurement/. A kindergarten spec claimed eave 31-32 over ground 28 (3-4 blocks); cached DSM minus DTM gives about 9-10 m above ground. The old figures matched raw DSM percentiles against a ground value from a different datum. Two existing designs measured the same way reproduce their own claims.\n\nScope: spec evidence notes that quote lidar eave/ridge must state the datum (above ground = DSM minus DTM; or raw DSM with its DTM and y_offset) and refuse to mix raw DSM with a world-Y ground. Reusable code only; do not branch on the kindergarten or any building ID.\n\nAcceptance: synthetic-fixture regression cases covering (a) a case that reproduces, such as the two #525 controls recast as fixtures, (b) a datum-mixed claim that is flagged, (c) a hilly case where DTM varies across the footprint. No change to any storey, roof, palette or frontage default. Do not hand-edit existing specs; stale ones are found by the check and reported.\n\n\nClosed at 28562c3c18979c18895fa31b941b8915387fc3fd: Datum-explicit height evidence and cache-only checker; synthetic controls, mixed-datum and hill regressions passed. Full hook and merge suites passed. Independent review APPROVE c80076ecb52bc8cd2727c930b04e2771699ae223 after read-only footprint fix. Existing cited specs reported as legacy; no specs edited.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder", "claimedChatId": "01a27139-daa8-7b92-b48c-9db2eb04b562"}
+  ,
+    {
+      "id": 569,
+      "title": "Flag storeys x 3 m against measured eave in the designer brief",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [
+        
+      ],
+      "builderTask": false,
+      "notes": "Follow-up from #525 (owner-accepted 2026-12-13). Evidence: worlds/southampton-build/site/trials/525-school-street-frames/FINDINGS.md. A building showed two window rows under a measured eave of 9-10 m above ground; storeys x 3 m would give three storeys, which the photo did not show. The designer brief gave no sign of the mismatch.\n\nScope: the designer brief lists the measured eave above ground (DSM minus DTM) beside the storey count and flags when storeys x 3 m and the measured eave differ by more than one storey, telling the designer to record which is trusted and why. The flag is information only: no default storey, roof, palette or frontage rule changes, and no building IDs in reusable code. Depends on datum-explicit lidar notes being available (see #568) so the eave figure is unambiguous.\n\nAcceptance: synthetic-fixture cases with a matching building (no flag), a tall-storey mismatch (flag) and a low-rise or hilly case; brief text stays within existing size limits.\n\n\nClosed at 25a34e5761494b7a21c31fddadb594362ba12902: Designer brief lists cached DSM-DTM eave beside supplied storeys and flags differences strictly greater than 3 m, requesting a trusted-source reason. Matching, tall, low-rise, hill, missing-data and CLI fixtures passed. Full hook and merge suites passed. Independent review APPROVE 4c0531e1f05ccb4354a6dd1ea25137f9af827718; defaults unchanged.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder", "claimedChatId": "01a27139-daa8-7b92-b48c-9db2eb04b562"}
   ]
 }
