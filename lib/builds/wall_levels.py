@@ -17,7 +17,7 @@ same place along the wall, not between whole-building averages (a shop is often 
 
 A step is strong evidence of separate buildings. A level pair is only a candidate for one building: a
 uniform terrace of separate shops shares one eave height too (on Portswood Road 11 of 13 pairs in the
-combined run read level). Street photos or the owner settle which level groups are one building. The
+combined run read level). Street photos or the owner settle which level groups are one building. Only a ``step`` inside a level group is flagged; an ``unclear`` pair in one is not. The
 thresholds come from one owner-confirmed pair (International Foods | Kovan & Ramo's, 0.1 m) and the steps of
 its row neighbours (1.9 to 2.4 m). Read-only; the lidar reader is injected so the pure parts run without a
 tile cache.
@@ -31,7 +31,7 @@ from typing import Callable, Iterable
 LEVEL_MAX = 0.6      # metres of roof step still read as one level
 STEP_MIN = 1.5       # metres of roof step read as separate buildings
 REACH = 2            # columns: a column of A is in the strip when a column of B lies this close
-MIN_STRIP = 6        # matched columns before a pair is measured at all
+MIN_WALL = 6         # distinct columns on each side of a wall before a pair is measured (a corner touch is not a wall)
 LEVEL, STEP, UNCLEAR = 'level', 'step', 'unclear'
 
 
@@ -69,21 +69,24 @@ def wall_steps(cells_by_ref: dict[str, set], rise_at: Callable[[tuple[int, int]]
     @param cells_by_ref: ``{building ref: set of (x, z)}`` footprint columns
     @param rise_at: roof height above ground in metres at a column (NaN where lidar has none)
     @returns: ``[{a, b, pairs, level_a, level_b, step, verdict}]`` for each touching pair with at least
-        ``MIN_STRIP`` matched columns, sorted by refs; ``level_a``/``level_b`` are the median heights at the
+        ``MIN_WALL`` distinct columns on each side of the wall, sorted by refs; ``level_a``/``level_b`` are the median heights at the
         matched columns, ``step`` the median absolute difference between matched columns
     """
     out = []
     for a, b in itertools.combinations(sorted(cells_by_ref), 2):
-        across = _across(cells_by_ref[a], cells_by_ref[b]) + [(c, o) for o, c in _across(cells_by_ref[b], cells_by_ref[a])]
-        matched = [(rise_at(c), rise_at(o)) for c, o in across]
+        across = set(_across(cells_by_ref[a], cells_by_ref[b]))
+        across |= {(c, o) for o, c in _across(cells_by_ref[b], cells_by_ref[a])}
+        if (len({c for c, _ in across}) < MIN_WALL or len({o for _, o in across}) < MIN_WALL):
+            continue
+        matched = [(rise_at(c), rise_at(o)) for c, o in sorted(across)]
         matched = [(ra, rb) for ra, rb in matched if not (math.isnan(ra) or math.isnan(rb))]
-        if len(matched) < MIN_STRIP:
+        if len(matched) < MIN_WALL:
             continue
         step = _median([abs(ra - rb) for ra, rb in matched])
         out.append({'a': a, 'b': b, 'pairs': len(matched),
                     'level_a': round(_median([ra for ra, _ in matched]), 1),
                     'level_b': round(_median([rb for _, rb in matched]), 1),
-                    'step': round(step, 1), 'verdict': verdict(step)})
+                    'step': round(step, 2), 'verdict': verdict(step)})
     return out
 
 
@@ -123,12 +126,15 @@ def one_building_groups(steps: Iterable[dict]) -> list[dict]:
 
 
 def lidar_rise(cells_by_ref: dict[str, set]) -> Callable[[tuple[int, int]], float]:
-    """Roof height above ground at a column, from the cached lidar tiles (float DSM, DTM block Y).
+    """Roof height above ground at a column, from the cached lidar tiles: float DSM minus float DTM.
 
-    @raises SystemExit: the lidar DTM or DSM cache is missing for the footprints' area
+    The ``ground_y`` block row is a truncated DTM (up to 1 m low), so the DTM itself is used. A provider
+    with no float option gives whole metres, which cannot resolve the 0.6 m and 1.5 m thresholds.
+
+    @returns: ``rise(cell)`` in metres, NaN where either grid has no data
+    @raises SystemExit: the lidar DTM or DSM cache is missing, or the provider has no float heights
     """
     import lidar_provider as lp
-    from world_frame import y_to_metres_aod
     xs = [x for cells in cells_by_ref.values() for x, _ in cells]
     zs = [z for cells in cells_by_ref.values() for _, z in cells]
     x0, x1, z0, z1 = min(xs) - 2, max(xs) + 2, min(zs) - 2, max(zs) + 2
@@ -137,11 +143,13 @@ def lidar_rise(cells_by_ref: dict[str, set]) -> Callable[[tuple[int, int]], floa
     if lidar.missing('DTM', e0, n0, e1, n1) or lidar.missing('DSM', e0, n0, e1, n1):
         raise SystemExit(f'wall levels: lidar DTM/DSM cache missing for bbox ({x0},{z0})-({x1},{z1})')
     heights = lp.mc_heights_float(lidar, x0, z0, x1, z1)
-    dsm, ground = heights['dsm'], heights['ground_y']
+    dsm, dtm = heights['dsm'], heights['dtm']
+    if getattr(dsm, 'dtype', None) is not None and dsm.dtype.kind not in 'f':
+        raise SystemExit('wall levels: the lidar provider has no float heights; whole metres cannot resolve a roof step')
 
     def rise(cell: tuple[int, int]) -> float:
         i, j = cell[0] - x0, cell[1] - z0
-        return float(dsm[i][j]) - y_to_metres_aod(int(ground[i][j]))
+        return float(dsm[i][j]) - float(dtm[i][j])
     return rise
 
 

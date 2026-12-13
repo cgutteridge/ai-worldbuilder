@@ -201,7 +201,8 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   A gap column an earlier build owns is dropped without counting toward the small-fringe limit.
 - One building or several (#567, evidence only): `python3 scripts/wall_levels.py --world W --ways <ids>` (or `--spec`)
   prints the lidar roof level either side of each shared wall, matched column to column across it
-  (`lib/builds/wall_levels.py`). A step of 1.5 m or more means separate buildings; 0.6 m or less means one roof
+  (`lib/builds/wall_levels.py`). A step of 1.5 m or more is strong evidence of separate buildings (a stepped extension inside one building also
+  steps); 0.6 m or less means one roof
   level, which may be one building or a uniform terrace, so the report names groups "same roof level" and flags
   a group that holds a step. Nothing in the planner reads it yet.
 - optional: `wall`, `floor`, `floor_min`, `step_max`, `ledge_stair`,
