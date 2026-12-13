@@ -740,3 +740,34 @@ class TestAllowRunSplitFlag(unittest.TestCase):
                 mock.patch.object(site_lock, 'run', return_value=0) as lock:
             reapply_feature.main(['--world', 'unit-test', 'demo', '--apply', '--allow-run-split', 'why'])
         self.assertEqual(lock.call_args.args[2][-2:], ['--allow-run-split', 'why'])
+
+    def test_deferred_confirmation_command_and_relay_advice_keep_the_flag(self):
+        script = '/tool/scripts/feature_build.py'
+        seen = {}
+
+        def confirm(_ns, _deferred, confirmed, command, undo):
+            seen['command'] = command
+            raise SystemExit('ask the owner')
+
+        err = io.StringIO()
+        with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                mock.patch.object(reapply_feature, 'prepare', return_value=['python3', script, 'spec.json']), \
+                mock.patch.object(reapply_feature, 'undone_feature_build', return_value=None), \
+                mock.patch('cell_registry.view_registry'), \
+                mock.patch.dict(reapply_feature.os.environ, {'UNATTENDED': ''}), \
+                mock.patch('site_lock.check'), \
+                mock.patch('world_discovery.require_running_world'), \
+                mock.patch('readiness_evidence.require_feature_ready', return_value=[{'kind': 'houses'}]), \
+                mock.patch('deferred_confirmation.confirm_deferred', side_effect=confirm), \
+                mock.patch.object(reapply_feature.subprocess, 'run'), \
+                redirect_stderr(err):
+            code = reapply_feature.main(['--world', 'unit-test', 'demo', '--apply', '--locked',
+                                         '--allow-run-split', 'owner keeps it apart'])
+        self.assertEqual(code, 1)
+        self.assertIn("--allow-run-split 'owner keeps it apart'", seen['command'])
+
+    def test_relay_advice_carries_the_flag_before_apply(self):
+        cmd = ['python3', '/tool/scripts/feature_build.py', 'spec.json', '--world', 'w',
+               '--allow-run-split', 'owner keeps it apart']
+        line = reapply_feature.relay_command('w', 'me', 'demo', cmd)
+        self.assertIn("--allow-run-split 'owner keeps it apart' --apply", line)

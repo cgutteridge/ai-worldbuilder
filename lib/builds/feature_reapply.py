@@ -204,7 +204,9 @@ def main(argv=None) -> int:
                     SimpleNamespace(plan=args.feature, pass_='feature'), deferred,
                     confirmed=args.confirm_deferred,
                     command=shlex.join(['python3', 'scripts/reapply_feature.py', '--world', args.world,
-                                        args.feature, '--apply', '--owner', base_owner, '--confirm-deferred']),
+                                        args.feature, '--apply', '--owner', base_owner, '--confirm-deferred']
+                                       + (['--allow-run-split', args.allow_run_split.strip()]
+                                          if args.allow_run_split is not None else [])),
                     undo='Nothing; the feature is already undone.' if restored else
                          f'Undo feature {args.feature}, then rebuild it with its recorded builder.')
             # The same gate element_undo applies to every touched cell, run now so that a blocked
