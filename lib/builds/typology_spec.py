@@ -165,7 +165,7 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
     capped = []
     from cell_features import capped_nonhouse_runs, home_cell
     for group in groups:
-        if not _uses_feature_builder(group[0], reader) or any(row['way_id'] in (plans or {}) for row in group):
+        if not _uses_feature_builder(group, reader) or any(row['way_id'] in (plans or {}) for row in group):
             capped.append(group)
             continue
         members = [{**row, 'ref': 'w' + row['way_id'], 'p': row['tags'],
@@ -777,7 +777,7 @@ def _components(prepared: list[dict]) -> list[list[dict]]:
 
     for way in parent:
         for other in near[way]:
-            if other in parent and by_way[other]['path'] == by_way[way]['path']:
+            if other in parent and _row_kind(by_way[other]) == _row_kind(by_way[way]):
                 parent[find(way)] = find(other)
     groups = defaultdict(list)
     for way in parent:
@@ -928,9 +928,23 @@ def _closest(origin: tuple[float, float], streets) -> tuple[float, float, float]
     return best
 
 
-def _uses_feature_builder(row: dict, reader) -> bool:
-    """Whether a prepared row emits a feature spec, including bodies with per-building reads."""
-    return row['path'] == 'feature' or (row['path'] == 'body' and reader is not None)
+def _row_kind(row: dict) -> str:
+    """``house`` or ``shop``: what a row can be grouped with.
+
+    A terrace-body shop and a plain feature shop are both shops: touching shops of one tag are one run
+    (cell prep and the run guard say so), whatever appearance recipe each building takes (#567).
+    """
+    return 'house' if row['path'] == 'house' else 'shop'
+
+
+def _uses_feature_builder(group: list[dict], reader) -> bool:
+    """Whether a run emits one feature spec: any plain feature shop, or bodies with per-building reads.
+
+    A run of terrace-body shops alone, read by nobody, keeps the house_build body recipe. A run that mixes
+    body and feature shops is one feature_build spec; each building keeps its own storeys and roof form.
+    """
+    return any(row['path'] == 'feature' for row in group) or (
+        any(row['path'] == 'body' for row in group) and reader is not None)
 
 
 def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None, plans=None) -> list[dict]:
@@ -945,7 +959,7 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
         ways[row['way_id']] = label
         row['label'] = label
     kind, phrase = _kind(ordered)
-    name = _spec_name(kind, ordered, feature=_uses_feature_builder(ordered[0], reader))
+    name = _spec_name(kind, ordered, feature=_uses_feature_builder(ordered, reader))
     note = _note(ordered, phrase)
     if ordered[0]['path'] == 'house':
         note = _read_note(ordered, phrase)
@@ -963,7 +977,7 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
             'groups': [{'nos': labels, 'mode': 'each', 'front': front}],
         }
         return [{'builder': 'house_build', 'spec': spec}]
-    if ordered[0]['path'] == 'body' and reader is None:
+    if all(row['path'] == 'body' for row in ordered) and reader is None:
         return [{'builder': 'house_build', 'spec': _body_spec(name, note, ordered, ways, front)}]
     # A shop row that would take the terrace-body recipe is read per building instead (#474): the read's
     # storeys, roof kind and zones are feature_build keys; a building with no read keeps the lidar storeys
