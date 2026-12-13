@@ -6,7 +6,7 @@ doors, facades and details have separate feature_* modules; Build orchestrates
 the shared plan, shell and roof dispatch.
 
 Usage: python3 scripts/feature_build.py --world <world> site/builds/<name>.json
-       [--apply [--overwrite]] [--landmark-override REASON]
+       [--apply [--overwrite]] [--landmark-override REASON] [--allow-run-split REASON]
 """
 
 from __future__ import annotations
@@ -1152,6 +1152,7 @@ def run(
     zone_data: dict | None = None,
     aerial_rgb: dict | None = None,
     landmark_override: str = '',
+    allow_run_split: str = '',
 ) -> Plan:
     """Load spec, build plan, preview, and site_kit.apply (dry unless do_apply).
 
@@ -1164,6 +1165,7 @@ def run(
     @param zone_data: optional lidar grids for zoned labels (tests)
     @param aerial_rgb: optional column RGB map for roof-colour dry-run lines (tests)
     @param landmark_override: non-empty reason skips the landmark street-level image gate
+    @param allow_run_split: non-empty reason lets a plan smaller than its touching run build (#567)
     @returns: Plan
     """
     from builder_provenance import FEATURE_BUILDER, resolve_builder_path, builder_record, provenance
@@ -1190,7 +1192,7 @@ def run(
         spec, footprints=footprints, world=world, osm_root=osm_root,
         zone_data=zone_data, aerial_rgb=aerial_rgb,
     )
-    guard_run_split(getattr(plan, 'run_split', []), spec)
+    guard_run_split(getattr(plan, 'run_split', []), spec, allow_run_split)
     guard_closed_roof(plan.roof_gaps)
     out = ROOT / f'verification/site/{spec["name"]}-preview.png'
     preview(plan, out, scale=4)
@@ -1214,10 +1216,22 @@ if __name__ == '__main__':
         metavar='REASON',
         help='build a landmark without a recorded street-level image source (non-empty reason required)',
     )
+    ap.add_argument(
+        '--allow-run-split',
+        default=None,
+        metavar='REASON',
+        help='build a plan that covers only part of a touching run of same-type buildings (non-empty reason required)',
+    )
     a = ap.parse_args()
     override = ''
     if a.landmark_override is not None:
         override = a.landmark_override.strip()
         if not override:
             raise SystemExit('--landmark-override needs a non-empty reason')
-    run(a.spec, do_apply=a.apply, overwrite=a.overwrite, landmark_override=override)
+    run_split = ''
+    if a.allow_run_split is not None:
+        run_split = a.allow_run_split.strip()
+        if not run_split:
+            raise SystemExit('--allow-run-split needs a non-empty reason')
+    run(a.spec, do_apply=a.apply, overwrite=a.overwrite, landmark_override=override,
+        allow_run_split=run_split)

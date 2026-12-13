@@ -187,8 +187,10 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
 - `allow_run_split` — optional reason string (#567). `feature_build` (dry run and apply, so also `reapply_feature`
   before it undoes anything) refuses a plan whose buildings touch same-tag non-house neighbours that the plan does
   not cover, when that run fits under the 20-building cap (`lib/builds/run_guard.py`; houses, outbuildings and
-  slivers are ignored; a longer run is split on purpose and passes). Plan the whole run as one feature, or record
-  a reason here for a deliberate exception; the reason is printed on every run. The check needs the vector-map
+  slivers are ignored; a longer run is split on purpose and passes). Plan the whole run as one feature, or give a
+  reason for a deliberate exception: `--allow-run-split "<reason>"` on `feature_build` or `reapply_feature`
+  (the flag is passed to a `feature_build` builder only, and wins over the spec key), or this key. The reason is
+  printed on every run. The check needs the vector-map
   index, so a build given explicit footprints (tests) skips it.
 - optional: `wall`, `floor`, `floor_min`, `step_max`, `ledge_stair`,
   `door_frame`, `keep_edits`, `notes`. Unzoned floor is the median lidar DTM

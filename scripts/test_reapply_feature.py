@@ -695,3 +695,79 @@ class TestForeignInFlight(unittest.TestCase):
                       if e.plan == 'shop' and e.kind == 'build' and not e.undone]
             self.assertTrue(landed)
             self.assertTrue(all(e.status == 'landed' and e.mismatches == 0 for e in landed))
+
+
+class TestAllowRunSplitFlag(unittest.TestCase):
+    """``--allow-run-split`` reaches a feature_build builder only, and needs a reason (#567)."""
+
+    def main_dry(self, argv, builder='feature_build'):
+        argv = ['--world', 'unit-test', 'demo'] + argv
+        script = f'/tool/scripts/{builder}.py'
+        err = io.StringIO()
+        with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                mock.patch.object(reapply_feature, 'prepare', return_value=['python3', script, 'spec.json']), \
+                mock.patch.object(reapply_feature, 'undone_feature_build', return_value=None), \
+                mock.patch('cell_registry.view_registry'), \
+                mock.patch.object(reapply_feature.subprocess, 'run') as run, \
+                redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = reapply_feature.main(argv)
+        return code, run, err.getvalue()
+
+    def test_reason_is_passed_to_the_feature_build_dry_run(self):
+        code, run, _err = self.main_dry(['--allow-run-split', ' owner keeps it apart '])
+        self.assertEqual(code, 0)
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[-2:], ['--allow-run-split', 'owner keeps it apart'])
+
+    def test_without_the_flag_nothing_is_added(self):
+        _code, run, _err = self.main_dry([])
+        self.assertNotIn('--allow-run-split', run.call_args.args[0])
+
+    def test_another_builder_refuses_before_running_anything(self):
+        code, run, err = self.main_dry(['--allow-run-split', 'why'], builder='railway_build')
+        self.assertEqual(code, 1)
+        run.assert_not_called()
+        self.assertIn('feature_build builder only', err)
+
+    def test_empty_reason_is_refused(self):
+        with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                self.assertRaises(SystemExit):
+            reapply_feature.main(['--world', 'unit-test', 'demo', '--allow-run-split', '  '])
+
+    def test_locked_parent_forwards_the_reason_to_its_worker(self):
+        import site_lock
+        with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                mock.patch.object(site_lock, 'run', return_value=0) as lock:
+            reapply_feature.main(['--world', 'unit-test', 'demo', '--apply', '--allow-run-split', 'why'])
+        self.assertEqual(lock.call_args.args[2][-2:], ['--allow-run-split', 'why'])
+
+    def test_deferred_confirmation_command_and_relay_advice_keep_the_flag(self):
+        script = '/tool/scripts/feature_build.py'
+        seen = {}
+
+        def confirm(_ns, _deferred, confirmed, command, undo):
+            seen['command'] = command
+            raise SystemExit('ask the owner')
+
+        err = io.StringIO()
+        with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                mock.patch.object(reapply_feature, 'prepare', return_value=['python3', script, 'spec.json']), \
+                mock.patch.object(reapply_feature, 'undone_feature_build', return_value=None), \
+                mock.patch('cell_registry.view_registry'), \
+                mock.patch.dict(reapply_feature.os.environ, {'UNATTENDED': ''}), \
+                mock.patch('site_lock.check'), \
+                mock.patch('world_discovery.require_running_world'), \
+                mock.patch('readiness_evidence.require_feature_ready', return_value=[{'kind': 'houses'}]), \
+                mock.patch('deferred_confirmation.confirm_deferred', side_effect=confirm), \
+                mock.patch.object(reapply_feature.subprocess, 'run'), \
+                redirect_stderr(err):
+            code = reapply_feature.main(['--world', 'unit-test', 'demo', '--apply', '--locked',
+                                         '--allow-run-split', 'owner keeps it apart'])
+        self.assertEqual(code, 1)
+        self.assertIn("--allow-run-split 'owner keeps it apart'", seen['command'])
+
+    def test_relay_advice_carries_the_flag_before_apply(self):
+        cmd = ['python3', '/tool/scripts/feature_build.py', 'spec.json', '--world', 'w',
+               '--allow-run-split', 'owner keeps it apart']
+        line = reapply_feature.relay_command('w', 'me', 'demo', cmd)
+        self.assertIn("--allow-run-split 'owner keeps it apart' --apply", line)

@@ -57,16 +57,20 @@ def lines(runs: list[dict[str, Any]]) -> list[str]:
             f"this plan has {', '.join(r['in_plan'])}, not {', '.join(r['outside'])}" for r in runs]
 
 
-def guard_run_split(runs: list[dict[str, Any]], spec: dict) -> None:
-    """Refuse a plan smaller than its run unless the spec records a reason in ``allow_run_split``.
+def guard_run_split(runs: list[dict[str, Any]], spec: dict, override: str = '') -> None:
+    """Refuse a plan smaller than its run unless a reason is given.
+
+    The reason comes from the ``--allow-run-split`` flag (``override``), else the spec's
+    ``allow_run_split`` key. The flag wins, so one command can allow it without editing the spec.
 
     @param runs: :func:`split_runs` result for the spec
     @param spec: loaded feature spec
-    @raises SystemExit: a run is split and ``allow_run_split`` is empty
+    @param override: reason from the command line; empty to use the spec key
+    @raises SystemExit: a run is split and neither reason is set
     """
     if not runs:
         return
-    reason = str(spec.get('allow_run_split') or '').strip()
+    reason = str(override or '').strip() or str(spec.get('allow_run_split') or '').strip()
     if reason:
         for line in lines(runs):
             print(f'{line} (allowed: {reason})', flush=True)
@@ -75,4 +79,4 @@ def guard_run_split(runs: list[dict[str, Any]], spec: dict) -> None:
         'run-split check failed: a plan must cover the whole touching run (up to 20 buildings) so fronts, '
         'party walls and roof levels are designed together.\n' + '\n'.join(lines(runs)) +
         '\nPlan the run as one feature (cell prep does this for unbuilt shops; scripts/split_runs.py lists '
-        'runs built singly), or set "allow_run_split": "<reason>" in the spec for a deliberate exception.')
+        'runs built singly), or pass --allow-run-split "<reason>" (or set "allow_run_split" in the spec) for a deliberate exception.')
