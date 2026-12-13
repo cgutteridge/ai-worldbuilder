@@ -18,7 +18,9 @@ readers such as roof_read). Semi and detached keep mode each and omit chimneys,
 so the builder places no stacks.
 Any other class the building's own tags name becomes a minimal feature_build
 spec, for example a shop with flats above. Missing tags, an odd footprint, or
-a class the tags do not name is reported with a reason and not guessed.
+a class the tags do not name is reported with a reason. A generic building=yes attached
+to an ordinary non-house run can take its single known class, with a note; its
+geometry, storeys and roof stay its own.
 Known non-dwelling amenity and utility tags also need a designer; they must
 not inherit the commercial shell or house body without explicit house or shop evidence.
 
@@ -145,6 +147,26 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
             prepared.append({'way_id': way_id, 'reason': 'not in the vector map', 'box': None})
             continue
         prepared.append(_prepare(raw, way_id, streets))
+    # Generic mapped neighbours belong to the same run even when their own tag
+    # does not name a use. Borrow only the run's class, never its heights or roofs.
+    from cell_features import home_cell, joins_nonhouse_run, nonhouse_runs
+    by_home = defaultdict(list)
+    raw_by_way = {str(raw.get('way_id', '')).strip(): raw for raw in buildings}
+    for row in prepared:
+        if row.get('box') and joins_nonhouse_run(row['tags']):
+            by_home[home_cell(row['cells'])].append({**row, 'p': row['tags'], 'bbox': (row['box'][0], row['box'][1], row['box'][2] + 1, row['box'][3] + 1)})
+    for members in by_home.values():
+        for run in nonhouse_runs(members):
+            classes = {row.get('cls') for row in run if not row.get('reason')}
+            if len(classes) != 1 or not classes <= {'commercial', 'industrial'}:
+                continue
+            cls = next(iter(classes))
+            for row in run:
+                if row.get('reason') == 'missing tags' and row['tags'].get('building') == 'yes':
+                    decided = _prepare(raw_by_way[row['way_id']], row['way_id'], streets, run_class=cls)
+                    decided['class_note'] = f" Way {row['way_id']}: {cls} class from attached run; own geometry and height."
+                    original = next(p for p in prepared if p['way_id'] == row['way_id'])
+                    original.update(decided)
     groups = _components(prepared)
     if plans:
         # Regenerate an existing plan as a whole, including ways in separate
@@ -222,6 +244,10 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
     from build_evidence import generated_summary
     report['evidence_summary'] = [line for item in report['specs']
                                   for line in generated_summary(item['spec'], item['builder'])]
+    from build_evidence import street_read_gaps
+    report['readiness_gaps'] = [{'plan': item['spec']['name'], **gap}
+                              for item in report['specs'] if item['builder'] == 'feature_build'
+                              for gap in street_read_gaps(item['spec'])]
     terrace_lines = [line for item in report['specs'] for line in item.get('group_summary') or []]
     if terrace_lines:
         report['terrace_summary'] = terrace_lines
@@ -363,10 +389,12 @@ def main(argv=None) -> int:
                              'use class and district defaults, omitting unsupported shop fascias')
     parser.add_argument('--read-cache', type=Path,
                         help='directory for cached read asks (default: the world instance/row-read-cache)')
-    parser.add_argument('--fascia-read', action='store_true',
-                        help='also read each shop fascia colour, door and ground-floor proportion from street-level imagery '
-                             '(one designer ask per shop; fetches up to two frames '
-                             'per shop from the street-level providers: needs the owner OK per the provider licence)')
+    street_read = parser.add_mutually_exclusive_group()
+    street_read.add_argument('--fascia-read', dest='street_read', action='store_true',
+                             help='read street-level fronts (default; retained for existing commands)')
+    street_read.add_argument('--no-street-read', dest='street_read', action='store_false',
+                             help='skip street-level frames and asks; report the missing read as a readiness gap')
+    parser.set_defaults(street_read=True)
     parser.add_argument('--replan', action='store_true',
                         help='write one complete spec per built feature plan, named for that plan; '
                              'with --write each replaces the plan\'s recorded spec, so reapply_feature re-lays the '
@@ -395,7 +423,7 @@ def main(argv=None) -> int:
     if not args.no_read:
         import row_read
         reader = row_read.default_reader((buildings, streets), cache_dir=args.read_cache,
-                                        fascia=args.fascia_read)
+                                        fascia=args.street_read)
     report = generate(buildings, streets, reader, way_plan)
     replace = None
     if args.replan:
@@ -411,7 +439,7 @@ def main(argv=None) -> int:
     return 0
 
 
-def _prepare(raw: dict, way_id: str, streets=()) -> dict:
+def _prepare(raw: dict, way_id: str, streets=(), *, run_class=None) -> dict:
     """One footprint's decision, or the first reason it cannot be decided."""
     cells = _as_cells(raw.get('cells'))
     base = {'way_id': way_id, 'reason': None, 'box': None, 'cells': cells or set(), 'tags': {}}
@@ -419,6 +447,8 @@ def _prepare(raw: dict, way_id: str, streets=()) -> dict:
     box = _footprint(cells, tags.get('building') in HOUSE_TAGS) if cells else None
     base.update(box=box, tags=tags)
     cls, class_reason = _class_of(tags)
+    if class_reason == 'missing tags' and run_class is not None:
+        cls, class_reason = run_class, None
     if class_reason and _non_dwelling_tag(tags):
         base.update(reason=class_reason, non_dwelling=True)
         return base
@@ -931,10 +961,13 @@ def _closest(origin: tuple[float, float], streets) -> tuple[float, float, float]
 def _row_kind(row: dict) -> str:
     """``house`` or ``shop``: what a row can be grouped with.
 
-    A terrace-body shop and a plain feature shop are both shops: touching shops of one tag are one run
+    A terrace-body shop and a plain feature shop are both shops: touching ordinary non-house buildings across tags are one run
     (cell prep and the run guard say so), whatever appearance recipe each building takes (#567).
     """
-    return 'house' if row['path'] == 'house' else 'shop'
+    from cell_features import joins_nonhouse_run
+    if row['path'] == 'house':
+        return 'house'
+    return 'shop' if joins_nonhouse_run(row['tags']) else 'single:' + row['way_id']
 
 
 def _uses_feature_builder(group: list[dict], reader) -> bool:
@@ -1013,6 +1046,13 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
                 row['fascia_omission'] = (f"way {row['way_id']}: fascia presence unknown: band omitted "
                                          '(no positive fascia presence read)')
                 spec['notes'] += '; ' + row['fascia_omission']
+    # A corner run can face more than one street. Only a positive customer-front
+    # read replaces a building's vote; unverified buildings keep the mapped run front.
+    by_front = defaultdict(list)
+    for row in ordered:
+        checked = (spec.get('evidence_reads', {}).get(row['label']) or {}).get('front_street') or {}
+        by_front[checked.get('face', front)].append(row['label'])
+    spec['groups'] = [{'nos': nos, 'mode': 'each', 'front': face} for face, nos in by_front.items()]
     _default_roof_stairs(spec)
     return _split_plans(spec, ordered, plans or {}, phrase)
 
@@ -1377,7 +1417,8 @@ def _note(group: list[dict], phrase: str) -> str:
     ways = ', '.join(row['way_id'] for row in group)
     roof = _roof_sentence(group)
     return (f"Typology {phrase}. Ways {ways}. {roof} {_material_sentence(group)}"
-            f"{_storey_clause(group)}{_lidar_clause(group)}")
+            f"{_storey_clause(group)}{_lidar_clause(group)}"
+            + "".join(row.get('class_note', '') for row in group))
 
 
 def _roof_sentence(group: list[dict]) -> str:

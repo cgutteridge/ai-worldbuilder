@@ -851,6 +851,20 @@ class StreetFaceBuildTest(unittest.TestCase):
                 self.assertFalse(builder._door_framed((x, z), face, (y, y + 1), True))
                 self.assertNotIn('no solid block or bottom slab over the door', builder.output)
 
+    def test_bent_front_without_fascia_has_a_solid_top_frame_over_every_pane(self):
+        cells = {(x, z) for z, x0 in [(20, 12), (21, 11), (22, 10), (23, 11)]
+                 for x in range(x0, 25)}
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_rows': 0, 'fascia_colour': 'lime', 'glass_rows': 2}}
+        builder, plan = self._shop(cells=cells, streets=[street(((0, -30), (0, 50)))], spec=spec)
+        panes = {(x, z) for (x, y, z), state in plan.cells.items()
+                 if y == 52 and state == 'minecraft:glass'}
+        self.assertTrue(panes)
+        missing = {(x, z) for x, z in panes if plan.cells.get((x, 53, z), 'minecraft:air') in
+                   ('minecraft:air', 'minecraft:glass', 'minecraft:glass_pane')}
+        self.assertFalse(missing, f'glass without top frame: {sorted(missing)}')
+        self.assertFalse(any(state == 'minecraft:lime_concrete' for state in plan.cells.values()))
+
     def test_zero_rows_do_not_gain_a_band_or_carpet_extension_under_low_eaves(self):
         for finish in (None, 'carpet'):
             with self.subTest(finish=finish):

@@ -9,7 +9,7 @@ A feature is any build recorded in the cell journal that is not a layer pass
 feature" when at least COVERED_FRAC of its footprint columns are touched by one.
 Mapped water bodies (#148) use the same coverage rule on their outline columns.
 
-Packaging: non-home buildings of the same ``building=`` tag whose footprints touch
+Packaging: ordinary non-home buildings across ``building=`` tags whose footprints touch
 (gap of TOUCH_GAP blocks or less) become one ``kind: group`` candidate with all their
 refs; an ungrouped single stays ``kind: building``. Homes that overlap the cell and
 are not yet in a feature are grouped by street, then split where the gap between
@@ -22,7 +22,7 @@ A building is one build whatever cell lines it crosses (task 288): a footprint i
 only in its home cell (:func:`home_cell`), whole, and never in the other cells it touches.
 A water body over cell lines is the exception (#321): each cell it touches proposes and
 builds its own clip (``water_body.clip_candidate``), so a river is planned cell by cell.
-Touching same-tag non-house footprints group only when they share that home cell (#328).
+Touching ordinary non-house footprints group only when they share that home cell (#328).
 A neighbour whose own majority cell is different stays its own feature there (task 433).
 
   python3 scripts/cell_features.py --cell 48,-43
@@ -209,6 +209,40 @@ def touching_runs(items: list, gap: float = TOUCH_GAP) -> list:
     return _split_runs(items, gap=gap)
 
 
+def joins_nonhouse_run(tags: dict) -> bool:
+    """Whether ordinary non-house tags may join a neighbouring building's feature.
+
+    Civic/transport classes use the shared land-use catalogue. Landmarks, homes and
+    outbuildings retain their own planning rules; generic building=yes may join a shop.
+    """
+    import land_use
+    from landmark_gate import landmark_class
+    cls, _reason = land_use.building_class(tags)
+    building_cls, _reason = land_use.building_class({'building': tags.get('building')})
+    return (tags.get('building') not in (*HOMES, *OUTBUILDINGS)
+            and cls not in ('civic', 'transport') and building_cls not in ('civic', 'transport')
+            and not tags.get('government') and landmark_class(tags) is None)
+
+
+def nonhouse_runs(items: list) -> list:
+    """Touching ordinary buildings across tags; civic buildings and landmarks stay single.
+
+    Items carry ``p`` (map properties) and ``bbox``. Callers own home-cell filtering.
+    """
+    ordinary, singles = [], []
+    for row in items:
+        if joins_nonhouse_run(osm_tags(row['p'])):
+            ordinary.append(row)
+        else:
+            singles.append([row])
+    return touching_runs(ordinary) + singles
+
+
+def run_tag(run: list) -> str:
+    """Stable description of a run's building tags, including mixed-tag runs."""
+    return '+'.join(sorted({row['p'].get('building') or 'yes' for row in run}))
+
+
 _SINGLE_KEYS = frozenset({'label', 'bbox', 'area', 'portals', 'pictures'})
 _INTERNAL_KEYS = frozenset({'p', 'ref', '_home'})
 _WHOLE = (-10**9, -10**9, 10**9, 10**9)
@@ -236,7 +270,7 @@ def _single_building_row(s: dict) -> dict:
 
 
 def _group_building_row(run: list) -> dict:
-    """One ``kind: group`` candidate from touching non-house items of the same tag.
+    """One ``kind: group`` candidate from touching ordinary non-house items across tags.
 
     Shared extra keys (same value on every member, not internal / packed fields) are
     kept so unknown fields from a parallel change are not dropped.
@@ -245,7 +279,7 @@ def _group_building_row(run: list) -> dict:
     @returns: candidate dict with sorted ``refs`` and a union bbox
     """
     refs = sorted(o['ref'] for o in run)
-    tag = run[0]['p'].get('building') or 'yes'
+    tag = run_tag(run)
     shared = None
     for o in run:
         extra = {k: v for k, v in o.items()
@@ -371,7 +405,7 @@ def _span_footprint(rings):
 
 
 def _expand_touching_nonhouses(seeds: list, idx: OSMIndex, covered: set) -> list:
-    """Grow seeds through unbuilt same-tag neighbours, inspecting geometry only on contact.
+    """Grow seeds through unbuilt ordinary non-house neighbours, inspecting geometry only on contact.
 
     Keep source order and transitive contacts, including neighbours in other home
     cells. Packaging still filters each member by its own majority cell (#433).
@@ -397,8 +431,9 @@ def _expand_touching_nonhouses(seeds: list, idx: OSMIndex, covered: set) -> list
         for i, (rings, p, ref, bbox) in enumerate(pool):
             if ref in by_ref or i in rejected:
                 continue
-            if not any(o['p'].get('building') == p.get('building') and
-                       _gap(bbox, o['bbox']) <= TOUCH_GAP for o in active):
+            if not joins_nonhouse_run(osm_tags(p)) or not any(
+                    joins_nonhouse_run(osm_tags(o['p'])) and _gap(bbox, o['bbox']) <= TOUCH_GAP
+                    for o in active):
                 continue
             spans, area, home = _span_footprint(rings)
             if area < MIN_COLUMNS:
@@ -422,7 +457,7 @@ def _package_unbuilt(singles: list, homes: list, streets,
                      cell: tuple[int, int] | None = None) -> list:
     """Package uncovered building items into missing-feature / footprint rows.
 
-    Non-house items of the same ``building=`` tag whose footprints touch (gap at most
+    Ordinary non-house items across ``building=`` tags whose footprints touch (gap at most
     TOUCH_GAP) and share a home cell become one ``kind: group``; an ungrouped single
     stays ``kind: building``. A footprint that crosses a cell line keeps the home
     with most of its columns, even when it touches a same-tag neighbour homed next
@@ -435,21 +470,14 @@ def _package_unbuilt(singles: list, homes: list, streets,
     @returns: buildings and groups first, then house runs (each with ``area`` column count)
     """
     out: list = []
-    by_tag: dict = {}
-    for s in singles:
-        by_tag.setdefault(s['p'].get('building'), []).append(s)
-    for tag in sorted(by_tag, key=lambda t: t or ''):
-        members = by_tag[tag]
-        home_keys = sorted({m.get('_home') for m in members},
-                           key=lambda h: (h is None, h or ()))
-        for home in home_keys:
-            same = [m for m in members if m.get('_home') == home]
-            for run in sorted(_split_runs(same, gap=TOUCH_GAP),
-                              key=lambda g: min(o['bbox'][:2] for o in g)):
-                if cell is not None and _run_home(run) != cell:
-                    continue
-                for part in capped_nonhouse_runs(run, streets):
-                    out.append(_single_building_row(part[0]) if len(part) == 1 else _group_building_row(part))
+    home_keys = sorted({m.get('_home') for m in singles}, key=lambda h: (h is None, h or ()))
+    for home in home_keys:
+        if cell is not None and home != cell:
+            continue
+        same = [m for m in singles if m.get('_home') == home]
+        for run in sorted(nonhouse_runs(same), key=lambda g: min(o['bbox'][:2] for o in g)):
+            for part in capped_nonhouse_runs(run, streets):
+                out.append(_single_building_row(part[0]) if len(part) == 1 else _group_building_row(part))
     by_street: dict = {}
     for h in homes:
         h['street'] = _street_of(h['p'], h['bbox'], streets)

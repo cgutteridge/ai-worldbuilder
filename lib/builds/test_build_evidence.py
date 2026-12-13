@@ -19,6 +19,27 @@ from site_kit import Plan
 
 
 class SummaryTest(unittest.TestCase):
+    def test_combined_run_needs_reads_not_just_available_photos(self):
+        spec = {'ways': {'1': 'a', '2': 'b'},
+                'evidence_reads': {'a': {'street_photos': ['read-1']}, 'b': {'street_photos': []}}}
+        gap, = E.street_read_gaps(spec)
+        self.assertIn('missing for b', gap['text'])
+        self.assertIn('--ways 1 2', gap['clear'])
+        spec['evidence_reads']['b']['street_photos'] = ['read-2']
+        self.assertEqual(E.street_read_gaps(spec), [])
+        self.assertEqual(E.street_read_gaps({'ways': {'1': 'a'}}), [])
+
+    def test_photo_front_needs_its_read_ids_and_reports_its_direction(self):
+        good = {'street_photos': ['read-1'], 'front_street': {'face': 'N', 'evidence_ids': ['read-1']}}
+        spec = {'ways': {'1': 'a'}, 'evidence_reads': {'a': good}}
+        E.validate_reads(spec, 'fixture')
+        self.assertIn('front N checked against street photos: read-1', E.read_parts(spec, 'a'))
+        for checked in ({'face': 'bad', 'evidence_ids': ['read-1']},
+                        {'face': 'N', 'evidence_ids': []},
+                        {'face': 'N', 'evidence_ids': ['not-read']}):
+            with self.subTest(checked=checked), self.assertRaises(SystemExit):
+                E.validate_reads({**spec, 'evidence_reads': {'a': {**good, 'front_street': checked}}}, 'fixture')
+
     def test_reads_are_explicit_and_old_photo_provenance_is_recognized(self):
         spec = {'ways': {'1': 'hall'}, 'notes': 'photos/aerial.png: verified'}
         self.assertIn('street photo read unrecorded', E.read_parts(spec, 'hall'))

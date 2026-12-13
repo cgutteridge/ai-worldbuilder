@@ -75,6 +75,19 @@ class Step(unittest.TestCase):
         self.assertEqual(runner.calls, 1)
         self.assertEqual(record['asks'][0]['key'], 'fascia')
 
+    def test_visible_customer_front_supplies_a_photo_checked_direction(self):
+        data = answer(front={'visible': True, 'confident': True, 'customer_front': True,
+                             'base': 0, 'glass': 0.75, 'fascia': 0.25})
+        record, _runner = read(self.step(frame_source(self.tmp.name)), data, self.tmp.name)
+        checked = record['patch']['evidence_reads']['front_street']
+        self.assertEqual(checked['face'], 'W')
+        self.assertEqual(checked['evidence_ids'], ['kartaview-1'])
+        for front in ({'visible': False, 'customer_front': True, 'confident': True},
+                      {'visible': True, 'customer_front': False, 'confident': True},
+                      {'visible': True, 'customer_front': True, 'confident': False}):
+            record, _runner = read(self.step(frame_source(self.tmp.name)), answer(front=front), self.tmp.name)
+            self.assertNotIn('front_street', record['patch']['evidence_reads'])
+
     def test_a_second_run_costs_nothing(self):
         cache = Path(self.tmp.name) / 'cache'
         step = self.step(frame_source(self.tmp.name))

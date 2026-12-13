@@ -1068,8 +1068,9 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         from feature_evidence import input_lines, load_inputs
         for line in input_lines(load_inputs(self.spec['ways'], index=self.idx)):
             print(line)
-        from build_evidence import attach_summary
+        from build_evidence import attach_summary, street_read_gaps
         attach_summary(self.p, self.spec, self.features, self.window_reports)
+        self.p.evidence_gaps = street_read_gaps(self.spec)
         # Material warnings are listed here, beside the unknown-id check.
         # The spec is not rewritten; a pitched roof with no triad still
         # places the full block (pitched_roof_states).

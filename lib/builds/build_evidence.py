@@ -1,4 +1,4 @@
-"""Report weak building evidence without changing readiness or placement.
+"""Report building evidence and missing street reads for combined feature runs.
 
 The spec records reads, not merely available files. The finished plan supplies
 door leaves and window-fit outcomes; apply stores these same lines in its journal.
@@ -54,13 +54,19 @@ def validate_reads(spec: dict, path) -> None:
     for label, row in reads.items():
         if label not in spec['ways'].values() or not isinstance(row, dict):
             raise SystemExit(f'{path}: evidence_reads[{label}] needs a known label and object')
-        if set(row) - {'street_photos', 'front_aerial', 'roof_colour_override', 'roof_colour'}:
+        if set(row) - {'street_photos', 'front_aerial', 'front_street', 'roof_colour_override', 'roof_colour'}:
             raise SystemExit(f'{path}: unknown evidence_reads[{label}] field')
         photos = row.get('street_photos', [])
         if not isinstance(photos, list) or any(not isinstance(p, str) or not p.strip() for p in photos):
             raise SystemExit(f'{path}: evidence_reads[{label}].street_photos needs read evidence ids')
         if 'front_aerial' in row and (not isinstance(row['front_aerial'], str) or not row['front_aerial'].strip()):
             raise SystemExit(f'{path}: evidence_reads[{label}].front_aerial needs checked aerial evidence id')
+        checked = row.get('front_street')
+        if checked is not None and (not isinstance(checked, dict)
+                or not isinstance(checked.get('face'), str) or checked['face'] not in FACE_NAMES
+                or not isinstance(checked.get('evidence_ids'), list) or not checked['evidence_ids']
+                or any(not isinstance(p, str) or not p.strip() or p not in photos for p in checked['evidence_ids'])):
+            raise SystemExit(f'{path}: evidence_reads[{label}].front_street needs a face and read street photo ids')
         colour = row.get('roof_colour')
         if colour is not None and (not isinstance(colour, dict)
                 or colour.get('source') not in ('image', 'class default', 'district default')
@@ -87,6 +93,30 @@ def _photo_reads(value) -> set[str]:
     return set()
 
 
+def street_read_gaps(spec: dict) -> list[dict]:
+    """Missing per-building photo reads in a combined feature run, with the clear command.
+
+    Availability is insufficient: generated reads or existing resolved photo provenance
+    must name an inspected frame. This helper never fetches imagery or calls a designer.
+    """
+    if len(spec['ways']) < 2:
+        return []
+    missing = []
+    for way, label in spec['ways'].items():
+        photos = set((spec.get('evidence_reads', {}).get(label) or {}).get('street_photos') or [])
+        for key in ('facade_plan', 'details', 'signs'):
+            photos.update(_photo_reads((spec.get(key) or {}).get(label)))
+        if not photos:
+            missing.append((way, label))
+    if not missing:
+        return []
+    import shlex
+    ways = ' '.join(shlex.quote(str(way)) for way in spec['ways'])
+    return [{'text': 'street-level run read missing for ' + ', '.join(label for _way, label in missing),
+             'clear': f'python3 scripts/typology_spec.py --world <world> --ways {ways} '
+                      '(read street fronts, review and regenerate the spec)'}]
+
+
 def read_parts(spec: dict, label: str) -> list[str]:
     """Plain read statements, shared by generated specs and finished plans."""
     reads = (spec.get('evidence_reads') or {}).get(label) or {}
@@ -99,9 +129,12 @@ def read_parts(spec: dict, label: str) -> list[str]:
         street = 'street photo absent (none read)'
     else:
         street = 'street photo read unrecorded'
+    checked = reads.get('front_street') or {}
     aerial = reads.get('front_aerial')
     front = (f'front checked against aerial: {aerial}' if aerial else
              'front unverified (dry-run output only; aerial check unrecorded)')
+    if checked:
+        front = f'front {checked["face"]} checked against street photos: ' + ', '.join(checked['evidence_ids'])
     override = reads.get('roof_colour_override')
     roof = (f'roof colour image override: measured {override["measured"]} -> '
             f'{override["image"]} ({override["reason"]})' if override else

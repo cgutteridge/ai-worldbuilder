@@ -546,6 +546,9 @@ class ReadinessPolicy:
         """
         if build.pass_ in GHOST_PASSES:
             return {}
+        if build.pass_ == 'feature' and getattr(build.payload, 'evidence_gaps', None):
+            raise Refused('; '.join(gap['text'] + ' [clear: ' + gap['clear'] + ']'
+                                    for gap in build.payload.evidence_gaps))
         operation = (build.meta or {}).get('operation')
         strip = (build.pass_ == 'other' and operation == 'cleanup' and bool(build.cells)
                  and all(block_id(s) in CANCEL for s in build.cells.values()))
@@ -736,6 +739,7 @@ class ReadinessPolicy:
             if not expected_journal:
                 text = 'plan has no journal identity; construct Plan against current inputs'
                 gaps.append({'cell': None, 'text': text, 'clear': None})
+        gaps.extend({'cell': None, **gap} for gap in getattr(build.payload, 'evidence_gaps', ()))
         ready = not gaps
         return {'plan': build.plan, 'primary': f'{primary[0]},{primary[1]}',
                 'ready': ready, 'lock': lock, 'cells': cells, 'gaps': gaps,

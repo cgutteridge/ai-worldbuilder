@@ -282,7 +282,7 @@ def roof_colour_step(ctx: Ctx, record: dict) -> None:
     record['patch']['roofs'] = {**roofs, 'material': chosen}
 
 
-# the fascia step is opt-in (default_reader fascia=True): it fetches street-level frames
+# default_reader adds the street-front step unless fascia=False; direct step lists stay explicit
 STEPS = [roof_step, roof_colour_step]
 
 
@@ -362,11 +362,11 @@ def make_reader(*, loader, role_id, cache_dir=None, runner=None, steps=None):
     return reader
 
 
-def default_reader(streets_buildings, *, role_id=None, cache_dir=None, fascia=False):
+def default_reader(streets_buildings, *, role_id=None, cache_dir=None, fascia=True):
     """The world-reading reader the CLI uses: lidar and aerial from the active world, the configured designer.
 
     @param streets_buildings: ``(buildings, streets)`` already loaded, so the map is read once
-    @param fascia: add the fascia step, which fetches street-level frames (opt-in; needs the owner's OK)
+    @param fascia: read street-level fronts by default; False is an explicit opt-out
     """
     if role_id is None:
         from build_roles import resolve_roles

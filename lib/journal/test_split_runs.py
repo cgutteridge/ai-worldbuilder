@@ -48,13 +48,13 @@ class FindRuns(unittest.TestCase):
         self.assertEqual([r['kind'] for r in runs], ['partial'])
         self.assertEqual(SR.regroup_proposals(runs, items), [])
 
-    def test_gap_or_different_tag_breaks_a_run(self):
+    def test_gap_breaks_a_run_but_different_ordinary_tags_join(self):
         apart = [shop(0), shop(1, gap=CF.TOUCH_GAP + 3)]
         way_plan, plan_ways = single_plans(apart)
         self.assertEqual(SR.find_runs(apart, way_plan, plan_ways), [])
         mixed = [shop(0), shop(1, tag='commercial')]
         way_plan, plan_ways = single_plans(mixed)
-        self.assertEqual(SR.find_runs(mixed, way_plan, plan_ways), [])
+        self.assertEqual(SR.find_runs(mixed, way_plan, plan_ways)[0]['tag'], 'commercial+retail')
 
     def test_member_states(self):
         way_plan = {'100': 'a', '101': 'b', '102': 'b'}
