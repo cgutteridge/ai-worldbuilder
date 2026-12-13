@@ -7,6 +7,8 @@ from __future__ import annotations
 
 
 FACE_NAMES = {'N': 'north', 'E': 'east', 'S': 'south', 'W': 'west'}
+# A face losing more than this share of its intended openings is a spec/wall mismatch (#533).
+WINDOW_DROP_SHARE = 0.25
 
 
 def window_fit_summary(candidates, writes: dict, report: dict) -> dict:
@@ -154,8 +156,13 @@ def attach_summary(plan, spec: dict, buildings, window_reports: dict) -> list[st
                                f'{fit["intended_openings"]} openings dropped, '
                                f'{fit["partial_openings"]} partly dropped; '
                                f'{omitted} of {sum(counts.values())} glass voxels dropped ({reasons})')
+        heavy = [FACE_NAMES[face] for face, fit in sorted(window_reports.get(label, {}).items())
+                 if fit['intended_openings'] and fit['dropped_openings'] > WINDOW_DROP_SHARE * fit['intended_openings']]
         windows = ('WARNING: windows dropped: ' + ', '.join(dropped) if dropped else
                    'windows dropped: 0 openings' if label in window_reports else 'window fit unrecorded')
+        if heavy:
+            windows += (f'; WARNING: more than a quarter of the openings dropped on the {", ".join(heavy)} '
+                        f'face; the spec window rows do not fit the built wall')
         parts = read_parts(spec, label)
         parts[1:1] = [door, windows]
         lines.append(f'{spec["name"]} / {label} evidence: ' + '; '.join(parts))

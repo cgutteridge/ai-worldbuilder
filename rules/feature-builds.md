@@ -191,6 +191,9 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   zoned masses retain local ground and are not flattened to the group floor.
   `floor_min` also raises each zoned building column below the minimum and its
   storey/window reference; higher ground, outside terrain and lidar roof heights stay as sampled.
+- optional `roof_parts` and `roof_rules` — the designer's roof-parts table and the roof-rule version it
+  was checked against (`lib/builds/roof_parts.py`, checklist in `rules/building-review.md`). Informational: the dry run
+  prints the table summary and warns on a missing table, unexpressible parts (`gap`), lidar-only parts and stale specs.
 - optional `parts` — explicit, opt-in rear extension on a feature-path parent
   (`lib/builds/feature_parts.py`; same row shape and conservative resolver as
   `parts` in [house builds](house-builds.md#explicit-rear-extension-opt-in), via

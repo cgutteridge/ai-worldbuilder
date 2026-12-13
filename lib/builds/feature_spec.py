@@ -76,6 +76,8 @@ def load_spec(path) -> dict:
         raise SystemExit(f'{path}: parts must be a list of named rear-extension objects')
     from build_evidence import validate_reads
     validate_reads(spec, path)
+    from roof_parts import validate as validate_roof_parts
+    validate_roof_parts(spec, path)
     for lab, n in spec['storeys'].items():
         if lab not in labels:
             raise SystemExit(f'{path}: storeys label {lab} has no way')
