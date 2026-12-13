@@ -150,8 +150,13 @@ def main(argv=None) -> int:
     ap.add_argument('--owner', default=None,
                     help='lock owner name; the lock itself is taken as <owner>-<pid> so another session '
                          'using the same name cannot release or replace it mid-sequence')
+    ap.add_argument('--allow-run-split', default=None, metavar='REASON',
+                    help='pass to a feature_build builder: let a plan smaller than its touching run '
+                         'build (non-empty reason required; #567)')
     ap.add_argument('--locked', action='store_true', help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
+    if args.allow_run_split is not None and not args.allow_run_split.strip():
+        raise SystemExit('--allow-run-split needs a non-empty reason')
     activate_world_from_args(args)
     base_owner = args.owner or 'reapply'
     if args.apply and not args.locked:
@@ -160,7 +165,8 @@ def main(argv=None) -> int:
         return site_lock.run(lock_owner, f'reapply {args.feature}', [
             sys.executable, str(TOOL_ROOT / 'scripts/reapply_feature.py'), '--world', args.world,
             args.feature, '--apply', '--locked', '--owner', lock_owner]
-            + (['--confirm-deferred'] if args.confirm_deferred else []))
+            + (['--confirm-deferred'] if args.confirm_deferred else [])
+            + (['--allow-run-split', args.allow_run_split] if args.allow_run_split is not None else []))
     stage = 'preflight'
     undone = False
     cmd = None
@@ -172,6 +178,11 @@ def main(argv=None) -> int:
             from world_discovery import require_running_world
             require_running_world()
         cmd = prepare(args.feature) + ['--world', args.world]
+        if args.allow_run_split is not None:
+            if Path(cmd[1]).stem != FEATURE_BUILDER:
+                raise SystemExit(f'--allow-run-split applies to the {FEATURE_BUILDER} builder only; '
+                                 f'{args.feature} uses {Path(cmd[1]).name}')
+            cmd += ['--allow-run-split', args.allow_run_split.strip()]
         from cell_registry import view_registry
         restored = undone_feature_build(args.feature, view_registry())
         if restored:

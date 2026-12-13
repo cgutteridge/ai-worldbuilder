@@ -110,6 +110,28 @@ class Guard(unittest.TestCase):
     def test_no_runs_never_refuses(self):
         RG.guard_run_split([], {})
 
+    def test_command_line_reason_allows_it_without_a_spec_key(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            RG.guard_run_split(self.runs, {}, 'owner wants this unit apart')
+        self.assertIn('allowed: owner wants this unit apart', out.getvalue())
+
+    def test_command_line_reason_wins_over_the_spec_key(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            RG.guard_run_split(self.runs, {'allow_run_split': 'spec reason'}, 'flag reason')
+        self.assertIn('flag reason', out.getvalue())
+        self.assertNotIn('spec reason', out.getvalue())
+
+    def test_blank_command_line_reason_still_refuses(self):
+        with self.assertRaises(SystemExit):
+            RG.guard_run_split(self.runs, {}, '   ')
+
+    def test_refusal_names_the_flag(self):
+        with self.assertRaises(SystemExit) as cm:
+            RG.guard_run_split(self.runs, {})
+        self.assertIn('--allow-run-split', str(cm.exception))
+
     def test_spec_key_must_be_a_string(self):
         import json
         import tempfile
@@ -167,6 +189,15 @@ class ThroughRun(unittest.TestCase):
             self.write_spec({'allow_run_split': 'owner keeps this unit apart'}), self.runs)
         self.assertFalse(refused)
         roof.assert_called_once()
+        apply.assert_called_once()
+
+    def test_flag_reason_lets_the_run_continue_without_editing_the_spec(self):
+        plan = mock.Mock(summary=lambda: {}, roof_gaps=[], run_split=self.runs)
+        with mock.patch.object(F, 'build', return_value=plan), \
+                mock.patch.object(F, 'guard_closed_roof'), mock.patch.object(F, 'preview'), \
+                mock.patch.object(F, 'apply') as apply, redirect_stdout(io.StringIO()):
+            F.run(self.write_spec(), do_apply=False, footprints={'A': {(1, 1)}}, world=object(),
+                  allow_run_split='owner keeps this unit apart')
         apply.assert_called_once()
 
     def test_no_split_continues(self):
