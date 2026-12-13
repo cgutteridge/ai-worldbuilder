@@ -767,6 +767,14 @@ copied from a neighbour or the district default where the read has an answer.
 - `feature_build` dry run prints, per roof zone, `roof colour mean rgb=... suggest <family> (distance, weak
   runner-up); spec uses <material> (agrees|differs)` from the same palette. A hand-written spec is not rewritten:
   read the line and set `roofs[label].material` (or `zone_materials` per plateau level) yourself.
+- **Runs built one plan at a time (`split_runs.py`, #567)**: cell prep combines only unbuilt touching shops (#555), so a
+  run built singly stays split. `python3 scripts/split_runs.py --world <w> [--cell tx,tz] [--json]` is read-only: it lists
+  touching same-tag non-house runs whose members sit in different landed plans (`split`) or one plan beside unbuilt shops
+  (`partial`), and proposes one combined feature per `split` run (cap 20, id the lowest ref). A proposal names the one-way
+  plans it would replace (`replaces`), unbuilt shops that join (`joins`) and builds it leaves alone (`left_alone`:
+  several-way plans, plans from other builders or without a recorded spec). It records nothing; applying one means
+  undoing those plans and building the combined spec, with the owner's yes per run. Owner-approved builds in a
+  proposed run are not protected yet; check `replaces` before proposing it to the owner.
 - **Rebuilding a row from a regenerated read (`--replan`)**: a rebuild (`reapply_feature.py`) re-lays each
   existing plan from *its own* recorded spec, so a combined row spec under a new name is never built (the cell
   plan has no such feature). `python3 scripts/typology_spec.py --world <w> --ways ... --replan` matches every
