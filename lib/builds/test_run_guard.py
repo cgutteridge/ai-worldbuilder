@@ -23,6 +23,11 @@ def building(way, x0, *, tag='retail', z0=20, w=5):
     return rect(x0, z0, w=w), {'osm_way_id': str(way), 'building': tag}
 
 
+def relation(rel, x0, *, tag='retail', z0=20, w=5):
+    """A relation building: no ``osm_way_id``, so the spec keys it by the relation id."""
+    return rect(x0, z0, w=w), {'osm_id': str(rel), 'building': tag}
+
+
 class FakeIndex:
     """The slice of OSMIndex the guard and Build read."""
 
@@ -64,6 +69,23 @@ class SplitRuns(unittest.TestCase):
                 building(103, 25 + CF.TOUCH_GAP + 4)]
         self.assertEqual(RG.split_runs(FakeIndex(near), {'100': 'A'}), [])
 
+    def test_relation_buildings_match_the_spec_by_their_id(self):
+        index = FakeIndex([relation(366200, 10), building(101, 15), building(102, 20)])
+        # The spec keys the relation by its id: it is in the plan, not outside it.
+        runs = RG.split_runs(index, {'366200': 'A', '101': 'B'})
+        self.assertEqual(runs, [{'tag': 'retail', 'in_plan': ['r366200', 'w101'], 'outside': ['w102']}])
+        # A spec made only of relations still sees its run.
+        self.assertEqual(len(RG.split_runs(index, {'366200': 'A'})), 1)
+        self.assertEqual(RG.split_runs(index, {'366200': 'A', '101': 'B', '102': 'C'}), [])
+
+    def test_a_sliver_in_the_plan_is_kept_and_a_gap_of_one_still_touches(self):
+        sliver = building(100, 10, w=1)  # 1 x 6 columns, but the plan owns it
+        neighbour = building(101, 11 + CF.TOUCH_GAP)
+        runs = RG.split_runs(FakeIndex([sliver, neighbour]), {'100': 'A'})
+        self.assertEqual([r['outside'] for r in runs], [['w101']])
+        apart = building(101, 11 + CF.TOUCH_GAP + 1)
+        self.assertEqual(RG.split_runs(FakeIndex([sliver, apart]), {'100': 'A'}), [])
+
     def test_slivers_outside_the_plan_do_not_make_a_run(self):
         sliver = building(101, 15, w=1)  # 1 x 6 columns: under the minimum
         self.assertEqual(RG.split_runs(FakeIndex([building(100, 10), sliver]), {'100': 'A'}), [])
@@ -100,6 +122,57 @@ class Guard(unittest.TestCase):
             path.write_text(json.dumps(spec))
             with self.assertRaises(SystemExit):
                 FS.load_spec(path)
+
+
+class ThroughRun(unittest.TestCase):
+    """``run()`` itself refuses, on a dry run, before the roof guard, the preview or any apply."""
+
+    def write_spec(self, extra=None):
+        import json
+        import tempfile
+        from pathlib import Path
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        spec = build_spec()
+        spec.update(extra or {})
+        path = Path(tmp.name) / 'unit_feature.json'
+        path.write_text(json.dumps(spec))
+        return path
+
+    def run_dry(self, path, runs):
+        plan = mock.Mock(summary=lambda: {}, roof_gaps=[], run_split=runs)
+        with mock.patch.object(F, 'build', return_value=plan), \
+                mock.patch.object(F, 'guard_closed_roof') as roof, \
+                mock.patch.object(F, 'preview') as preview, \
+                mock.patch.object(F, 'apply') as apply, \
+                redirect_stdout(io.StringIO()):
+            try:
+                F.run(path, do_apply=False, footprints={'A': {(1, 1)}}, world=object())
+                refused = False
+            except SystemExit:
+                refused = True
+        return refused, roof, preview, apply
+
+    runs = [{'tag': 'retail', 'in_plan': ['w99'], 'outside': ['w98']}]
+
+    def test_split_plan_is_refused_before_anything_else(self):
+        refused, roof, preview, apply = self.run_dry(self.write_spec(), self.runs)
+        self.assertTrue(refused)
+        roof.assert_not_called()
+        preview.assert_not_called()
+        apply.assert_not_called()
+
+    def test_recorded_reason_lets_the_run_continue(self):
+        refused, roof, _preview, apply = self.run_dry(
+            self.write_spec({'allow_run_split': 'owner keeps this unit apart'}), self.runs)
+        self.assertFalse(refused)
+        roof.assert_called_once()
+        apply.assert_called_once()
+
+    def test_no_split_continues(self):
+        refused, _roof, _preview, apply = self.run_dry(self.write_spec(), [])
+        self.assertFalse(refused)
+        apply.assert_called_once()
 
 
 class ThroughBuild(unittest.TestCase):

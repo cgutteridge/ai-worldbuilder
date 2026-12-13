@@ -25,7 +25,7 @@ def split_runs(idx, ways: dict) -> list[dict[str, Any]]:
     @param ways: the spec's ``{way id: label}``
     @returns: ``[{'tag', 'in_plan': [refs], 'outside': [refs]}]`` sorted by lowest ref
     """
-    wanted = {'w' + str(w) for w in ways}
+    wanted = {str(w) for w in ways}
     by_tag: dict[str, list] = {}
     for rings, props in idx.buildings:
         tag = props.get('building') or 'yes'
@@ -34,16 +34,18 @@ def split_runs(idx, ways: dict) -> list[dict[str, Any]]:
         xs = [x for x, _ in rings[0]]
         zs = [z for _, z in rings[0]]
         bbox = (min(xs), min(zs), max(xs), max(zs))
-        ref = osm_ref(props)
-        if ref not in wanted and (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) < CF.MIN_COLUMNS:
+        # Spec ``ways`` keys are the way id, or the relation id for a relation building
+        # (feature_build reads ``osm_way_id or osm_id``), so match on that, not on the ref prefix.
+        key = str(props.get('osm_way_id') or props.get('osm_id'))
+        if key not in wanted and (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) < CF.MIN_COLUMNS:
             continue
-        by_tag.setdefault(tag, []).append({'ref': ref, 'bbox': bbox})
+        by_tag.setdefault(tag, []).append({'ref': osm_ref(props), 'in_plan': key in wanted, 'bbox': bbox})
     out = []
     for tag, members in by_tag.items():
         for run in CF.touching_runs(members):
             refs = sorted(m['ref'] for m in run)
-            inside = [r for r in refs if r in wanted]
-            outside = [r for r in refs if r not in wanted]
+            inside = sorted(m['ref'] for m in run if m['in_plan'])
+            outside = sorted(m['ref'] for m in run if not m['in_plan'])
             if inside and outside and len(refs) <= CF.MAX_NONHOUSE_BUILDINGS:
                 out.append({'tag': tag, 'in_plan': inside, 'outside': outside})
     return sorted(out, key=lambda r: r['in_plan'][0])
