@@ -165,10 +165,10 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
                 if n:
                     by_no.setdefault(n, set()).add((x, z))
             self.idx = idx
-            self.gap_lines = fill_party_gaps(by_no, idx.buildings, self.spec['ways'], idx.cells())
+            self.gap_lines, self.gap_columns = fill_party_gaps(by_no, idx.buildings, self.spec['ways'], idx.cells())
         else:
             self.idx = None
-            self.gap_lines = []
+            self.gap_lines, self.gap_columns = [], set()
         self.building_tags = dict(building_tags or {})
         self.land_uses = {}
         if self.idx is not None:
@@ -1089,7 +1089,8 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
     def _preserve_real_owners(self) -> None:
         """Keep real-build cells intact after shell and late detail placement."""
         from build_ownership import preserve_real_owners
-        preserve_real_owners(self.p, keep=self.keep, modifies=self.spec.get('modifies', ()))
+        preserve_real_owners(self.p, keep=self.keep, modifies=self.spec.get('modifies', ()),
+                             optional_columns=self.gap_columns)
 
     def footprint_overlap_report(self) -> list[str]:
         """Path / open-lidar / aerial overlap lines for each feature mass (dry-run).

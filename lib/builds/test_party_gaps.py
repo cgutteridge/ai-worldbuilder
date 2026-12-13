@@ -45,10 +45,11 @@ class Gaps(unittest.TestCase):
 
     def test_diagonal_sliver_is_closed_and_reported(self):
         before = len(self.by_no['a']) + len(self.by_no['b'])
-        lines = PG.fill_party_gaps(self.by_no, self.buildings, self.ways, self.cells)
+        lines, columns = PG.fill_party_gaps(self.by_no, self.buildings, self.ways, self.cells)
         added = len(self.by_no['a']) + len(self.by_no['b']) - before
         self.assertGreater(added, 0)
         self.assertEqual(lines, [f'party-wall gaps closed: {added} columns between a and b'])
+        self.assertEqual(len(columns), added)
 
     def test_filled_columns_were_in_no_footprint(self):
         PG.fill_party_gaps(self.by_no, self.buildings, self.ways, self.cells)
@@ -60,26 +61,50 @@ class Gaps(unittest.TestCase):
         buildings = diagonal_pair(3.0)
         cells = raster(buildings)
         by_no = {'a': {c for c, i in cells.items() if i == 0}, 'b': {c for c, i in cells.items() if i == 1}}
-        self.assertEqual(PG.fill_party_gaps(by_no, buildings, self.ways, cells), [])
+        self.assertEqual(PG.fill_party_gaps(by_no, buildings, self.ways, cells), ([], set()))
         self.assertEqual(set(by_no['a']) | set(by_no['b']), set(cells))
 
     def test_a_single_building_never_grows(self):
         by_no = {'a': set(self.by_no['a'])}
-        self.assertEqual(PG.fill_party_gaps(by_no, self.buildings[:1], {'1': 'a'}, self.cells), [])
+        self.assertEqual(PG.fill_party_gaps(by_no, self.buildings[:1], {'1': 'a'}, self.cells), ([], set()))
         self.assertEqual(by_no['a'], self.by_no['a'])
 
     def test_a_gap_beside_a_building_outside_the_plan_stays_open(self):
-        lines = PG.fill_party_gaps(self.by_no, self.buildings, {'1': 'a'}, self.cells)
-        self.assertEqual(lines, [])
+        lines, columns = PG.fill_party_gaps(self.by_no, self.buildings, {'1': 'a'}, self.cells)
+        self.assertEqual((lines, columns), ([], set()))
 
     def test_nearer_outline_takes_the_column(self):
         gaps = PG.party_gap_columns(
             {'a': self.by_no['a'], 'b': self.by_no['b']},
             {'a': [list(self.buildings[0][0][0])], 'b': [list(self.buildings[1][0][0])]}, self.cells)
         for (x, z), (label, _other) in gaps.items():
-            da = PG._dist(x + .5, z + .5, list(self.buildings[0][0][0]))
-            db = PG._dist(x + .5, z + .5, list(self.buildings[1][0][0]))
+            da = PG._closest(x + .5, z + .5, list(self.buildings[0][0][0]))[0]
+            db = PG._closest(x + .5, z + .5, list(self.buildings[1][0][0]))[0]
             self.assertEqual(label, 'a' if da <= db else 'b')
+
+    def test_a_third_building_outside_the_plan_nearer_than_a_plan_building_blocks_the_fill(self):
+        """Plan buildings a and b either side of a sliver; c (not in the plan) fills the same sliver's mouth."""
+        third = ([[(6.2, 0), (9, 0), (9, 3), (6.2, 3)]], {'osm_way_id': '3', 'building': 'retail'})
+        buildings = self.buildings + [third]
+        cells = raster(buildings)
+        by_no = {'a': {c for c, i in cells.items() if i == 0}, 'b': {c for c, i in cells.items() if i == 1}}
+        lines, columns = PG.fill_party_gaps(by_no, buildings, self.ways, cells)
+        self.assertFalse(columns & {c for c, i in cells.items() if i == 2})
+        self.assertTrue(all(c not in cells for c in columns))
+
+    def test_street_corner_between_two_shops_stays_open(self):
+        """The column in front of the party wall is near both outlines on the same side."""
+        row = [([[(10 + 5 * i, 20), (15 + 5 * i, 20), (15 + 5 * i, 26), (10 + 5 * i, 26)]],
+                {'osm_way_id': str(100 + i), 'building': 'retail'}) for i in range(2)]
+        cells = FakeIndex(row).cells()
+        by_no = {l: {c for c, i in cells.items() if i == n} for n, l in enumerate('ab')}
+        self.assertEqual(PG.party_gap_columns(by_no, {'a': [list(row[0][0][0])], 'b': [list(row[1][0][0])]}, cells), {})
+
+    def test_a_label_with_no_columns_receives_none(self):
+        by_no = {'a': set(self.by_no['a'])}
+        lines, columns = PG.fill_party_gaps(by_no, self.buildings, self.ways, self.cells)
+        self.assertEqual((lines, columns), ([], set()))
+        self.assertEqual(set(by_no), {'a'})
 
     def test_axis_aligned_touching_row_changes_nothing(self):
         row = [([[(10 + 5 * i, 20), (15 + 5 * i, 20), (15 + 5 * i, 26), (10 + 5 * i, 26)]],
@@ -88,7 +113,7 @@ class Gaps(unittest.TestCase):
         cells = idx.cells()
         by_no = {l: {c for c, i in cells.items() if i == n} for n, l in enumerate('abc')}
         before = {k: set(v) for k, v in by_no.items()}
-        self.assertEqual(PG.fill_party_gaps(by_no, row, {'100': 'a', '101': 'b', '102': 'c'}, cells), [])
+        self.assertEqual(PG.fill_party_gaps(by_no, row, {'100': 'a', '101': 'b', '102': 'c'}, cells), ([], set()))
         self.assertEqual(by_no, before)
 
 

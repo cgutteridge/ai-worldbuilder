@@ -197,6 +197,8 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   slit along a diagonal wall (`lib/builds/party_gaps.py`). The dry run prints `party-wall gaps closed: N columns
   between a and b`. Wider passages, a gap beside a building outside the plan, and the corner where two shops meet
   the street stay open. It applies on reapply too, so a rebuilt plan gains the closed gaps; there is no spec key.
+  A mapped passage under 1.8 m between two shops of one plan is closed as well; clip it back with `exclude`.
+  A gap column an earlier build owns is dropped without counting toward the small-fringe limit.
 - optional: `wall`, `floor`, `floor_min`, `step_max`, `ledge_stair`,
   `door_frame`, `keep_edits`, `notes`. Unzoned floor is the median lidar DTM
   block Y under the footprint; `floor_min` can raise it, never lower it. DTM

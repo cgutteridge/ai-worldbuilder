@@ -34,11 +34,6 @@ def _closest(x: float, z: float, ring) -> tuple[float, float, float]:
     return best
 
 
-def _dist(x: float, z: float, ring) -> float:
-    """Distance from a point to a ring's outline."""
-    return _closest(x, z, ring)[0]
-
-
 def party_gap_columns(owned: dict, rings: dict, covered: Iterable) -> dict:
     """Unowned columns between two buildings of the plan, each with the label that takes it.
 
@@ -48,12 +43,12 @@ def party_gap_columns(owned: dict, rings: dict, covered: Iterable) -> dict:
 
     @param owned: ``{label: set of (x, z)}`` columns each plan building already owns
     @param rings: ``{label: [outer ring points, ...]}`` footprint outlines, in block units
-    @param covered: every column inside any map footprint (the plan's, or a neighbour's)
+    @param covered: every column inside any map footprint (the plan's, or a neighbour's); needs ``in``
     @returns: ``{(x, z): (taker, other)}``; the nearer outline takes it, a tie goes to the lower label
     """
-    covered = set(covered)
     candidates = {(x + dx, z + dz) for cells in owned.values() for x, z in cells
-                  for dx in (-1, 0, 1) for dz in (-1, 0, 1)} - covered
+                  for dx in (-1, 0, 1) for dz in (-1, 0, 1)}
+    candidates = {c for c in candidates if c not in covered}
     out = {}
     for x, z in sorted(candidates):
         cx, cz = x + 0.5, z + 0.5
@@ -70,27 +65,28 @@ def party_gap_columns(owned: dict, rings: dict, covered: Iterable) -> dict:
     return out
 
 
-def fill_party_gaps(by_no: dict, buildings, ways: dict, covered: Iterable) -> list[str]:
-    """Give each party-wall gap column to a plan building; returns one report line per pair.
+def fill_party_gaps(by_no: dict, buildings, ways: dict, covered: Iterable) -> tuple[list[str], set]:
+    """Give each party-wall gap column to a plan building.
 
     @param by_no: ``{label: set of (x, z)}``, updated in place
     @param buildings: the index's ``(rings, props)`` list
     @param ways: the spec's ``{way id: label}``
     @param covered: every column inside any map footprint
-    @returns: report lines like ``party-wall gaps closed: 14 columns between f and g``
+    @returns: ``(report lines, filled columns)``; a line reads ``party-wall gaps closed: 14 columns between f and g``
     """
     rings: dict[str, list] = {}
     for outline, props in buildings:
         label = ways.get(str(props.get('osm_way_id') or props.get('osm_id')))
-        if label is not None:
+        if label is not None and by_no.get(label):
             rings.setdefault(label, []).append(list(outline[0]))
     if len(rings) < 2:
-        return []
-    owned = {label: by_no.get(label, set()) for label in rings}
+        return [], set()
+    owned = {label: by_no[label] for label in rings}
     gaps = party_gap_columns(owned, rings, covered)
     pairs: dict[tuple[str, str], int] = {}
     for cell, (label, other) in gaps.items():
         by_no.setdefault(label, set()).add(cell)
         key = tuple(sorted((label, other)))
         pairs[key] = pairs.get(key, 0) + 1
-    return [f'party-wall gaps closed: {n} columns between {a} and {b}' for (a, b), n in sorted(pairs.items())]
+    return ([f'party-wall gaps closed: {n} columns between {a} and {b}' for (a, b), n in sorted(pairs.items())],
+            set(gaps))
