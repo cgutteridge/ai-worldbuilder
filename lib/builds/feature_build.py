@@ -29,6 +29,7 @@ from feature_roof_zones import (
 )
 from feature_roof_fit import fit_hip, fit_roof, fit_states, zoned_top
 from feature_parts import PartPlanning
+from party_gaps import fill_party_gaps
 from feature_roof_closed import closed_roof_gaps, closed_roof_lines, guard_closed_roof
 from run_guard import guard_run_split, split_runs as touching_run_splits
 from feature_spec import STOREY_H, load_spec
@@ -164,8 +165,10 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
                 if n:
                     by_no.setdefault(n, set()).add((x, z))
             self.idx = idx
+            self.gap_lines, self.gap_columns = fill_party_gaps(by_no, idx.buildings, self.spec['ways'], idx.cells())
         else:
             self.idx = None
+            self.gap_lines, self.gap_columns = [], set()
         self.building_tags = dict(building_tags or {})
         self.land_uses = {}
         if self.idx is not None:
@@ -1020,6 +1023,8 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         sign_lines = self._check_sign_support()
         self.p.roof_gaps = self._closed_roof_gaps()
         self.p.run_split = touching_run_splits(self.idx, self.spec['ways']) if self.idx is not None else []
+        for line in self.gap_lines:
+            print(line)
         for line in closed_roof_lines(self.p.roof_gaps):
             print(line)
         for line in stair_effect_lines(self.p.cells, self.live.block):
@@ -1084,7 +1089,8 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
     def _preserve_real_owners(self) -> None:
         """Keep real-build cells intact after shell and late detail placement."""
         from build_ownership import preserve_real_owners
-        preserve_real_owners(self.p, keep=self.keep, modifies=self.spec.get('modifies', ()))
+        preserve_real_owners(self.p, keep=self.keep, modifies=self.spec.get('modifies', ()),
+                             optional_columns=self.gap_columns)
 
     def footprint_overlap_report(self) -> list[str]:
         """Path / open-lidar / aerial overlap lines for each feature mass (dry-run).

@@ -192,6 +192,13 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   (the flag is passed to a `feature_build` builder only, and wins over the spec key), or this key. The reason is
   printed on every run. The check needs the vector-map
   index, so a build given explicit footprints (tests) skips it.
+- Party-wall gaps (#567, I-084): when two buildings of one plan sit across a gap of at most 1.8 m, the columns in
+  that gap are given to the nearer building, so the pair share a continuous party wall instead of a staircase
+  slit along a diagonal wall (`lib/builds/party_gaps.py`). The dry run prints `party-wall gaps closed: N columns
+  between a and b`. Wider passages, a gap beside a building outside the plan, and the corner where two shops meet
+  the street stay open. It applies on reapply too, so a rebuilt plan gains the closed gaps; there is no spec key.
+  A mapped passage under 1.8 m between two shops of one plan is closed as well; clip it back with `exclude`.
+  A gap column an earlier build owns is dropped without counting toward the small-fringe limit.
 - optional: `wall`, `floor`, `floor_min`, `step_max`, `ledge_stair`,
   `door_frame`, `keep_edits`, `notes`. Unzoned floor is the median lidar DTM
   block Y under the footprint; `floor_min` can raise it, never lower it. DTM

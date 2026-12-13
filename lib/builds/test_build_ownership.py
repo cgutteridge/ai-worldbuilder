@@ -42,6 +42,25 @@ class PreserveOwnersTest(unittest.TestCase):
             self.assertEqual(world.reg.journal_path.read_bytes(), journal)
             self.assertEqual(plan.cells, before)
 
+    def test_optional_columns_are_dropped_without_counting_toward_the_limit(self):
+        """Party-wall gap columns (#567) never block a build: the optional fill gives way quietly."""
+        plan = self.plan(count=8)
+        optional = {(x, 0) for x in range(8)}
+        with JournalWorld() as world:
+            world.build('old_house', 'feature', {q: 'minecraft:stone' for q in plan.cells})
+            preserve_real_owners(plan, optional_columns=optional)
+            self.assertEqual(plan.cells, {})
+
+    def test_required_columns_still_count_beside_optional_ones(self):
+        plan = self.plan(count=8)
+        optional = {(x, 0) for x in range(3)}
+        with JournalWorld() as world:
+            world.build('old_house', 'feature', {q: 'minecraft:stone' for q in plan.cells})
+            with mock.patch('active_world.world_root', return_value=Path('/synthetic/test-world')), \
+                    self.assertRaises(SystemExit) as caught:
+                preserve_real_owners(plan, optional_columns=optional)
+            self.assertIn('refusing to drop 5 planned cells', str(caught.exception))
+
     def test_small_roof_fringe_preserves_the_neighbour(self):
         plan = self.plan(count=4, state='minecraft:brick_slab[type=bottom]')
         positions = set(plan.cells)
