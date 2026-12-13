@@ -167,9 +167,11 @@ def prompt(tags: dict, frames: list[dict], names: list[str]) -> str:
             f'the board itself, "confident": true|false, "frames": [ids you used], "why": "few words", '
             f'"door": {{"visible": true|false, "block": one of the door blocks above, "glazed": true|false, '
             f'"confident": true|false, "why": "few words"}}, '
-            f'"front": {{"visible": true|false, "base": share, "glass": share, "fascia": share, '
+            f'"front": {{"visible": true|false, "customer_front": true|false, "base": share, "glass": share, "fascia": share, '
             f'"confident": true|false, "why": "few words"}}}}. '
-            f'Say visible false for a part when no crop shows it clearly; say confident false when lighting, '
+            f'For front.customer_front say true only when the target shop customer entrance/display frontage is '
+            f'visible, not a rear or side service wall. Say visible false for a part when no crop shows it clearly; '
+            f'say confident false when lighting, '
             f'distance or a mixed look leaves it in doubt. Top-level confident describes fascia colour '
             f'certainty only; visible describes whether the board is seen. Keep the front shares independent '
             f'of colour confidence, and use fascia 0 when no board is seen on a visible front.')
@@ -361,6 +363,13 @@ def make_step(sources=None, out_dir: Path | None = None):
         _fascia_part(answer, table, used, evidence, record)
         _door_part(answer, used, record)
         _front_part(answer, used, record)
+        front = answer.get('front') or {}
+        if (isinstance(front, dict) and front.get('visible') is True and front.get('confident') is True
+                and front.get('customer_front') is True):
+            # The image verifies the targeted frontage; its map/camera direction supplies
+            # the cardinal face. A model cannot infer compass direction from a crop.
+            face = max(COMPASS, key=lambda key: COMPASS[key][0] * tgt['fx'] + COMPASS[key][1] * tgt['fz'])
+            record['patch']['evidence_reads']['front_street'] = {'face': face, 'evidence_ids': used}
         if record['patch']['signs']['fascia_rows'] == 0:
             record['unsure'].append('fascia presence unknown or no positive fascia share: band omitted')
     step.__name__ = 'fascia_step'

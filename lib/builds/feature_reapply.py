@@ -193,6 +193,16 @@ def main(argv=None) -> int:
         stage = 'builder validation'
         subprocess.run(cmd, cwd=TOOL_ROOT, check=True)
         if args.apply:
+            # A dry run reports evidence gaps without failing. Check the same
+            # spec-derived gaps as feature_build before clearing the live feature.
+            if Path(cmd[1]).stem == FEATURE_BUILDER:
+                from build_evidence import street_read_gaps
+                from feature_spec import load_spec
+                stage = 'street-read evidence gate (before undo)'
+                gaps = street_read_gaps(load_spec(cmd[2]))
+                if gaps:
+                    raise Refused('; '.join(gap['text'] + ' [clear: ' + gap['clear'] + ']'
+                                            for gap in gaps))
             from readiness_evidence import require_feature_ready
             stage = 'registry readiness gate (all required feature cells)'
             deferred = require_feature_ready(args.feature)

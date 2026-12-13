@@ -1,6 +1,6 @@
 """Refuse a feature that builds part of a touching run of shops (#567).
 
-A run of touching same-tag non-house footprints is one physical frontage: party walls, roof levels,
+A run of touching ordinary non-house footprints is one physical frontage: party walls, roof levels,
 fascia and corners are designed together (#555, the Papa John's row). A plan that covers only some of
 a run that fits under the planner's cap of 20 buildings leaves the rest to be built, or already built,
 at their own height. The owner saw this on Kovan & Ramo's, rebuilt singly beside International Foods
@@ -26,7 +26,7 @@ def split_runs(idx, ways: dict) -> list[dict[str, Any]]:
     @returns: ``[{'tag', 'in_plan': [refs], 'outside': [refs]}]`` sorted by lowest ref
     """
     wanted = {str(w) for w in ways}
-    by_tag: dict[str, list] = {}
+    members = []
     for rings, props in idx.buildings:
         tag = props.get('building') or 'yes'
         if tag in HOMES or tag in OUTBUILDINGS:
@@ -39,15 +39,15 @@ def split_runs(idx, ways: dict) -> list[dict[str, Any]]:
         key = str(props.get('osm_way_id') or props.get('osm_id'))
         if key not in wanted and (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) < CF.MIN_COLUMNS:
             continue
-        by_tag.setdefault(tag, []).append({'ref': osm_ref(props), 'in_plan': key in wanted, 'bbox': bbox})
+        members.append({'ref': osm_ref(props), 'in_plan': key in wanted, 'bbox': bbox, 'p': props})
     out = []
-    for tag, members in by_tag.items():
-        for run in CF.touching_runs(members):
-            refs = sorted(m['ref'] for m in run)
-            inside = sorted(m['ref'] for m in run if m['in_plan'])
-            outside = sorted(m['ref'] for m in run if not m['in_plan'])
-            if inside and outside and len(refs) <= CF.MAX_NONHOUSE_BUILDINGS:
-                out.append({'tag': tag, 'in_plan': inside, 'outside': outside})
+    for run in CF.nonhouse_runs(members):
+        refs = sorted(m['ref'] for m in run)
+        inside = sorted(m['ref'] for m in run if m['in_plan'])
+        outside = sorted(m['ref'] for m in run if not m['in_plan'])
+        if inside and outside and len(refs) <= CF.MAX_NONHOUSE_BUILDINGS:
+            out.append({'tag': CF.run_tag(run), 'in_plan': inside, 'outside': outside})
+
     return sorted(out, key=lambda r: r['in_plan'][0])
 
 

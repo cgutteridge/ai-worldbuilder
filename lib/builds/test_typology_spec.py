@@ -66,6 +66,46 @@ def house_row(tag, count, levels='2', lidar=8.0, profile=PROFILE):
     ) for i in range(count)]
 
 
+class MixedTagRunTest(unittest.TestCase):
+    def test_mixed_run_still_splits_at_the_twenty_building_cap(self):
+        rows = [building(i + 1, rect(i * 5, 0, 5, 8),
+                         {'building': 'retail' if i % 2 else 'commercial', 'building:levels': '2'})
+                for i in range(21)]
+        report = T.generate(rows, STREET)
+        self.assertEqual(report['needs_designer'], [])
+        sizes = [len(item['spec']['ways']) for item in report['specs']]
+        self.assertEqual(sum(sizes), 21)
+        self.assertGreater(len(sizes), 1)
+        self.assertLessEqual(max(sizes), 20)
+
+    def test_attached_generic_buildings_join_the_shop_but_civic_neighbours_stay_out(self):
+        rows = [building(1, rect(0, 0, 5, 8), {'building': 'retail', 'building:levels': '2'}),
+                building(2, rect(5, 0, 5, 8), {'building': 'yes', 'building:levels': '3'}),
+                building(3, rect(10, 0, 5, 8), {'building': 'yes', 'amenity': 'bank', 'building:levels': '2'}),
+                building(4, rect(15, 0, 5, 8), {'building': 'school', 'building:levels': '2'})]
+        report = T.generate(rows, STREET)
+        run = next(item['spec'] for item in report['specs'] if '1' in item['spec']['ways'])
+        self.assertEqual(set(run['ways']), {'1', '2', '3'})
+        self.assertEqual(run['storeys'][run['ways']['2']], 3)
+        self.assertEqual(T.generate([rows[1]], STREET)['specs'], [])
+
+
+class PhotoFrontTest(unittest.TestCase):
+    def test_own_photo_fronts_override_the_run_vote_and_survive_replanning(self):
+        rows = [building(i, rect(i * 5, 0, 5, 8), {'building': 'retail', 'building:levels': '2'})
+                for i in (1, 2)]
+        def reader(row, _streets):
+            face = 'N' if row['way_id'] == '1' else 'W'
+            return {'way_id': row['way_id'], 'status': 'read', 'fields': {}, 'unsure': [], 'asks': [],
+                    'patch': {'evidence_reads': {'street_photos': ['photo-' + face],
+                              'front_street': {'face': face, 'evidence_ids': ['photo-' + face]}}}}
+        for plans in (None, {'1': 'existing', '2': 'existing'}):
+            spec = T.generate(rows, STREET, reader=reader, plans=plans)['specs'][0]['spec']
+            fronts = {label: group['front'] for group in spec['groups'] for label in group['nos']}
+            self.assertEqual(fronts[spec['ways']['1']], 'N')
+            self.assertEqual(fronts[spec['ways']['2']], 'W')
+
+
 class _Lidar:
     """Flat DTM so a feature plan can read a floor without a lidar cache."""
 
@@ -1071,7 +1111,10 @@ class RealFootprints(unittest.TestCase):
         self.assertEqual(report['needs_designer'], [])
         self.assertEqual(sorted(len(item['spec']['ways']) for item in report['specs']), [1, 3, 4])
 
-    def test_portswood_shops_are_feature_specs_and_one_is_undecided(self):
+    def test_portswood_shops_include_the_attached_generic_building(self):
         report = self.run_street('portswood')
         self.assertEqual({item['builder'] for item in report['specs']}, {'feature_build'})
-        self.assertEqual(report['needs_designer'], [{'way_id': '149814015', 'reason': 'missing tags'}])
+        self.assertEqual(report['needs_designer'], [])
+        run = next(item['spec'] for item in report['specs'] if '149814015' in item['spec']['ways'])
+        self.assertGreater(len(run['ways']), 1)
+        self.assertIn('class from attached run', run['notes'])

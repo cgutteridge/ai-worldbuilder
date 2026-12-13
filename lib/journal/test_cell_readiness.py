@@ -2222,6 +2222,21 @@ class FeatureDryReadinessSurveyTest(unittest.TestCase):
         survey = survey_feature_dry(self.world.reg, build, set(cells), policy=self.policy)
         return survey, format_feature_dry_readiness(survey)
 
+    def test_missing_run_photo_read_is_a_survey_gap_and_refuses_apply(self):
+        from types import SimpleNamespace
+        from cell_journal import Refused
+        gap = {'text': 'street-level run read missing for b', 'clear': 'read the run'}
+        build = self.Build('hall', 'feature', {(4, 65, 4): 'minecraft:bricks'}, cell=(0, 0),
+                           payload=SimpleNamespace(evidence_gaps=[gap]))
+        before = self.world.reg.journal_path.read_bytes() if self.world.reg.journal_path.exists() else b''
+        survey = self.policy.survey_feature(build, {(0, 0)})
+        self.assertIn({'cell': None, **gap}, survey['gaps'])
+        self.assertFalse(survey['ready'])
+        with self.assertRaisesRegex(Refused, 'street-level run read missing for b'):
+            self.policy.enforce(build, {(0, 0)})
+        after = self.world.reg.journal_path.read_bytes() if self.world.reg.journal_path.exists() else b''
+        self.assertEqual(before, after)
+
     def test_all_ready_reports_ready_without_writing(self):
         self.world.seed((0, 0), ghost_ground=True)
         self.world.seed((1, 0), ghost_ground=True)

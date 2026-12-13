@@ -67,8 +67,8 @@ class TestCellFeatures(unittest.TestCase):
         self.assertEqual(group['bbox'][:2], (6160, -5600))
         self.assertEqual(group['bbox'][2:], (6200, -5580))
 
-    def test_mixed_tag_touching_ways_stay_separate(self):
-        """#328: same-tag only — industrial + retail that touch must not merge."""
+    def test_mixed_tag_touching_ways_form_one_run(self):
+        """#567: ordinary attached buildings form one run across building tags."""
         industrial = _square(6160, -5600, 6180, -5580)
         retail = _square(6180, -5600, 6200, -5580)          # shared wall; different building=
         idx = SimpleNamespace(
@@ -85,9 +85,17 @@ class TestCellFeatures(unittest.TestCase):
             unbuilt = cf.footprint_progress(48, -44, idx=idx, covered=set())['unbuilt']
         kinds = sorted((u['kind'], tuple(u['refs'])) for u in unbuilt)
         self.assertEqual(kinds, [
-            ('building', ('w12',)),
-            ('building', ('w7',)),
+            ('group', ('w12', 'w7')),
         ])
+
+    def test_civic_and_landmark_footprints_do_not_join_an_ordinary_run(self):
+        for tags in ({'building': 'church'}, {'building': 'yes', 'amenity': 'townhall'},
+                     {'building': 'retail', 'shop': 'mall'}, {'building': 'civic'},
+                     {'building': 'yes', 'government': 'administrative'}):
+            with self.subTest(tags=tags):
+                items = [{'p': {'building': 'retail'}, 'bbox': (0, 0, 10, 10)},
+                         {'p': tags, 'bbox': (10, 0, 20, 10)}]
+                self.assertEqual(sorted(map(len, cf.nonhouse_runs(items))), [1, 1])
 
     def test_cross_cell_touching_same_tag_is_planned_in_each_footprints_home(self):
         """#288 / #433: touching shops on opposite sides of a cell line stay separate.

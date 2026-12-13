@@ -69,6 +69,15 @@ class SplitRuns(unittest.TestCase):
                 building(103, 25 + CF.TOUCH_GAP + 4)]
         self.assertEqual(RG.split_runs(FakeIndex(near), {'100': 'A'}), [])
 
+    def test_mixed_tags_join_but_civic_and_landmark_neighbours_stay_out(self):
+        for excluded in ('church', 'civic', 'school', 'university'):
+            with self.subTest(excluded=excluded):
+                idx = FakeIndex([building(100, 10), building(101, 15, tag='yes'),
+                                 building(102, 20, tag=excluded)])
+                runs = RG.split_runs(idx, {'100': 'A'})
+                self.assertEqual(runs, [{'tag': 'retail+yes', 'in_plan': ['w100'], 'outside': ['w101']}])
+                self.assertEqual(RG.split_runs(idx, {'100': 'A', '101': 'B'}), [])
+
     def test_relation_buildings_match_the_spec_by_their_id(self):
         index = FakeIndex([relation(366200, 10), building(101, 15), building(102, 20)])
         # The spec keys the relation by its id: it is in the plan, not outside it.

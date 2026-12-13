@@ -185,7 +185,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
 - `modifies` — earlier builds this plan may overwrite (explicit list;
   `site_kit.apply` refuses cells owned by builds not listed here)
 - `allow_run_split` — optional reason string (#567). `feature_build` (dry run and apply, so also `reapply_feature`
-  before it undoes anything) refuses a plan whose buildings touch same-tag non-house neighbours that the plan does
+  before it undoes anything) refuses a plan whose buildings touch ordinary non-house neighbours across building tags that the plan does
   not cover, when that run fits under the 20-building cap (`lib/builds/run_guard.py`; houses, outbuildings and
   slivers are ignored; a longer run is split on purpose and passes). Plan the whole run as one feature, or give a
   reason for a deliberate exception: `--allow-run-split "<reason>"` on `feature_build` or `reapply_feature`
@@ -347,7 +347,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   can set positive `fascia_rows` and any supported colour, including lime. `fascia_colour` alone changes
   colour, not an explicit zero-row presence decision. No historical authorship is inferred from colours.
   `door`, the rows and `fascia_colour` are written by
-  the opt-in `typology_spec.py --fascia-read` (one designer ask per shop over
+  the default `typology_spec.py` street-front read (one designer ask per shop over
   cropped street-level frames; door blocks come from the `doors` catalogue in
   `config/sign-options.json`, and a glass door has no block so it takes its
   frame's material). Example:
@@ -743,8 +743,12 @@ copied from a neighbour or the district default where the read has an answer.
   eave and ridge) and a plain feature shop that touch are joined by `typology_spec` into one `feature_build`
   spec named for the lowest map ref, the id cell prep gives the combined plan; each building keeps its own storeys
   and roof form. A run of body shops only, with no reader, stays one `house_build` body spec. A house row is
-  never joined to shops. The run's front is one cardinal side (the majority of its buildings), so a run that
-  bends round a corner has the corner buildings fronted the same way until the front is set by hand.
+  never joined to shops. Ordinary non-house buildings join across `building` tags; civic/transport
+  buildings and landmarks stay separate. A generic `building=yes` member attached to a run of one known
+  commercial or industrial class takes that class with a recorded note, retaining its own geometry,
+  storeys and roof evidence. A generic building alone still needs a designer.
+  Each positive street-photo customer-front check supplies that building's own cardinal front;
+  unverified buildings keep the mapped run vote. A corner run can therefore have several fronts.
 - Houses stay on `house_build`: their own read supplies roof kind and colour, while the house storeys,
   geometry, shared terrace ridge and party-wall chimney recipe stay in the house builder. Each image roof
   type (look) uses its catalogue family throughout the run, consolidating alternate family names for the
@@ -796,7 +800,7 @@ copied from a neighbour or the district default where the read has an answer.
   read the line and set `roofs[label].material` (or `zone_materials` per plateau level) yourself.
 - **Runs built one plan at a time (`split_runs.py`, #567)**: cell prep combines only unbuilt touching shops (#555), so a
   run built singly stays split. `python3 scripts/split_runs.py --world <w> [--cell tx,tz] [--json]` is read-only: it lists
-  touching same-tag non-house runs whose members sit in different landed plans (`split`) or one plan beside unbuilt shops
+  touching ordinary non-house runs across building tags whose members sit in different landed plans (`split`) or one plan beside unbuilt shops
   (`partial`), and proposes one combined feature per `split` run (cap 20, id the lowest ref). A proposal names the one-way
   plans it would replace (`replaces`), unbuilt shops that join (`joins`) and builds it leaves alone (`left_alone`:
   several-way plans, plans from other builders or without a recorded spec). It records nothing; applying one means
@@ -829,15 +833,29 @@ copied from a neighbour or the district default where the read has an answer.
 
 ### Fascia colour read from street-level imagery (#475)
 
-`fascia_read.fascia_step` (`lib/builds/fascia_read.py`) is an **opt-in** row-read step: `row_read.STEPS` holds
-the roof and roof-colour steps, so generation never fetches street-level frames unless `typology_spec --fascia-read` is given (it
-adds the step via `default_reader(fascia=True)`). The flag needs the owner's OK first, per the street-level
-provider licence (few requests, no loops). With it, for each read
-shop it finds street-level frames of the shop front, asks the designer **one** question on a sheet of up to
+`fascia_read.fascia_step` (`lib/builds/fascia_read.py`) is a **default** generation step through
+`row_read.default_reader(fascia=True)`. Direct callers of `read_building` still choose their steps.
+`typology_spec --no-street-read` skips street frames and their asks; `--no-read` skips all image reads.
+`--fascia-read` remains a compatibility flag for the default. Provider licence and shared download-size
+rules still apply (few requests, no loops). For each read shop the step finds street-level frames of
+the shop front, asks the designer **one** question on a sheet of up to
 three crops (cache key `fascia`), maps the answer to the nearest `config/sign-options.json` fascia colour
 and writes `record['patch']['signs'] = {'fascia_colour': <name>}` (the generator keys it by label, so it wins
 over the class palette for that shop only) with `record['fields']['fascia_colour']` (`value`, `rests_on`
 `street-level imagery`, `flags`, `evidence` = frame ids and source).
+
+A positive, confident `front.customer_front` answer records
+`evidence_reads[label].front_street = {face, evidence_ids}`. The frame verifies the targeted
+customer frontage; the map/camera target vector supplies its cardinal direction, rather than asking a
+model to infer a compass bearing from a crop. Per-building front groups survive `--replan` relabelling.
+A combined `feature_build` run missing any member's photo read reports a readiness gap in generated
+output and in its dry-run survey; live apply refuses before begin. Available frames alone do not count.
+Read the complete run with `typology_spec --world W --ways ...` and review/regenerate its spec to clear it.
+This does not fetch imagery during readiness checks or apply, and house roof reads remain separate.
+
+When a shopfront bends or projects beyond its footprint and no fascia band is evidenced, its glass
+still gets one solid wall lintel row above it. This closes the top frame without adding a coloured sign
+band or a roof-carpet extension (I-086).
 
 - Frame sources, in order, are the configured `streetlevel` providers: first the one that lists positioned,
   headed photos (nearest frames on the shop's street side that face it, cropped to the shop with an assumed

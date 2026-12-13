@@ -453,9 +453,13 @@ class Generator(unittest.TestCase):
             with redirect_stdout(out):
                 self.assertEqual(T.main(['--ways', '1', '2']), 0)
             self.assertEqual(len(json.loads(out.getvalue())['read_summary']), 3)
+            self.assertTrue(default.call_args.kwargs['fascia'])
+            with redirect_stdout(io.StringIO()):
+                T.main(['--ways', '1', '2', '--no-street-read'])
+            self.assertFalse(default.call_args.kwargs['fascia'])
             with redirect_stdout(io.StringIO()) as skipped:
                 T.main(['--ways', '1', '2', '--no-read'])
-            self.assertEqual(default.call_count, 1)
+            self.assertEqual(default.call_count, 2)
             self.assertNotIn('read_summary', skipped.getvalue())
 
     def test_a_shop_row_on_the_terrace_body_path_is_read_per_building_instead(self):

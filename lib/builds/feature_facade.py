@@ -1066,6 +1066,10 @@ class FacadePlanning:
                     if '_door[' not in self.p.cells.get((cell[0], y, cell[1]), ''):
                         self.set(cell[0], y, cell[1], 'air')
         for cell, (floor, fascia_y, fascia_top) in {**risers, **rows}.items():
+            if not fascia_rows:
+                # Projected panes and inside corners have no shell above them. A wall lintel
+                # closes the opening even when no sign board is evidenced (#567, I-086).
+                write(cell, fascia_y, self.wall)
             for y in range(fascia_y, fascia_top + 1):
                 write(cell, y, fascia)
             if cell in door_line:

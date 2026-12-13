@@ -1,13 +1,13 @@
 """Touching non-house runs that were built one plan at a time, and a regroup proposal (#567).
 
-Cell prep plans a run of touching same-tag non-house buildings as one feature (#328, #555), but
+Cell prep plans a run of touching ordinary non-house buildings as one feature (#328, #555), but
 only for buildings no plan covers. A run built one building at a time stays split: each shop is
 rebuilt at its own height and party walls, roofs and corners are never designed together. This
 module finds such runs and proposes one combined feature per run. It is read-only: it never
 records a plan, writes a spec or touches the world. Applying a proposal means undoing the plans
 it replaces and building the combined one, which is the owner's call per run.
 
-Contact is the planner's own: same ``building=`` tag, bbox gap at most ``TOUCH_GAP``
+Contact is the planner's own: ordinary non-house tags, bbox gap at most ``TOUCH_GAP``
 (:func:`cell_features.touching_runs`), so a run found here is a run cell prep would have grouped.
 
 Member states, per building of a run:
@@ -85,7 +85,7 @@ def member_state(ref: str, way_plan: dict[str, str], plan_ways: dict[str, list[s
 def find_runs(items: list[dict[str, Any]], way_plan: dict[str, str],
               plan_ways: dict[str, list[str]], covered_refs: set[str] = frozenset(),
               approved=frozenset()) -> list[dict[str, Any]]:
-    """Touching same-tag non-house runs of two or more buildings that mix plans.
+    """Touching ordinary non-house runs of two or more buildings that mix plans.
 
     A run is reported when two or more of its buildings sit in different landed plans
     (``split``), or when one plan holds some of it and other members are unbuilt (``partial``).
@@ -98,29 +98,25 @@ def find_runs(items: list[dict[str, Any]], way_plan: dict[str, str],
     @param approved: plan ids the owner approved (members are ``protected``)
     @returns: run dicts sorted by lowest ref: ``kind``, ``tag``, ``refs``, ``members``, ``plans``
     """
-    by_tag: dict[str, list] = {}
-    for it in items:
-        by_tag.setdefault(it['p'].get('building') or 'yes', []).append(it)
     runs = []
-    for tag, members in by_tag.items():
-        for run in CF.touching_runs(members):
-            if len(run) < 2:
-                continue
-            rows = []
-            for it in sorted(run, key=lambda o: o['ref']):
-                state, plan = member_state(it['ref'], way_plan, plan_ways, covered_refs, approved)
-                rows.append({'ref': it['ref'], 'label': it.get('label') or it['ref'],
-                             'state': state, 'plan': plan})
-            plans = sorted({r['plan'] for r in rows if r['plan']})
-            unbuilt = [r for r in rows if r['state'] == UNBUILT]
-            if len(plans) >= 2:
-                kind = 'split'
-            elif len(plans) == 1 and unbuilt:
-                kind = 'partial'
-            else:
-                continue
-            runs.append({'kind': kind, 'tag': tag, 'refs': [r['ref'] for r in rows],
-                         'members': rows, 'plans': plans})
+    for run in CF.nonhouse_runs(items):
+        if len(run) < 2:
+            continue
+        rows = []
+        for it in sorted(run, key=lambda o: o['ref']):
+            state, plan = member_state(it['ref'], way_plan, plan_ways, covered_refs, approved)
+            rows.append({'ref': it['ref'], 'label': it.get('label') or it['ref'],
+                         'state': state, 'plan': plan})
+        plans = sorted({r['plan'] for r in rows if r['plan']})
+        unbuilt = [r for r in rows if r['state'] == UNBUILT]
+        if len(plans) >= 2:
+            kind = 'split'
+        elif len(plans) == 1 and unbuilt:
+            kind = 'partial'
+        else:
+            continue
+        runs.append({'kind': kind, 'tag': CF.run_tag(run), 'refs': [r['ref'] for r in rows],
+                     'members': rows, 'plans': plans})
     return sorted(runs, key=lambda r: min(r['refs']))
 
 
