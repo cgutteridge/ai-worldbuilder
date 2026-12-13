@@ -184,7 +184,8 @@ class ExcludeSpecTest(unittest.TestCase):
 
     def test_clipped_cells_are_not_foreign_but_other_buildings_are(self):
         class Idx:
-            buildings = [(0, {'osm_way_id': '99'}), (1, {'osm_way_id': '7'})]
+            buildings = [([[(10, 20), (15, 20), (15, 25), (10, 25)]], {'osm_way_id': '99'}),
+                         ([[(30, 30), (31, 30), (31, 31), (30, 31)]], {'osm_way_id': '7'})]
 
             def cells(self):
                 cells = {(x, z): 0 for x in range(10, 15) for z in range(20, 25)}
