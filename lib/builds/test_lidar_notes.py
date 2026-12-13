@@ -114,11 +114,12 @@ class LidarNotesTest(unittest.TestCase):
                                  ({'ways': {'w101': 'A'}, 'notes': 'eave 31 over ground 28'}, 1)):
                 before = json.dumps(spec)
                 path.write_text(before)
-                with mock.patch('osm_footprints.OSMIndex', return_value=index), \
+                with mock.patch('osm_footprints.OSMIndex', return_value=index) as index_factory, \
                         mock.patch.object(L, 'cached_measure', return_value=measured) as sample, \
                         mock.patch('world_frame.load_frame', return_value=SimpleNamespace(y_offset=11)), \
                         redirect_stdout(io.StringIO()) as output:
                     self.assertEqual(L.main([str(path)]), status)
+                index_factory.assert_called_once_with(read_only=True)
                 sample.assert_called_once_with({(10, 20), (11, 20)})
                 self.assertIn('above ground (DSM minus DTM per column)', output.getvalue())
                 self.assertEqual(path.read_text(), before)

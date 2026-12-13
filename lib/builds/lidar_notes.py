@@ -151,7 +151,7 @@ def main(argv=None):
     parser = make_parser(__doc__)
     parser.add_argument('specs', nargs='+', type=Path)
     args = parser.parse_args(argv)
-    index = OSMIndex()
+    index = OSMIndex(read_only=True)
     failed = False
     for path in args.specs:
         spec = json.loads(path.read_text())
