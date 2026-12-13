@@ -11,6 +11,76 @@ import feature_reapply as reapply_feature
 
 
 class TestReapply(unittest.TestCase):
+    def test_combined_spec_street_reads_are_checked_before_undo(self):
+        from build_evidence import street_read_gaps
+        from cell_journal import Build, Note, Undo
+        from cell_readiness import ReadinessPolicy
+        from feature_spec import load_spec
+        for reads_present in (False, True):
+            with self.subTest(reads_present=reads_present), JournalWorld() as jw:
+                path = jw.root / 'demo.json'
+                spec = {'name': 'demo', 'ways': {'1': 'A', '2': 'B'},
+                        'storeys': {'A': 1, 'B': 1},
+                        'roofs': {label: {'kind': 'flat', 'material': 'smooth_stone'}
+                                  for label in ('A', 'B')},
+                        'groups': [{'nos': ['A', 'B'], 'front': 'N'}],
+                        'evidence_reads': {'A': {'street_photos': ['frame-a']}}}
+                if reads_present:
+                    spec['evidence_reads']['B'] = {'street_photos': ['frame-b']}
+                path.write_text(json.dumps(spec))
+                cells = {(2, 60, 2): 'minecraft:stone', (3, 60, 2): 'minecraft:stone'}
+                jw.seed((0, 0), ghost_ground=True)
+                jw.reg.change(Note((0, 0), 'plan_feature', 'synthetic plan', 'demo'))
+                jw.build('demo', 'feature', cells,
+                         meta={'builder': {'kind': 'spec', 'path': str(path)}})
+                evidence = mock.Mock(spec=['facts', 'candidates'])
+                evidence.facts.return_value = {'revision': 'synthetic', 'clip_coverage': 1.,
+                                              'aerial_coverage': 1., 'lidar_missing': []}
+                evidence.candidates.return_value = []
+                policy = ReadinessPolicy(jw.reg, evidence)
+                policy.validate((0, 0))
+                jw.reg.build_policy = policy.enforce
+                before = jw.reg.journal_path.read_bytes()
+                surveys = []
+
+                def process(cmd, **kwargs):
+                    if cmd[1].endswith('element_undo.py'):
+                        jw.reg.change(Undo('demo'), jw.apply)
+                        return
+                    payload = SimpleNamespace(evidence_gaps=street_read_gaps(load_spec(path)))
+                    build = Build('demo', 'feature', cells, payload=payload)
+                    if '--apply' in cmd:
+                        jw.reg.change(build, jw.apply)
+                    else:
+                        surveys.append(policy.survey_feature(build, {(0, 0)}))
+
+                err = io.StringIO()
+                with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                        mock.patch('site_lock.check'), \
+                        mock.patch('site_lock.hold', return_value='held'), \
+                        mock.patch('world_discovery.require_running_world'), \
+                        mock.patch('cell_readiness.site_lock_status', return_value={}), \
+                        mock.patch('readiness_evidence.policy_for', return_value=policy), \
+                        mock.patch('element_undo.require_rebuild_ready'), \
+                        mock.patch.object(reapply_feature.subprocess, 'run', side_effect=process) as run, \
+                        redirect_stderr(err):
+                    code = reapply_feature.main(['--world', 'unit-test', 'demo', '--apply', '--locked'])
+                self.assertEqual(len(surveys), 1)
+                self.assertTrue(all(cell['ready'] for cell in surveys[0]['cells']))
+                self.assertEqual(surveys[0]['ready'], reads_present)
+                self.assertEqual(code, 0 if reads_present else 1, err.getvalue())
+                self.assertEqual(jw.blocks.read_many(cells), cells)
+                if reads_present:
+                    self.assertEqual(run.call_count, 3)
+                    self.assertFalse(jw.reg.entries(plan='demo')[-1].undone)
+                    self.assertEqual(jw.reg.entries(plan='demo')[-1].status, 'landed')
+                else:
+                    self.assertEqual(run.call_count, 1)
+                    self.assertEqual(jw.reg.journal_path.read_bytes(), before)
+                    self.assertIn('street-level run read missing for B', err.getvalue())
+                    self.assertIn('typology_spec.py --world <world> --ways 1 2', err.getvalue())
+                    self.assertIn('No undo attempted', err.getvalue())
+
     def test_deferred_groups_ask_before_undo_and_flag_authorizes_rebuild(self):
         from cell_journal import Note, Undo
         from cell_readiness import ReadinessPolicy
@@ -757,6 +827,7 @@ class TestAllowRunSplitFlag(unittest.TestCase):
                 mock.patch.dict(reapply_feature.os.environ, {'UNATTENDED': ''}), \
                 mock.patch('site_lock.check'), \
                 mock.patch('world_discovery.require_running_world'), \
+                mock.patch('feature_spec.load_spec', return_value={'ways': {'1': 'A'}}), \
                 mock.patch('readiness_evidence.require_feature_ready', return_value=[{'kind': 'houses'}]), \
                 mock.patch('deferred_confirmation.confirm_deferred', side_effect=confirm), \
                 mock.patch.object(reapply_feature.subprocess, 'run'), \
