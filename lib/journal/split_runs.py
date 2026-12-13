@@ -8,7 +8,7 @@ records a plan, writes a spec or touches the world. Applying a proposal means un
 it replaces and building the combined one, which is the owner's call per run.
 
 Contact is the planner's own: same ``building=`` tag, bbox gap at most ``TOUCH_GAP``
-(:func:`cell_features._split_runs`), so a run found here is a run cell prep would have grouped.
+(:func:`cell_features.touching_runs`), so a run found here is a run cell prep would have grouped.
 
 Member states, per building of a run:
 
@@ -103,7 +103,7 @@ def find_runs(items: list[dict[str, Any]], way_plan: dict[str, str],
         by_tag.setdefault(it['p'].get('building') or 'yes', []).append(it)
     runs = []
     for tag, members in by_tag.items():
-        for run in CF._split_runs(members, gap=CF.TOUCH_GAP):
+        for run in CF.touching_runs(members):
             if len(run) < 2:
                 continue
             rows = []
@@ -149,7 +149,7 @@ def regroup_proposals(runs: list[dict[str, Any]], items: list[dict[str, Any]], s
         left = [m for m in run['members'] if m['state'] in LEFT_ALONE]
         joinable = [by_ref[m['ref']] for m in run['members'] if m['state'] in (SINGLE, UNBUILT)]
         # Dropping left-alone members can disconnect the rest, so cluster again before the cap.
-        for part in [part for connected in CF._split_runs(joinable, gap=CF.TOUCH_GAP)
+        for part in [part for connected in CF.touching_runs(joinable)
                      for part in CF.capped_nonhouse_runs(connected, streets)]:
             replaces = sorted({state[o['ref']]['plan'] for o in part if state[o['ref']]['state'] == SINGLE})
             if len(replaces) < 2:

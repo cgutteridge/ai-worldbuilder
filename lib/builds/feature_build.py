@@ -30,6 +30,7 @@ from feature_roof_zones import (
 from feature_roof_fit import fit_hip, fit_roof, fit_states, zoned_top
 from feature_parts import PartPlanning
 from feature_roof_closed import closed_roof_gaps, closed_roof_lines, guard_closed_roof
+from run_guard import guard_run_split, split_runs as touching_run_splits
 from feature_spec import STOREY_H, load_spec
 from feature_volumes import VolumePlanning
 from roof_geometry import (
@@ -1018,6 +1019,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         carpet_lines = self._check_carpet_support()
         sign_lines = self._check_sign_support()
         self.p.roof_gaps = self._closed_roof_gaps()
+        self.p.run_split = touching_run_splits(self.idx, self.spec['ways']) if self.idx is not None else []
         for line in closed_roof_lines(self.p.roof_gaps):
             print(line)
         for line in stair_effect_lines(self.p.cells, self.live.block):
@@ -1188,6 +1190,7 @@ def run(
         spec, footprints=footprints, world=world, osm_root=osm_root,
         zone_data=zone_data, aerial_rgb=aerial_rgb,
     )
+    guard_run_split(getattr(plan, 'run_split', []), spec)
     guard_closed_roof(plan.roof_gaps)
     out = ROOT / f'verification/site/{spec["name"]}-preview.png'
     preview(plan, out, scale=4)

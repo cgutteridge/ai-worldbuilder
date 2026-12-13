@@ -50,6 +50,9 @@ def load_spec(path) -> dict:
         if k not in spec:
             raise SystemExit(f'{path}: missing "{k}"')
     spec.setdefault('modifies', [])
+    spec.setdefault('allow_run_split', '')
+    if not isinstance(spec['allow_run_split'], str):
+        raise SystemExit(f'{path}: allow_run_split must be a reason string')
     spec.setdefault('floor_min', None)
     spec.setdefault('step_max', 4)
     spec.setdefault('ledge_stair', False)

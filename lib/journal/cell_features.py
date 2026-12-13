@@ -196,6 +196,19 @@ def _split_runs(items: list, gap: float = JOIN_GAP) -> list:
     return groups
 
 
+def touching_runs(items: list, gap: float = TOUCH_GAP) -> list:
+    """Cluster non-house footprints into runs that touch (bbox gap at most ``gap``).
+
+    The same contact rule cell prep packages groups with; other tools (the run guard,
+    ``split_runs``) call this instead of the private helper.
+
+    @param items: [{'bbox': (x0, z0, x1, z1), ...}]
+    @param gap: maximum bbox gap (blocks) that still joins two footprints
+    @returns: list of lists
+    """
+    return _split_runs(items, gap=gap)
+
+
 _SINGLE_KEYS = frozenset({'label', 'bbox', 'area', 'portals', 'pictures'})
 _INTERNAL_KEYS = frozenset({'p', 'ref', '_home'})
 _WHOLE = (-10**9, -10**9, 10**9, 10**9)
