@@ -1,7 +1,10 @@
 """Runs of touching shops built one plan at a time are found and regrouped on paper (#567)."""
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import cell_features as CF
 import split_runs as SR
@@ -134,6 +137,44 @@ class RegroupProposals(unittest.TestCase):
         self.assertIn('split run, retail, 3 buildings', text)
         self.assertIn('proposal w100', text)
         self.assertIn('joins unbuilt w102', text)
+
+
+class ApprovedBuilds(unittest.TestCase):
+    def test_an_approved_plan_is_protected_and_splits_the_run(self):
+        items = [shop(i) for i in range(5)]
+        way_plan, plan_ways = single_plans(items)
+        runs = SR.find_runs(items, way_plan, plan_ways, approved={'w102'})
+        self.assertEqual({m['ref']: m['state'] for m in runs[0]['members']}['w102'], SR.PROTECTED)
+        proposals = SR.regroup_proposals(runs, items)
+        self.assertEqual([p['refs'] for p in proposals], [['w100', 'w101'], ['w103', 'w104']])
+        for p in proposals:
+            self.assertNotIn('w102', p['replaces'])
+            self.assertEqual([a['state'] for a in p['left_alone']], [SR.PROTECTED])
+
+    def test_an_approved_multi_way_plan_reads_as_protected(self):
+        self.assertEqual(SR.member_state('w100', {'100': 'p'}, {'p': ['100', '101']}, set(), {'p'}),
+                         (SR.PROTECTED, 'p'))
+
+    def test_a_relation_ref_never_matches_a_way_plan(self):
+        self.assertEqual(SR.member_state('r100', {'100': 'p'}, {'p': ['100']}, set()), (SR.UNBUILT, None))
+
+    def test_nothing_protected_when_no_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(SR.load_approved(root), {})
+
+    def test_file_is_read_and_a_bad_file_is_an_error_not_silence(self):
+        with tempfile.TemporaryDirectory() as root:
+            reg = Path(root) / 'registry'
+            reg.mkdir()
+            (reg / SR.APPROVED_FILE).write_text(json.dumps(
+                {'plans': {'w1': {'reason': 'owner: looks great', 'date': '2026-12-13'}}}))
+            self.assertEqual(set(SR.load_approved(root)), {'w1'})
+            (reg / SR.APPROVED_FILE).write_text('{not json')
+            with self.assertRaises(ValueError):
+                SR.load_approved(root)
+            (reg / SR.APPROVED_FILE).write_text(json.dumps({'plans': ['w1']}))
+            with self.assertRaises(ValueError):
+                SR.load_approved(root)
 
 
 if __name__ == '__main__':
