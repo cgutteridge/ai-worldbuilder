@@ -1,0 +1,21 @@
+{
+  "frames_used": [],
+  "frames_not_showing_west": ["g00-y0.jpg", "g00-y90.jpg", "g01-y0.jpg", "g01-y90.jpg", "g10-y0.jpg", "g10-y90.jpg", "g11-y0.jpg", "g11-y90.jpg"],
+  "roof_rules": "2026-12-02",
+  "roof_parts": [
+    {"part": "main pitched roof, red/brown tile, long ridge running along the building's long (roughly north-south, z) axis; highest part of West", "sources": ["aerial", "lidar"], "builds": "roofs.w40 kind pitched, material brown/red tile family, zones.w40 from lidar with axis_deg auto (expect ~z); stairs fit"},
+    {"part": "raised flat strip along the ridge crest (light-grey, reads as a flat-topped ridge or ridge lantern/roof light run)", "sources": ["aerial"], "gap": "aerial alone cannot tell a flat ridge deck from a glazed ridge lantern; no glazed-lantern roof kind (only skylight boxes that replace the top layer); left unbuilt pending a photo"},
+    {"part": "lower flat grey deck along the west side of the pitched roof (separate lower wing or lean-to strip)", "sources": ["aerial", "lidar"], "builds": "roofs.w40 zones.w40 lower plateau with material_regions polygon over the west strip, zone_materials grey (e.g. light_gray_concrete / stone slab)"},
+    {"part": "north end: roof meets the grey flat-roofed block to the north-west (w33830305 side); junction shape", "sources": ["aerial"], "gap": "junction belongs partly to a neighbouring footprint; spec vocabulary only builds within w40's own footprint, so any shared valley or abutment detail is not expressible here"},
+    {"part": "small roof plant/vent boxes on the west flat deck", "sources": ["aerial"], "builds": "details rows kind vent (concrete box, trapdoor cap) seated on roofs.w40 lower deck"}
+  ],
+  "unread": [
+    "Ridge height relative to eaves from any photo: no street frame shows West; lidar says ground 54, eave 59, ridge 68 (measurement only)",
+    "Hip vs gable ends: aerial resolution does not settle whether the ridge ends are hipped or gabled",
+    "Cross gables and dormers: none visible in aerial; not checked from street",
+    "Roof edge/parapet/coping: not visible at street level; default none",
+    "Porch or entrance canopy roofs: unread",
+    "Terrace railings: none seen"
+  ],
+  "notes": "Identity: lidar lists w34391673 at x6146-6214, z-5632..-5581 (top-centre of the 48,-44 aerial: the long red tiled roof with a grey flat strip on its west side). None of the eight street frames shows that roof; g00-y0 and g11 frames show brick buildings but not identifiably West, so all rows rest on the aerial, with lidar as a height check (pitched, axis z, eave 59, ridge 68, 4 bands). The 48_-44-sheet.png contact sheet does not exist. A photo pass is needed before building."
+}
