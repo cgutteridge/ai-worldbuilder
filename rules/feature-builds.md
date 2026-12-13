@@ -739,6 +739,12 @@ hard-coded model) and writes its own storeys, roof kind (`pitched` or `flat`), r
 pitched roof, `zones[label]` (`surface: "fit"`, regions) and `volumes[label]` into the spec. Nothing is
 copied from a neighbour or the district default where the read has an answer.
 
+- A touching run of shops is one spec whatever recipe each building takes (#567). A terrace-body shop (lidar
+  eave and ridge) and a plain feature shop that touch are joined by `typology_spec` into one `feature_build`
+  spec named for the lowest map ref, the id cell prep gives the combined plan; each building keeps its own storeys
+  and roof form. A run of body shops only, with no reader, stays one `house_build` body spec. A house row is
+  never joined to shops. The run's front is one cardinal side (the majority of its buildings), so a run that
+  bends round a corner has the corner buildings fronted the same way until the front is set by hand.
 - Houses stay on `house_build`: their own read supplies roof kind and colour, while the house storeys,
   geometry, shared terrace ridge and party-wall chimney recipe stay in the house builder. Each image roof
   type (look) uses its catalogue family throughout the run, consolidating alternate family names for the

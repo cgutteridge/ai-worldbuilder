@@ -613,6 +613,49 @@ class TypologySpecs(unittest.TestCase):
             self.assertEqual(T.write_specs(report, Path(tmp)), [])
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
+    def shop(self, way, x0, *, body, tag='retail', z0=0, width=8, depth=6):
+        """A shop with pitched body evidence (a terrace-body shop) or without (a plain feature shop)."""
+        cells = rect(x0, z0, width, depth)
+        row = building(way, cells, {'building': tag}, profile=None)
+        if body:
+            row['rises'] = {(x, z): 4.0 + min(z - z0, z0 + depth - 1 - z) for x, z in cells}
+        return row
+
+    def test_touching_body_and_feature_shops_are_one_run_and_one_spec(self):
+        """Cell prep and the run guard call this one run, so the generator must not split it by recipe (#567)."""
+        rows = [self.shop('1', 0, body=True), self.shop('2', 8, body=False), self.shop('3', 16, body=True)]
+        report = T.generate(rows, STREET)
+        self.assertEqual(report['needs_designer'], [])
+        self.assertEqual([(item['builder'], len(item['spec']['ways'])) for item in report['specs']],
+                         [('feature_build', 3)])
+        spec = report['specs'][0]['spec']
+        self.assertEqual(spec['name'], 'w1')
+        self.assertEqual(len(spec['storeys']), 3)
+        self.assertEqual(len(spec['groups']), 1)
+
+    def test_each_shop_keeps_its_own_storeys_and_roof_in_the_one_spec(self):
+        rows = [self.shop('1', 0, body=True), self.shop('2', 8, body=False)]
+        spec = T.generate(rows, STREET)['specs'][0]['spec']
+        by_way = {way: label for way, label in spec['ways'].items()}
+        self.assertEqual(spec['roofs'][by_way['2']]['kind'], 'flat')
+        self.assertEqual(spec['roofs'][by_way['1']]['kind'], 'pitched')
+
+    def test_a_run_of_body_shops_alone_keeps_the_house_builder(self):
+        rows = [self.shop('1', 0, body=True), self.shop('2', 8, body=True)]
+        report = T.generate(rows, STREET)
+        self.assertEqual([item['builder'] for item in report['specs']], ['house_build'])
+
+    def test_a_house_row_is_never_joined_to_shops(self):
+        houses = house_row('house', 2)
+        shop = self.shop('9', 10, body=False, z0=0, width=8, depth=8)
+        report = T.generate(houses + [shop], STREET)
+        self.assertEqual(sorted(item['builder'] for item in report['specs']), ['feature_build', 'house_build'])
+
+    def test_shops_with_a_gap_between_stay_separate_runs(self):
+        rows = [self.shop('1', 0, body=True), self.shop('2', 40, body=False)]
+        report = T.generate(rows, STREET)
+        self.assertEqual(sorted(item['builder'] for item in report['specs']), ['feature_build', 'house_build'])
+
     def test_refused_amenity_leaves_a_separate_house_unchanged(self):
         house = house_row('house', 1, profile=None)[0]
         shelter = building('shelter', rect(20, 0, 8, 6),
