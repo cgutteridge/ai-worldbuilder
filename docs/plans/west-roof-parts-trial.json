@@ -1,21 +1,78 @@
 {
-  "frames_used": [],
-  "frames_not_showing_west": ["g00-y0.jpg", "g00-y90.jpg", "g01-y0.jpg", "g01-y90.jpg", "g10-y0.jpg", "g10-y90.jpg", "g11-y0.jpg", "g11-y90.jpg"],
+  "frames_used": [
+    "g01-y270.jpg",
+    "g12-y270.jpg"
+  ],
+  "frames_not_showing_west": [
+    "g00-*",
+    "g02-*",
+    "g03-*",
+    "g10-*",
+    "g13-*",
+    "g23-*",
+    "g30-* (black, no imagery)",
+    "g32-*",
+    "g33-*",
+    "g01-y0/y90/y180",
+    "g11-y0/y90",
+    "g12-y0/y90",
+    "g21-y0/y90",
+    "g22-y0/y90"
+  ],
   "roof_rules": "2026-12-02",
   "roof_parts": [
-    {"part": "main pitched roof, red/brown tile, long ridge running along the building's long (roughly north-south, z) axis; highest part of West", "sources": ["aerial", "lidar"], "builds": "roofs.w40 kind pitched, material brown/red tile family, zones.w40 from lidar with axis_deg auto (expect ~z); stairs fit"},
-    {"part": "raised flat strip along the ridge crest (light-grey, reads as a flat-topped ridge or ridge lantern/roof light run)", "sources": ["aerial"], "gap": "aerial alone cannot tell a flat ridge deck from a glazed ridge lantern; no glazed-lantern roof kind (only skylight boxes that replace the top layer); left unbuilt pending a photo"},
-    {"part": "lower flat grey deck along the west side of the pitched roof (separate lower wing or lean-to strip)", "sources": ["aerial", "lidar"], "builds": "roofs.w40 zones.w40 lower plateau with material_regions polygon over the west strip, zone_materials grey (e.g. light_gray_concrete / stone slab)"},
-    {"part": "north end: roof meets the grey flat-roofed block to the north-west (w33830305 side); junction shape", "sources": ["aerial"], "gap": "junction belongs partly to a neighbouring footprint; spec vocabulary only builds within w40's own footprint, so any shared valley or abutment detail is not expressible here"},
-    {"part": "small roof plant/vent boxes on the west flat deck", "sources": ["aerial"], "builds": "details rows kind vent (concrete box, trapdoor cap) seated on roofs.w40 lower deck"}
+    {
+      "part": "Main pitched roof, ridge running roughly north-south (NNW-SSE) along the long axis, red-brown tile, the highest roof (lidar ridge 68 m)",
+      "sources": [
+        "aerial",
+        "lidar"
+      ],
+      "builds": "roofs.w40 kind pitched, material red tile triad (e.g. granite/terracotta stairs), lidar zones"
+    },
+    {
+      "part": "Grey flat strip along the west side of the main roof, lower than the ridge",
+      "sources": [
+        "aerial"
+      ],
+      "builds": "roofs.w40 material_regions polygon on the lower west plateau with zone_materials grey (light grey concrete / stone slab)"
+    },
+    {
+      "part": "North cross wing at the top end, red roof running east-west, roughly level with main roof",
+      "sources": [
+        "aerial"
+      ],
+      "builds": "roofs.w40 pitched zones (same red material)"
+    },
+    {
+      "part": "Tall south block (hall end) with flat top behind a plain brick parapet, no gable visible",
+      "sources": [
+        "g01-y270.jpg",
+        "g12-y270.jpg",
+        "aerial"
+      ],
+      "builds": "roofs.w40 zone at its lidar level with edge {block: brick, where: outer}"
+    },
+    {
+      "part": "Lower east range (two storeys) with low roof behind brick parapet/coping",
+      "sources": [
+        "g01-y270.jpg"
+      ],
+      "builds": "roofs.w40 lower plateau zone, edge brick outer"
+    },
+    {
+      "part": "Entrance canopy/porch over the east door (purple banner, door recess)",
+      "sources": [
+        "g01-y270.jpg"
+      ],
+      "gap": "door recess roof is small and may sit outside the mapped footprint; no porch vocabulary inside roofs; check footprint before building"
+    }
   ],
   "unread": [
-    "Ridge height relative to eaves from any photo: no street frame shows West; lidar says ground 54, eave 59, ridge 68 (measurement only)",
-    "Hip vs gable ends: aerial resolution does not settle whether the ridge ends are hipped or gabled",
-    "Cross gables and dormers: none visible in aerial; not checked from street",
-    "Roof edge/parapet/coping: not visible at street level; default none",
-    "Porch or entrance canopy roofs: unread",
-    "Terrace railings: none seen"
+    "g20-y270, g21-y270, g22-y270, g31-y270, g11-y180 (look like repeats of same south/east view)",
+    "no frame shows the west side or north wing from the street",
+    "lidar per-column grid not read (only the lumps summary)",
+    "roof greeblies (vents, rooflights) on the red roof not examined at zoom"
   ],
-  "notes": "Identity: lidar lists w34391673 at x6146-6214, z-5632..-5581 (top-centre of the 48,-44 aerial: the long red tiled roof with a grey flat strip on its west side). None of the eight street frames shows that roof; g00-y0 and g11 frames show brick buildings but not identifiably West, so all rows rest on the aerial, with lidar as a height check (pitched, axis z, eave 59, ridge 68, 4 bands). The 48_-44-sheet.png contact sheet does not exist. A photo pass is needed before building."
+  "notes": "Identity: g01-y270 and g12-y270 show a red-brown brick 1930s block (tall south block with tall window bays and a lower two-storey east range) at the north edge of the Nisa piazza; matches West's south/east end. Street photos show only parapeted flat-looking tops; the red tiled pitched roof is not visible from street level and comes from the aerial. Lidar lumps (w34391673): eave 59, ridge 68, axis z, 4 storey levels, pitched -- consistent with aerial ridge direction; used as a check only. The brief's 'tall gabled bays' were not seen: the tall bay has a flat parapet top in these frames.",
+  "trial": "2026-12-13 rerun: 4x4 grid x 4 yaws Street View sample (64 frames, 25.9 MB est.), designer claude-opus-5-5 low, 4 images viewed, ~63k-token class run; replaces the aerial-only first attempt"
 }
