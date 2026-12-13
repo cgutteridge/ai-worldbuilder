@@ -11,13 +11,18 @@ import json
 from pathlib import Path
 
 
-def prepare_brief(brief: dict, prepared_frames: dict | None = None, *, source_inputs=None) -> dict:
+def prepare_brief(brief: dict, prepared_frames: dict | None = None, *, source_inputs=None,
+                  height_measurements=None) -> dict:
     """Attach at most one primary per way in ``brief['ways']``; preserve uncertainty.
 
     With no requested preparation the brief is unchanged. The supplied plan is
     the result of street_frame_acquisition.prepare/execute, not an image read.
+    Optional height_measurements is label -> cached lidar_notes.measure record
+    (or None). Its comparison to the supplied storeys is advisory only.
     """
     result = deepcopy(brief)
+    if height_measurements is not None:
+        _height_brief(result, height_measurements)
     if source_inputs is not None:
         from feature_evidence import input_lines
         result['source_inputs'] = deepcopy(source_inputs)
@@ -54,6 +59,32 @@ def prepare_brief(brief: dict, prepared_frames: dict | None = None, *, source_in
         '{id, identity: matched|rejected|unknown, status: read|failed|unread, reason}. '
         'Only an explicit matched/read outcome is a completed read. Then write the feature spec.')
     return result
+
+
+def _height_brief(brief, measurements):
+    """Add one compact evidence line per label; never choose storeys or geometry."""
+    from lidar_notes import validate_notes
+    table = {label: deepcopy(measurements[label]) for label in brief['ways'].values()
+             if measurements.get(label) is not None}
+    validate_notes({'ways': brief['ways'], 'lidar_heights': table}, 'designer brief')
+    if any(row['datum'] != 'above_ground' for row in table.values()):
+        raise ValueError('designer brief: measured eave must be DSM minus DTM above ground')
+    brief['lidar_heights'] = table
+    lines = []
+    for label in dict.fromkeys(brief['ways'].values()):
+        count = (brief.get('storeys') or {}).get(label)
+        known = isinstance(count, int) and not isinstance(count, bool) and count >= 1
+        storeys = f'{count} storeys x 3 m = {count * 3} m' if known else 'storeys unrecorded'
+        row = table.get(label)
+        eave = row['eave_m'] if row else None
+        height = (f'measured eave {eave:.1f} m above ground (DSM minus DTM per column, p25 estimate)'
+                  if eave is not None else 'measured eave unavailable (cached DSM/DTM)')
+        text = f'{label}: {storeys}; {height}.'
+        if known and eave is not None and abs(count * 3 - eave) > 3:
+            text += (' MISMATCH > 1 storey; record which evidence is trusted and why in spec notes. '
+                     'Information only.')
+        lines.append(text)
+    brief['height_evidence_lines'] = lines
 
 
 def complete_spec(spec: dict, brief: dict, street_frame_reads: dict | None = None) -> dict:
@@ -96,7 +127,8 @@ def complete_spec(spec: dict, brief: dict, street_frame_reads: dict | None = Non
     return result
 
 
-def design(brief: dict, *, designer, prepared_frames: dict | None = None, source_inputs=None) -> dict:
+def design(brief: dict, *, designer, prepared_frames: dict | None = None, source_inputs=None,
+           height_measurements=None) -> dict:
     """Call a feature designer with frames before spec writing, or preserve a legacy call.
 
     Opt-in designers return ``{spec, street_frame_reads}``; legacy designers
@@ -104,8 +136,10 @@ def design(brief: dict, *, designer, prepared_frames: dict | None = None, source
     ``designer`` is the agent integration/test boundary, not an imagery reader.
     """
     if prepared_frames is None:
-        return designer(prepare_brief(brief, source_inputs=source_inputs))
-    enriched = prepare_brief(brief, prepared_frames, source_inputs=source_inputs)
+        return designer(prepare_brief(brief, source_inputs=source_inputs,
+                                      height_measurements=height_measurements))
+    enriched = prepare_brief(brief, prepared_frames, source_inputs=source_inputs,
+                             height_measurements=height_measurements)
     handback = designer(enriched)
     return complete_spec(handback['spec'], enriched, handback.get('street_frame_reads'))
 
@@ -130,8 +164,11 @@ def main(argv=None):
             parser.error('prepare takes --brief and optional --frames')
         frames = json.loads(args.frames.read_text()) if args.frames else None
         from feature_evidence import load_inputs
+        from lidar_notes import measure_ways
         from osm_footprints import OSMIndex
-        result = prepare_brief(brief, frames, source_inputs=load_inputs(brief['ways'], index=OSMIndex()))
+        index = OSMIndex(read_only=True)
+        result = prepare_brief(brief, frames, source_inputs=load_inputs(brief['ways'], index=index),
+                               height_measurements=measure_ways(brief['ways'], index))
     else:
         if not args.spec or args.frames:
             parser.error('complete requires --spec and optional --reads')
