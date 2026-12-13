@@ -303,7 +303,7 @@ class LegacyTest(Fixture):
 
     def test_run_records_house_parts_metadata(self):
         import builder_provenance as BP
-        plan = mock.Mock(part_reports=[{'name': 'rear', 'status': 'refused'}], roof_gaps=[])
+        plan = mock.Mock(part_reports=[{'name': 'rear', 'status': 'refused'}], roof_gaps=[], run_split=[])
         plan.summary.return_value = {}
         spec = {'name': 'x', 'modifies': [], 'parts': [{}]}
         with mock.patch.object(BP, 'resolve_builder_path', return_value='p'), \
