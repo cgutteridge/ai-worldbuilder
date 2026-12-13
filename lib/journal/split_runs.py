@@ -16,29 +16,66 @@ Member states, per building of a run:
 * ``multi``     in a landed multi-way ``feature_build`` plan (left alone)
 * ``other``     covered by some build that has no replaceable recorded spec (house_build,
                 railway_build, a plan without a spec file): left alone
+* ``protected`` in a plan the owner approved (:func:`load_approved`): left alone, never replaced
 * ``unbuilt``   covered by no build (joins the combined feature)
+
+Approval is explicit. ``registry/approved-builds.json`` in the world names each approved plan with the
+owner's reason; nothing is inferred from closed issues (a confirmed fix on a snag is not approval of the
+whole building) and an agent writes an entry only on the owner's word. A protected plan is removed from
+the run like a multi-way plan, so a proposal never contains or replaces it; buildings it separated stay
+in one proposal only while they still touch each other.
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 import cell_features as CF
 
-SINGLE, MULTI, OTHER, UNBUILT = 'single', 'multi', 'other', 'unbuilt'
+SINGLE, MULTI, OTHER, UNBUILT, PROTECTED = 'single', 'multi', 'other', 'unbuilt', 'protected'
+APPROVED_FILE = 'approved-builds.json'
+LEFT_ALONE = (MULTI, OTHER, PROTECTED)
+
+
+def load_approved(root: Path | str) -> dict[str, dict[str, str]]:
+    """Owner-approved plans from ``<root>/registry/approved-builds.json``.
+
+    The file is ``{"plans": {"<plan>": {"reason": "...", "date": "YYYY-MM-DD"}}}``. A missing file
+    means nothing is approved; a file that is not valid JSON of that shape is an error, because
+    silently ignoring it would drop the protection.
+
+    @param root: world root
+    @returns: ``{plan: {'reason', 'date'}}``
+    @raises ValueError: when the file exists but cannot be read as above
+    """
+    path = Path(root) / 'registry' / APPROVED_FILE
+    if not path.is_file():
+        return {}
+    try:
+        plans = json.loads(path.read_text())['plans']
+        if not isinstance(plans, dict) or not all(isinstance(v, dict) for v in plans.values()):
+            raise TypeError('plans must map a plan id to an object')
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f'{path}: cannot read approved plans: {exc}') from exc
+    return plans
 
 
 def member_state(ref: str, way_plan: dict[str, str], plan_ways: dict[str, list[str]],
-                 covered_refs: set[str]) -> tuple[str, str | None]:
+                 covered_refs: set[str], approved=frozenset()) -> tuple[str, str | None]:
     """State of one building and the plan that holds it.
 
     @param ref: map ref, e.g. ``w122706815``
     @param way_plan: ``{way id: plan}`` for replaceable landed plans (``plan_specs.way_plans``)
     @param plan_ways: ``{plan: [way ids]}`` of the same plans (``built_plans``)
     @param covered_refs: refs whose footprint is mostly under any feature build
+    @param approved: plan ids the owner approved
     @returns: ``(state, plan or None)``
     """
-    plan = way_plan.get(ref[1:])
+    plan = way_plan.get(ref[1:]) if ref.startswith('w') else None
     if plan is not None:
+        if plan in approved:
+            return PROTECTED, plan
         return (SINGLE if len(plan_ways[plan]) == 1 else MULTI), plan
     if ref in covered_refs:
         return OTHER, None
@@ -46,7 +83,8 @@ def member_state(ref: str, way_plan: dict[str, str], plan_ways: dict[str, list[s
 
 
 def find_runs(items: list[dict[str, Any]], way_plan: dict[str, str],
-              plan_ways: dict[str, list[str]], covered_refs: set[str] = frozenset()) -> list[dict[str, Any]]:
+              plan_ways: dict[str, list[str]], covered_refs: set[str] = frozenset(),
+              approved=frozenset()) -> list[dict[str, Any]]:
     """Touching same-tag non-house runs of two or more buildings that mix plans.
 
     A run is reported when two or more of its buildings sit in different landed plans
@@ -57,6 +95,7 @@ def find_runs(items: list[dict[str, Any]], way_plan: dict[str, str],
     @param way_plan: ``{way id: plan}`` for replaceable landed plans
     @param plan_ways: ``{plan: [way ids]}`` of the same plans
     @param covered_refs: refs covered by a build that is not in ``way_plan``
+    @param approved: plan ids the owner approved (members are ``protected``)
     @returns: run dicts sorted by lowest ref: ``kind``, ``tag``, ``refs``, ``members``, ``plans``
     """
     by_tag: dict[str, list] = {}
@@ -69,7 +108,7 @@ def find_runs(items: list[dict[str, Any]], way_plan: dict[str, str],
                 continue
             rows = []
             for it in sorted(run, key=lambda o: o['ref']):
-                state, plan = member_state(it['ref'], way_plan, plan_ways, covered_refs)
+                state, plan = member_state(it['ref'], way_plan, plan_ways, covered_refs, approved)
                 rows.append({'ref': it['ref'], 'label': it.get('label') or it['ref'],
                              'state': state, 'plan': plan})
             plans = sorted({r['plan'] for r in rows if r['plan']})
@@ -89,8 +128,9 @@ def regroup_proposals(runs: list[dict[str, Any]], items: list[dict[str, Any]], s
                       ) -> list[dict[str, Any]]:
     """One combined-feature proposal per part of each ``split`` run, split at the 20-building cap.
 
-    Only one-way plans are replaced; ``multi`` and ``other`` members stay as they are, so a
-    proposal never undoes a build it cannot rebuild from a recorded spec. Unbuilt members of
+    Only one-way plans are replaced; ``multi``, ``other`` and ``protected`` members stay as they
+    are, so a proposal never undoes a build it cannot rebuild from a recorded spec or one the
+    owner approved. Unbuilt members of
     the same run join. A part needs at least two replaced plans, otherwise nothing is split.
 
     @param runs: :func:`find_runs` result
@@ -106,7 +146,7 @@ def regroup_proposals(runs: list[dict[str, Any]], items: list[dict[str, Any]], s
         if run['kind'] != 'split':
             continue
         state = {m['ref']: m for m in run['members']}
-        left = [m for m in run['members'] if m['state'] in (MULTI, OTHER)]
+        left = [m for m in run['members'] if m['state'] in LEFT_ALONE]
         joinable = [by_ref[m['ref']] for m in run['members'] if m['state'] in (SINGLE, UNBUILT)]
         # Dropping left-alone members can disconnect the rest, so cluster again before the cap.
         for part in [part for connected in CF._split_runs(joinable, gap=CF.TOUCH_GAP)
@@ -130,12 +170,14 @@ def scan_world(cell: tuple[int, int] | None = None) -> dict[str, Any]:
     @param cell: keep only runs with a member whose footprint centre lies in this cell
     @returns: ``runs``, ``proposals``, ``skipped_plans`` (plans no regroup can see or replace)
     """
+    import active_world
     import cellmath
     from coverage import OUTBUILDINGS, HOMES, osm_ref
     from osm_footprints import OSMIndex
     from plan_specs import built_plans, way_plans
 
     idx = OSMIndex(read_only=True)
+    approved = load_approved(active_world.world_root())
     plans, skipped = built_plans()
     mapping, conflicts = way_plans(plans)
     plan_ways = {name: info['ways'] for name, info in plans.items()}
@@ -156,7 +198,7 @@ def scan_world(cell: tuple[int, int] | None = None) -> dict[str, Any]:
         touched = sum((x, z) in covered for z, lo, hi in spans for x in range(lo, hi + 1))
         if touched >= CF.COVERED_FRAC * area:
             covered_refs.add(ref)
-    runs = find_runs(items, mapping, plan_ways, covered_refs)
+    runs = find_runs(items, mapping, plan_ways, covered_refs, set(approved))
     proposals = regroup_proposals(runs, items, idx.streets)
     if cell is not None:
         by_ref = {it['ref']: it for it in items}
@@ -166,7 +208,8 @@ def scan_world(cell: tuple[int, int] | None = None) -> dict[str, Any]:
             return cellmath.cell_of((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
         runs = [r for r in runs if any(tuple(home(ref)) == tuple(cell) for ref in r['refs'])]
         proposals = [p for p in proposals if any(tuple(home(ref)) == tuple(cell) for ref in p['refs'])]
-    return {'runs': runs, 'proposals': proposals, 'skipped_plans': skipped + conflicts}
+    return {'runs': runs, 'proposals': proposals, 'skipped_plans': skipped + conflicts,
+            'approved': sorted(approved)}
 
 
 def format_report(result: dict[str, Any]) -> str:
@@ -182,6 +225,8 @@ def format_report(result: dict[str, Any]) -> str:
                      + (f"; joins unbuilt {', '.join(prop['joins'])}" if prop['joins'] else '')
                      + (f"; leaves {', '.join(a['ref'] for a in prop['left_alone'])}" if prop['left_alone'] else ''))
     skipped = result['skipped_plans']
+    if result.get('approved'):
+        lines.append(f"{len(result['approved'])} owner-approved plans are protected from replacement")
     lines.append(f"{len(result['runs'])} mixed runs, {len(result['proposals'])} proposals; "
                  f"{len(skipped)} plans cannot be replaced from a recorded spec and are left alone")
     return '\n'.join(lines)

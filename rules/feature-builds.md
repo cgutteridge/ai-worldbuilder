@@ -773,8 +773,11 @@ copied from a neighbour or the district default where the read has an answer.
   (`partial`), and proposes one combined feature per `split` run (cap 20, id the lowest ref). A proposal names the one-way
   plans it would replace (`replaces`), unbuilt shops that join (`joins`) and builds it leaves alone (`left_alone`:
   several-way plans, plans from other builders or without a recorded spec). It records nothing; applying one means
-  undoing those plans and building the combined spec, with the owner's yes per run. Owner-approved builds in a
-  proposed run are not protected yet; check `replaces` before proposing it to the owner.
+  undoing those plans and building the combined spec, with the owner's yes per run. Plans the owner approved are
+  never replaced: list each in the world's `registry/approved-builds.json` as
+  `{"plans": {"<plan>": {"reason": "...", "date": "YYYY-MM-DD"}}}` (member state `protected`, shown under
+  `left_alone`; only on the owner's word, never inferred from closed issues). A missing file protects nothing; an
+  unreadable one is an error.
 - **Rebuilding a row from a regenerated read (`--replan`)**: a rebuild (`reapply_feature.py`) re-lays each
   existing plan from *its own* recorded spec, so a combined row spec under a new name is never built (the cell
   plan has no such feature). `python3 scripts/typology_spec.py --world <w> --ways ... --replan` matches every
