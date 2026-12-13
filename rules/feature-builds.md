@@ -199,6 +199,12 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   the street stay open. It applies on reapply too, so a rebuilt plan gains the closed gaps; there is no spec key.
   A mapped passage under 1.8 m between two shops of one plan is closed as well; clip it back with `exclude`.
   A gap column an earlier build owns is dropped without counting toward the small-fringe limit.
+- One building or several (#567, evidence only): `python3 scripts/wall_levels.py --world W --ways <ids>` (or `--spec`)
+  prints the lidar roof level either side of each shared wall, matched column to column across it
+  (`lib/builds/wall_levels.py`). A step of 1.5 m or more is strong evidence of separate buildings (a stepped extension inside one building also
+  steps); 0.6 m or less means one roof
+  level, which may be one building or a uniform terrace, so the report names groups "same roof level" and flags
+  a group that holds a step. Nothing in the planner reads it yet.
 - optional: `wall`, `floor`, `floor_min`, `step_max`, `ledge_stair`,
   `door_frame`, `keep_edits`, `notes`. Unzoned floor is the median lidar DTM
   block Y under the footprint; `floor_min` can raise it, never lower it. DTM
