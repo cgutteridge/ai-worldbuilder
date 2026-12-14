@@ -18,12 +18,12 @@
     {
       "id": 574,
       "title": "Re-land railway_54_m34 with pinned joins and rebuild the 54,-34 level crossing at the new level",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
       "notes": "After #573 (join pin merged). Do only after the owner has ridden feature 1 of Trial D (otherwise the ride is thrown away). Steps from the #573 report: 1 undo crossing_54_m34_1 then undo railway_54_m34 by cell path (features 2-5 chain from feature 1's joins, which are unchanged: end level 19, runs 41/51; do not disturb them); 2 move the old railway_54_m34 spec aside, re-run railway_build.py --cell 54,-34 with the trial_384 extracts (CLI refuses to overwrite); 3 re-apply railway_54_m34 (about 100,000 positions, around an hour at rate-limited speed; check the four junction corners from #480 read as north_west corners afterwards); 4 rewrite crossing_54_m34_1: abutment ends level 16 to 17 and raise hard-coded barrier, light and bell y positions by 1 (cabinet y16 to y17), dry run (deck y16, step 0), apply, read back, owner judges in game; then close #385. Changes about 1700 columns (397 rails of 2850) along roughly 170 cells before the crossing; owner chose thin glass barrier arms."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
   ]
 }
