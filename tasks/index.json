@@ -16,22 +16,22 @@
     {
       "id": 571,
       "title": "Crossing road deck sits one block below approach ground: diagnose and fix the level rule",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
       "notes": "From the #385 run (2026-12-14). Ground analysis for cell 54,-34: the applied crossing_54_m34_1 lays its road deck at y15 (top 16.0) while approach tarmac and ground are y16 (top 17.0), so all 50 deck-to-ground edges are a 1-block step, and 3 deck columns ((6982,-4342) (6976,-4340) (6977,-4340)) have air at y16 over y15 tarmac and will stay pits because the ground layer skips crossing-owned columns. Rails sit at y16 as in feature 1 (railway_54_m34). Owner: rework the underlying system so this does not happen again if it is a real bug; do not hand-edit the one crossing. Diagnose where the deck level comes from (lib/builds/crossing_feature.py, docs/plans/railway.md owner decisions on levels and joins, the abutting line features' recorded levels vs lidar ground), decide whether the rule is wrong (road surface should be flush with the approach road) or the line features are sunk relative to lidar, fix the tool with tests, add a rule line, then re-apply the crossing with the owner (read back, in-game check). Evidence: worker report 2026-12-14 in this thread; scratch scripts under the session scratchpad ground_layer dry run."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-571-crossing-deck"},
     {
       "id": 572,
       "title": "Roof colour choice must record the sampled aerial data, not an eyeballed read",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the #385 swarm run (2026-12-14). Design workers chose roof materials by looking at the aerial (e.g. Ivy Road 67 got cinnabar_brick as 'red-brown clay tile') and recorded no sampled RGB, so neither the owner nor the next reader can see the data the choice rested on. Owner: what matters is that the choice from the read is right; show the real data; use the feedback to refine the process, not the current build. Do: audit how roof colour is chosen (lib/builds/roof_material.py pick_from_colour, lib/evidence/roof_aerial.py, feature_roof_zones.py, house roof specs) and make every roof material in a spec/dry run carry: sampled aerial RGB (median, sample count, window), season/shadow caveat, the catalogue candidates with colour distance, the chosen id and why. The dry run must print it and the spec notes must store it; a roof material with no recorded sample (colour from eyeball only) is flagged in readiness as 'colour unsampled' rather than silently accepted. Synthetic fixtures are enough (no AI in the loop). Memory rule: aerial patch colour is not species evidence; aerial dates differ."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-572-roof-colour"}
   ]
 }
