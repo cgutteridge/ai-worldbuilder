@@ -7,6 +7,7 @@ Plan name (features) or ``--cell tx,tz --pass feature|ground|trees|decor``. With
 left (#134). Dry run by default; ``--apply`` needs ``SITE_OWNER`` and a claimed
 lock (prefer ``scripts/site_lock.py run``). Trees and decor keep the mask
 integrity path (``mask_undo``); feature and ground go straight to ``site_kit.undo``.
+A trees/decor plan undone by name also archives its now-stale mask (#570).
 
   python3 scripts/element_undo.py --world <name> house
   python3 scripts/element_undo.py --world <name> --cell 48,-44 --pass ground
@@ -129,6 +130,48 @@ def require_rebuild_ready(target):
     if refused:
         raise SystemExit('undo refused before writes: needs-prep\n' + '\n'.join(refused)
                          + '\nUse --force to undo without rebuild readiness.')
+
+
+def _plan_mask_passes(plan: str) -> set[tuple[tuple[int, int], str]]:
+    """Trees/decor ``(cell, pass)`` pairs a named plan has live build entries in (#570).
+
+    @param plan: plan name
+    @returns: pairs whose mask the plan's undo leaves stale
+    """
+    import cell_registry
+
+    return {(tuple(e.cell), e.pass_)
+            for e in cell_registry.view_registry().entries(plan=plan)
+            if e.kind == 'build' and not e.undone and e.status != 'begun'
+            and e.pass_ in MASK_PASSES and e.cell is not None}
+
+
+def _archive_stale_masks(plan: str, pairs: set[tuple[tuple[int, int], str]]) -> None:
+    """Archive the mask of each ``(cell, pass)`` that no live build entry covers any more.
+
+    The cell-path route does this through ``mask_undo``; the plan-name route removed the
+    blocks but kept the mask, so the next trees/decor apply saw every old crown as blocked.
+    A pair another plan still builds in keeps its mask (reported, not archived).
+
+    @param plan: undone plan name (archive file stem)
+    @param pairs: result of :func:`_plan_mask_passes` taken before the undo
+    """
+    import cell_registry
+    import mask_undo
+    from pass_mask import mask_path
+
+    registry = cell_registry.view_registry()
+    for cell, pass_ in sorted(pairs):
+        if not mask_path(pass_, cell).exists():
+            continue
+        others = sorted({e.plan for e in registry.entries(cells=[cell])
+                         if e.kind == 'build' and e.pass_ == pass_ and not e.undone
+                         and e.status != 'begun' and e.cell == cell})
+        if others:
+            print(f'kept {pass_} mask for {cell[0]},{cell[1]}: still built by {", ".join(others)}')
+            continue
+        archived = mask_undo.finish_undo(cell, pass_, plan)
+        print(f'archived {pass_} mask for {cell[0]},{cell[1]}: {archived}')
 
 
 def _apply_journal(target) -> int:
@@ -279,10 +322,15 @@ def run(*, plan: str | None = None, cell: tuple[int, int] | None = None,
             return mask_undo.run(target[0], target[1], live, skip_changed)
 
     print(f'undo {_label(target)}: {len(names)} plan(s) ({", ".join(names)}), {n} blocks')
+    stale = _plan_mask_passes(target) if isinstance(target, str) else set()
+    if stale:
+        print('masks to archive: ' + ', '.join(f'{p} {c[0]},{c[1]}' for c, p in sorted(stale)))
     if not live:
         print('(dry run; pass --apply to write)')
         return 0
-    return _apply_journal(target)
+    _apply_journal(target)
+    _archive_stale_masks(target, stale)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
