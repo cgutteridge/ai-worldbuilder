@@ -20,7 +20,8 @@ Header (every kind):
 Crossing body:
 
 * ``road``: ``way_ids``, a ground surface kind, and the columns to pave,
-  including every rail column.
+  including every rail column. Optional ``accept_step``: the largest step (in
+  blocks) between the deck and the approach ground the owner has accepted.
 * ``tracks``: one row per track, ``columns`` ordered from one join to the other.
 * ``barrier``, ``light``, ``bell``: present only when the matching OSM tag is
   set. ``flag`` repeats that tag. Barrier ``blocks`` names a block id for each
@@ -28,6 +29,13 @@ Crossing body:
   and bell each carry one ``block``. Positions are explicit. Ids are checked
   with :func:`block_reference.known_block`. A name in
   :data:`barrier_vocab.BARRIER_KINDS` resolves through that table.
+
+Levels: the rails stay at the recorded join level (the abutting line is already
+built there). The deck is the block under the rail, so the road surface is flush
+with the rail head. The approach ground is read from the lidar terrain
+(:func:`level_report`); a deck that does not meet it is a step, a real UK road
+has none, so the builder refuses (``DeckStep``) unless ``road.accept_step``
+names the measured step. The dry run prints deck level, rail level and the step.
 
 A mapped road, or any crossing with a barrier, light or bell tag, is this
 feature: the line leaves a gap. A footpath or private crossing with none of
@@ -65,6 +73,10 @@ _FLAGS = (
 
 class NotReady(Exception):
     """Abutting line features are not both landed. Nothing is written."""
+
+
+class DeckStep(ValueError):
+    """The deck does not meet the approach ground. Nothing is written."""
 
 
 def feature_name(kind: str, cell, n: int) -> str:
@@ -231,6 +243,9 @@ def _check_tracks(raw: dict) -> None:
     if not rail_cells <= {tuple(column) for column in parsed}:
         raise ValueError('the road must cover every rail column')
     road['columns'] = parsed
+    accepted = road.get('accept_step', 0)
+    if isinstance(accepted, bool) or not isinstance(accepted, int) or accepted < 0:
+        raise ValueError('road accept_step must be a nonnegative integer')
     levels = {end['level'] for abutment in raw['abutments'] for end in abutment['ends']}
     if len(levels) != 1:
         raise ValueError('crossing joins are not at one level')
@@ -378,6 +393,93 @@ def require_ready(spec, reg) -> None:
         raise NotReady(f'not ready: abutting line features missing ({names})')
 
 
+def deck_level(spec) -> int:
+    """Block Y of the road surface: the block under the rails, so it is flush with the rail head."""
+    return next(end['level'] for end in spec['abutments'][0]['ends']) - 1
+
+
+def _terrain(ground, x: int, z: int):
+    """Lidar ground top block Y at one column, or None when not covered."""
+    i, j = x - ground['x0'], z - ground['z0']
+    array = ground['terrain']
+    have = ground.get('have')
+    if not (0 <= i < len(array) and 0 <= j < len(array[i])):
+        return None
+    if have is not None and not have[i][j]:
+        return None
+    value = array[i][j]
+    if value is None or value != value:
+        return None
+    return int(value)
+
+
+def level_report(spec, ground) -> dict:
+    """Where the deck sits against the approach ground and the abutting line.
+
+    ``edges`` are road columns with a 4-neighbour outside the road: the neighbour's
+    lidar ground block minus the deck block (``+1`` means the approach is one block
+    above the deck). ``joins`` are the same measure at each recorded join cell, which
+    shows whether the line itself was laid off the terrain.
+
+    @param spec: validated crossing spec
+    @param ground: arrays with ``x0``, ``z0``, ``terrain`` (and optional ``have``) indexed [x, z]
+    @returns: deck, rail, step counts and uncovered edge columns
+    """
+    deck = deck_level(spec)
+    road = {tuple(column) for column in spec['road']['columns']}
+    steps, uncovered, worst = {}, [], []
+    for x, z in sorted(road):
+        for dx, dz in cellmath.N4:
+            q = (x + dx, z + dz)
+            if q in road:
+                continue
+            top = _terrain(ground, *q)
+            if top is None:
+                uncovered.append(q)
+                continue
+            steps[top - deck] = steps.get(top - deck, 0) + 1
+            if top != deck:
+                worst.append((x, z))
+    joins = {}
+    for abutment in spec['abutments']:
+        for end in abutment['ends']:
+            top = _terrain(ground, *end['at'])
+            joins[tuple(end['at'])] = None if top is None else top - (end['level'] - 1)
+    return {'deck': deck, 'rail': deck + 1, 'steps': dict(sorted(steps.items())),
+            'max_step': max((abs(k) for k in steps), default=0), 'uncovered': uncovered,
+            'joins': joins, 'edge_columns': sorted(set(worst))}
+
+
+def describe_levels(report) -> str:
+    """One printable line for the dry run."""
+    edges = ', '.join(f'{count} at {step:+d}' for step, count in report['steps'].items()) or 'none'
+    joins = sorted({v for v in report['joins'].values() if v is not None})
+    return (f"deck y{report['deck']} (top {report['deck'] + 1}.0), rail y{report['rail']}; "
+            f"approach step per edge: {edges}; line joins vs ground: {joins or 'unknown'}"
+            + (f"; {len(report['uncovered'])} edge columns have no lidar" if report['uncovered'] else ''))
+
+
+def require_flush(spec, ground) -> dict:
+    """Refuse a deck that does not meet the approach ground, unless the spec accepts the step.
+
+    @param spec: validated spec
+    @param ground: lidar arrays (see :func:`level_report`)
+    @returns: the level report
+    @raises DeckStep: when the largest step exceeds ``road.accept_step`` (default 0)
+    """
+    report = level_report(spec, ground)
+    if report['uncovered'] and not report['steps']:
+        raise DeckStep('deck level cannot be checked: no lidar ground beside the road columns')
+    allowed = spec['road'].get('accept_step', 0)
+    if report['max_step'] > allowed:
+        raise DeckStep(
+            f'deck is not flush with the approach: {describe_levels(report)}. The rails are at the '
+            f'recorded join level, so the abutting line sits off the terrain here; re-level the line at '
+            f'this gap (join formation equal to ground), or set road.accept_step to '
+            f'{report["max_step"]} to build the step knowingly')
+    return report
+
+
 def metadata(spec) -> dict:
     """Journal fields for one crossing, bridge or tunnel.
 
@@ -393,7 +495,7 @@ def metadata(spec) -> dict:
     }
 
 
-def build(raw, reg) -> Plan:
+def build(raw, reg, ground=None) -> Plan:
     """Place a crossing, or refuse when the line features or the geometry are not ready.
 
     Bridge and tunnel pass the same gate and then refuse: their geometry is a
@@ -401,8 +503,10 @@ def build(raw, reg) -> Plan:
 
     @param raw: spec dict
     @param reg: cell journal to read join records from
+    @param ground: lidar arrays (``x0``, ``z0``, ``terrain``); when given, the deck must meet the approach
     @returns: the site plan, before apply
     @raises NotReady: when an abutting line feature is missing
+    @raises DeckStep: when ``ground`` shows a step the spec has not accepted
     @raises ValueError: when the spec does not match the recorded ends, or the kind has no geometry yet
     """
     spec = load_spec_dict(raw)
@@ -410,6 +514,8 @@ def build(raw, reg) -> Plan:
     if spec['kind'] != KIND:
         raise ValueError(f'{spec["kind"]} geometry is not implemented')
     level = next(end['level'] for end in spec['abutments'][0]['ends'])
+    if ground is not None:
+        require_flush(spec, ground)
     plan = Plan(spec['name'], input_cells=[spec['cell']])
     surface = MATERIAL[spec['road']['surface']]
     for x, z in spec['road']['columns']:
@@ -432,6 +538,14 @@ def build(raw, reg) -> Plan:
     return plan
 
 
+def ground_for_spec(spec) -> dict:
+    """Cached lidar ground over the road columns plus a margin; never reads the game."""
+    from railway_feature import ground_for_box
+    xs = [c[0] for c in spec['road']['columns']]
+    zs = [c[1] for c in spec['road']['columns']]
+    return ground_for_box((min(xs) - 2, min(zs) - 2, max(xs) + 2, max(zs) + 2))
+
+
 def run(path, *, do_apply=False, reg=None) -> Plan:
     """Build one saved spec. Apply journals it with a tiled backup and read-back.
 
@@ -440,12 +554,15 @@ def run(path, *, do_apply=False, reg=None) -> Plan:
     @param reg: journal to read; the active world registry when omitted
     @returns: the plan
     @raises NotReady: when the abutting line features are not landed
+    @raises DeckStep: when the deck does not meet the approach ground
     """
     spec = load_spec(path)
     if reg is None:
         from cell_registry import view_registry
         reg = view_registry()
-    plan = build(spec, reg)
+    ground = ground_for_spec(spec)
+    print('crossing levels: ' + describe_levels(level_report(spec, ground)))
+    plan = build(spec, reg, ground)
     from builder_provenance import builder_record, provenance
     from site_kit import apply
     apply(plan, dry=not do_apply, stage='feature-' + spec['name'], cell=spec['cell'],
@@ -469,7 +586,7 @@ def main(argv=None) -> int:
     script_env.activate_world_from_args(args)
     try:
         run(args.spec, do_apply=args.apply)
-    except NotReady as exc:
+    except (NotReady, DeckStep) as exc:
         print(exc, file=sys.stderr)
         return 1
     return 0
