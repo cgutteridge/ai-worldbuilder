@@ -231,6 +231,67 @@ class TestCrossingGate(unittest.TestCase):
         self.assertEqual(plan.cells[(6, 32, -1)], 'minecraft:iron_bars')
 
 
+class TestDeckLevel(TestCrossingGate):
+    """The deck is the block under the rail and must meet the approach ground (#571)."""
+
+    def ready(self, jw):
+        left, right = self.ends()
+        self.land(jw, 'railway_a', left)
+        self.land(jw, 'railway_b', right)
+
+    def lifted(self, rise):
+        low = ground()
+        low['terrain'] = low['terrain'] + rise
+        return low
+
+    def test_flush_deck_reports_no_step_and_builds(self):
+        spec = C.load_spec_dict(self.spec())
+        report = C.level_report(spec, ground())
+        self.assertEqual((report['deck'], report['rail'], report['steps'], report['max_step']),
+                         (30, 31, {0: 8}, 0))
+        self.assertIn('deck y30 (top 31.0), rail y31; approach step per edge: 8 at +0', C.describe_levels(report))
+        with JournalWorld() as jw:
+            self.ready(jw)
+            plan = C.build(self.spec(), jw.reg, ground())
+        self.assertEqual(plan.cells[(6, 30, 1)], 'minecraft:gray_concrete')
+
+    def test_approach_above_the_deck_is_refused_with_the_measured_step(self):
+        with JournalWorld() as jw:
+            self.ready(jw)
+            with self.assertRaisesRegex(C.DeckStep, r'not flush.*8 at \+1.*joins vs ground: \[1\]') as ctx:
+                C.build(self.spec(), jw.reg, self.lifted(1))
+            self.assertIn('accept_step to 1', str(ctx.exception))
+            self.assertEqual(list(jw.reg.entries(plan='crossing_0_0_1')), [])
+
+    def test_approach_below_the_deck_is_also_a_step(self):
+        with JournalWorld() as jw:
+            self.ready(jw)
+            with self.assertRaisesRegex(C.DeckStep, r'8 at -2'):
+                C.build(self.spec(), jw.reg, self.lifted(-2))
+
+    def test_accept_step_lets_the_owner_build_a_known_step(self):
+        spec = self.spec()
+        spec['road']['accept_step'] = 1
+        with JournalWorld() as jw:
+            self.ready(jw)
+            C.build(spec, jw.reg, self.lifted(1))
+            with self.assertRaises(C.DeckStep):
+                C.build(spec, jw.reg, self.lifted(2))
+
+    def test_accept_step_must_be_a_nonnegative_integer(self):
+        spec = self.spec()
+        spec['road']['accept_step'] = -1
+        with self.assertRaisesRegex(ValueError, 'accept_step'):
+            C.load_spec_dict(spec)
+
+    def test_no_lidar_beside_the_road_cannot_be_checked(self):
+        blind = ground()
+        blind['have'] = np.zeros(blind['terrain'].shape, dtype=bool)
+        spec = C.load_spec_dict(self.spec())
+        with self.assertRaisesRegex(C.DeckStep, 'cannot be checked'):
+            C.require_flush(spec, blind)
+
+
 class TestCrossingApply(LiveApplyCase):
     def test_apply_then_undo_restores_the_crossing_cells(self):
         raw = railway()
@@ -244,7 +305,9 @@ class TestCrossingApply(LiveApplyCase):
         path = folder / (spec['name'] + '.json')
         path.write_text(json.dumps(spec))
         import site_lock
-        with mock.patch.object(site_lock, 'check', lambda owner=None: None), redirect_stdout(io.StringIO()):
+        flat = ground()
+        with mock.patch.object(site_lock, 'check', lambda owner=None: None), \
+                mock.patch.object(C, 'ground_for_spec', lambda spec: flat), redirect_stdout(io.StringIO()):
             F.run(rail_path, do_apply=True)
             crossing = C.build(spec, self.reg())
             before = self.blocks.read_many(crossing.cells)

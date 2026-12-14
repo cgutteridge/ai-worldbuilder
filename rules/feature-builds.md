@@ -1037,3 +1037,12 @@ the footprint, asks for a tiled structure backup, read-back with retry, and
 undoes as one feature. Only a mapped road, or a crossing with a barrier, light
 or bell tag, is this feature. A plain footpath crossing is the line's job, as
 above.
+
+**Crossing levels.** The deck is the block under the recorded rail level (road
+surface flush with the rail head), and it must also meet the approach road: the
+builder reads the lidar ground beside the road columns, prints the deck level,
+rail level and step per edge in the dry run, and refuses (`DeckStep`) when the
+deck is not flush. Never hand-edit a crossing to hide a step. A step means the
+abutting line was laid off the terrain at the gap (join formation below or above
+ground); fix the line at that gap, or record the owner's decision with
+`road.accept_step` set to the measured step.
