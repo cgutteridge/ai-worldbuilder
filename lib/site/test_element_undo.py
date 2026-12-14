@@ -135,6 +135,54 @@ class TestGroundUndo(ElementUndoCase):
         self.assertIn('nothing to undo', str(ctx.exception))
 
 
+class TestPlanNameUndoArchivesMasks(ElementUndoCase):
+    """#570: undoing a trees/decor plan by name must retire its mask, like the cell-path route."""
+
+    def setUp(self):
+        super().setUp()
+        import mask_undo
+        import pass_mask
+        self.pm = pass_mask
+        self.masks = self.t / 'masks'
+        mp = lambda p, c, d=None: self.masks / f'{p}-{c[0]}_{c[1]}.mask.json'
+        for patch in (mock.patch.object(mask_undo, 'mask_path', mp),
+                      mock.patch('pass_mask.mask_path', mp)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        ground = site_kit.Plan('g')
+        ground.set(X0 + 5, 59, Z0, 'minecraft:grass_block')
+        self.run_apply(ground, stage='ground-layer', cell=CELL)
+
+    def landed_trees(self, name='tp'):
+        plan = site_kit.Plan(name)
+        plan.set(X0, 61, Z0, 'minecraft:oak_leaves')
+        self.run_apply(plan, stage='trees', cell=CELL)
+        mask = self.pm.build_mask('trees', CELL, name, dict(plan.cells), lambda p: True)
+        self.pm.write_mask(mask, self.masks)
+        return self.masks / 'trees-48_-44.mask.json'
+
+    def test_apply_archives_the_mask(self):
+        live = self.landed_trees()
+        self.assertTrue(live.exists())
+        self.assertEqual(self.run_live(plan='tp', live=True), 0)
+        self.assertFalse(live.exists())
+        self.assertTrue((self.masks / 'undone' / 'tp.mask.json').exists())
+        self.assertEqual(self.blocks.read((X0, 61, Z0)), AIR)
+
+    def test_dry_run_leaves_the_mask(self):
+        live = self.landed_trees()
+        self.assertEqual(element_undo.run(plan='tp', live=False), 0)
+        self.assertTrue(live.exists())
+
+    def test_mask_kept_while_another_plan_still_builds_the_pass(self):
+        live = self.landed_trees('tp')
+        other = site_kit.Plan('tp2')
+        other.set(X0 + 2, 61, Z0, 'minecraft:oak_leaves')
+        self.run_apply(other, stage='trees', cell=CELL)
+        self.assertEqual(self.run_live(plan='tp', live=True), 0)
+        self.assertTrue(live.exists())
+
+
 class TestResolveTarget(unittest.TestCase):
     def test_plan_name(self):
         self.assertEqual(element_undo.resolve_target(plan='house'), 'house')
