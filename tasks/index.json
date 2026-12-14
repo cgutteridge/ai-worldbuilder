@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 574,
+  "nextTaskId": 575,
   "tasks": [
     {
       "id": 385,
@@ -25,16 +25,14 @@
       "notes": "From the #385 swarm run (2026-12-14). Design workers chose roof materials by looking at the aerial (e.g. Ivy Road 67 got cinnabar_brick as 'red-brown clay tile') and recorded no sampled RGB, so neither the owner nor the next reader can see the data the choice rested on. Owner: what matters is that the choice from the read is right; show the real data; use the feedback to refine the process, not the current build. Do: audit how roof colour is chosen (lib/builds/roof_material.py pick_from_colour, lib/evidence/roof_aerial.py, feature_roof_zones.py, house roof specs) and make every roof material in a spec/dry run carry: sampled aerial RGB (median, sample count, window), season/shadow caveat, the catalogue candidates with colour distance, the chosen id and why. The dry run must print it and the spec notes must store it; a roof material with no recorded sample (colour from eyeball only) is flagged in readiness as 'colour unsampled' rather than silently accepted. Synthetic fixtures are enough (no AI in the loop). Memory rule: aerial patch colour is not species evidence; aerial dates differ."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-572-roof-colour"},
     {
-      "id": 573,
-      "title": "Railway planner: pin the join formation to terrain at crossing, bridge and tunnel gap ends",
-      "status": "doing",
+      "id": 574,
+      "title": "Re-land railway_54_m34 with pinned joins and rebuild the 54,-34 level crossing at the new level",
+      "status": "todo",
       "priority": "medium",
-      "complexity": "l",
-      "blockedBy": [
-        
-      ],
+      "complexity": "m",
+      "blockedBy": [],
       "builderTask": true,
-      "notes": "From #571 diagnosis (2026-12-14). In railway_54_m34 the formation is y15 while lidar ground is y16 at all four join cells of the level crossing at 6980,-4343; 538 of 5040 bed columns across the feature sit 1 below ground. Cause: the planner profile solver allows up to max_deviation from terrain. Rule needed: at a crossing, bridge or tunnel gap the planner must pin the join formation to the terrain with deviation 0 near the gap ends, otherwise #571's new DeckStep guard (crossing_feature.py) will refuse every crossing on a sunk stretch. Stretch task (planner geometry/logic; complexity l): ask the owner before raising model or effort. Needs re-landing railway_54_m34 (undo and re-apply) to take effect there. Read docs/plans/railway.md and lib/builds/railway_plan.py first."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-573-join-pin"}
+      "notes": "After #573 (join pin merged). Do only after the owner has ridden feature 1 of Trial D (otherwise the ride is thrown away). Steps from the #573 report: 1 undo crossing_54_m34_1 then undo railway_54_m34 by cell path (features 2-5 chain from feature 1's joins, which are unchanged: end level 19, runs 41/51; do not disturb them); 2 move the old railway_54_m34 spec aside, re-run railway_build.py --cell 54,-34 with the trial_384 extracts (CLI refuses to overwrite); 3 re-apply railway_54_m34 (about 100,000 positions, around an hour at rate-limited speed; check the four junction corners from #480 read as north_west corners afterwards); 4 rewrite crossing_54_m34_1: abutment ends level 16 to 17 and raise hard-coded barrier, light and bell y positions by 1 (cabinet y16 to y17), dry run (deck y16, step 0), apply, read back, owner judges in game; then close #385. Changes about 1700 columns (397 rails of 2850) along roughly 170 cells before the crossing; owner chose thin glass barrier arms."
+    }
   ]
 }
