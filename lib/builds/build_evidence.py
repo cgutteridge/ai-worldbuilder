@@ -54,7 +54,8 @@ def validate_reads(spec: dict, path) -> None:
     for label, row in reads.items():
         if label not in spec['ways'].values() or not isinstance(row, dict):
             raise SystemExit(f'{path}: evidence_reads[{label}] needs a known label and object')
-        if set(row) - {'street_photos', 'front_aerial', 'front_street', 'roof_colour_override', 'roof_colour'}:
+        if set(row) - {'street_photos', 'front_aerial', 'front_street', 'roof_colour_override', 'roof_colour',
+                           'roof_samples'}:
             raise SystemExit(f'{path}: unknown evidence_reads[{label}] field')
         photos = row.get('street_photos', [])
         if not isinstance(photos, list) or any(not isinstance(p, str) or not p.strip() for p in photos):
@@ -72,6 +73,13 @@ def validate_reads(spec: dict, path) -> None:
                 or colour.get('source') not in ('image', 'class default', 'district default')
                 or not isinstance(colour.get('family'), str) or not colour['family'].strip()):
             raise SystemExit(f'{path}: roof_colour needs an image or default source and family')
+        samples = row.get('roof_samples')
+        if samples is not None:
+            from roof_colour_evidence import validate_block
+            if not isinstance(samples, dict):
+                raise SystemExit(f'{path}: evidence_reads[{label}].roof_samples must be an object keyed by roof scope')
+            for scope, block in samples.items():
+                validate_block(block, f'{path}: evidence_reads[{label}].roof_samples[{scope!r}]')
         override = row.get('roof_colour_override')
         if override is not None and (not isinstance(override, dict) or any(
                 not isinstance(override.get(k), str) or not override[k].strip()
@@ -142,6 +150,10 @@ def read_parts(spec: dict, label: str) -> list[str]:
     colour = reads.get('roof_colour')
     if colour:
         roof += f"; roof colour {colour['family']} ({colour['source']})"
+    from roof_colour_evidence import summary_part
+    sampled = summary_part(spec, label)
+    if sampled:
+        roof += '; ' + sampled
     return [street, front, roof]
 
 
@@ -200,7 +212,10 @@ def attach_summary(plan, spec: dict, buildings, window_reports: dict) -> list[st
         parts[1:1] = [door, windows]
         lines.append(f'{spec["name"]} / {label} evidence: ' + '; '.join(parts))
     plan.evidence_summary = lines
-    for line in lines:
+    # A roof material with no recorded colour sample warns (readiness survey, dry run) and never blocks apply (#572).
+    from roof_colour_evidence import warning_lines
+    plan.evidence_warnings = warning_lines(spec)
+    for line in lines + plan.evidence_warnings:
         print(line)
     return lines
 

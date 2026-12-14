@@ -2237,6 +2237,25 @@ class FeatureDryReadinessSurveyTest(unittest.TestCase):
         after = self.world.reg.journal_path.read_bytes() if self.world.reg.journal_path.exists() else b''
         self.assertEqual(before, after)
 
+    def test_colour_unsampled_roof_warns_in_the_survey_and_never_blocks_apply(self):
+        """#572: a roof material with no recorded colour sample is shown, not refused."""
+        from types import SimpleNamespace
+        from cell_readiness import format_feature_dry_readiness
+        warning = 'WARNING: roof colour unsampled: a main material brick'
+        self.world.seed((0, 0), ghost_ground=True)
+        self._plan_feature((0, 0))
+        self.policy.validate((0, 0))
+        build = self.Build('hall', 'feature', {(4, 65, 4): 'minecraft:bricks'}, cell=(0, 0),
+                           payload=SimpleNamespace(evidence_warnings=[warning]))
+        survey = self.policy.survey_feature(build, {(0, 0)})
+        self.assertEqual(survey['warnings'], [warning])
+        self.assertTrue(survey['ready'], survey)
+        text = format_feature_dry_readiness(survey)
+        self.assertIn('warnings (1, not blocking)', text)
+        self.assertIn('colour unsampled', text)
+        self.assertIn('verdict: ready', text)
+        self.policy.enforce(build, {(0, 0)})
+
     def test_all_ready_reports_ready_without_writing(self):
         self.world.seed((0, 0), ghost_ground=True)
         self.world.seed((1, 0), ghost_ground=True)
