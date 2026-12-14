@@ -961,6 +961,21 @@ clearance ceiling. An unknown height, or an inferred one while
 `where` and `reason` for a human) and the rest of the corridor still plans. A usable
 height under 5 blocks of clearance still fails.
 
+**Join pin (#573).** At a `crossing`, `bridge` or `tunnel` gap the planner pins the join
+formation to the lidar terrain: the level at each abutting rail equals the terrain block there
+(deviation 0, so the deck is flush with the approach ground), and the formation stays flat at that
+level for `railway_plan.RAIL_JOIN_PIN_RUN` (16) rail cells away from each abutting rail, so no unit
+step falls in the approach. Beyond that the solver is unchanged: steps at least `RAIL_MIN_STEP_RUN`
+cells apart, only on straight cells, within `RAIL_MAX_DEVIATION` of the terrain. The terrain is not
+followed cell by cell over the run (lidar flickers by a block over a few cells). The pin may move the
+last unit step earlier, to the previous straight run, and the formation can then sit up to a block
+above ground for that stretch; that is the cost of a flush deck. `overhead` and `junction` gaps are
+not pinned. Each pinnable gap record carries `join_pinned`. It is false, and the line is left free
+there, when the abutting banks differ in height (the formation is constant across a gap), the pin
+conflicts with another gap's or an incoming join's level, or no profile can hold the pins and the
+step spacing; the crossing builder's `DeckStep` guard still applies. Lines planned before #573 keep
+their recorded levels until re-landed.
+
 **Junctions (#452).** Where line plans in one feature share rail columns, the planner
 (`railway_feature.plan_feature`, using `railway_plan.junction_gaps`) keeps the main
 line's rails: main is the plan with more tracks, then more rail columns, then the
@@ -1059,5 +1074,6 @@ builder reads the lidar ground beside the road columns, prints the deck level,
 rail level and step per edge in the dry run, and refuses (`DeckStep`) when the
 deck is not flush. Never hand-edit a crossing to hide a step. A step means the
 abutting line was laid off the terrain at the gap (join formation below or above
-ground); fix the line at that gap, or record the owner's decision with
+ground); lines planned since #573 pin the join to the terrain (see Join pin), so
+re-land an older line to fix it at that gap, or record the owner's decision with
 `road.accept_step` set to the measured step.
