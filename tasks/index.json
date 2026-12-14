@@ -16,12 +16,12 @@
     {
       "id": 570,
       "title": "Plan-name trees/decor undo must archive its masks, like the cell-path undo",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": true,
       "notes": "Found 2026-12-14 at cell 53,-41: element_undo.py <plan name> for a trees or decor plan removes the blocks but leaves the old mask in verification/site/masks/, so the next trees or decor apply treats every old crown as blocked (trees 14118 to 345 blocks, decor 2481 to 3). The cell-path route (--cell tx,tz --pass trees|decor) archives masks under masks/undone and works. Fix: make the plan-name route archive the same masks (or refuse and point at the cell-path route), plus a colocated test in scripts/test_element_undo.py. Interim rule is in agent memory: undo by cell path, then check the mask file is gone before reapplying."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/570-plan-undo-masks"}
   ]
 }
