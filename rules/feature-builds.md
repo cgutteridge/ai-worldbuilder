@@ -798,6 +798,21 @@ copied from a neighbour or the district default where the read has an answer.
 - `feature_build` dry run prints, per roof zone, `roof colour mean rgb=... suggest <family> (distance, weak
   runner-up); spec uses <material> (agrees|differs)` from the same palette. A hand-written spec is not rewritten:
   read the line and set `roofs[label].material` (or `zone_materials` per plateau level) yourself.
+- **Roof colour evidence (#572)**: a roof material is never recorded from an eyeballed read alone. Every roof
+  material in a feature or house spec (`roofs[label]` main, `zone_materials`, `material_regions`) carries a colour
+  block at `evidence_reads[label].roof_samples[<scope>]` (scope `main`, `zone <level>`, `region <i>`): median aerial
+  rgb, samples of columns asked, the sample window, the aerial file (and date when known), candidate catalogue
+  families ranked by colour distance (`basis` `aerial` = the family's measured look from the air; `block` = only the
+  block's own colour is known, so rougher), the chosen family and its rank and distance, and a `caveat` (shadow,
+  leaf or moss, partial coverage, aerial date unrecorded, one source). The dry run prints a live block per building
+  (`roof colour evidence <label> main ...`) with a `record:` command; `python3 scripts/roof_colour.py --world <w> record
+  <spec> --label L --scope main --block '<json>'` stores it and a `Roof colour ...` sentence in the spec `notes`.
+  Sampling is `feature_roof_zones.sample_columns_detail`, the same sampler as the zone lines (no second sampler).
+  The block is evidence, not a verdict: the chosen material stands and a rank far from 1 is a reason to look at the
+  roof again, not an automatic swap. A roof material with no recorded block is **colour unsampled**: the evidence
+  line, a `WARNING: roof colour unsampled` line and the readiness survey (`warnings`, not blocking) say so. It warns
+  and does not block because every spec written before this record would otherwise refuse to reapply; apply is never
+  refused for it. Aerial patch colour is not species or material proof, and aerial dates differ.
 - **Runs built one plan at a time (`split_runs.py`, #567)**: cell prep combines only unbuilt touching shops (#555), so a
   run built singly stays split. `python3 scripts/split_runs.py --world <w> [--cell tx,tz] [--json]` is read-only: it lists
   touching ordinary non-house runs across building tags whose members sit in different landed plans (`split`) or one plan beside unbuilt shops

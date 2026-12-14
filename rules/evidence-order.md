@@ -26,6 +26,8 @@ below the first row `hint` or `estimate`.
 Provider ids for this place live in `reference/SOURCES.txt`, place-sources catalogues, and the generated `site/cells/<cell>-SOURCES.txt` checklist — not in build rules.
 
 ## Cautions
+- Roof colour is read from sampled aerial data, not by eye: record the median rgb, sample count, ranked candidates
+  and caveats with the choice (`rules/feature-builds.md`, roof colour evidence #572). No sample means `colour unsampled`.
 - Aerial lean: a tall roof sits a few blocks off its ground footprint. Judge a
   roof on the roof, a wall on streetlevel.
 - Lidar heights come from the active world's **composite** DTM + last-return DSM

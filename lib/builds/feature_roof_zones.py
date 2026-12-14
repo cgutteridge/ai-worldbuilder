@@ -957,15 +957,16 @@ class AerialSourceMissing(RuntimeError):
     """No local aerial mosaic is available, so roof colours cannot be sampled."""
 
 
-def sample_columns_rgb(pts: list[tuple[int, int]]) -> dict[tuple[int, int], tuple[float, float, float]]:
-    """Aerial 0..1 RGB per column from the local aerial mosaics.
+def sample_columns_detail(pts: list[tuple[int, int]]) -> dict[tuple[int, int], tuple[str, tuple[float, float, float]]]:
+    """Aerial mosaic name and 0..1 RGB per column from the local aerial mosaics.
 
     Columns no mosaic covers (or that fall on blank pixels) are left out of the
     result. A missing aerial source is a different matter and raises, so a
-    broken source can never look like "no colours found".
+    broken source can never look like "no colours found". The one aerial
+    sampler: :func:`sample_columns_rgb` and the roof colour evidence block (#572) share it.
 
     @param pts: MC columns to sample
-    @returns: ``{(x, z): (r, g, b)}`` for columns that yielded a colour
+    @returns: ``{(x, z): (mosaic file name, (r, g, b))}`` for columns that yielded a colour
     @raises AerialSourceMissing: when no local aerial mosaic can be found
     """
     if not pts:
@@ -976,7 +977,18 @@ def sample_columns_rgb(pts: list[tuple[int, int]]) -> dict[tuple[int, int], tupl
         raise AerialSourceMissing(
             'no local aerial mosaic under reference/aerial; roof colour cannot be sampled')
     found = aerial_coverage.samples(list(pts), sources, radius=2)
-    return {p: (float(c[0]), float(c[1]), float(c[2])) for p, (_, _, _, c) in found.items()}
+    return {p: (mosaic.path.name, (float(c[0]), float(c[1]), float(c[2])))
+            for p, (mosaic, _, _, c) in found.items()}
+
+
+def sample_columns_rgb(pts: list[tuple[int, int]]) -> dict[tuple[int, int], tuple[float, float, float]]:
+    """Aerial 0..1 RGB per column from the local aerial mosaics (see :func:`sample_columns_detail`).
+
+    @param pts: MC columns to sample
+    @returns: ``{(x, z): (r, g, b)}`` for columns that yielded a colour
+    @raises AerialSourceMissing: when no local aerial mosaic can be found
+    """
+    return {p: rgb for p, (_, rgb) in sample_columns_detail(pts).items()}
 
 
 def roof_colour_choice_text(mean, roof, level=None) -> str:

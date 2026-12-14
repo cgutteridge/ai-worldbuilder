@@ -1127,6 +1127,9 @@ class Build:
         self.check_junctions()
         from build_evidence import attach_summary
         attach_summary(self.p, self.spec, self.houses, self.window_reports)
+        from roof_colour_evidence import building_lines
+        for line in building_lines(self.spec, self.houses, rgb_map=getattr(self, 'aerial_rgb', None)):
+            print(line)
         # Re-stamp from the finished geometry so roof overhangs into neighbours are
         # part of the plan identity apply will check (task 232).
         self.p.capture_inputs()

@@ -741,8 +741,12 @@ class ReadinessPolicy:
                 gaps.append({'cell': None, 'text': text, 'clear': None})
         gaps.extend({'cell': None, **gap} for gap in getattr(build.payload, 'evidence_gaps', ()))
         ready = not gaps
+        # Warnings never change ``ready`` and ``enforce`` ignores them: a roof material with no
+        # recorded colour sample ('colour unsampled', #572) is shown, not refused, so specs written
+        # before the record existed still reapply.
+        warnings = list(getattr(build.payload, 'evidence_warnings', None) or ())
         return {'plan': build.plan, 'primary': f'{primary[0]},{primary[1]}',
-                'ready': ready, 'lock': lock, 'cells': cells, 'gaps': gaps,
+                'ready': ready, 'lock': lock, 'cells': cells, 'gaps': gaps, 'warnings': warnings,
                 'feature_evidence': kind}
 
     def _refresh_validation_if_ready(self, cell, operation, *, redoing=(), neighbour=False, feature=None):
@@ -893,6 +897,9 @@ def format_feature_dry_readiness(survey):
                 lines.append(f"    - {gap['text']} [clear: {gap['clear']}]")
             else:
                 lines.append(f"    - {gap['text']}")
+    if survey.get('warnings'):
+        lines.append(f"  warnings ({len(survey['warnings'])}, not blocking):")
+        lines.extend(f'    - {text}' for text in survey['warnings'])
     lines.append(f"  verdict: {'ready' if survey['ready'] else 'not ready'}")
     if not survey['ready']:
         lines.append('  next: run each clear command above, then dry-run again before --apply')

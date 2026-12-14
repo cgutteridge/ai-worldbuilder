@@ -1059,6 +1059,9 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             print(line)
         for line in roof_zone_colour_lines(self.features, aerial_rgb=self.aerial_rgb):
             print(line)
+        from roof_colour_evidence import building_lines
+        for line in building_lines(self.spec, self.features, rgb_map=self.aerial_rgb):
+            print(line)
         for line in self.detail_report():
             print(line)
         for line in self._pv_lines:
