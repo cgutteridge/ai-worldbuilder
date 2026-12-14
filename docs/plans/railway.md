@@ -228,6 +228,11 @@ None of these may be lost when the tickets are written. Each ticket should quote
       replay from cell 54,-34, cell 56,-34 failed (a bridge straddled its south edge at 7461,-4033) and cell 56,-35
       worked.
 
+18. **Join pin (#573, from the #571 diagnosis).** At a crossing, bridge or tunnel gap the planner pins the join
+    formation to the lidar terrain (deviation 0 at each abutting rail) and holds it flat for 16 rail cells either side
+    (`railway_plan.RAIL_JOIN_PIN_RUN`); gradient limits, junction handling and the box rules are unchanged. See
+    "Join pin" in [feature-builds](../../rules/feature-builds.md).
+
 ## Trial D (#384): production line feature in the live world
 
 Written 2026-11-24, half way through the trial: feature 1 of the chain is built and ridden; features 2 to 5 are not

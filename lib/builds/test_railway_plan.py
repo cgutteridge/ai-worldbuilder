@@ -227,6 +227,109 @@ class RailwayPlannerTest(unittest.TestCase):
         self.assertIn('gap', p['failures'][0]['reason'])
         self.assertEqual(p['rails'], [])
 
+    def crossing_on_a_raised_patch(self, patch=(140, 160), at=150):
+        """Flat ground at 30 with a 31 patch over the crossing, too short for the solver to follow
+        (the line is clipped to the 512 box, so the patch must be well inside it)."""
+        g = ground()
+        g['terrain'][patch[0] - g['x0']:patch[1] - g['x0'], :] = 31
+        g['h'] = g['terrain'].copy()
+        crossing = LevelCrossing('crossing-1', 'fixture-line', 0, (at, 0), at, None, None, None, None, None)
+        return line(((0, 0), (300, 0)), crossings=(crossing,)), g
+
+    ROAD = {'crossing-1': {'highway': 'residential', 'width': '6'}}
+
+    def test_join_formation_is_pinned_to_the_terrain_at_a_crossing(self):
+        evidence, g = self.crossing_on_a_raised_patch()
+        saved, R.RAIL_JOIN_PIN_KINDS = R.RAIL_JOIN_PIN_KINDS, ()
+        try:
+            free = self.plan(evidence, g, crossing_roads=self.ROAD)
+        finally:
+            R.RAIL_JOIN_PIN_KINDS = saved
+        # Without the pin the solver keeps the formation a block under the ground at the join.
+        self.assertEqual([e['level'] for e in free['gaps'][0]['ends']], [31, 31])
+        self.assertNotIn('join_pinned', free['gaps'][0])
+        p = self.plan(evidence, g, crossing_roads=self.ROAD)
+        self.assertEqual(p['failures'], [])
+        gap = p['gaps'][0]
+        self.assertTrue(gap['join_pinned'])
+        banks = [e['at'][0] for e in gap['ends']]
+        self.assertEqual(banks, [145, 155])
+        self.assertEqual([e['level'] for e in gap['ends']], [32, 32])
+        self.assertEqual([g['terrain'][x - g['x0']][0] for x in banks], [31, 31])
+        self.assertTrue(all(e['level'] - 1 == g['terrain'][e['at'][0] - g['x0']][0] for e in gap['ends']))
+
+    def test_pinned_join_stays_flat_for_the_pin_run_either_side(self):
+        evidence, g = self.crossing_on_a_raised_patch()
+        levels = self.plan(evidence, g, crossing_roads=self.ROAD)['tracks'][0]['levels']
+        run = R.RAIL_JOIN_PIN_RUN
+        self.assertEqual(set(levels[145 - run:155 + run + 1]), {31})
+
+    def test_pinning_keeps_the_gradient_limits(self):
+        evidence, g = self.crossing_on_a_raised_patch()
+        levels = self.plan(evidence, g, crossing_roads=self.ROAD)['tracks'][0]['levels']
+        steps = [i for i in range(1, len(levels)) if levels[i] != levels[i - 1]]
+        self.assertTrue(steps)
+        self.assertTrue(all(b - a >= R.RAIL_MIN_STEP_RUN for a, b in zip(steps, steps[1:])))
+        self.assertTrue(all(abs(levels[i] - levels[i - 1]) <= 1 for i in range(1, len(levels))))
+        self.assertTrue(all(i <= 145 - R.RAIL_JOIN_PIN_RUN or i > 155 + R.RAIL_JOIN_PIN_RUN for i in steps))
+
+    def test_a_bridge_and_a_tunnel_are_pinned_like_a_crossing(self):
+        for kind in ('bridge', 'tunnel'):
+            g = ground()
+            g['terrain'][140 - g['x0']:160 - g['x0'], :] = 31
+            g['h'] = g['terrain'].copy()
+            span = RailSpan(kind, 'fixture-line', 'yes' if kind == 'bridge' else None,
+                            'yes' if kind == 'tunnel' else None, None, None,
+                            (TrackSpan(0, 146, 154, (146, 0), (154, 0)),))
+            p = self.plan(line(((0, 0), (300, 0)), spans=(span,)), g)
+            self.assertEqual(p['failures'], [])
+            self.assertEqual(p['gaps'][0]['kind'], kind)
+            self.assertTrue(p['gaps'][0]['join_pinned'])
+            self.assertEqual({e['level'] for e in p['gaps'][0]['ends']}, {32})
+
+    def test_banks_at_different_heights_cannot_both_be_pinned_and_are_reported(self):
+        g = ground()
+        g['terrain'][150 - g['x0']:, :] = 32
+        g['h'] = g['terrain'].copy()
+        span = RailSpan('bridge', 'fixture-line', 'yes', None, None, None, (TrackSpan(0, 146, 154, (146, 0), (154, 0)),))
+        p = self.plan(line(((0, 0), (300, 0)), spans=(span,)), g)
+        self.assertEqual(p['failures'], [])
+        self.assertFalse(p['gaps'][0]['join_pinned'])
+        self.assertEqual(len({e['level'] for e in p['gaps'][0]['ends']}), 1)
+
+    def test_an_overhead_gap_is_not_pinned(self):
+        evidence, g = self.crossing_on_a_raised_patch()
+        gaps = [{'kind': 'overhead', 'source': 'deck', 'start': 146, 'end': 154}]
+        self.assertEqual(R._join_pins(301, gaps, [30] * 301, None, R.RAIL_JOIN_PIN_RUN), ({}, set()))
+
+    def test_a_pin_that_contradicts_an_incoming_join_level_is_left_free(self):
+        terrain = [31] * 60
+        gaps = [{'kind': 'crossing', 'source': 'x', 'start': 0, 'end': 8}]
+        pins, unpinned = R._join_pins(60, gaps, terrain, 30, R.RAIL_JOIN_PIN_RUN)
+        self.assertEqual((pins, unpinned), ({}, {0}))
+        pins, unpinned = R._join_pins(60, gaps, terrain, 31, R.RAIL_JOIN_PIN_RUN)
+        self.assertEqual((set(pins.values()), unpinned), ({31}, set()))
+        self.assertEqual(sorted(pins)[0], 0)
+        self.assertEqual(sorted(pins)[-1], 9 + R.RAIL_JOIN_PIN_RUN)
+
+    def test_two_pins_at_different_levels_do_not_both_apply(self):
+        terrain = [30] * 20 + [31] * 20
+        gaps = [{'kind': 'crossing', 'start': 10, 'end': 12}, {'kind': 'crossing', 'start': 30, 'end': 32}]
+        pins, unpinned = R._join_pins(50, gaps, terrain, None, 16)
+        self.assertEqual(unpinned, {30})
+        self.assertEqual({v for v in pins.values()}, {30})
+
+    def test_an_unpinnable_profile_falls_back_to_the_free_solution(self):
+        # Level fixed at 30 by the shared start but the first crossing bank is at 31: cannot hold both.
+        g = ground()
+        g['terrain'][5 - g['x0']:, :] = 31
+        g['terrain'][:5 - g['x0'], :] = 30
+        g['h'] = g['terrain'].copy()
+        crossing = LevelCrossing('crossing-1', 'fixture-line', 0, (12, 0), 12, None, None, None, None, None)
+        p = self.plan(line(((0, 0), (300, 0)), crossings=(crossing,)), g, crossing_roads=self.ROAD)
+        self.assertEqual(p['failures'], [])
+        self.assertIn('join_pinned', p['gaps'][0])
+
     def test_bridge_and_tunnel_are_gaps_without_a_guessed_design(self):
         for kind in ('bridge', 'tunnel'):
             span = RailSpan(kind, 'fixture-line', 'yes' if kind == 'bridge' else None,
