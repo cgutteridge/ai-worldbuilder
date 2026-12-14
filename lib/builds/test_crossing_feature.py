@@ -136,6 +136,55 @@ class TestCrossingGate(unittest.TestCase):
                  {(end['at'][0], end['level'], end['at'][1]): 'minecraft:stone'},
                  cell=(0, 0), meta=pair_meta(name, end))
 
+    def two_track_spec(self):
+        """One road over two tracks; each track has its own map node."""
+        a0 = {'track_index': 0, 'at': [5, 0], 'level': 31, 'direction': 'east', 'source': 'n-a'}
+        b0 = {'track_index': 0, 'at': [7, 0], 'level': 31, 'direction': 'west', 'source': 'n-a'}
+        a1 = {'track_index': 1, 'at': [5, 5], 'level': 31, 'direction': 'east', 'source': 'n-b'}
+        b1 = {'track_index': 1, 'at': [7, 5], 'level': 31, 'direction': 'west', 'source': 'n-b'}
+        spec = {
+            'kind': 'crossing', 'name': 'crossing_0_0_1', 'cell': [0, 0], 'n': 1,
+            'abutments': [
+                {'feature': 'railway_a', 'line_id': 'line-one', 'ends': [a0, a1]},
+                {'feature': 'railway_a', 'line_id': 'line-one', 'ends': [b0, b1]},
+            ],
+            'tracks': [{'track_index': 0, 'columns': [[6, 0]]}, {'track_index': 1, 'columns': [[6, 5]]}],
+            'road': {'way_ids': ['road-1'], 'surface': 'tarmac',
+                     'columns': [[6, z] for z in range(-1, 7)]},
+            'evidence': {'osm': {}, 'frames': []},
+        }
+        return spec, (a0, b0, a1, b1)
+
+    def test_one_spec_holds_two_tracks_with_different_sources(self):
+        spec, (a0, b0, a1, b1) = self.two_track_spec()
+        def recorded(*ends):
+            return [{k: v for k, v in end.items() if k != 'source'} for end in ends]
+
+        gaps = [
+            {'kind': 'crossing', 'source': 'n-a', 'line_id': 'line-one', 'track_index': 0,
+             'ends': recorded(a0, b0), 'where': [6, 0], 'columns': [[6, 0]]},
+            {'kind': 'crossing', 'source': 'n-b', 'line_id': 'line-one', 'track_index': 1,
+             'ends': recorded(a1, b1), 'where': [6, 5], 'columns': [[6, 5]]},
+        ]
+        meta = pair_meta('railway_a', a0) | {'gaps': gaps}
+        with JournalWorld() as jw:
+            jw.build('railway_a', 'feature', {(5, 31, 0): 'minecraft:stone'}, cell=(0, 0), meta=meta)
+            plan = C.build(json.loads(json.dumps(spec)), jw.reg)
+            self.assertTrue(plan.cells[(6, 31, 0)].startswith('minecraft:powered_rail'))
+            self.assertTrue(plan.cells[(6, 31, 5)].startswith('minecraft:powered_rail'))
+            # A wrong per-end source is refused, nothing written.
+            bad = json.loads(json.dumps(spec))
+            bad['abutments'][0]['ends'][1]['source'] = 'n-a'
+            with self.assertRaisesRegex(ValueError, 'does not match a recorded gap end'):
+                C.build(bad, jw.reg)
+            self.assertEqual(list(jw.reg.entries(plan=spec['name'])), [])
+
+    def test_every_end_needs_a_source(self):
+        spec, _ends = self.two_track_spec()
+        del spec['abutments'][1]['ends'][1]['source']
+        with self.assertRaisesRegex(ValueError, 'needs a source id'):
+            C.load_spec_dict(spec)
+
     def test_missing_neighbours_write_nothing(self):
         spec = self.spec()
         watched = {(6, y, 0) for y in range(28, 36)}

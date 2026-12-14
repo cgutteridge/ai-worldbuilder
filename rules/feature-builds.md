@@ -1006,7 +1006,9 @@ The header is `kind` (`crossing`, `bridge` or `tunnel`), `name`, `cell`, `n`,
 exactly two `abutments`, and `evidence`. Each abutment names one landed line
 feature and the join records it must already hold: `line_id`, `source` (the
 crossing node or the bridge/tunnel ref), and `ends` with track index, the rail
-cell `at`, rail `level` and `direction` into the gap. The evidence map holds
+cell `at`, rail `level` and `direction` into the gap. An end may carry its own
+`source`, which overrides the abutment's: one road over two tracks has one map
+node per track, so a single spec lists both tracks. The evidence map holds
 the tags the flags are checked against. `evidence.frames` holds the Street View
 frame ids for a later design; it may be empty in a synthetic spec.
 

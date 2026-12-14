@@ -11,7 +11,9 @@ Header (every kind):
 * ``abutments``: exactly two. Each names a landed line ``feature``, the
   ``line_id`` and ``source`` (crossing node, or bridge/tunnel ref) of the gap,
   and ``ends``: track index, rail cell ``at``, rail ``level``, and ``direction``
-  into the gap. Both ends may belong to one line feature.
+  into the gap. Both ends may belong to one line feature. An end may carry its
+  own ``source`` that overrides the abutment's: one road over two tracks has
+  one map node per track, so one crossing spec lists both tracks.
 * ``evidence.osm``: the map tags the equipment flags are checked against.
 * ``evidence.frames``: Street View frame ids (may be empty in a fixture).
 
@@ -175,12 +177,18 @@ def _parse_abutment(raw) -> dict:
             raise ValueError('join end needs a track index')
         if end.get('direction') not in cellmath.FACING:
             raise ValueError('join end direction must be a facing')
-        parsed.append({
+        end_source = end.get('source')
+        if end_source is not None and not isinstance(end_source, str):
+            raise ValueError('join end source must be a string')
+        row = {
             'track_index': track,
             'at': _ints(end.get('at'), 2, 'join end needs integer x, z'),
             'level': _ints([end.get('level')], 1, 'join end needs an integer level')[0],
             'direction': end['direction'],
-        })
+        }
+        if end_source:
+            row['source'] = end_source
+        parsed.append(row)
     if len({row['track_index'] for row in parsed}) != len(parsed):
         raise ValueError('an abutment repeats a track')
     return {'feature': feature, 'line_id': line_id, 'source': source or '', 'ends': parsed}
@@ -285,7 +293,8 @@ def load_spec_dict(raw) -> dict:
     if not isinstance(abutments, list) or len(abutments) != 2:
         raise ValueError('spec needs exactly two abutments')
     raw['abutments'] = [_parse_abutment(row) for row in abutments]
-    if raw['kind'] == 'crossing' and any(not row['source'] for row in raw['abutments']):
+    if raw['kind'] == 'crossing' and any(
+            not (end.get('source') or row['source']) for row in raw['abutments'] for end in row['ends']):
         raise ValueError('crossing abutment needs a source id')
     evidence = raw.get('evidence')
     if not isinstance(evidence, dict):
@@ -332,7 +341,7 @@ def read_joins(reg, feature: str) -> list:
 def _end_matches(gap, end, abutment, kind: str) -> bool:
     if gap.get('kind') != kind or str(gap.get('line_id')) != abutment['line_id']:
         return False
-    if str(gap.get('source') or '') != abutment['source']:
+    if str(gap.get('source') or '') != (end.get('source') or abutment['source']):
         return False
     for recorded in gap.get('ends') or ():
         if (recorded.get('track_index') == end['track_index']
