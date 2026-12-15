@@ -136,12 +136,35 @@ class GrowCandidatesTest(unittest.TestCase):
             mentioned = cellmath.ring_cells(1, HOME)[0]
             world.reg.change(Note(mentioned, 'review', 'x', 'noted'))
             got = cell_registry.grow_candidates(world.reg, ring=1)
-            expected = ([c for c in cellmath.ring_cells(1, HOME) if c != mentioned]
+            expected = ([HOME] + [c for c in cellmath.ring_cells(1, HOME) if c != mentioned]
                         + [c for c in cellmath.ring_cells(1, far)])
-            self.assertEqual(got, expected)
+            self.assertEqual(got, expected)  # unmentioned home leads; the mentioned seed stays out
             self.assertNotIn(far, got)
             self.assertNotIn(mentioned, got)
             self.assertEqual(cell_registry.grow_candidates(world.reg, ring=1, limit=2), expected[:2])
+
+    def test_empty_journal_lists_home_first(self):
+        with JournalWorld() as world:
+            got = cell_registry.grow_candidates(world.reg, ring=1)
+            self.assertEqual(got, [HOME] + cellmath.ring_cells(1, HOME))
+            self.assertEqual(cell_registry.grow_candidates(world.reg, ring=1, limit=1), [HOME])
+
+    def test_cli_prints_candidates_read_only(self):
+        import contextlib
+        import io
+        import json
+        with JournalWorld() as world:
+            out = io.StringIO()
+            with mock.patch('cell_registry.activate_world_from_args', return_value=world.root), \
+                    mock.patch('cell_registry.view_registry', return_value=world.reg), \
+                    mock.patch('step_log.run_cli', side_effect=lambda f, fn, argv, root=None: fn()), \
+                    contextlib.redirect_stdout(out):
+                code = cell_registry.main(['--world', 'unit', 'grow-candidates', '--ring', '1',
+                                           '--limit', '2', '--json'])
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out.getvalue()),
+                             [cellmath.cell_id(HOME), cellmath.cell_id(cellmath.ring_cells(1, HOME)[0])])
+            self.assertFalse(world.reg.journal_path.exists())
 
 
 if __name__ == '__main__':

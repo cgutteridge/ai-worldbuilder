@@ -51,7 +51,7 @@ class CellMathTest(unittest.TestCase):
 
     def test_ring_candidates_nearest_ring_then_anchor_then_clockwise(self):
         home, other = (0, 0), (10, 0)
-        got = C.ring_candidates([home, other], taken=[(0, -1)], max_ring=2)
+        got = C.ring_candidates([home, other], taken=[home, other, (0, -1)], max_ring=2)
         ring1 = [c for c in C.ring_cells(1, home) if c != (0, -1)] + C.ring_cells(1, other)
         self.assertEqual(got[:len(ring1)], ring1)
         self.assertEqual(got[len(ring1)], C.ring_cells(2, home)[0])
@@ -62,12 +62,23 @@ class CellMathTest(unittest.TestCase):
         self.assertEqual(len(got), 7 + 8 + 16 + 16)
 
     def test_ring_candidates_dedupes_overlap_and_honours_limit(self):
-        got = C.ring_candidates([(0, 0), (1, 0)], max_ring=1)
-        self.assertEqual(len(got), 10)  # 4x3 block minus the two anchors
+        got = C.ring_candidates([(0, 0), (1, 0)], taken=[(0, 0), (1, 0)], max_ring=1)
+        self.assertEqual(len(got), 10)  # 4x3 block minus the two taken anchors
         self.assertEqual(len(set(got)), 10)
-        self.assertEqual(C.ring_candidates([(0, 0)], max_ring=3, limit=3), C.ring_cells(1, (0, 0))[:3])
-        self.assertEqual(C.ring_candidates([(0, 0)], taken=C.ring_cells(1, (0, 0)), max_ring=1), [])
+        self.assertEqual(C.ring_candidates([(0, 0)], taken=[(0, 0)], max_ring=3, limit=3), C.ring_cells(1, (0, 0))[:3])
+        self.assertEqual(C.ring_candidates([(0, 0)], taken=[(0, 0)] + C.ring_cells(1, (0, 0)), max_ring=1), [])
         self.assertEqual(C.ring_candidates([], max_ring=2), [])
+
+    def test_ring_candidates_returns_unmentioned_anchor_first(self):
+        """Empty journal: the home cell itself is the first candidate, then ring 1."""
+        home, seed = (0, 0), (10, 0)
+        self.assertEqual(C.ring_candidates([home], max_ring=1), [home] + C.ring_cells(1, home))
+        self.assertEqual(C.ring_candidates([home], max_ring=0), [home])
+        # a mentioned seed stays out; an unmentioned home still leads
+        got = C.ring_candidates([home, seed], taken=[seed], max_ring=1)
+        self.assertEqual(got[0], home)
+        self.assertNotIn(seed, got)
+        self.assertEqual(got[1:9], C.ring_cells(1, home))
 
     def test_home_and_size_from_frame(self):
         self.assertEqual(C.cell_size(), 128)
