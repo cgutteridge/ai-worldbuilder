@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 575,
+  "nextTaskId": 576,
   "tasks": [
     {
       "id": 385,
@@ -24,6 +24,16 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "After #573 (join pin merged). Do only after the owner has ridden feature 1 of Trial D (otherwise the ride is thrown away). Steps from the #573 report: 1 undo crossing_54_m34_1 then undo railway_54_m34 by cell path (features 2-5 chain from feature 1's joins, which are unchanged: end level 19, runs 41/51; do not disturb them); 2 move the old railway_54_m34 spec aside, re-run railway_build.py --cell 54,-34 with the trial_384 extracts (CLI refuses to overwrite); 3 re-apply railway_54_m34 (about 100,000 positions, around an hour at rate-limited speed; check the four junction corners from #480 read as north_west corners afterwards); 4 rewrite crossing_54_m34_1: abutment ends level 16 to 17 and raise hard-coded barrier, light and bell y positions by 1 (cabinet y16 to y17), dry run (deck y16, step 0), apply, read back, owner judges in game; then close #385. Changes about 1700 columns (397 rails of 2850) along roughly 170 cells before the crossing; owner chose thin glass barrier arms."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
+    {
+      "id": 575,
+      "title": "Railway join pin unreachable at diagonal approaches: planner falls back silently (54,-34 crossing)",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found by #574 (2026-12-15). #573's join pin cannot take effect on the 54,-34 level crossing, so the crossing deck stays one block below the banks (formation 15, banks 16, ends level 16).\n\nDIAGNOSIS (probe of railway_plan._solve on both tracks of line 19071533-...): the pin holds formation 16 for the 16 cells either side of the gap (path cells 97 to 141 on track 0, 88 to 131 on track 1). The incoming join fixes the start formation at 15. A +1 step can only sit on a straight cell (four collinear cells on one axis, not forbidden), and there are none in the first 97 cells (the track runs diagonally from the join), so no profile reaches 16 by the pin. _solve returns None; plan_line falls back to the free profile and marks both gaps join_pinned false. 123 straight cells exist after the pin. Terrain under the pin is 16 throughout.\n\nDO: make the pin degrade usefully or reachable. Options to evaluate: (a) allow the unit step on a diagonal staircase where each cell still has a solid legal corner; (b) when the pin is unreachable from the incoming join, say so in the dry run (join_pinned false with reason) and propose the nearest flush option; (c) let the crossing builder ramp the abutment. Add a fixture with a diagonal approach and a start one block under the bank terrain. A dry run must show why a gap is unpinned, not only that it is.\n\nTHEN: #574 re-plans railway_54_m34 and rebuilds crossing_54_m34_1 at the new level (ends 16 to 17, barrier, light and bell y +1, cabinet y16 to y17).\n"
+    }
   ]
 }
