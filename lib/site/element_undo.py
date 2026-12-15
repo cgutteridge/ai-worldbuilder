@@ -86,15 +86,19 @@ def _journal_preview(target) -> tuple[list[str], int]:
     return names, len(positions)
 
 
-def require_rebuild_ready(target):
-    """Check every touched cell before undo can remove a rebuild's prerequisites."""
+def require_rebuild_ready(target, *, lock=True):
+    """Check every touched cell before undo can remove a rebuild's prerequisites.
+
+    @param lock: require the world lock; False runs the same checks read-only for a preview (#586)
+    """
     import cell_registry
     import cellmath
     import site_lock
     from cell_readiness import describe_blockers, feature_evidence_kind
     from readiness_evidence import policy_for
 
-    site_lock.check()
+    if lock:
+        site_lock.check()
     registry = cell_registry.view_registry()
     targets = ([(target[0], p) for p in passes_above_ghost(target[0])]
                if isinstance(target, tuple) and target[1] is None else [target])

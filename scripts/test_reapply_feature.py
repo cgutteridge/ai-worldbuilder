@@ -239,6 +239,95 @@ class TestReapply(unittest.TestCase):
                 self.assertIn(f'needs-prep {cell}', message)
                 self.assertIn(f'prepare --cell {cell} --apply', message)
 
+    def _stale_world(self, jw):
+        """A built feature whose cell validation went stale after it was validated (#586)."""
+        from cell_readiness import ReadinessPolicy
+        path = jw.root / 'demo.json'
+        path.write_text(json.dumps({
+            'name': 'demo', 'ways': {'1': 'A'}, 'storeys': {'A': 1},
+            'roofs': {'A': {'kind': 'flat', 'material': 'smooth_stone'}},
+            'groups': [{'nos': ['A'], 'front': 'N'}]}))
+        jw.seed((0, 0), ghost_ground=True)
+        cells = {(2, 60, 2): 'minecraft:stone'}
+        jw.build('demo', 'feature', cells, meta={'builder': {'kind': 'spec', 'path': str(path)}})
+        evidence = mock.Mock(spec=['facts', 'candidates'])
+        facts = {'revision': 'before', 'clip_coverage': 1., 'aerial_coverage': 1., 'lidar_missing': []}
+        evidence.facts.side_effect = lambda cell: dict(facts)
+        evidence.candidates.return_value = []
+        policy = ReadinessPolicy(jw.reg, evidence)
+        policy.validate((0, 0))
+        return policy, facts, cells
+
+    def _preview(self, jw, policy, extra=()):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                mock.patch('site_lock.check') as check, \
+                mock.patch('site_lock.hold') as hold, \
+                mock.patch('site_lock.run') as run, \
+                mock.patch('world_discovery.require_running_world'), \
+                mock.patch('readiness_evidence.policy_for', return_value=policy), \
+                mock.patch.object(reapply_feature.subprocess, 'run') as process, \
+                redirect_stdout(out), redirect_stderr(err):
+            code = reapply_feature.main(['--world', 'unit-test', 'demo', *extra])
+        return code, out.getvalue(), err.getvalue(), process, (check, hold, run)
+
+    def test_preview_runs_the_registry_gate_read_only_and_reads_not_ready(self):
+        # Everything else is clean (valid spec, builder dry run passes) but the cell's validation is stale.
+        with JournalWorld() as jw:
+            policy, facts, cells = self._stale_world(jw)
+            facts['revision'] = 'changed'
+            before = jw.reg.journal_path.read_bytes()
+            code, out, err, process, locks = self._preview(jw, policy)
+            self.assertEqual(code, 1)
+            self.assertEqual(process.call_count, 1)               # builder dry run only
+            self.assertNotIn('--apply', process.call_args.args[0])
+            self.assertIn('NOT ready for --apply', err)
+            self.assertIn('0,0', err)
+            self.assertIn('validation stale', err)
+            self.assertIn('prepare --cell 0,0', err)               # the proceed command
+            self.assertNotIn('ready for --apply)', out)
+            for lock in locks:
+                lock.assert_not_called()                           # no lock check, hold or take
+            self.assertEqual(jw.reg.journal_path.read_bytes(), before)
+            self.assertEqual(jw.blocks.read_many(cells), cells)
+
+    def test_preview_with_a_clean_registry_reads_ready_and_exits_zero(self):
+        with JournalWorld() as jw:
+            policy, _facts, cells = self._stale_world(jw)
+            before = jw.reg.journal_path.read_bytes()
+            code, out, err, process, locks = self._preview(jw, policy)
+            self.assertEqual(code, 0, err)
+            self.assertIn('registry readiness gates pass (ready for --apply)', out)
+            self.assertNotIn('NOT ready', err)
+            for lock in locks:
+                lock.assert_not_called()
+            self.assertEqual(jw.reg.journal_path.read_bytes(), before)
+
+    def test_preview_agrees_with_apply_on_the_stale_validation(self):
+        with JournalWorld() as jw:
+            policy, facts, _cells = self._stale_world(jw)
+            facts['revision'] = 'changed'
+            preview_code, *_ = self._preview(jw, policy)
+            apply_err = io.StringIO()
+            with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                    mock.patch('site_lock.check'), \
+                    mock.patch('world_discovery.require_running_world'), \
+                    mock.patch('readiness_evidence.policy_for', return_value=policy), \
+                    mock.patch.object(reapply_feature.subprocess, 'run'), \
+                    redirect_stderr(apply_err):
+                apply_code = reapply_feature.main(['--world', 'unit-test', 'demo', '--apply', '--locked'])
+            self.assertEqual((preview_code, apply_code), (1, 1))
+            self.assertIn('validation stale', apply_err.getvalue())
+
+    def test_preview_lists_deferred_groups_with_the_confirmation_command(self):
+        with JournalWorld() as jw:
+            policy, _facts, _cells = self._stale_world(jw)
+            with mock.patch('readiness_evidence.require_feature_ready', return_value=[{'kind': 'houses'}]):
+                code, out, err, _process, _locks = self._preview(jw, policy)
+            self.assertEqual(code, 0, err)
+            self.assertIn('1 deferred group(s)', out)
+            self.assertIn('--confirm-deferred', out)
+
     def test_invalid_recorded_spec_stops_before_undo(self):
         root = world_root()
         path = root / 'site/builds/invalid.json'
@@ -364,6 +453,7 @@ class TestRecordedBuilder(unittest.TestCase):
                 jw.build('demo', 'feature', cells, meta=meta)
                 before = jw.reg.journal_path.read_bytes()
                 with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
+                        mock.patch.object(reapply_feature, 'preview_gate', return_value=0), \
                         mock.patch.object(reapply_feature.subprocess, 'run') as process:
                     code = reapply_feature.main(['--world', 'unit-test', 'demo'])
                 self.assertEqual(code, 0)
@@ -777,6 +867,7 @@ class TestAllowRunSplitFlag(unittest.TestCase):
         with mock.patch.object(reapply_feature, 'activate_world_from_args'), \
                 mock.patch.object(reapply_feature, 'prepare', return_value=['python3', script, 'spec.json']), \
                 mock.patch.object(reapply_feature, 'undone_feature_build', return_value=None), \
+                mock.patch.object(reapply_feature, 'preview_gate', return_value=0), \
                 mock.patch('cell_registry.view_registry'), \
                 mock.patch.object(reapply_feature.subprocess, 'run') as run, \
                 redirect_stderr(err), redirect_stdout(io.StringIO()):

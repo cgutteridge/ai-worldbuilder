@@ -56,7 +56,7 @@ Target filter (all must hold, otherwise skip and log why):
 
 - built by this tool (not a hand-made cell), no open lock by another owner;
 - ranked by usefulness: a built feature or layer with an open snag the task targets, then one never owner-reviewed, then a built one reviewed as good only when the change is clearly meant to improve it (otherwise leave owner-approved work alone);
-- the preview shows no undo-first item or deferred group that needs a yes: run `reapply_feature.py` / `redo_layer.py` without `--apply` first. A confirmation need goes to **Parked** with the exact `proceed` command and `--confirm-deferred` is never passed.
+- the preview shows no undo-first item or deferred group that needs a yes: run `reapply_feature.py` / `redo_layer.py` without `--apply` first (a `NOT ready for --apply` preview exits 1 and names the cell commands that clear it). A confirmation need goes to **Parked** with the exact `proceed` command and `--confirm-deferred` is never passed.
 
 Per target: record what exists (feature id, cell, layers), rebuild under the lock with the real command, wait on it with its own `--wait` or the lock runner (no homemade wait loops), then readback with 0 mismatches and `python3 scripts/site_patrol.py --world <world> --cell <tx,tz>`. Capture a view with `minecraft_view` at the target for the owner.
 
