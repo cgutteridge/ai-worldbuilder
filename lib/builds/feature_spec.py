@@ -8,6 +8,7 @@ import math
 
 from cellmath import DIRS
 from chimney import validate_chimney
+from feature_dormer import validate_dormer
 from fascia_band import validate_fascia_band
 import block_reference
 import facade_plan as facade_plan_mod
@@ -36,7 +37,11 @@ FACADE_DETAIL_KINDS = frozenset({
 })
 
 
-DETAIL_KINDS = ROOF_DETAIL_KINDS | FACADE_DETAIL_KINDS
+# A dormer seats on the built roof like a roof kind but is its own recipe (feature_dormer, #580).
+DORMER_DETAIL_KINDS = frozenset({'dormer'})
+
+
+DETAIL_KINDS = ROOF_DETAIL_KINDS | FACADE_DETAIL_KINDS | DORMER_DETAIL_KINDS
 
 
 def load_spec(path) -> dict:
@@ -659,6 +664,8 @@ def _validate_details(path, spec: dict, labels: set) -> None:
                         raise SystemExit(f'{pref} path must follow adjacent wall columns')
             if kind == 'fascia_band':
                 validate_fascia_band(row, pref)
+            if kind == 'dormer':
+                validate_dormer(row, pref)
             if kind in ('sign', 'fascia_band'):
                 try:
                     sign_options_mod.validate_sign_row(

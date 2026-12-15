@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from cellmath import DIRS
 from chimney import chimney_layers
 from fascia_band import band_block, band_cells
+from feature_dormer import plan_dormer
 from feature_roof_zones import _bottom_slab_or_full
 from feature_spec import ROOF_DETAIL_KINDS
 from roof_geometry import align_stair_shapes
@@ -160,6 +161,13 @@ class DetailPlanning:
             for dx in range(sx):
                 for dz in range(sz):
                     self.set(ax + dx, ay, az + dz, 'glass')
+            return
+
+        if kind == 'dormer':
+            cells, lines = plan_dormer(row, roof_tops, row.get('material') or self.wall, row.get('roof') or rm)
+            self._detail_clip_lines.extend(f'{line} (label {f.no})' for line in lines)
+            for (x, y, z), state in cells.items():
+                self.set(x, y, z, state)
             return
 
         supported = None

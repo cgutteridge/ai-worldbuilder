@@ -356,7 +356,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   even `pier_every`. Absent, the glass runs unbroken (saved specs are unchanged). Upper windows over a
   shop front are the `facade_plan` glazing rows for storey 2 and up (the shop band owns only the
   ground storey, #466); a `rhythm` there can line windows up with the piers. A window in a dormer
-  or in the roof plane is not a facade row: it waits on a dormer detail kind (#580).
+  or in the roof plane is not a facade row: use a `dormer` detail row (#580).
   `door`, the rows and `fascia_colour` are written by
   the default `typology_spec.py` street-front read (one designer ask per shop over
   cropped street-level frames; door blocks come from the `doors` catalogue in
@@ -384,7 +384,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   sheet and street photos (`rules/building-review.md`). Each row is
   `{kind, at: [x,y,z], size: [sx,sy,sz], source, face?}`:
   roof kinds `plant_room`, `vent`, `louvred_vent`, `skylight`,
-  `solar_panel`, `lift_overrun`, `chimney`; facade kinds `drainpipe`, `sign`,
+  `solar_panel`, `lift_overrun`, `chimney`; roof recipe `dormer` (below); facade kinds `drainpipe`, `sign`,
   `awning_like`, `ledge`, `fascia_band` (`face` required). Optional
   `wood` on `sign` (wall-sign block; the label's `signs.wood` when the
   row omits it) and `fascia_colour` on `fascia_band` (concrete instead of
@@ -402,6 +402,24 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   `course_side` `bottom` (default) or `top`. A `half` or `thin` row needs
   `material` and `size[1]` 1. Rows with none of these keys behave as before.
   The band overwrites any window glass at its columns.
+  A `dormer` (#580; code `lib/builds/feature_dormer.py`) is a fitted gable on a
+  sloped roof: a front wall with a window, two cheek walls and a stair gable
+  whose horizontal ridge runs back until the main roof climbs up to it, so the
+  join is the true valley and nothing hovers. `face` (N/S/E/W) is the way the
+  slope descends and the window looks. `at` is the min corner of the footprint
+  box (its Y is not used: the dormer seats on the built roof, like the roof
+  kinds) and `size` `[sx, sy, sz]` is that box: the width across the face is
+  odd and at least 3, the depth up the slope at least 2 (the ridge has to meet
+  the roof inside it, otherwise the dormer is not built and the dry run says
+  so), and `sy` >= 2 is the front-wall height (sill plus window rows) below the
+  gable. Optional `material` (wall block, default the feature wall), `roof`
+  (the dormer roof's material family; needs a stair variant, default the
+  feature roof material), `window` (default `glass`) and `window_width` (odd,
+  default 1, at most the width minus 2). A front wall column off the built roof
+  stops the dormer; back columns off the roof are clipped and reported.
+  One row per dormer: ~15 along an eave is 15 rows (a generator for evenly
+  spaced rows is not part of the kind). The dormer is an exterior mass: the
+  roof membrane under it stays, so the window does not open into a room.
   A `text_colour` on a detail `sign` is refused when it clashes with that
   board. Name lettering stays on the street-face sign. Entrance
   `awning_like` / covered area belongs on `facade_plan` entrances
