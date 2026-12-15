@@ -1101,8 +1101,9 @@ def reset_to_base(build, records):
 
 def door_frame_issues(plan, block):
     """Doors in a plan that are not framed: a lower door half with no frame on a side (along the wall) at either
-    door height, or whose lintel (the cell above the upper half) is air (user, 2026-10-16: a door set in a stepped
-    corner had no jamb).
+    door height, or whose upper half is missing (the cell above the lower half is not the same door block's upper
+    half: a roof or wall overwrote it, #579), or whose lintel (the cell above the upper half) is air (user,
+    2026-10-16: a door set in a stepped corner had no jamb).
 
     A side is framed (user rule, 2026-11-30) by a non-air block directly beside the door or by the non-air diagonal
     block on the panel's side: a closed door panel hugs the edge opposite its ``facing``, so that diagonal is the
@@ -1134,6 +1135,11 @@ def door_frame_issues(plan, block):
                 diagonal = solid(x + dx - fx, y + dy, z + dz - fz)
                 if not (beside or diagonal):
                     out.append((x, y + dy, z, f'jamb {"east" if dx > 0 else "west" if dx < 0 else "south" if dz > 0 else "north"}'))
+        above = plan.cells.get((x, y + 1, z))
+        if above is None:
+            above = block(x, y + 1, z)
+        if not (above and bid(above)[10:] == n and 'half=upper' in above):
+            out.append((x, y + 1, z, 'upper half'))        # a lower leaf alone is a broken door (#579)
         if not solid(x, y + 2, z):
             out.append((x, y + 2, z, 'lintel'))
     return out
