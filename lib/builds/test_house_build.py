@@ -705,6 +705,63 @@ class DoorFrameTest(unittest.TestCase):
         self.assertEqual(b.with_jamb_walls(h, walls, 'N'), walls)
 
 
+class DoorUpperHalfTest(unittest.TestCase):
+    """#579: a one-storey house's door upper half stands in the wall's top course, under the eave."""
+
+    def one_storey_plan(self, pitch):
+        from site_kit import Plan
+        cells = {(x, z) for x in range(8) for z in range(8)}
+        group = {'nos': ['0'], 'front': 'S', 'mode': 'each'}
+        b = H.Build.__new__(H.Build)
+        b.groups, b.houses = [group], []
+        house = H.House('0', cells, group)
+        house.b, house.storeys = 30, 1
+        b.houses.append(house)
+        b.owner = {c: 0 for c in cells}
+        b.foreign, b.shared = set(), set()
+        b.spec = {'roofs': {'0': 'brick'}, 'roof_pitch': {'0': pitch}}
+        b.p = Plan('one_storey_door')
+        b.shell(0, house)
+        door = (3, 7)
+        for y, half in ((31, 'lower'), (32, 'upper')):
+            b.p.set(door[0], y, door[1], f'spruce_door[facing=south,half={half},hinge=left,open=false]')
+        b.roof()
+        return b.p, door
+
+    def test_roof_underlay_leaves_both_door_halves_on_a_one_storey_house(self):
+        from site_kit import door_frame_issues
+        for pitch in (0.5, 0.65, 0.9):
+            with self.subTest(pitch=pitch):
+                plan, (x, z) = self.one_storey_plan(pitch)
+                self.assertIn('half=lower', plan.cells[(x, 31, z)])
+                self.assertIn('half=upper', plan.cells[(x, 32, z)])
+                self.assertEqual([m for m in door_frame_issues(plan, lambda *_: None) if m[3] == 'upper half'], [])
+
+    def test_a_lower_leaf_without_its_upper_half_is_refused(self):
+        from site_kit import Plan, door_frame_issues
+        air = lambda x, y, z: None  # noqa: E731
+        lower = 'spruce_door[facing=south,half=lower,hinge=left,open=false]'
+        upper = lower.replace('lower', 'upper')
+
+        def plan_with(above):
+            plan = Plan('upper_half')
+            plan.set(5, 31, 5, lower)
+            if above:
+                plan.set(5, 32, 5, above)
+            for y in (31, 32):
+                plan.set(4, y, 5, 'bricks')
+                plan.set(6, y, 5, 'bricks')
+            plan.set(5, 33, 5, 'bricks')
+            return plan
+        self.assertEqual(door_frame_issues(plan_with(upper), air), [])
+        for wrong in (None, 'mud_bricks', 'air'):
+            with self.subTest(above=wrong):
+                self.assertEqual([m[3] for m in door_frame_issues(plan_with(wrong), air)], ['upper half'])
+        # a leaf left by an earlier build counts when the plan does not set the cell
+        live = lambda x, y, z: upper if (x, y, z) == (5, 32, 5) else None  # noqa: E731
+        self.assertEqual(door_frame_issues(plan_with(None), live), [])
+
+
 class ChimneyTest(unittest.TestCase):
     def test_chimney_has_brick_to_one_above_ridge_then_flower_pot(self):
         # Odd square footprints exercise both top- and bottom-slab ridges.

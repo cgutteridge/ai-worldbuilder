@@ -1040,7 +1040,10 @@ class Build:
                 # level (b+6) would put that full block in the wall's top course (b+5). The
                 # wall block already seals the stair, so leave it (#429). Any other column
                 # at that height (no wall there) still gets the roof underlay.
-                if not eave and (y - 1 != b + 5 or self.p.cells.get((x, y - 1, z)) != full(WALL)):
+                # A door leaf in that course is no wall block, but the underlay must not replace it:
+                # on a one-storey house the upper half stands in the wall's top course (#579).
+                below = self.p.cells.get((x, y - 1, z), '')
+                if not eave and (y - 1 != b + 5 or below != full(WALL)) and '_door[' not in below:
                     self.set(x, y - 1, z, family_variants(rm)['full'])
                 if (x, z) in facings:
                     adjacent = {FACE[face]: (facings[n], 'bottom')
