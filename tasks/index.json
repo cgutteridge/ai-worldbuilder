@@ -57,16 +57,7 @@
       "builderTask": true,
       "notes": "feature_build has no partial-height carve; exclude removes the whole column and loses the roof over the passage. Portswood Centre has a through-passage under the PORTSWOOD sign. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes."
     },
-    {
-      "id": 582,
-      "title": "fascia_band: allow brick-family blocks and diagonal walls, and a real course height",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": true,
-      "notes": "fascia_band in lib/builds/feature_details.py writes concrete or terracotta only, as axis-aligned boxes, so it cannot follow a diagonal wall and a one-block band is about 4 times a real brick course. Needed for the blue-black brick bands on the Portswood Centre yard walls. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-582"},
+    
     {
       "id": 583,
       "title": "Shop fronts: brick piers between units and upper windows on dormers",
