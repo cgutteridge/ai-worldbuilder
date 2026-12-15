@@ -286,6 +286,38 @@ class RoofTypeTest(unittest.TestCase):
                 RM.load_catalogue(path)
         self.assertIn('carpet', str(caught.exception))
 
+    def _refused(self, bad, needle):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'roof-materials.json'
+            path.write_text(json.dumps(bad), encoding='utf-8')
+            with self.assertRaises(ValueError) as caught:
+                RM.load_catalogue(path)
+        self.assertIn(needle, str(caught.exception))
+
+    def test_catalogue_refuses_a_sampled_aerial_colour_with_no_source(self):
+        bad = copy.deepcopy(self.catalogue)
+        self.assertTrue(bad['families']['deepslate_brick']['aerial_sampled_from'])
+        del bad['families']['deepslate_brick']['aerial_sampled_from']
+        self._refused(bad, 'aerial_sampled_from')
+        bad = copy.deepcopy(self.catalogue)
+        bad['families']['mud_brick']['aerial_sampled'] = [153, 138]
+        self._refused(bad, 'aerial_sampled must be three')
+
+    def test_catalogue_refuses_a_cast_gain_that_is_not_a_cast(self):
+        for entry, needle in (({'gain': [1.0, 1.0], 'basis': 'road'}, 'gain'),
+                              ({'gain': [0.5, 1.0, 1.0], 'basis': 'road'}, 'between'),
+                              ({'gain': [1.0, 1.0, 1.0]}, 'basis')):
+            with self.subTest(entry=entry):
+                bad = copy.deepcopy(self.catalogue)
+                bad['aerial_cast'] = {'mosaic.png': entry}
+                self._refused(bad, needle)
+        ok = copy.deepcopy(self.catalogue)
+        ok['aerial_cast'] = {'mosaic.png': {'gain': [1.1, 1.0, 0.9], 'basis': 'neutral road'}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'roof-materials.json'
+            path.write_text(json.dumps(ok), encoding='utf-8')
+            self.assertIn('mosaic.png', RM.load_catalogue(path)['aerial_cast'])
+
     def test_catalogue_refuses_a_type_with_an_unknown_family(self):
         bad = copy.deepcopy(self.catalogue)
         bad['types']['grey_tile']['alternates'] = ['no_such_family']

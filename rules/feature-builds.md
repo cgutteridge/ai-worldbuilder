@@ -813,6 +813,24 @@ copied from a neighbour or the district default where the read has an answer.
   line, a `WARNING: roof colour unsampled` line and the readiness survey (`warnings`, not blocking) say so. It warns
   and does not block because every spec written before this record would otherwise refuse to reapply; apply is never
   refused for it. Aerial patch colour is not species or material proof, and aerial dates differ.
+  **Cast, calibration and hue check (#578)**: the aerial reads hazy with a blue cast (B 20..50 above R over a clay roof),
+  so distance alone ranked a slate or clay roof 10th to 24th. Three changes, all in `lib/builds/roof_colour_evidence.py`:
+  (1) *Cast gain*: `config/roof-materials.json` `aerial_cast` is an optional `{aerial file: {gain: [r, g, b], basis}}`
+  table (empty now: no neutral reference surface has been measured on any mosaic). When a sampled column's aerial file
+  has an entry, the gain is applied per column before the median, ranking and hue check; the block records `rgb_raw`
+  and `cast_gain` and the caveat says so. `roof_colour_evidence.fit_cast_gain(measured, expected)` makes an entry from a
+  reference of known colour (gains outside 0.7..1.4 are refused as a wrong reference). `aerial_sampled` values are
+  measured with no gain, so add a gain only together with a fresh calibration on that aerial.
+  (2) *Calibration*: a family may carry `aerial_sampled` (rgb) and `aerial_sampled_from` (which roofs, their rgb, which
+  aerial file); `basis` `sampled` outranks `aerial`, then `block`. Only roofs whose material is certain count: a street
+  frame names the roof material, not the wall. Today `deepslate_brick` (127,119,147; 8 roofs, 3 independent) and
+  `mud_brick` (153,138,155; 5 roofs, wide spread) are calibrated, both on one mosaic. `cinnabar_brick` has no
+  certain-material roof (no street frame shows a red tile roof), so it stays on its block colour (`basis block`, rank
+  20+) rather than a guess. The row-read palette (`aerial`, cast-corrected) is not touched.
+  (3) *Hue check*: every printed block carries `hue check agrees|ambiguous|DISAGREES|n/a: R-G=.. reads red|neutral|ambiguous;
+  <family> expects ...` next to the rank (red/clay is R-G >= 12, neutral or cool <= 6, expectation from the family's block
+  colour). R-G does not move with a blue cast, so it separates clay from slate where distance cannot. A DISAGREES is a
+  reason to look at the roof again; like the rank it never swaps the material.
 - **Runs built one plan at a time (`split_runs.py`, #567)**: cell prep combines only unbuilt touching shops (#555), so a
   run built singly stays split. `python3 scripts/split_runs.py --world <w> [--cell tx,tz] [--json]` is read-only: it lists
   touching ordinary non-house runs across building tags whose members sit in different landed plans (`split`) or one plan beside unbuilt shops

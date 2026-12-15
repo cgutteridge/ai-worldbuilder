@@ -1,5 +1,6 @@
 {
   "flatish_max_rise_over_run": 0.5,
+  "aerial_cast": {},
   "families": {
     "andesite": {
       "full": "andesite",
@@ -72,6 +73,8 @@
       "slab": "deepslate_brick_slab",
       "stairs": "deepslate_brick_stairs",
       "colour": [70, 70, 75],
+      "aerial_sampled": [127, 119, 147],
+      "aerial_sampled_from": "Evidence sampler (#578), uncorrected mosaic median: median of 8 roofs on houses_adelaide_road_w178471290 (rgb n62 127,119,147; n64 130,121,148; n66 127,119,146; n68 129,119,147; n70 130,124,150; n72 122,115,145; n73 126,135,147; n75 110,107,137), mosaic-z19-4x4-260123-175696.png. Material certain: street frames g20-y270, g21-y270, g21-y90 name grey slate or dark grey tile. n62-n72 are one terrace roof, so 3 independent roofs; the other mosaic (260112-175693) has no certain slate and is not calibrated.",
       "carpet": "gray",
       "texture": "rough",
       "triad": true
@@ -92,6 +95,8 @@
       "stairs": "mud_brick_stairs",
       "colour": [137, 104, 79],
       "aerial": [150, 115, 90],
+      "aerial_sampled": [153, 138, 155],
+      "aerial_sampled_from": "Evidence sampler (#578), uncorrected mosaic median: median of 5 roofs on houses_adelaide_road_w178471290 (rgb n71 130,118,146; n80 153,138,157; n82 125,106,136; n85 158,147,169; n87 153,143,155), mosaic-z19-4x4-260123-175696.png. Material certain: street frames g20-y90, g10-y0, g10-y90 name brown clay tile. Wide spread (R 125..158): treat as weak. Portswood Avenue a (street-confirmed, other mosaic, in shadow) is not used.",
       "carpet": "brown",
       "texture": "rough",
       "triad": true

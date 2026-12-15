@@ -41,6 +41,8 @@ SUGGESTION_LIMIT = 3
 TEXTURE_MISMATCH_PENALTY = 40_000
 # A colour pick whose runner-up is within this RGB distance is weak (say so).
 CLOSE_MARGIN = 12.0
+# A per-aerial cast gain outside this is a bad reference surface, not a cast (same limits as roof_read.CAST_GAIN).
+CAST_GAIN_LIMITS = (0.7, 1.4)
 # The sixteen vanilla dye colours; each has a ``<dye>_carpet`` block.
 CARPET_DYES = frozenset({
     'white', 'light_gray', 'gray', 'black', 'brown', 'red', 'orange', 'yellow',
@@ -407,7 +409,8 @@ def _validate_catalogue(data: dict, path: Path) -> None:
     families = data.get('families')
     if not isinstance(families, dict) or not families:
         raise ValueError(f'{path}: families must be a non-empty object')
-    allowed = {'full', 'slab', 'stairs', 'colour', 'aerial', 'texture', 'triad', 'carpet', 'membrane_match'}
+    allowed = {'full', 'slab', 'stairs', 'colour', 'aerial', 'aerial_sampled', 'aerial_sampled_from',
+               'texture', 'triad', 'carpet', 'membrane_match'}
     for family_id, family in families.items():
         if not isinstance(family_id, str) or not family_id:
             raise ValueError(f'{path}: family id must be a non-empty string')
@@ -438,6 +441,18 @@ def _validate_catalogue(data: dict, path: Path) -> None:
                        and 0 <= channel <= 255 for channel in aerial)
         ):
             raise ValueError(f'{path}: families[{family_id!r}].aerial must be three 0..255 ints')
+        sampled = family.get('aerial_sampled')
+        if sampled is not None and (
+            not isinstance(sampled, list) or len(sampled) != 3
+            or not all(isinstance(channel, int) and not isinstance(channel, bool)
+                       and 0 <= channel <= 255 for channel in sampled)
+        ):
+            raise ValueError(f'{path}: families[{family_id!r}].aerial_sampled must be three 0..255 ints')
+        if sampled is not None and not (isinstance(family.get('aerial_sampled_from'), str)
+                                        and family['aerial_sampled_from'].strip()):
+            raise ValueError(
+                f'{path}: families[{family_id!r}].aerial_sampled needs aerial_sampled_from '
+                '(which roofs and rgb samples it came from)')
         if 'carpet' in family and family['carpet'] not in CARPET_DYES:
             raise ValueError(
                 f'{path}: families[{family_id!r}].carpet must be one of {sorted(CARPET_DYES)}'
@@ -451,7 +466,29 @@ def _validate_catalogue(data: dict, path: Path) -> None:
             raise ValueError(
                 f'{path}: families[{family_id!r}].triad must be {has_triad}'
             )
+    _validate_aerial_cast(data.get('aerial_cast', {}), path)
     _validate_types(data.get('types', {}), families, path)
+
+
+def _validate_aerial_cast(cast: object, path: Path) -> None:
+    """Refuse a per-aerial colour cast table that is not ``{mosaic file: {gain, basis}}`` (#578).
+
+    @param cast: parsed ``aerial_cast`` section (may be empty: no cast is corrected)
+    @param path: source path, named in errors
+    @raises ValueError: on a malformed entry or a gain outside ``CAST_GAIN_LIMITS``
+    """
+    if not isinstance(cast, dict):
+        raise ValueError(f'{path}: aerial_cast must be an object')
+    low, high = CAST_GAIN_LIMITS
+    for name, row in cast.items():
+        where = f'{path}: aerial_cast[{name!r}]'
+        gain = row.get('gain') if isinstance(row, dict) else None
+        if (not isinstance(gain, list) or len(gain) != 3
+                or not all(isinstance(g, (int, float)) and not isinstance(g, bool) and low <= g <= high
+                           for g in gain)):
+            raise ValueError(f'{where}.gain must be three numbers between {low} and {high}')
+        if not isinstance(row.get('basis'), str) or not row['basis'].strip():
+            raise ValueError(f'{where}.basis must say which reference surface the gain came from')
 
 
 def _validate_types(types: object, families: dict, path: Path) -> None:
