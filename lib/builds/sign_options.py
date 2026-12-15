@@ -22,6 +22,8 @@ AUTO_TEXT_COLOURS = ('black', 'white')
 # a shop front's own ground-floor rows (#512): wall base under the glass, glass, fascia board
 SHOP_DOOR_ROWS = 2   # a shop door is two blocks tall: the opening under the fascia is never lower
 SHOP_ROW_RANGES = {'base_rows': (0, 2), 'glass_rows': (1, 3), 'fascia_rows': (0, 2)}
+# brick piers between shop units (#583): glass columns between piers, and pier columns in a row; both optional
+SHOP_PIER_RANGES = {'pier_every': (2, 12), 'pier_width': (1, 2)}
 
 _CACHE: dict[str, dict] = {}
 
@@ -352,10 +354,17 @@ def validate_sign_row(
             value = row[key]
             if type(value) is not int or not low <= value <= high:
                 raise ValueError(f'{context}.{key} must be an integer {low}..{high}')
+    for key, (low, high) in SHOP_PIER_RANGES.items():
+        if key in row:
+            value = row[key]
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError(f'{context}.{key} must be an integer {low}..{high}')
+    if 'pier_width' in row and 'pier_every' not in row:
+        raise ValueError(f'{context}.pier_width needs pier_every, the glass columns between piers')
     if 'glass_rows' in row and row.get('base_rows', 0) + row['glass_rows'] < SHOP_DOOR_ROWS:
         raise ValueError(f'{context}: base_rows + glass_rows must be at least {SHOP_DOOR_ROWS}, the height of the door')
     if strict_keys:
-        unknown = set(row) - {'wood', 'fascia_colour', 'text_colour', 'door', 'shopfront', *SHOP_ROW_RANGES}
+        unknown = set(row) - {'wood', 'fascia_colour', 'text_colour', 'door', 'shopfront', *SHOP_ROW_RANGES, *SHOP_PIER_RANGES}
         if unknown:
             raise ValueError(f'{context} unknown keys {sorted(unknown)}')
 

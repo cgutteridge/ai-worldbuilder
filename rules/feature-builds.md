@@ -346,6 +346,17 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   Saved specs without `fascia_rows` keep the class recipe. An authored override supplied to the builder
   can set positive `fascia_rows` and any supported colour, including lime. `fascia_colour` alone changes
   colour, not an explicit zero-row presence decision. No historical authorship is inferred from colours.
+  Brick piers between shop units (#583): `pier_every` 2..12 (glass columns between piers) and
+  optional `pier_width` 1..2 (pier columns, default 1; needs `pier_every`) break the glass run with
+  building-wall columns over the full glass height. The fascia runs unbroken over a pier. Columns are
+  counted along each face over unbroken stretches of dressed columns, so a stair-stepped front keeps an
+  even spacing; a stretch starts and ends with glass, and a pier that would land on the door column or
+  the glass beside the door is dropped, so the door stands as a unit of its own. There is no per-unit
+  position key: spacing is regular, and an irregular row of units is approximated by the nearest
+  even `pier_every`. Absent, the glass runs unbroken (saved specs are unchanged). Upper windows over a
+  shop front are the `facade_plan` glazing rows for storey 2 and up (the shop band owns only the
+  ground storey, #466); a `rhythm` there can line windows up with the piers. A window in a dormer
+  or in the roof plane is not a facade row: it waits on a dormer detail kind (#580).
   `door`, the rows and `fascia_colour` are written by
   the default `typology_spec.py` street-front read (one designer ask per shop over
   cropped street-level frames; door blocks come from the `doors` catalogue in
