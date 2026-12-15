@@ -28,12 +28,12 @@
     {
       "id": 587,
       "title": "next/check: flag planned features that overlap a landed plan before offering them as buildable",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found by burn lane 3 (2026-12-15) in cell 50,-36 (Portswood Road). cell_registry next offered planned feature w149814013 as buildable, but its dry run refuses: it would drop 182 planned cells owned by the landed Papa John's row plan w149814006. w160637245 (121 cells) and w160637248 (196 cells) refuse the same way against landed w113615216; duplicate-plans lists w160637262, w160637268, w160637265 and w160637268_dressing_v2 as covered by w113615216. Unless the owner dismisses duplicates or undoes the landed plan the cell can never reach ground, trees or decor, and unattended runs keep offering the same dead features. DO: add a read-only overlap check to next and check (reuse the duplicate-plans logic) so a planned feature that overlaps a landed plan is reported as blocked-needs-owner (dismiss-feature or undo, with the exact commands) instead of buildable; next should skip it and report the cell as blocked when nothing else is buildable. Same class of gap as #586 (preview ready, apply refuses). Test with a fixture: one landed plan plus a planned feature overlapping it. Code and tests only; no world writes."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-587"}
   ]
 }
