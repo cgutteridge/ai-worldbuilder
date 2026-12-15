@@ -8,6 +8,7 @@ import math
 
 from cellmath import DIRS
 from chimney import validate_chimney
+from fascia_band import validate_fascia_band
 import block_reference
 import facade_plan as facade_plan_mod
 import sign_options as sign_options_mod
@@ -656,6 +657,8 @@ def _validate_details(path, spec: dict, labels: set) -> None:
                     if any(max(abs(a[0] - b[0]), abs(a[1] - b[1])) > 1
                            for a, b in zip(points, points[1:])):
                         raise SystemExit(f'{pref} path must follow adjacent wall columns')
+            if kind == 'fascia_band':
+                validate_fascia_band(row, pref)
             if kind in ('sign', 'fascia_band'):
                 try:
                     sign_options_mod.validate_sign_row(

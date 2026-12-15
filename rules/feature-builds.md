@@ -378,6 +378,19 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   `wood` on `sign` (wall-sign block; the label's `signs.wood` when the
   row omits it) and `fascia_colour` on `fascia_band` (concrete instead of
   terracotta; the label's `signs.fascia_colour` when the row omits it).
+  A `fascia_band` can read as a brick course instead (#582; code
+  `lib/builds/fascia_band.py`): `material` is a brick-family block id
+  (any `*brick*` id, e.g. `bricks`, `polished_blackstone_bricks`,
+  `deepslate_bricks`; exclusive with `fascia_colour`); `path` is a list of
+  adjacent `[x, z]` wall columns (8-connected, so a diagonal wall is one row,
+  not one row per run) and then `at[1]` / `size[1]` give the Y range while
+  the `at` and `size` X/Z are ignored; `course` sets the height of one course:
+  `block` (default, 1 m), `half` (the brick slab, 0.5 m) or `thin` (a flat
+  trapdoor, 3/16 m, the nearest vanilla height to a ~0.2 m brick course; the
+  `material` is then a `*_trapdoor` id, which has no brick texture), with
+  `course_side` `bottom` (default) or `top`. A `half` or `thin` row needs
+  `material` and `size[1]` 1. Rows with none of these keys behave as before.
+  The band overwrites any window glass at its columns.
   A `text_colour` on a detail `sign` is refused when it clashes with that
   board. Name lettering stays on the street-face sign. Entrance
   `awning_like` / covered area belongs on `facade_plan` entrances
