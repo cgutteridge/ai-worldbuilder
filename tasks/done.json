@@ -5800,5 +5800,16 @@
       "builderTask": true,
       "notes": "fascia_band in lib/builds/feature_details.py writes concrete or terracotta only, as axis-aligned boxes, so it cannot follow a diagonal wall and a one-block band is about 4 times a real brick course. Needed for the blue-black brick bands on the Portswood Centre yard walls. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes.\n\nClosed at 0037777a11faeee1b50d830f693ebc4007e8cb7f: Merged after review (APPROVE at 0aae8ff). fascia_band gains brick-family material, wall-following path and course height. Rebuild verdict pending: Portswood Centre w1480342683 (yard-wall bands) needs a v3 spec using the new keys.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-582"}
+  ,
+    {
+      "id": 583,
+      "title": "Shop fronts: brick piers between units and upper windows on dormers",
+      "status": "done",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": true,
+      "notes": "_dress_shop_front in lib/builds/feature_facade.py builds one continuous glass run with no pier key, so brick piers between shop units and dormer upper windows cannot be expressed. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes.\n\nClosed at b5e200f4a54e1932c3ebc04e4746744e5bc3b4dc: Merged after review (APPROVE at 81f18e2). Adds signs pier_every/pier_width brick piers between shop units. Dormer upper-window half NOT done: waits on #580 (dormer detail kind). Rebuild verdict pending: Portswood Centre w1480342683 needs pier_every added to its v3 spec.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-583"}
   ]
 }
