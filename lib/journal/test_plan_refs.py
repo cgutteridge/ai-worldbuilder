@@ -189,5 +189,21 @@ class PlanRefsTest(unittest.TestCase):
         self.assertEqual(CR.duplicate_plans(self.reg), [])
 
 
+    # --- landed overlaps (#587) ---------------------------------------------------------------
+    def test_landed_overlap_is_oriented_by_landed_not_by_id_order(self):
+        self.spec('w900', {'1': 'A', '2': 'B'})
+        self.assertEqual(PR.landed_overlaps(self.root, ['w2'], ['w900']),
+                         {'w2': [{'landed': 'w900', 'refs': ['w2']}]})
+        self.assertEqual(PR.landed_overlaps(self.root, ['w900'], ['w2']),
+                         {'w900': [{'landed': 'w2', 'refs': ['w2']}]})
+        self.assertEqual(PR.landed_overlaps(self.root, ['w3'], ['w900']), {})
+
+    def test_a_dressing_plan_inherits_its_parents_refs(self):
+        self.spec('w900', {'1': 'A', '2': 'B'})
+        self.assertEqual(PR.landed_overlaps(self.root, ['w1_dressing'], ['w900']), {})
+        self.assertEqual(PR.landed_overlaps(self.root, ['w1_dressing'], ['w900'], {'w1_dressing': 'w1'}),
+                         {'w1_dressing': [{'landed': 'w900', 'refs': ['w1']}]})
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -220,6 +220,71 @@ def format_duplicate_plans(rows: list[dict[str, Any]]) -> str:
     return '\n'.join(lines)
 
 
+def landed_overlaps(reg: CellRegistry) -> dict[str, list[dict[str, Any]]]:
+    """Unbuilt planned features that overlap a landed plan's map refs (#587).
+
+    Read-only; reuses the refs ``duplicate-plans`` reads, never dry-runs a builder.
+
+    @param reg: registry
+    @returns: ``{feature id: [{'landed': plan, 'refs': [...]}]}`` for overlapping features only
+    """
+    from plan_refs import landed_overlaps as find
+    plans = feature_cells(reg)
+    landed = [pid for pid, rec in plans.items() if rec['status'] == 'built']
+    unbuilt = [pid for pid, rec in plans.items() if rec['status'] != 'built']
+    if not landed or not unbuilt:
+        return {}
+    parents = {e.plan: e.meta['parent_feature'] for e in reg.entries()
+               if e.kind == 'build' and e.pass_ == 'feature' and (e.meta or {}).get('parent_feature')}
+    modifies: dict[str, set[str]] = {}
+    for e in reg.entries():
+        if e.kind == 'build' and e.pass_ == 'feature' and e.modifies:
+            modifies.setdefault(e.plan, set()).update(e.modifies)
+    return find(reg.root, unbuilt, landed, parents, modifies)
+
+
+def overlap_rows(reg: CellRegistry, cid: str, overlaps: dict[str, list[dict[str, Any]]],
+                 features) -> list[dict[str, Any]]:
+    """Blocked-needs-owner rows for ``features`` of one cell, with the exact owner commands.
+
+    @param reg: registry (its root directory names the world)
+    @param cid: ``tx,tz``
+    @param overlaps: :func:`landed_overlaps` result
+    @param features: feature ids on that cell
+    @returns: rows ``{'cell', 'feature', 'landed', 'refs', 'dismiss', 'undo'}`` sorted by feature
+    """
+    rows = []
+    flagged = sorted(set(features) & overlaps.keys())
+    world = Path(reg.root).name if flagged else ''
+    for fid in flagged:
+        for hit in overlaps[fid]:
+            landed = hit['landed']
+            rows.append({
+                'cell': cid, 'feature': fid, 'landed': landed, 'refs': hit['refs'],
+                'dismiss': f"python3 scripts/cell_registry.py --world {world} dismiss-feature {cid} "
+                           f"--feature {fid} --reason 'overlaps landed {landed}'",
+                'undo': f'python3 scripts/element_undo.py --world {world} {landed} --apply',
+            })
+    return rows
+
+
+def format_overlap_rows(rows: list[dict[str, Any]], *, indent: str = '  ') -> list[str]:
+    """Plain words for :func:`overlap_rows`: what overlaps and the two ways the owner can clear it.
+
+    @param rows: overlap rows
+    @param indent: line prefix
+    @returns: lines
+    """
+    lines = []
+    for r in rows:
+        lines.append(f"{indent}overlap: planned feature {r['feature']} in cell {r['cell']} covers "
+                     f"{','.join(r['refs'])} already built by landed plan {r['landed']} "
+                     f"(owner decides: dismiss the feature, or undo the landed plan)")
+        lines.append(f"{indent}  dismiss: {r['dismiss']}")
+        lines.append(f"{indent}  undo: {r['undo']}")
+    return lines
+
+
 def cells_above_ghost(reg: CellRegistry) -> dict[str, Any]:
     """Every cell with anything above ghost, with per-kind counts (#135).
 
@@ -1108,6 +1173,10 @@ def _dispatch(args):
                 report = policy.check(cell, args.operation)
                 if report.get('ground') == 'generated':
                     report['ground_floating'] = _ground_floating(reg, cell)
+                rows = overlap_rows(reg, cellmath.cell_id(cell), landed_overlaps(reg),
+                                    [f.id for f in reg.cell(cell).features if f.status != 'built'])
+                if rows:
+                    report['overlaps'] = rows       # informational: ready and the exit code are unchanged
             else:
                 from cell_preparation import prepare_cell
                 report = prepare_cell(reg, policy.evidence, cell, apply=args.apply,

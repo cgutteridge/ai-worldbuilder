@@ -7,7 +7,10 @@ and never block a cell — ticket #121).
 Cell choice: marker cell if not DONE, else nearest undone non-held cell to the
 configured home cell (Chebyshev distance, then clockwise ring order from north), over the
 cell journal views (``CellRegistry.view()``).
-Unready cells return needs-prep before any build. Prepared-cell order is features (by id,
+Unready cells return needs-prep before any build. A planned feature that shares map refs with a
+landed plan is never offered (#587): ``next`` skips it, and a cell left with nothing but such features
+(its ground, trees and decor wait on them) is reported ``blocked`` for the owner with the exact
+dismiss-feature and element_undo commands, once no other cell has work. Prepared-cell order is features (by id,
 built on the lidar ghost ground) → ground (once, fitted around the landed features; task 286) →
 ground-redo (only when readiness says the ground is stale: a feature landed after an older
 ground, task 285) → trees → decor → marker-clear. A cell with no planned features gets its
@@ -151,6 +154,44 @@ class _ScanProgress:
         return report
 
 
+def _drop_overlapping(reg: CellRegistry, cell: tuple[int, int], work: list[dict[str, Any]],
+                      cache: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split a cell's work into offerable items and planned features overlapping a landed plan (#587).
+
+    The overlap evidence (landed plans' map refs) is computed once per ``reg`` and only when a
+    cell actually has an unbuilt feature to offer, so ``next`` stays cheap.
+
+    @param reg: cell journal
+    @param cell: (tx, tz)
+    @param work: from :func:`_undone_work_in_cell`
+    @param cache: per-call scratch dict holding the overlap index under ``'overlaps'``
+    @returns: ``(work without the overlapping features, owner-needed overlap rows)``
+    """
+    features = [w['feature'] for w in work if w['kind'] == 'feature']
+    if not features:
+        return work, []
+    import cell_registry as CR  # noqa: WPS433
+    if 'overlaps' not in cache:
+        cache['overlaps'] = CR.landed_overlaps(reg)
+    rows = CR.overlap_rows(reg, cellmath.cell_id(cell), cache['overlaps'], features)
+    if not rows:
+        return work, []
+    bad = {r['feature'] for r in rows}
+    return [w for w in work if not (w['kind'] == 'feature' and w['feature'] in bad)], rows
+
+
+def _with_skipped(task: dict[str, Any], skipped: list[dict[str, Any]]) -> dict[str, Any]:
+    """Attach the overlap rows ``next`` skipped on the way to ``task`` (#587).
+
+    @param task: the chosen task
+    @param skipped: overlap rows from cells passed over
+    @returns: ``task`` (with ``overlap_skipped`` when anything was skipped)
+    """
+    if skipped:
+        task['overlap_skipped'] = skipped
+    return task
+
+
 def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
               policy=None, exclude=(), cell: tuple[int, int] | None = None,
               progress: bool = False) -> dict[str, Any] | None:
@@ -190,11 +231,24 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
 
     eligible = [c for c, v in views.items() if not v.hold and c not in excluded]
     selected = None
+    work: list[dict[str, Any]] = []
+    overlap_blocked: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    skipped: list[dict[str, Any]] = []
+    overlap_cache: dict[str, Any] = {}
     for candidate in sorted(eligible, key=order):
         report = scan.check(policy, candidate)
-        if not report['complete']:
-            selected = candidate
-            break
+        if report['complete']:
+            continue
+        if report['ready']:
+            work = _undone_work_in_cell(replace(views[candidate], trees=report['trees_current'],
+                                                decor=report['decor_current']), report)
+            work, stuck = _drop_overlapping(reg, candidate, work, overlap_cache)
+            skipped += stuck
+            if stuck and not any(w['kind'] == 'feature' for w in work):
+                overlap_blocked[candidate] = stuck       # ground/trees/decor wait on those features
+                continue
+        selected = candidate
+        break
     if selected is None:
         # No selectable work: audit skipped cells to distinguish complete from blocked,
         # and retain every unfinished cell's original blockers in canonical order.
@@ -205,10 +259,18 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
                 if not report['complete']:
                     pending[candidate] = report
         scan.emit('audit', 'complete', force=True)
-        if pending:
-            return {'kind': 'blocked', 'cells': [cellmath.cell_id(c) for c in sorted(pending)],
-                    'reasons': {cellmath.cell_id(c): pending[c]['blockers'] or ['excluded for this run']
-                                for c in sorted(pending)}}
+        if pending or overlap_blocked:
+            reasons = {cellmath.cell_id(c): pending[c]['blockers'] or ['excluded for this run'] for c in pending}
+            for c, rows in overlap_blocked.items():
+                reasons[cellmath.cell_id(c)] = [
+                    f"planned feature {r['feature']} overlaps landed plan {r['landed']}: owner decision needed"
+                    for r in rows]
+            blocked = {'kind': 'blocked',
+                       'cells': sorted(reasons, key=lambda cid: cellmath.parse_cell(cid)),
+                       'reasons': dict(sorted(reasons.items(), key=lambda kv: cellmath.parse_cell(kv[0])))}
+            if skipped:
+                blocked['overlaps'] = skipped
+            return blocked
         return {'kind': 'complete', 'cell': cellmath.cell_id(cell)} if cell is not None else None
     cell, v = selected, views[selected]
     scan.emit('selection', 'complete', cell, force=True)
@@ -219,19 +281,17 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
                 'next_actions': report.get('next_actions', [])}
         if report.get('ground_stale'):
             task.update(stale=list(report['ground_stale']), command=report['ground_redo'])
-        return task
-    effective = replace(v, trees=report['trees_current'], decor=report['decor_current'])
-    work = _undone_work_in_cell(effective, report)
+        return _with_skipped(task, skipped)
     if work:
-        return work[0]
+        return _with_skipped(work[0], skipped)
     if report.get('deferred'):
         from cell_registry import deferred_group_lines
-        return {'kind': 'needs-prep', 'cell': cellmath.cell_id(cell),
-                'reasons': deferred_group_lines(report['deferred'])}
+        return _with_skipped({'kind': 'needs-prep', 'cell': cellmath.cell_id(cell),
+                              'reasons': deferred_group_lines(report['deferred'])}, skipped)
     if v.marker:
-        return {'kind': 'marker-clear', 'cell': cellmath.cell_id(cell)}
+        return _with_skipped({'kind': 'marker-clear', 'cell': cellmath.cell_id(cell)}, skipped)
     # An unfinished journal invariant must never be reported as an idle queue.
-    return {'kind': 'needs-prep', 'cell': cellmath.cell_id(cell), 'reasons': list(v.left)}
+    return _with_skipped({'kind': 'needs-prep', 'cell': cellmath.cell_id(cell), 'reasons': list(v.left)}, skipped)
 
 
 def _stale_lines(task: dict[str, Any]) -> str:
@@ -248,7 +308,21 @@ def _stale_lines(task: dict[str, Any]) -> str:
 
 
 def format_next(task: dict[str, Any] | None) -> str:
-    """Human-readable one-liner for a next task.
+    """Human-readable one-liner for a next task, plus any overlap-skipped features (#587).
+
+    @param task: from :func:`next_task`
+    @returns: text
+    """
+    text = _format_task(task)
+    if task and task.get('overlap_skipped'):
+        from cell_registry import format_overlap_rows
+        text += '\n' + '\n'.join(['  skipped (not offered; owner decides):']
+                                  + format_overlap_rows(task['overlap_skipped'], indent='    '))
+    return text
+
+
+def _format_task(task: dict[str, Any] | None) -> str:
+    """One-liner for the chosen task.
 
     @param task: from :func:`next_task`
     @returns: text
@@ -267,6 +341,11 @@ def format_next(task: dict[str, Any] | None) -> str:
     if task.get('kind') == 'complete':
         return f"next: (nothing in cell {task['cell']} — complete)"
     if task.get('kind') == 'blocked':
+        if task.get('overlaps'):
+            from cell_registry import format_overlap_rows
+            return '\n'.join(['next: blocked (unfinished cells are held or excluded for this run, or need the '
+                              'owner: planned features overlap a landed plan)']
+                             + format_overlap_rows(task['overlaps']))
         return 'next: blocked (unfinished cells are held or excluded for this run)'
     if task.get('kind') == 'marker-clear':
         return f"next: marker-clear in cell {task['cell']}"

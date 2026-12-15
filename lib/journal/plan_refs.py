@@ -265,3 +265,61 @@ def duplicate_plans(root, plans: dict[str, dict]) -> list[dict]:
                          'status': plans[pid].get('status'), 'cells': plans[pid].get('cells', []),
                          'dismissed': bool(plans[pid].get('dismissed'))})
     return sorted(rows, key=lambda r: (r['plan'], r['covered_by']))
+
+
+def spec_modifies(root, plan_id: str) -> set[str]:
+    """Plans a plan's hand-off spec says it may overwrite (its ``modifies`` list).
+
+    @param root: world root
+    @param plan_id: feature plan id
+    @returns: plan ids; empty when there is no readable spec
+    """
+    try:
+        data = json.loads((Path(root) / 'site' / 'builds' / f'{plan_id}.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return set()
+    mods = data.get('modifies') if isinstance(data, dict) else None
+    return {str(m) for m in mods} if isinstance(mods, list) else set()
+
+
+def landed_overlaps(root, unbuilt, landed, parents=None, modifies=None) -> dict[str, list[dict]]:
+    """Unbuilt plans that share map refs with a landed (built) plan (#587).
+
+    Read-only and cheap: it reuses the refs ``duplicate_plans`` reads (spec ways, else the name's ref),
+    through an index from ref to landed plan, and runs no builder. Unlike ``duplicate_plans`` the
+    landed plan is always the cover, whatever the sort order of the two ids. A plan whose own spec
+    lists the landed plan in ``modifies`` overlaps on purpose and is not reported.
+
+    @param root: world root
+    @param unbuilt: ids of planned or in-progress feature plans
+    @param landed: ids of built feature plans
+    @param parents: ``{plan: parent plan}`` (a dressing plan's recorded ``parent_feature``): a plan with
+        no refs of its own covers its parent's. The parent itself is never reported: a follow-up
+        extends its parent on purpose.
+    @param modifies: ``{plan: plans its journal builds were allowed to modify}``; like the spec's
+        ``modifies`` it authorizes an overlap (follow-ups made by ``reset_to_base`` have no spec)
+    @returns: ``{unbuilt plan: [{'landed': plan, 'refs': [shared refs]}, ...]}`` for plans with an
+        overlap only; entries sorted by landed plan
+    """
+    index: dict[str, set[str]] = {}
+    for pid in landed:
+        for ref in plan_refs(root, pid)[0]:
+            index.setdefault(ref, set()).add(pid)
+    out: dict[str, list[dict]] = {}
+    for pid in unbuilt:
+        refs = plan_refs(root, pid)[0]
+        if not refs and parents and parents.get(pid):
+            refs = plan_refs(root, parents[pid])[0]
+        hits: dict[str, set[str]] = {}
+        for ref in refs:
+            for other in index.get(ref, ()):
+                if other != pid:
+                    hits.setdefault(other, set()).add(ref)
+        if not hits:
+            continue
+        mods = spec_modifies(root, pid) | set((modifies or {}).get(pid, ())) | {(parents or {}).get(pid)}
+        rows = [{'landed': other, 'refs': sorted(shared)} for other, shared in sorted(hits.items())
+                if other not in mods]
+        if rows:
+            out[pid] = rows
+    return out

@@ -306,6 +306,7 @@ class EntryView:
     mismatches: int = 0
     finish_seq: int = 0
     schema: int = 1
+    modifies: tuple[str, ...] = ()      # earlier owners the build was allowed to overwrite
 
 
 @dataclass(frozen=True)
@@ -1245,7 +1246,8 @@ class CellRegistry:
             if scope is not None and not scope & set(e.cells):
                 continue
             out.append(EntryView(e.seq, e.kind, e.plan, e.pass_, e.cell, e.cells, e.status, e.undone, e.n,
-                                 e.owner, e.ts, dict(e.meta), e.targets, e.mismatches, e.finish_seq, e.schema))
+                                 e.owner, e.ts, dict(e.meta), e.targets, e.mismatches, e.finish_seq, e.schema,
+                                 tuple(e.modifies)))
         return tuple(out)
 
     def planning_revision(self, cells: Iterable[Cell] | None = None) -> str:

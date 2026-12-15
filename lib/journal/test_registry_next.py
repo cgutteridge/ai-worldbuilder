@@ -2,6 +2,7 @@
 """Tests for registry next (ticket #31 / #121 / #140 seams)."""
 from __future__ import annotations
 
+import json
 import unittest
 from unittest import mock
 
@@ -217,6 +218,149 @@ class NextTaskTest(unittest.TestCase):
             self.ready()
             task = N.next_task(self.jw.reg, root=self.root)
         self.assertEqual(task['layer'], 'trees')
+
+
+class LandedOverlapNextTest(unittest.TestCase):
+    """Planned features overlapping a landed plan (#587); the eager reference selector in
+    test_registry_next_lazy predates the check, so these stay out of its equivalence run."""
+    setUp = NextTaskTest.setUp
+    ready = NextTaskTest.ready
+
+    # --- planned features that overlap a landed plan (#587) ---------------------------------
+    def spec(self, plan, ways, modifies=()):
+        builds = self.root / 'site' / 'builds'
+        builds.mkdir(parents=True, exist_ok=True)
+        (builds / f'{plan}.json').write_text(json.dumps(
+            {'name': plan, 'ways': {w: 'x' for w in ways}, 'modifies': list(modifies)}))
+
+    def row_plan(self, cell=(48, -44)):
+        """A landed row plan ``w100`` covering ways 100 and 101, ground already generated."""
+        self.jw.seed(cell, ground=True, features=('w100',))
+        self.spec('w100', ['100', '101'])
+
+    def test_overlapping_planned_feature_blocks_the_cell_with_owner_commands(self):
+        self.row_plan()
+        self.jw.reg.change(Note((48, -44), 'plan_feature', 'w101', 'w101'))
+        self.ready()
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual(task['kind'], 'blocked')
+        self.assertEqual(task['cells'], ['48,-44'])
+        [row] = task['overlaps']
+        self.assertEqual((row['cell'], row['feature'], row['landed'], row['refs']),
+                         ('48,-44', 'w101', 'w100', ['w101']))
+        self.assertIn('dismiss-feature 48,-44 --feature w101', row['dismiss'])
+        self.assertIn(f'element_undo.py --world {self.root.name} w100 --apply', row['undo'])
+        self.assertIn('w101', task['reasons']['48,-44'][0])
+        text = N.format_next(task)
+        self.assertTrue(text.startswith('next: blocked'))
+        self.assertIn(row['dismiss'], text)
+        self.assertIn(row['undo'], text)
+        # Same answer when the cell is asked for directly.
+        self.assertEqual(N.next_task(self.jw.reg, root=self.root, cell=(48, -44))['kind'], 'blocked')
+
+    def test_non_overlapping_planned_feature_is_still_offered(self):
+        self.row_plan()
+        self.jw.reg.change(Note((48, -44), 'plan_feature', 'w101', 'w101'))
+        self.jw.reg.change(Note((48, -44), 'plan_feature', 'w200', 'w200'))
+        self.ready()
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual((task['kind'], task['feature']), ('feature', 'w200'))
+        self.assertEqual([r['feature'] for r in task['overlap_skipped']], ['w101'])
+        self.assertIn('skipped', N.format_next(task))
+        self.jw.seed((48, -44), features=('w200',))
+        self.assertEqual(N.next_task(self.jw.reg, root=self.root)['kind'], 'blocked')   # w101 still stuck
+
+    def test_no_overlap_leaves_next_unchanged(self):
+        self.row_plan()
+        self.jw.reg.change(Note((48, -44), 'plan_feature', 'w200', 'w200'))
+        self.ready()
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual((task['kind'], task['feature']), ('feature', 'w200'))
+        self.assertNotIn('overlap_skipped', task)
+
+    def test_overlap_blocked_cell_is_skipped_for_other_cells_work(self):
+        self.row_plan()
+        self.jw.reg.change(Note((48, -44), 'plan_feature', 'w101', 'w101'))
+        self.jw.seed((48, -45), ground=True)
+        self.ready()
+        self.ready((48, -45))
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual((task['cell'], task['layer']), ('48,-45', 'trees'))
+        self.assertEqual([r['feature'] for r in task['overlap_skipped']], ['w101'])
+
+    def test_blocked_reports_held_and_overlap_cells_together(self):
+        self.row_plan()
+        self.jw.reg.change(Note((48, -44), 'plan_feature', 'w101', 'w101'))
+        self.jw.seed((48, -45), ghost_ground=True)
+        self.ready()
+        self.ready((48, -45))
+        self.jw.reg.change(Note((48, -45), 'hold', 'flood'))
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual(task['kind'], 'blocked')
+        self.assertEqual(task['cells'], ['48,-45', '48,-44'])
+
+    def test_dismissed_overlap_or_intentional_modifies_is_offered(self):
+        self.row_plan()
+        self.jw.reg.change(Note((48, -44), 'plan_feature', 'w101', 'w101'))
+        self.jw.reg.change(Note((48, -44), 'plan_feature', 'w102', 'w102'))
+        self.spec('w102', ['100'], modifies=['w100'])               # overlaps on purpose
+        self.ready()
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual((task['kind'], task['feature']), ('feature', 'w102'))
+        self.jw.reg.change(Note((48, -44), 'plan_feature-dismiss', 'duplicate', ref='w101'))
+        self.ready()
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual((task['kind'], task['feature']), ('feature', 'w102'))
+        self.assertNotIn('overlap_skipped', task)
+
+    def test_check_lists_the_overlap_without_changing_readiness(self):
+        import cell_registry as CR
+        self.row_plan()
+        self.jw.reg.change(Note((48, -44), 'plan_feature', 'w101', 'w101'))
+        self.ready()
+        rows = CR.overlap_rows(self.jw.reg, '48,-44', CR.landed_overlaps(self.jw.reg), ['w101', 'w100'])
+        self.assertEqual([r['feature'] for r in rows], ['w101'])
+        report = {**self.policy.check((48, -44)), 'overlaps': rows}
+        self.assertTrue(report['ready'])
+        from cell_readiness import format_readiness
+        self.assertIn(rows[0]['dismiss'], format_readiness(report))
+
+
+    def follow_up(self, plan='w100-lower', *, undone=False, parent_feature=True, modifies=('w100',)):
+        """A follow-up of landed ``w100`` (reset_to_base style: no spec, links only on the journal entry)."""
+        x0, z0, _x1, _z1 = cellmath.bounds((48, -44))
+        meta = {'parent_feature': 'w100'} if parent_feature else None
+        self.jw.reg.change(Note((48, -44), 'plan_feature', plan, plan))
+        self.jw.build(plan, 'feature', {(x0 + 9, 61, z0 + 9): 'minecraft:bricks'}, cell=(48, -44),
+                      modifies=modifies, meta=meta)
+        if undone:
+            from cell_journal import Undo
+            self.jw.reg.change(Undo(plan), self.jw.apply)
+
+    def test_follow_up_of_a_landed_parent_is_still_offered(self):
+        """Extending a landed plan on purpose (parent_feature / modifies on the entry) is not an overlap."""
+        for undone in (True,):          # a landed follow-up is built, not offered at all
+            for parent_feature, modifies in ((True, ()), (False, ('w100',)), (True, ('w100',))):
+                with self.subTest(undone=undone, parent_feature=parent_feature, modifies=modifies):
+                    self.setUp()
+                    self.row_plan()
+                    self.follow_up(undone=undone, parent_feature=parent_feature, modifies=modifies)
+                    self.ready()
+                    task = N.next_task(self.jw.reg, root=self.root)
+                    self.assertEqual((task['kind'], task['feature']), ('feature', 'w100-lower'))
+                    self.assertNotIn('overlap_skipped', task)
+
+    def test_follow_up_is_still_flagged_against_a_different_landed_plan(self):
+        """A dressing plan inherits its parent's refs; a different landed plan covering them still flags it."""
+        self.jw.seed((48, -44), ground=True, features=('w300',))
+        self.spec('w300', ['100'])
+        self.jw.reg.change(Note((48, -44), 'plan_feature', 'w100', 'w100'))            # unlanded parent
+        self.follow_up('w100_dressing', undone=True, modifies=())
+        self.ready()
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual(task['kind'], 'blocked')
+        self.assertEqual({(r['feature'], r['landed']) for r in task['overlaps']},
+                         {('w100', 'w300'), ('w100_dressing', 'w300')})
 
 
 if __name__ == '__main__':
