@@ -5855,5 +5855,16 @@
       "builderTask": true,
       "notes": "DETAIL_KINDS in lib/builds/feature_spec.py has no dormer kind, and lib/builds/feature_roof_fit.py fits horizontal ridges only, so a ridge climbing the slope cannot be expressed. Portswood Centre needs about 15 dormers on the west eave and 3 on the south-south-west arm. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes.\n\nClosed at 8102209cf1f0d7d6f4e6e1d83ca0eceb402d89be: Merged after review (APPROVE at 47f1105). New dormer detail kind (lib/builds/feature_dormer.py): front wall, window, cheeks following the slope, stair gable whose ridge meets the main roof; one row per dormer, exterior mass only, tested on synthetic roofs only. Rebuild verdict pending: Portswood Centre w1480342683 (about 15 dormers west eave, 3 SSW arm) needs dormer rows in its v3 spec; real fitted roofs unverified.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-580"}
+  ,
+    {
+      "id": 581,
+      "title": "Feature builder: carve a through-passage under a roof (exclude cuts the full height)",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": true,
+      "notes": "feature_build has no partial-height carve; exclude removes the whole column and loses the roof over the passage. Portswood Centre has a through-passage under the PORTSWOOD sign. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes.\n\nClosed at 61b21a069113f5cef074b0e69132d03770e6608c: Merged after review (APPROVE at 93499a0, one fixer round). New per-label passages key (lib/builds/roof_passage.py) carves a through-passage under a roof; shop dressing keeps clear of the box plus a one-column ring; dry run reports the final plan with overwrite warnings. Rebuild verdict pending: Portswood Centre w1480342683 v3 spec needs a passages row (OSM 865720201/2 passage under the PORTSWOOD sign); roof_parts gap row not updated.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-581"}
   ]
 }
