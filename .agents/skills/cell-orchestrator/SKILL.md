@@ -59,7 +59,7 @@ use the tighter elapsed-time budget below; the five-minute silent-and-idle check
 
 ## Overnight / unattended mode
 
-Used when the user says "overnight" or "nobody is watching". Set `UNATTENDED=1` in the run
+Used when the user says "overnight" or "nobody is watching". This mode stops on blocked, ambiguous or owner-question states; to keep spending budget past those (tasks, rebuild tests, fresh cells), use the `burn` skill instead. Set `UNATTENDED=1` in the run
 environment and pass it to every child session/command. The shared detector is
 `from run_mode import is_unattended` (`lib/runtime/run_mode.py`); this explicit environment
 setting enables unattended download authorization. It does not enable swarm mode.

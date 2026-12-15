@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 580,
+  "nextTaskId": 584,
   "tasks": [
     {
       "id": 385,
@@ -55,16 +55,45 @@
       "builderTask": false,
       "notes": "Follow-up to #570 (merged 1645145; review nits at debbd1e). 1) Plan-name undo archives the mask as masks/undone/<plan>.mask.json (mask_undo.finish_undo stem = plan name), so a second undo of the same plan name after a rebuild overwrites the earlier archive; the cell-path route uses a unique <prefix>_<tx>_<tz>_<layer>_undo name. Use a unique stem (e.g. plan, pass, cell) or document the limit. 2) The plan-name undo records no mask_backup/undo_plan meta, so if the undo is left begun and site_recover finishes it, finish_undo may not run and the stale mask persists; verify site_recover handles a plan-name Undo entry (needs e.cell and e.pass_) and add a test. Synthetic fixtures only (lib/site/test_element_undo.py, test_site_recover.py). Dropped as minor: decor test, dry run listing masks apply would keep."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-577-mask-undo-recovery", "claimedChatId": "01a27762-442c-7fc0-be89-f4f98aa3ee92"},
-    
     {
-      "id": 579,
-      "title": "Doors: builder leaves some doors without an upper half (two found by patrol on the Tennyson Road houses)",
-      "status": "doing",
+      "id": 580,
+      "title": "Feature builder: dormer detail kind (fitted gable on a sloped roof)",
+      "status": "todo",
       "priority": "medium",
-      "complexity": "s",
+      "complexity": "l",
       "blockedBy": [],
       "builderTask": true,
-      "notes": "Patrol on cell 50,-35 after the Tennyson Road apply (66,260 cells, 0 mismatches) reports broken_bed_or_door: spruce_door lower half without upper at two positions, owner houses_tennyson_road: (6526,26,-4436) and (6524,26,-4422). Find why the house builder drops the upper half (door cell clipped by a wall, roof or neighbour edge, or the upper cell overwritten), fix the builder or the spec validator so it cannot happen, with tests. Do not hand-edit the live world; the repair happens through a later redo. Code and docs only."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-579-door-upper"}
+      "notes": "DETAIL_KINDS in lib/builds/feature_spec.py has no dormer kind, and lib/builds/feature_roof_fit.py fits horizontal ridges only, so a ridge climbing the slope cannot be expressed. Portswood Centre needs about 15 dormers on the west eave and 3 on the south-south-west arm. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes."
+    },
+    {
+      "id": 581,
+      "title": "Feature builder: carve a through-passage under a roof (exclude cuts the full height)",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": true,
+      "notes": "feature_build has no partial-height carve; exclude removes the whole column and loses the roof over the passage. Portswood Centre has a through-passage under the PORTSWOOD sign. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes."
+    },
+    {
+      "id": 582,
+      "title": "fascia_band: allow brick-family blocks and diagonal walls, and a real course height",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": true,
+      "notes": "fascia_band in lib/builds/feature_details.py writes concrete or terracotta only, as axis-aligned boxes, so it cannot follow a diagonal wall and a one-block band is about 4 times a real brick course. Needed for the blue-black brick bands on the Portswood Centre yard walls. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes."
+    },
+    {
+      "id": 583,
+      "title": "Shop fronts: brick piers between units and upper windows on dormers",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": true,
+      "notes": "_dress_shop_front in lib/builds/feature_facade.py builds one continuous glass run with no pier key, so brick piers between shop units and dormer upper windows cannot be expressed. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes."
+    }
   ]
 }

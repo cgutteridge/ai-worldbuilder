@@ -166,8 +166,29 @@ class TestPlanNameUndoArchivesMasks(ElementUndoCase):
         self.assertTrue(live.exists())
         self.assertEqual(self.run_live(plan='tp', live=True), 0)
         self.assertFalse(live.exists())
-        self.assertTrue((self.masks / 'undone' / 'tp.mask.json').exists())
+        self.assertEqual(len(list((self.masks / 'undone').glob('*.mask.json'))), 1)
         self.assertEqual(self.blocks.read((X0, 61, Z0)), AIR)
+
+    def test_repeated_plan_name_undo_preserves_both_archives(self):
+        live = self.landed_trees()
+        first = live.read_bytes()
+        self.run_live(plan='tp', live=True)
+        archives = list((self.masks / 'undone').glob('*.mask.json'))
+        self.assertEqual(len(archives), 1)
+        first_path = archives[0]
+
+        live = self.landed_trees()
+        second_mask = self.pm.build_mask('trees', CELL, 'tp',
+                                         {(X0, 61, Z0): 'minecraft:oak_leaves'},
+                                         lambda p: True, created='second-build')
+        self.pm.write_mask(second_mask, self.masks)
+        second = live.read_bytes()
+        self.run_live(plan='tp', live=True)
+
+        archives = list((self.masks / 'undone').glob('*.mask.json'))
+        self.assertEqual(len(archives), 2)
+        self.assertEqual(first_path.read_bytes(), first)
+        self.assertEqual({p.read_bytes() for p in archives}, {first, second})
 
     def test_dry_run_leaves_the_mask(self):
         live = self.landed_trees()

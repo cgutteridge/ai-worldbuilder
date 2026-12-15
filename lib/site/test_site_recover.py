@@ -13,7 +13,7 @@ import restore_structure_backup as rsb
 import site_kit
 import site_lock
 import site_recover as sr
-from cell_journal import Build
+from cell_journal import Build, Ticket
 from journal_testkit import AIR, FakePaced, LiveApplyCase, View
 
 CELL = (48, -44)
@@ -439,6 +439,97 @@ class TestUndo(Aborted):
         self.assertFalse(self.mpath.exists())
         self.assertTrue((self.t / 'masks' / 'undone' / 'cell_48_m44_trees_undo.mask.json').exists())
         self.assertFalse(self.view().trees)
+
+    def abort_named_undo(self):
+        """A named Undo whose writes landed but whose journal finish did not."""
+        FakePaced.abort_on_save = True
+        with self.assertRaises(RuntimeError):
+            self.run_undo('tp')
+        FakePaced.abort_on_save = False
+        self.set_lock('alice', age_min=200)
+        entry = self.reg().entries()[-1]
+        self.assertEqual((entry.kind, entry.status, entry.cell, entry.pass_),
+                         ('undo', 'begun', CELL, 'trees'))
+        return entry
+
+    def test_recover_named_undo_archives_mask_and_lands_entry(self):
+        plan = self.trees()
+        original = self.mpath.read_bytes()
+        entry = self.abort_named_undo()
+        self.assertNotIn('undo_plan', entry.meta)
+        self.assertNotIn('mask_backup', entry.meta)
+        self.assertEqual(self.recover(apply=False)['action'], 'would-applied')
+        self.assertTrue(self.mpath.exists())
+        self.assertEqual(self.reg().entries()[-1].status, 'begun')
+
+        self.assertEqual(self.recover()['action'], 'applied')
+        self.assertFalse(self.mpath.exists())
+        archives = list((self.t / 'masks' / 'undone').glob('*.mask.json'))
+        self.assertEqual(len(archives), 1)
+        self.assertEqual(archives[0].name, f'undo_{entry.seq}_48_-44_trees.mask.json')
+        self.assertEqual(archives[0].read_bytes(), original)
+        self.assertEqual(self.reg().entries()[-1].status, 'landed')
+        self.assertFalse(self.view().trees)
+        self.assertFalse(site_lock.LOCK.exists())
+        self.assertEqual({self.blocks.read(p) for p in plan.cells}, {AIR})
+        self.assertEqual(self.recover()['action'], 'none')
+
+    def test_named_undo_recovery_retry_reuses_the_same_archive(self):
+        self.trees()
+        original = self.mpath.read_bytes()
+        self.abort_named_undo()
+        with mock.patch.object(Ticket, 'finish', side_effect=OSError('finish interrupted')):
+            with self.assertRaisesRegex(OSError, 'finish interrupted'):
+                self.recover()
+        self.assertFalse(self.mpath.exists())
+        self.assertEqual(self.reg().entries()[-1].status, 'begun')
+        before = list((self.t / 'masks' / 'undone').glob('*.mask.json'))
+
+        self.assertEqual(self.recover()['action'], 'applied')
+        self.assertEqual(list((self.t / 'masks' / 'undone').glob('*.mask.json')), before)
+        self.assertEqual(before[0].read_bytes(), original)
+        self.assertEqual(self.reg().entries()[-1].status, 'landed')
+
+    def test_named_undo_recovery_archives_each_target_cell_and_pass(self):
+        self.trees()
+        neighbour = (CELL[0] + 1, CELL[1])
+        ground = site_kit.Plan('neighbour_ground')
+        ground.set(X0 + 128, 59, Z0, 'minecraft:grass_block')
+        self.run_apply(ground, stage='ground-layer', cell=neighbour)
+        decor = site_kit.Plan('tp')
+        decor.set(X0 + 128, 61, Z0, 'minecraft:poppy')
+        self.run_apply(decor, stage='decor', cell=neighbour)
+        mask = pm.build_mask('decor', neighbour, 'tp', decor.cells, lambda p: True)
+        other_path = pm.write_mask(mask, self.t / 'masks')
+        originals = {self.mpath.read_bytes(), other_path.read_bytes()}
+        FakePaced.abort_on_save = True
+        with self.assertRaises(RuntimeError):
+            self.run_undo('tp')
+        FakePaced.abort_on_save = False
+        self.set_lock('alice', age_min=200)
+
+        self.assertEqual(self.recover()['action'], 'applied')
+        self.assertFalse(self.mpath.exists())
+        self.assertFalse(other_path.exists())
+        archives = list((self.t / 'masks' / 'undone').glob('*.mask.json'))
+        self.assertEqual(len(archives), 2)
+        self.assertEqual({p.read_bytes() for p in archives}, originals)
+        self.assertFalse(self.view().trees)
+        self.assertFalse(self.view(neighbour).decor)
+
+    def test_recover_named_undo_keeps_mask_used_by_another_plan(self):
+        self.trees()
+        other = site_kit.Plan('tp2')
+        other.set(X0 + 2, 61, Z0, 'minecraft:oak_leaves')
+        self.run_apply(other, stage='trees', cell=CELL)
+        original = self.mpath.read_bytes()
+        self.abort_named_undo()
+
+        self.assertEqual(self.recover()['action'], 'applied')
+        self.assertEqual(self.mpath.read_bytes(), original)
+        self.assertTrue(self.view().trees)
+        self.assertEqual(self.blocks.read((X0 + 2, 61, Z0)), 'minecraft:oak_leaves')
+        self.assertEqual(self.reg().entries()[-1].status, 'landed')
 
     def test_reapply_aborted_after_undo_restores_the_before_undo_snapshot(self):
         plan = self.trees()

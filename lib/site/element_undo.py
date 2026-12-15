@@ -146,34 +146,6 @@ def _plan_mask_passes(plan: str) -> set[tuple[tuple[int, int], str]]:
             and e.pass_ in MASK_PASSES and e.cell is not None}
 
 
-def _archive_stale_masks(plan: str, pairs: set[tuple[tuple[int, int], str]]) -> None:
-    """Archive the mask of each ``(cell, pass)`` that no live build entry covers any more.
-
-    The cell-path route does this through ``mask_undo``; the plan-name route removed the
-    blocks but kept the mask, so the next trees/decor apply saw every old crown as blocked.
-    A pair another plan still builds in keeps its mask (reported, not archived).
-
-    @param plan: undone plan name (archive file stem)
-    @param pairs: result of :func:`_plan_mask_passes` taken before the undo
-    """
-    import cell_registry
-    import mask_undo
-    from pass_mask import mask_path
-
-    registry = cell_registry.view_registry()
-    for cell, pass_ in sorted(pairs):
-        if not mask_path(pass_, cell).exists():
-            continue
-        others = sorted({e.plan for e in registry.entries(cells=[cell])
-                         if e.kind == 'build' and e.pass_ == pass_ and not e.undone
-                         and e.status != 'begun' and e.cell == cell})
-        if others:
-            print(f'kept {pass_} mask for {cell[0]},{cell[1]}: still built by {", ".join(others)}')
-            continue
-        archived = mask_undo.finish_undo(cell, pass_, plan)
-        print(f'archived {pass_} mask for {cell[0]},{cell[1]}: {archived}')
-
-
 def _apply_journal(target) -> int:
     """Live ``site_kit.undo`` after SITE_OWNER check.
 
@@ -184,7 +156,10 @@ def _apply_journal(target) -> int:
     if not os.environ.get('SITE_OWNER'):
         raise SystemExit('SITE_OWNER is not set; claim the lock first (scripts/site_lock.py run ...)')
     from site_kit import undo
-    undo(target, strict=True)
+    receipt = undo(target, strict=True)
+    if isinstance(target, str):
+        from mask_undo import finish_plan_undo
+        finish_plan_undo(receipt.seq)
     return 0
 
 
@@ -329,7 +304,6 @@ def run(*, plan: str | None = None, cell: tuple[int, int] | None = None,
         print('(dry run; pass --apply to write)')
         return 0
     _apply_journal(target)
-    _archive_stale_masks(target, stale)
     return 0
 
 

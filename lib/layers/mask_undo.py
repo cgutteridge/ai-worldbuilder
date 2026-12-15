@@ -64,6 +64,36 @@ def archive_path(path: Path, name: str) -> Path:
     return path.parent / 'undone' / f'{name}.mask.json'
 
 
+def finish_plan_undo(seq: int) -> None:
+    """Archive masks left stale by a named journal Undo, including during recovery.
+
+    Target build entries supply every owning cell/pass, even for a plan spanning
+    several passes. Ignore those targets when checking for remaining live builds:
+    a recovering Undo has not voided them yet. The durable Undo sequence makes
+    archive names unique across rebuilds and stable across recovery retries.
+
+    @param seq: journal sequence of the named Undo
+    """
+    import cell_registry
+
+    registry = cell_registry.view_registry()
+    entries = registry.entries()
+    entry = next(e for e in entries if e.seq == seq)
+    targets = set(entry.targets)
+    pairs = {(e.cell, e.pass_) for e in entries if e.seq in targets
+             and e.pass_ in ('trees', 'decor')}
+    for cell, pass_ in sorted(pairs):
+        others = sorted({e.plan for e in registry.entries(cells=[cell])
+                         if e.kind == 'build' and e.pass_ == pass_ and e.cell == cell
+                         and not e.undone and e.status != 'begun' and e.seq not in targets})
+        if others:
+            print(f'kept {pass_} mask for {cell[0]},{cell[1]}: still built by {", ".join(others)}')
+            continue
+        archived = finish_undo(cell, pass_, f'undo_{seq}_{cell[0]}_{cell[1]}_{pass_}')
+        if archived:
+            print(f'archived {pass_} mask for {cell[0]},{cell[1]}: {archived}')
+
+
 def run(cell: tuple[int, int], pass_name: str, live: bool, skip_changed: bool = False) -> int:
     """Plan (and with ``live`` apply) the undo. Returns 0 on success.
 
