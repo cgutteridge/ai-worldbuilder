@@ -34,6 +34,7 @@ from feature_roof_closed import closed_roof_gaps, closed_roof_lines, guard_close
 from run_guard import guard_run_split, split_runs as touching_run_splits
 from feature_spec import STOREY_H, load_spec
 from feature_volumes import VolumePlanning
+from roof_passage import carve_passages
 from roof_geometry import (
     ROOF_DELTA,
     ROOF_FACE_ORDER,
@@ -979,6 +980,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         for f in self.features:
             if not f.volume_of:
                 self.windows(f)
+        self._passage_lines = carve_passages(self)  # cut after windows; the roof stays (#581)
         if self.idx is not None:
             self._prune_outside_guard_hits()
         own1 = {(x + dx, z + dz) for (x, z) in self.owner for dx in (-1, 0, 1) for dz in (-1, 0, 1)}
@@ -1038,7 +1040,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             print(line)
         for line in self._check_roof_wall_material():
             print(line)
-        for line in self._volume_lines:
+        for line in self._volume_lines + self._passage_lines:
             print(line)
         for line in self._roof_warnings:
             print(line)

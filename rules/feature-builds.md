@@ -451,7 +451,20 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   vector outline is larger than the real building (lidar shows open ground, or
   separate houses, inside it). Clips only the named label; clipped cells are
   not treated as another building's footprint. Dry run still prints the
-  footprint counts, so check `cover` after clipping.
+  footprint counts, so check `cover` after clipping. It cuts the full height, roof included; for a passage
+  under a roof use `passages`.
+- optional `passages` — per-label through-passages cut **under** the roof (`lib/builds/roof_passage.py`, #581).
+  `exclude` removes whole columns including the roof; `passages` cuts only the walls, storey slabs and windows
+  from the floor up and keeps the roof (or a ceiling slab) above. Off by default: a spec without it plans
+  exactly as before. `{"main": [{"box": [x0, z0, x1, z1], "height": 2, "source": "street photo + aerial",
+  "floor": "stone_bricks"}]}`. `box` is an inclusive block-column box (only columns inside the label's
+  footprint are cut; a box with none is refused), `height` the air blocks above the floor row (int from 2 up to
+  3 x storeys, 3 blocks per storey: `2` leaves the first storey slab, `5` of two storeys leaves the roof), `source` is required evidence, `floor` (optional known block, default the spec `floor`) paves the
+  floor row. Each cut column follows its own ground (zoned shells included). The row above the cut must be
+  solid in the plan or the build is refused ("leaves no roof or ceiling above"); lower `height`. Runs after
+  the shell, roof and windows, so a window inside the cut is cleared; later details/shop doors can still
+  overwrite it. The dry run prints one `passage ...` line per row, with a WARNING when fewer than two cut
+  columns touch the outside (not a through-passage). Cut the passage box to the real opening only.
 - optional `volumes` — per-label masses **outside** the map way, for a part of the building the map does
   not draw (a rear bin store, a single-storey rear extension). `exclude` can only remove columns; this key
   adds them. Off by default: a spec without it plans exactly as before. Example:
