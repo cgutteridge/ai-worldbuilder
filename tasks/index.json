@@ -54,17 +54,6 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up to #570 (merged 1645145; review nits at debbd1e). 1) Plan-name undo archives the mask as masks/undone/<plan>.mask.json (mask_undo.finish_undo stem = plan name), so a second undo of the same plan name after a rebuild overwrites the earlier archive; the cell-path route uses a unique <prefix>_<tx>_<tz>_<layer>_undo name. Use a unique stem (e.g. plan, pass, cell) or document the limit. 2) The plan-name undo records no mask_backup/undo_plan meta, so if the undo is left begun and site_recover finishes it, finish_undo may not run and the stale mask persists; verify site_recover handles a plan-name Undo entry (needs e.cell and e.pass_) and add a test. Synthetic fixtures only (lib/site/test_element_undo.py, test_site_recover.py). Dropped as minor: decor test, dry run listing masks apply would keep."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-577-mask-undo-recovery", "claimedChatId": "01a27762-442c-7fc0-be89-f4f98aa3ee92"},
-    
-    {
-      "id": 579,
-      "title": "Doors: builder leaves some doors without an upper half (two found by patrol on the Tennyson Road houses)",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": true,
-      "notes": "Patrol on cell 50,-35 after the Tennyson Road apply (66,260 cells, 0 mismatches) reports broken_bed_or_door: spruce_door lower half without upper at two positions, owner houses_tennyson_road: (6526,26,-4436) and (6524,26,-4422). Find why the house builder drops the upper half (door cell clipped by a wall, roof or neighbour edge, or the upper cell overwritten), fix the builder or the spec validator so it cannot happen, with tests. Do not hand-edit the live world; the repair happens through a later redo. Code and docs only."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-579-door-upper"}
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-577-mask-undo-recovery", "claimedChatId": "01a27762-442c-7fc0-be89-f4f98aa3ee92"}
   ]
 }
