@@ -231,7 +231,10 @@ None of these may be lost when the tickets are written. Each ticket should quote
 18. **Join pin (#573, from the #571 diagnosis).** At a crossing, bridge or tunnel gap the planner pins the join
     formation to the lidar terrain (deviation 0 at each abutting rail) and holds it flat for 16 rail cells either side
     (`railway_plan.RAIL_JOIN_PIN_RUN`); gradient limits, junction handling and the box rules are unchanged. See
-    "Join pin" in [feature-builds](../../rules/feature-builds.md).
+    "Join pin" in [feature-builds](../../rules/feature-builds.md). (#585: when a diagonal approach leaves no straight
+    cell for the one-block step before the pin, the flat run shortens to 8, 4 or 2 cells so the step sits on the
+    nearest straight cell; chosen over ramping the abutment in the crossing builder, which would have to rewrite
+    landed rails, and over changing the earlier feature's join level.)
 
 ## Trial D (#384): production line feature in the live world
 

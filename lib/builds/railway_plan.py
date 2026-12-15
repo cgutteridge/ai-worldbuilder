@@ -43,6 +43,9 @@ terrain at the abutting rails and held flat for :data:`RAIL_JOIN_PIN_RUN` cells 
 (:func:`_join_pins`); those gap records carry ``join_pinned``. An unpinned gap also carries
 ``join_unpinned`` (``reason`` code, ``detail`` sentence, ``banks`` terrain levels, ``deck`` formation
 levels at the two abutting rails) so a dry run shows why it is unpinned and how far off flush the deck is.
+When no profile can hold the full run (a diagonal approach leaves no straight cell for the unit step before the
+pin), :func:`plan_line` retries with the shorter :data:`RAIL_JOIN_PIN_FALLBACK_RUNS`; a gap pinned that way carries
+``join_pin_run`` (#585) so the dry run says the step sits closer to the abutment.
 
 Where several lines of one feature share rail columns, :func:`junction_gaps`
 keeps the main line's rails and names the side tracks' overlapping (and
@@ -69,6 +72,10 @@ RAIL_MAX_DEVIATION = 8
 # The terrain itself is not matched cell by cell over the run: lidar ground flickers by a block over
 # a few cells, which a flat approach cannot follow.
 RAIL_JOIN_PIN_RUN = 16
+# Shorter flat runs tried in turn (#585) when no profile holds the full run: the unit step needs a straight
+# cell, and a diagonal approach can leave none before the pin. The longest run that solves wins, so the step
+# sits as far from the abutting rail as the track's straight cells allow.
+RAIL_JOIN_PIN_FALLBACK_RUNS = (8, 4, 2)
 RAIL_JOIN_PIN_KINDS = ('crossing', 'bridge', 'tunnel')
 BED_RADIUS = 2.3
 SLOPE_RATIO = 2.0
@@ -552,16 +559,16 @@ def _join_pins(path_length, gaps, terrain, start, run):
     return pins, unpinned
 
 
-def _unreachable_detail(path, pins, gap, start, forbidden, min_step_run) -> str:
+def _unreachable_detail(path, pins, gap, start, forbidden, min_step_run, run=RAIL_JOIN_PIN_RUN) -> str:
     """One sentence on why no profile reaches a gap's pin from the level fixed at the start of the track."""
     level = pins[max(0, gap['start'] - 1)]
-    first = max(0, gap['start'] - 1 - RAIL_JOIN_PIN_RUN)
+    first = max(0, gap['start'] - 1 - run)
     straight = [i for i in range(1, first) if i not in forbidden and _straight(path, i)]
     where = f'path cell {first} ({path[first][0]},{path[first][1]})'
     if start is not None and start != level and not straight:
-        return (f'the track starts at formation {start} but the pin holds {level} from {where}, and no straight '
-                f'cell (four collinear cells on one axis) lies in the {first} cells between: a diagonal approach '
-                'has nowhere to take the one-block step')
+        return (f'the track starts at formation {start} but the pin holds {level} from {where} (even with the flat run '
+                f'cut to {run} cells), and no straight cell (four collinear cells on one axis) lies in the {first} cells '
+                'between: a diagonal approach has nowhere to take the one-block step')
     if start is not None and start != level:
         return (f'the track starts at formation {start} but the pin holds {level} from {where}; the {len(straight)} '
                 f'straight cells before it cannot take a step that also keeps steps {min_step_run} cells apart')
@@ -865,11 +872,21 @@ def plan_line(
         pair_bounds = None
         if first_profile is not None:
             pair_bounds = [first_profile[i] for i in _nearest_indices(path, first_path)]
-        unreachable = {}
-        pins, unpinned = _join_pins(len(path), gaps[ti], heights[ti], int(entry['level']) - 1 if entry else None,
-                                    RAIL_JOIN_PIN_RUN)
+        unreachable, pin_run = {}, RAIL_JOIN_PIN_RUN
+        entry_level = int(entry['level']) - 1 if entry else None
+        pins, unpinned = _join_pins(len(path), gaps[ti], heights[ti], entry_level, pin_run)
         levels = _solve(path, targets, heights[ti], start, min_step_run, max_deviation,
                         forbidden, initial_run, pair_bounds, pins)
+        if levels is None and pins:
+            # The full flat run may leave no straight cell for the unit step (a diagonal approach): shorten
+            # the run, longest first, so the step sits on the nearest straight cell before the abutment (#585).
+            for shorter in RAIL_JOIN_PIN_FALLBACK_RUNS:
+                shorter_pins, shorter_unpinned = _join_pins(len(path), gaps[ti], heights[ti], entry_level, shorter)
+                levels = _solve(path, targets, heights[ti], start, min_step_run, max_deviation,
+                                forbidden, initial_run, pair_bounds, shorter_pins)
+                if levels is not None:
+                    pins, unpinned, pin_run = shorter_pins, shorter_unpinned, shorter
+                    break
         if levels is None and pins:
             # No profile can both hold the pins and keep the step spacing: leave the line free here and
             # say why in each gap record (join_pinned false, join_unpinned); the crossing builder still
@@ -877,7 +894,8 @@ def plan_line(
             for g in gaps[ti]:
                 if g.get('kind') in RAIL_JOIN_PIN_KINDS and g['start'] not in unpinned:
                     unpinned[g['start']] = 'unreachable'
-                    unreachable[g['start']] = _unreachable_detail(path, pins, g, start, forbidden, min_step_run)
+                    unreachable[g['start']] = _unreachable_detail(
+                        path, pins, g, start, forbidden, min_step_run, RAIL_JOIN_PIN_FALLBACK_RUNS[-1])
             levels = _solve(path, targets, heights[ti], start, min_step_run, max_deviation,
                             forbidden, initial_run, pair_bounds)
         if levels is None:
@@ -936,6 +954,8 @@ def plan_line(
                                  'direction': _direction(before, path[0]), 'from_join': True})
             if gap.get('kind') in RAIL_JOIN_PIN_KINDS:
                 gap = {**gap, 'join_pinned': gap['start'] not in unpinned}
+                if gap['join_pinned'] and pin_run != RAIL_JOIN_PIN_RUN:
+                    gap['join_pin_run'] = pin_run
                 if not gap['join_pinned']:
                     gap['join_unpinned'] = _unpinned_record(
                         unpinned[gap['start']], unreachable.get(gap['start']), gap, heights[ti], levels,

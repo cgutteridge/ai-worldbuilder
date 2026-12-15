@@ -330,22 +330,48 @@ class RailwayPlannerTest(unittest.TestCase):
         self.assertEqual(p['failures'], [])
         self.assertIn('join_pinned', p['gaps'][0])
 
-    def diagonal_approach(self, incoming_level):
+    def diagonal_approach(self, incoming_level, crossing_at=(115, 100), along=100 * math.sqrt(2) + 15):
         """Flat ground at 31 with a diagonal run into a straight crossing 15 cells past its end."""
         g = ground()
         g['terrain'][:] = 31
         g['h'] = g['terrain'].copy()
-        crossing = LevelCrossing('crossing-1', 'fixture-line', 0, (115, 100), 100 * math.sqrt(2) + 15,
+        crossing = LevelCrossing('crossing-1', 'fixture-line', 0, crossing_at, along,
                                  None, None, None, None, None)
         incoming = [{'line_id': 'fixture-line', 'tracks': [
             {'track_index': 0, 'next': [0, 0], 'level': incoming_level, 'direction': 'east', 'run': 0}]}]
         evidence = line(((0, 0), (100, 100), (300, 100)), crossings=(crossing,))
         return self.plan(evidence, g, incoming=incoming, crossing_roads=self.ROAD), g
 
-    def test_an_unreachable_pin_is_explained_in_the_gap_record(self):
-        # The join fixes the formation one block under the bank (30 against 31) and the whole approach
-        # to the pin is a diagonal staircase: no straight cell exists to take the step.
+    def test_a_diagonal_approach_one_block_under_the_bank_steps_up_on_the_nearest_straight_cell(self):
+        # #585, the 54,-34 case: the join fixes the formation one block under the bank (30 against 31) and
+        # the diagonal staircase has no straight cell for 200 cells. The full 16-cell flat run would start
+        # on the staircase, so the pin shortens and the step sits on the straight stretch before the crossing.
         p, g = self.diagonal_approach(31)
+        self.assertEqual(p['failures'], [])
+        gap = p['gaps'][0]
+        self.assertTrue(gap['join_pinned'])
+        self.assertNotIn('join_unpinned', gap)
+        self.assertLess(gap['join_pin_run'], R.RAIL_JOIN_PIN_RUN)
+        self.assertEqual([e['level'] for e in gap['ends']], [32, 32])
+        levels = p['tracks'][0]['levels']
+        path = p['tracks'][0]['path']
+        steps = [i for i in range(1, len(levels)) if levels[i] != levels[i - 1]]
+        self.assertEqual(len(steps), 1)
+        self.assertEqual((levels[0], levels[steps[0]]), (30, 31))
+        self.assertTrue(R._straight([tuple(c) for c in path], steps[0]))
+        self.assertGreater(steps[0], 200)
+        self.assertLess(steps[0], gap['start'])
+        self.assertEqual(set(levels[steps[0]:]), {31})
+        self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(levels, levels[1:])))
+
+    def test_a_full_length_pin_is_not_marked_shortened(self):
+        p, g = self.diagonal_approach(32)
+        self.assertNotIn('join_pin_run', p['gaps'][0])
+
+    def test_an_unreachable_pin_is_explained_in_the_gap_record(self):
+        # The join fixes the formation one block under the bank and the crossing sits on the diagonal
+        # staircase itself: no straight cell exists before it even with the shortest flat run.
+        p, g = self.diagonal_approach(31, crossing_at=(50, 50), along=50 * math.sqrt(2))
         self.assertEqual(p['failures'], [])
         gap = p['gaps'][0]
         self.assertFalse(gap['join_pinned'])

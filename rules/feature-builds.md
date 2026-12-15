@@ -1039,8 +1039,12 @@ An unpinned gap also carries `join_unpinned` (#575): `reason` (`banks_differ`, `
 levels at the abutting rails, so the dry run shows how far off flush the deck is. `unreachable` is the
 diagonal case: an incoming join fixes the formation at a level other than the pin, and the unit step can
 only sit on a straight cell (four collinear cells on one axis; a rail cannot ascend along a diagonal
-staircase), so a diagonal approach longer than the pin distance leaves no place for it. Such a gap is
-planned free and the crossing builder or a person finishes it. `railway_build.py` prints one line per
+staircase). Before giving up, the planner shortens the flat run (`RAIL_JOIN_PIN_FALLBACK_RUNS`: 8, 4, then 2
+cells, longest that solves; #585) so the step can sit on the nearest straight cell before the abutment, and the
+gap is then pinned and carries `join_pin_run`; the dry run line says the flat run was cut. Only when no straight
+cell lies before even the 2-cell pin (the crossing sits on the staircase itself) is the gap `unreachable`: it is
+planned free and the crossing builder or a person finishes it. A feature planned before #585 keeps its recorded
+levels (a deck a block under the banks) until re-planned and re-landed. `railway_build.py` prints one line per
 pinnable gap (pinned, or why not) and the planned position count against the earlier landed entry of
 the same feature name; a re-plan with fewer positions prints `SHRUNK RE-PLAN`, and `--apply` refuses it
 unless `--accept-shrink` is given.

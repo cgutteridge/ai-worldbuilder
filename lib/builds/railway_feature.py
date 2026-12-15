@@ -564,7 +564,10 @@ def join_report(spec) -> list:
                 continue
             where = f"{p['line_id']} {g['kind']} at {g['where'][0]},{g['where'][1]} (track {g['track_index']})"
             if g['join_pinned']:
-                lines.append(f'{where}: deck pinned flush with the banks')
+                short = g.get('join_pin_run')
+                note = (f'; flat run cut to {short} cells so the one-block step sits on the nearest straight cell '
+                        'before the abutment' if short else '')
+                lines.append(f'{where}: deck pinned flush with the banks{note}')
                 continue
             why = g.get('join_unpinned')
             if why is None:
