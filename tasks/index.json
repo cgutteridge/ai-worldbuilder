@@ -47,16 +47,6 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "feature_build has no partial-height carve; exclude removes the whole column and loses the roof over the passage. Portswood Centre has a through-passage under the PORTSWOOD sign. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-581"},
-    {
-      "id": 585,
-      "title": "Railway crossing: deck stays one block under the banks when the join pin is unreachable (ramp the abutment or fix the upstream join level)",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up from #575 (merged 0590869). #575 now explains an unpinned gap (join_unpinned reason) but does not fix it. On the 54,-34 level crossing (crossing_54_m34_1) the incoming join fixes formation 15, banks are 16, and the diagonal approach has no straight cell for the +1 step, so the deck stays one block under the banks. Options: (a) crossing builder ramps the abutment; (b) change the earlier feature's join level so the incoming formation already matches the bank; (c) plan the +1 step earlier on a straight stretch before the diagonal. Add a fixture with a diagonal approach and a start one block under the bank. Unblocks #574 (re-land railway_54_m34 and rebuild the crossing at the new level); #574 also waits on the owner riding Trial D feature 1. Code and tests only; no world writes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-585"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-581"}
   ]
 }
