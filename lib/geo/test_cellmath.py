@@ -49,6 +49,26 @@ class CellMathTest(unittest.TestCase):
         self.assertEqual(len(C.ring_cells(3)), 24)
         self.assertEqual(C.ring_cells(0), [home])
 
+    def test_ring_candidates_nearest_ring_then_anchor_then_clockwise(self):
+        home, other = (0, 0), (10, 0)
+        got = C.ring_candidates([home, other], taken=[(0, -1)], max_ring=2)
+        ring1 = [c for c in C.ring_cells(1, home) if c != (0, -1)] + C.ring_cells(1, other)
+        self.assertEqual(got[:len(ring1)], ring1)
+        self.assertEqual(got[len(ring1)], C.ring_cells(2, home)[0])
+        self.assertNotIn(home, got)
+        self.assertNotIn(other, got)
+        self.assertNotIn((0, -1), got)
+        self.assertEqual(len(got), len(set(got)))
+        self.assertEqual(len(got), 7 + 8 + 16 + 16)
+
+    def test_ring_candidates_dedupes_overlap_and_honours_limit(self):
+        got = C.ring_candidates([(0, 0), (1, 0)], max_ring=1)
+        self.assertEqual(len(got), 10)  # 4x3 block minus the two anchors
+        self.assertEqual(len(set(got)), 10)
+        self.assertEqual(C.ring_candidates([(0, 0)], max_ring=3, limit=3), C.ring_cells(1, (0, 0))[:3])
+        self.assertEqual(C.ring_candidates([(0, 0)], taken=C.ring_cells(1, (0, 0)), max_ring=1), [])
+        self.assertEqual(C.ring_candidates([], max_ring=2), [])
+
     def test_home_and_size_from_frame(self):
         self.assertEqual(C.cell_size(), 128)
         self.assertEqual(C.home_cell(), (48, -44))

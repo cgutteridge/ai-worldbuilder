@@ -34,6 +34,7 @@ Per-cell view (folded, never stored)::
   python3 scripts/cell_registry.py note tx,tz --kind review --ref REF --body TEXT
   python3 scripts/cell_registry.py approve tx,tz --layers ghost,buildings,ground,...
   python3 scripts/cell_registry.py next
+  python3 scripts/cell_registry.py grow-candidates [--ring N] [--limit K] [--json]
   python3 scripts/cell_registry.py verify
   python3 scripts/cell_registry.py reconcile [CELL ...] [--fix]
 
@@ -814,6 +815,22 @@ def record_feature_candidates(reg: CellRegistry, cid: str,
     return recorded
 
 
+def grow_candidates(reg: CellRegistry, *, ring: int = 2, limit: int | None = None) -> list[tuple[int, int]]:
+    """Cells the journal never mentions, nearest the home cell and the seeds first (read-only).
+
+    ``next`` only walks cells the journal mentions (``CellRegistry.view``), so growing the
+    universe means preparing one of these with ``prepare --cell tx,tz --apply``. Order comes from
+    :func:`cellmath.ring_candidates` with the home cell first, then each seed in cell order.
+
+    @param reg: cell journal
+    @param ring: furthest Chebyshev ring around the home cell or a seed
+    @param limit: stop after this many cells
+    @returns: unmentioned cells in selection order
+    """
+    anchors = [cellmath.home_cell()] + [c for c in reg.seeds() if c != cellmath.home_cell()]
+    return cellmath.ring_candidates(anchors, reg.view().keys(), max_ring=ring, limit=limit)
+
+
 def note(reg: CellRegistry, cell: tuple[int, int], kind: str, body: str = '', ref: str = '') -> None:
     """Journal one Note (marker / hold / coverage / plan_feature / review / issue facts).
 
@@ -1021,6 +1038,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--progress', action='store_true',
                    help='flushed readiness scan progress on stderr (about every 5 seconds)')
 
+    p = sub.add_parser('grow-candidates',
+                       help='read-only: unmentioned cells nearest home and the seeds, to prepare when next has no work')
+    p.add_argument('--ring', type=int, default=2, help='furthest ring around home or a seed (default 2)')
+    p.add_argument('--limit', type=int, default=None, help='stop after this many cells')
+    p.add_argument('--json', action='store_true')
+
     p = sub.add_parser('verify', help='registry integrity report (exit 1 on errors)')
     p.add_argument('--json', action='store_true', help='print JSON report')
     p.add_argument('--check-world', action='store_true',
@@ -1222,6 +1245,11 @@ def _dispatch(args):
             print(format_next(task))
             if task is not None:
                 print(json.dumps(task, indent=2, sort_keys=True))
+            return 0
+
+        if args.cmd == 'grow-candidates':
+            ids = [cellmath.cell_id(c) for c in grow_candidates(reg, ring=args.ring, limit=args.limit)]
+            print(json.dumps(ids) if args.json else '\n'.join(ids) if ids else 'grow-candidates: (none within ring)')
             return 0
 
         if args.cmd == 'verify':
