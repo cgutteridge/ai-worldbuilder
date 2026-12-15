@@ -90,14 +90,14 @@ def _deck(vmap) -> set:
 
 
 def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, owned_cols: set, details=None,
-                 floors=None, heights=None, overhead=None):
+                 floors=None, heights=None, overhead=None, owned_positions=None):
     """Columns this layer may surface, with their live surface (y, block).
 
     An owned structure column stays the structure's unless ``floors`` (:func:`layer_common.owned_floors`) puts
     every owned block below the column's surface: lidar ``heights``, else the live surface (task 297),
     or ``overhead`` identifies evidenced terrain below a roof-only fringe or mapped structure.
-    In the latter case the real surface probe reads below the lowest owned write, so the roof
-    cannot become the terrain surface or hide water and live obstacles underneath it.
+    In the latter case the real surface probe skips only exact ``owned_positions``, stopping
+    at the first unowned surface so roof writes cannot hide water or live obstacles in gaps.
 
     A mapped bridge or tunnel does not take its columns out: the ground under a bridge is the
     ground's, at lidar terrain height, and the surface above a tunnel is ground as normal (#298). The
@@ -114,6 +114,7 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
     live, skipped = {}, Counter()
     water = set(vmap.water)
     overhead = overhead or {}
+    owned_positions = owned_positions or set()
     probed = {}
     lc.warm_surface_probe(world, x0 - 1, z0 - 1, x1 + 1, z1 + 1)
     for x in range(x0 - 1, x1 + 2):
@@ -123,8 +124,10 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
                                    'waterlogged=true' in (world.block(x, probed[(x, z)][0], z) or '')):
                 water.add((x, z))
             if (x, z) in overhead:
-                probed[(x, z)] = surface_y(world, x, z, top=min(110, overhead[(x, z)] - 1))
                 top = probed[(x, z)]
+                while top and (x, top[0], z) in owned_positions:
+                    top = surface_y(world, x, z, top=top[0] - 1)
+                probed[(x, z)] = top
                 if top and (is_water(f'minecraft:{top[1]}') or
                             'waterlogged=true' in (world.block(x, top[0], z) or '')):
                     water.add((x, z))
@@ -834,7 +837,8 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
             del overhead[(x, z)]
     excluded = []
     live, skipped = free_columns(cell, world, vmap, (fp - set(settled_fp)) | railway, owned_cols, excluded,
-                                 floors=floors, heights=floor_heights, overhead=overhead)
+                                 floors=floors, heights=floor_heights, overhead=overhead,
+                                 owned_positions=neighbour_owned)
     buried = {q: floors[q] for q in live if q in owned_cols and q in floors and q not in overhead}
     if 'private_frontage' in ev or 'frontage_route' in ev:
         frontages = ev.get('frontages') or []

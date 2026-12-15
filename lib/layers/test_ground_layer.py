@@ -1549,6 +1549,24 @@ class TestRoofOverhangGround(SyntheticGroundBox, unittest.TestCase):
         self.assertIn((x, 44, z), plan.cells)
         self.assertFalse(set(buried) & set(plan.cells))
 
+    def test_unowned_obstacle_between_roof_and_owned_air_stays_excluded(self):
+        x, z = self.FRINGE
+        for roof_levels in ((54,), (54, 50), (54, 46)):
+            for obstacle in ('minecraft:water', 'minecraft:oak_fence',
+                             'minecraft:oak_stairs[facing=east,half=bottom,waterlogged=true]'):
+                with self.subTest(roof_levels=roof_levels, obstacle=obstacle):
+                    states = {**self.states(), (x, 45, z): 'minecraft:cave_air',
+                              **{(x, y, z): self.ROOF for y in roof_levels}}
+                    world = self.world({**states, (x, 48, z): obstacle})
+                    self.assertEqual(gl.surface_y(world, x, z), (54, 'brick_stairs'))
+                    plan, stats, _, skipped = self.roof_plan(states, extra={(x, 48, z): obstacle})
+                    self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
+                    reason = 'structure top oak_fence' if obstacle == 'minecraft:oak_fence' else 'water / bank'
+                    self.assertGreater(skipped[reason], 0)
+                    self.assertIn({'x': x, 'z': z, 'reason': reason}, stats['excluded_columns'])
+                    if reason == 'water / bank':
+                        self.assertFalse(any((px, pz) == (x - 1, z) for px, _y, pz in plan.cells))
+
     def test_both_builders_keep_roof_extent_ownership_readback_clashes_and_undo(self):
         from contextlib import redirect_stdout
         import io
