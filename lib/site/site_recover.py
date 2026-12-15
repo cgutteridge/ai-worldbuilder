@@ -247,8 +247,11 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=No
                 say(f'pass mask published at {pass_mask.write_mask(mask)}')
             if e.kind == 'undo':
                 import mask_undo
-                mask_undo.finish_undo(cell, e.pass_, e.meta.get('undo_plan') or e.plan)
-                say("mask undo bookkeeping finished (mask archived)")
+                if e.meta.get('undo_plan'):
+                    mask_undo.finish_undo(e.cell, e.pass_, e.meta['undo_plan'])
+                else:
+                    mask_undo.finish_plan_undo(e.seq)
+                say("mask undo bookkeeping finished")
             ticket.finish(store.read_many(planned))
             release_stale()
         return res
