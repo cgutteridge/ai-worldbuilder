@@ -851,6 +851,9 @@ class TestRailwayApply(LiveApplyCase):
         self.assertIn('NOT pinned (unreachable): no straight cell', flagged)
         self.assertIn('banks [31, 31], deck [30, 30]', flagged)
         self.assertIn('pinned flush', flush)
+        self.assertNotIn('flat run cut', flush)
+        [short] = F.join_report({'plans': [{'line_id': 'l', 'gaps': [{**pinned, 'join_pin_run': 4}]}]})
+        self.assertIn('flat run cut to 4 cells', short)
 
     def test_readback_retry_repairs_dropped_rail_inside_one_journal_entry(self):
         raw = spec()
