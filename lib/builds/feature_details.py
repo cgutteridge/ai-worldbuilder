@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from cellmath import DIRS
 from chimney import chimney_layers
+from fascia_band import band_block, band_cells
 from feature_roof_zones import _bottom_slab_or_full
 from feature_spec import ROOF_DETAIL_KINDS
 from roof_geometry import align_stair_shapes
@@ -235,7 +236,8 @@ class DetailPlanning:
                 f'{resolve_fascia_colour(f.no, colour)}_concrete'
                 if colour is not None else 'terracotta'
             )
-            for x, y, z in self._detail_box(at, size):
+            block = band_block(row, block)
+            for x, y, z in band_cells(row):
                 place(x, y, z, block)
 
     def pv_rows(self) -> None:
