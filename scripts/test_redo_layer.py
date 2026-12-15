@@ -285,6 +285,38 @@ class TestAdditionalRedoChecks(unittest.TestCase):
                     backend.preflight((0, 0), ['trees'], [], True)
                 self.assertNotIn('mismatched apply seed_trees', str(caught.exception))   # its own mismatch is passed
 
+    def test_preview_runs_the_same_readiness_gate_as_apply_and_takes_no_lock(self):
+        """#586: a no-apply redo preview reads NOT ready on a stale validation, never taking the lock."""
+        from unittest import mock
+        from cell_readiness import ReadinessPolicy
+        from layer_redo import LayerCommands
+        with JournalWorld() as jw:
+            jw.seed((0, 0), ghost_ground=True, ground=True)
+            evidence = mock.Mock(spec=['facts', 'candidates'])
+            facts = {'revision': 'before', 'clip_coverage': 1., 'aerial_coverage': 1., 'lidar_missing': []}
+            evidence.facts.side_effect = lambda cell: dict(facts)
+            evidence.candidates.return_value = []
+            policy = ReadinessPolicy(jw.reg, evidence)
+            policy.validate((0, 0))
+            facts['revision'] = 'changed'
+            before = jw.reg.journal_path.read_bytes()
+            results = {}
+            for live in (False, True):
+                with mock.patch('world_discovery.require_running_world'), \
+                        mock.patch('cell_registry.view_registry', return_value=jw.reg), \
+                        mock.patch('readiness_evidence.policy_for', return_value=policy), \
+                        mock.patch('site_lock.check') as check, \
+                        mock.patch.object(LayerCommands, 'hover'), \
+                        mock.patch.object(LayerCommands, 'command'):
+                    results[live] = redo((0, 0), ['trees'], LayerCommands('demo', (0, 0)), live=live)
+                    check.assert_not_called()
+            for result in results.values():
+                self.assertFalse(result['ok'])
+                self.assertEqual(result['failed']['stage'], 'preflight')
+                self.assertIn('validation stale', result['failed']['reason'])
+            self.assertTrue(results[False]['dry_run'])
+            self.assertEqual(jw.reg.journal_path.read_bytes(), before)
+
     def test_stale_ground_refuses_a_trees_only_redo_and_a_ground_redo_says_it_refreshes_it(self):
         """Task 285: a feature landed after the ground; trees alone are refused, ground first passes."""
         import contextlib

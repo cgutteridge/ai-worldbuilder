@@ -126,6 +126,57 @@ def relay_command(world: str, owner: str, feature: str, cmd: list[str]) -> str:
             f'{shlex.quote("re-lay " + feature)} -- {builder}')
 
 
+def preview_gate(feature, restored, base_owner, allow_run_split=None) -> int:
+    """Run the registry readiness gates of ``--apply`` read-only, for the no-apply preview (#586).
+
+    Takes no lock, undoes nothing and writes no journal note. A blocked gate prints every blocking
+    cell with the command that clears it and returns 1, so a clean preview predicts a clean apply.
+
+    @param feature: feature plan name
+    @param restored: the clean landed build when the feature is already undone, else None
+    @param base_owner: ``--owner`` value, for the proceed command
+    @param allow_run_split: ``--allow-run-split`` reason to keep in the proceed command
+    @returns: 0 when the gates pass, 1 when any blocks
+    """
+    from readiness_evidence import require_feature_ready
+    from element_undo import require_rebuild_ready
+    gates = [('all required feature cells', lambda: require_feature_ready(feature, lock=False))]
+    if not restored:
+        gates.append(('every touched cell, as undo requires', lambda: require_rebuild_ready(feature, lock=False)))
+    blocked = []
+    deferred = []
+    for label, gate in gates:
+        try:
+            found = gate()
+        except SystemExit as exc:
+            blocked.append((label, str(exc)))
+            break       # the second gate re-checks the same cells; naming them once is enough
+        deferred = deferred or found or []
+    if blocked:
+        print(f'reapply {feature}: NOT ready for --apply; the registry readiness gate would stop it '
+              'before any undo (preview took no lock and wrote nothing).', file=sys.stderr)
+        seen = set()
+        for label, message in blocked:
+            for line in message.splitlines():
+                if line not in seen and not line.startswith('Use --force'):
+                    seen.add(line)
+                    print(f'  {line}', file=sys.stderr)
+        print('Clear each blocking cell with its command above (prepare --apply per cell, then '
+              'propose-features --record or dismiss-feature per unaccounted group), then preview again.',
+              file=sys.stderr)
+        return 1
+    if deferred:
+        command = shlex.join(['python3', 'scripts/reapply_feature.py', '--world', '<world>', feature,
+                              '--apply', '--owner', base_owner, '--confirm-deferred']
+                             + (['--allow-run-split', allow_run_split.strip()]
+                                if allow_run_split is not None else []))
+        print(f'reapply {feature}: registry readiness gates pass; {len(deferred)} deferred group(s) '
+              f'need explicit owner confirmation: {command}')
+    else:
+        print(f'reapply {feature}: registry readiness gates pass (ready for --apply)')
+    return 0
+
+
 def _hold_lock(owner, feature):
     """Keep the sequence's world lock: refresh it, or take it again if it lapsed.
 
@@ -192,6 +243,9 @@ def main(argv=None) -> int:
         # a changed schema must not clear an existing feature.
         stage = 'builder validation'
         subprocess.run(cmd, cwd=TOOL_ROOT, check=True)
+        if not args.apply:
+            # The preview must predict --apply: same registry gates, read-only (#586).
+            return preview_gate(args.feature, restored, base_owner, args.allow_run_split)
         if args.apply:
             # A dry run reports evidence gaps without failing. Check the same
             # spec-derived gaps as feature_build before clearing the live feature.

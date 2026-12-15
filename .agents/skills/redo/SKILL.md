@@ -162,7 +162,10 @@ python3 scripts/reapply_feature.py --world <world> <name>
 python3 scripts/reapply_feature.py --world <world> <name> --apply
 ```
 
-Inspect the dry run, then use checked execution. The wrapper holds one lock through builder
+Inspect the dry run, then use checked execution. The dry run also runs the registry
+readiness gates of `--apply` read-only (no lock, no undo, no journal write): a blocked
+cell prints `NOT ready for --apply` with its clearing commands and exits 1, so a clean
+preview predicts a clean apply. The wrapper holds one lock through builder
 validation, undo, apply and journal outcome verification. Relative spec paths
 belong to the selected world's checkout; absolute paths are supported. It never
 migrates an invalid spec, adds `--overwrite`, or executes journal command text.

@@ -317,15 +317,17 @@ def enforce_live(registry, build, touched):
     return policy_for(registry).enforce(build, touched)
 
 
-def require_ready(cells, operation, redoing=()):
+def require_ready(cells, operation, redoing=(), *, lock=True):
     """Fail before a layer/feature planner makes expensive live reads.
 
     @param redoing: plans about to be re-applied; their own mismatched apply does not block them
+    @param lock: require (and heartbeat) the world lock; False for a read-only no-apply preview (#586)
     @returns: ready reports, including deferred groups for an undo sequence's consent preflight
     """
     from cell_registry import view_registry
-    import site_lock
-    site_lock.check()
+    if lock:
+        import site_lock
+        site_lock.check()
     reg = view_registry()
     policy = policy_for(reg)
     cells = sorted(set(cells))
@@ -342,8 +344,11 @@ def require_ready(cells, operation, redoing=()):
     return reports
 
 
-def require_feature_ready(plan):
-    """Check every required cell; return cell-labelled deferred groups before any undo."""
+def require_feature_ready(plan, *, lock=True):
+    """Check every required cell; return cell-labelled deferred groups before any undo.
+
+    @param lock: require the world lock; False runs the same checks read-only for a preview (#586)
+    """
     from cell_registry import view_registry
     registry = view_registry()
     planned_cells = {c for c, v in registry.view().items() if any(f.id == plan for f in v.features)}
@@ -360,7 +365,7 @@ def require_feature_ready(plan):
                              for x, z in sorted(cells))
         raise SystemExit(f'needs-prep: feature {plan} has no cell plan; prepare {required} first'
                          + (f': {commands}' if commands else ''))
-    reports = require_ready(cells, 'feature', redoing=(plan,))
+    reports = require_ready(cells, 'feature', redoing=(plan,), lock=lock)
     return [{'cell': report['cell'], **group}
             for report in reports for group in report.get('deferred', [])]
 
