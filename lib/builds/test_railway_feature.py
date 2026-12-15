@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import unittest
+from types import SimpleNamespace
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 from unittest import mock
@@ -328,6 +329,13 @@ class TestRailwayChain(unittest.TestCase):
             self.assertEqual(sorted(covered), sorted(columns))
         self.assertEqual(F.column_boxes({(x, z) for x in range(5) for z in range(3)}), [[0, 0, 4, 2]])
         self.assertEqual(F.column_boxes(set()), [])
+
+    def test_built_boxes_fall_back_to_planner_boxes_without_a_recorded_plan(self):
+        class NoRecord:
+            def recorded(self, plan):
+                return None
+        entry = SimpleNamespace(plan='railway_0_0', meta={'boxes': [[1, 2, 3, 4], [5, 6, 7, 8]]})
+        self.assertEqual(F.built_boxes(entry, NoRecord()), [[1, 2, 3, 4], [5, 6, 7, 8]])
 
     def test_position_report_names_a_shrunken_replan_and_apply_refuses_it(self):
         evidence = self.east(-100, 1000)
@@ -836,6 +844,9 @@ class TestRailwayApply(LiveApplyCase):
         gap = {'kind': 'crossing', 'where': [20, 10], 'track_index': 0, 'join_pinned': False, 'join_unpinned': why}
         pinned = {**gap, 'join_pinned': True}
         raw = {'plans': [{'line_id': 'line-one', 'gaps': [gap, pinned, {'kind': 'overhead', 'where': [1, 1]}]}]}
+        old = {'kind': 'crossing', 'where': [1, 1], 'track_index': 0, 'join_pinned': False}
+        [legacy] = F.join_report({'plans': [{'line_id': 'l', 'gaps': [old]}]})
+        self.assertIn('NOT pinned (reason not recorded; re-plan to see why)', legacy)
         flagged, flush = F.join_report(raw)
         self.assertIn('NOT pinned (unreachable): no straight cell', flagged)
         self.assertIn('banks [31, 31], deck [30, 30]', flagged)

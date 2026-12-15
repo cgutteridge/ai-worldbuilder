@@ -315,9 +315,13 @@ def build(raw) -> Plan:
         place_rails(plan, corridor['rails'], corridor['torches'], corridor['torch_supports'])
         if any(plan.cells.get(p) != b for p, b in previous.items()):
             raise ValueError('railway corridor plans disagree in their overlapping footprint')
-    for x, _y, z in tuple(plan.cells):
-        if any(a <= x <= c and b <= z <= d for a, b, c, d in spec.get('exclude_boxes', ())):
-            plan.cells.pop((x, _y, z), None)
+    spans = {}
+    for a, b, c, d in spec.get('exclude_boxes', ()):
+        for x in range(a, c + 1):
+            spans.setdefault(x, []).append((b, d))
+    for x, y, z in tuple(plan.cells):
+        if any(b <= z <= d for b, d in spans.get(x, ())):
+            plan.cells.pop((x, y, z), None)
     if not plan.cells:
         raise ValueError('railway plan contains no uncovered positions')
     plan.outside_footprint_ok = 'mapped railway corridor; source ways recorded in railway spec'
@@ -562,7 +566,10 @@ def join_report(spec) -> list:
             if g['join_pinned']:
                 lines.append(f'{where}: deck pinned flush with the banks')
                 continue
-            why = g['join_unpinned']
+            why = g.get('join_unpinned')
+            if why is None:
+                lines.append(f'{where}: NOT pinned (reason not recorded; re-plan to see why)')
+                continue
             lines.append(f"{where}: NOT pinned ({why['reason']}): {why['detail']}; "
                          f"banks {why['banks']}, deck {why['deck']}")
     return lines
