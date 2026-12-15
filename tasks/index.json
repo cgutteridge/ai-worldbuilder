@@ -28,12 +28,12 @@
     {
       "id": 586,
       "title": "reapply_feature and redo_layer: no-apply preview must run the same registry readiness gate as --apply",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found by burn lane 2 (2026-12-15) while proving #579 on houses_tennyson_road: reapply_feature.py without --apply printed ready (no undo-first item, no deferred group, no clashes) but --apply --owner took the lock and then stopped at the registry readiness gate (all required feature cells): cell 50,-34 validation stale with 2 eligible feature groups unaccounted for, cell 51,-35 validation required with 8 eligible groups unaccounted for. No undo ran; lock released. The preview therefore cannot be trusted to predict an apply, which defeats the burn lane-2 filter (preview clean means apply safe) and wastes a lock take. DO: make the preview (reapply_feature.py and redo_layer.py without --apply) run the same readiness gate read-only and print the blocking cells and groups plus the proceed commands (prepare --apply per cell, propose-features --record or dismiss-feature per group). Test with a fixture where the preview is clean but a cell's validation is stale. Code and tests only; no world writes."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-586"}
   ]
 }
