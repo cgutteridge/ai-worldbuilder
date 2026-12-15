@@ -73,7 +73,7 @@ Lane 2 is empty when the queue has no target that passes the filter. Move to lan
 Follow `cell-orchestrator` Per task, with these changes:
 
 1. `next` with this run's `--exclude-cell` list. `needs-prep`: run `check`, then `prepare --apply` (add `--evidence-only` neighbours as the orchestrator says). A readiness blocker that prepare cannot clear (missing PBF, lidar, aerial) excludes that cell for the run and is logged in **Parked**; try the next cell.
-2. `next` returns `blocked` or null: **grow the universe**. List the unworked cells nearest the home cell and the current seeds (ring order from `cellmath`), run `check --cell`, and `prepare --apply` the first that is preparable. Skip any whose evidence cannot be fetched under the guard. Then `next` again.
+2. `next` returns `blocked` or null: **grow the universe**. List the unworked cells nearest the home cell and the current seeds (ring order from `cellmath`), run `check --cell`, and `prepare --apply` the first that is preparable. Skip any whose evidence cannot be fetched under the guard. Then `next` again. (Unverified: that `prepare --apply` adds an unmentioned cell to the journal universe; tracked in the tracker task "Verify burn lane 3 can grow the cell universe". If `next` still returns nothing after it, park the finding and end lane 3.)
 3. Layer order and gates are unchanged: features first, then ground, trees, decor, marker-clear; `check --operation` before each layer; patrol after each apply; `site_status.py log` per verified cell with at least one `--look` in words.
 4. `ground-redo` offers stay offers: exclude and park, never run.
 5. A fresh cell that exposes a tool gap becomes a snag plus a tracker task as in lane 2; it re-enters lane 1.
