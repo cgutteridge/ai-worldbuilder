@@ -112,7 +112,8 @@ def owned_air_ceilings(neighbour_owned: set, owned_air: set) -> tuple[set, dict]
 
     A feature's margin clear owns only air beside its walls. Features now land before the cell's
     ground (task 286), so ground must still surface those columns, below the lowest owned air;
-    a column with any owned solid block stays the structure's.
+    A solid-bearing column is a candidate structure column; ground separately checks for
+    buried features and evidenced terrain beneath a roof-only fringe or mapped structure.
 
     @param neighbour_owned: owned positions
     @param owned_air: the subset whose owned state is air
@@ -124,6 +125,29 @@ def owned_air_ceilings(neighbour_owned: set, owned_air: set) -> tuple[set, dict]
         if (x, z) not in solid and y < ceilings.get((x, z), y + 1):
             ceilings[(x, z)] = y
     return solid, ceilings
+
+
+def overhead_ceilings(states: dict, candidates: set, heights: dict) -> dict:
+    """Lowest owned Y above evidenced terrain in an eligible overhead column.
+
+    Callers limit candidates to the fringe outside a settled building body or a mapped
+    bridge/tunnel. Every owned write, including intentional air, must sit above terrain.
+    Mixed foundation/roof columns and owned water remain excluded. Missing block states
+    or terrain evidence never establish an overhead exception. This is derived geometry;
+    the full written extent and journal ownership remain unchanged.
+
+    @returns: ``{(x, z): lowest owned y}`` for columns safe to surface below that Y
+    """
+    low: dict = {}
+    blocked = set()
+    for (x, y, z), state in states.items():
+        q = (x, z)
+        if q not in candidates or q not in heights:
+            continue
+        if y <= heights[q] or is_water(full(block_id(state, policy='read'))) or 'waterlogged=true' in state:
+            blocked.add(q)
+        low[q] = min(y, low.get(q, y))
+    return {q: y for q, y in low.items() if q not in blocked}
 
 
 def owned_floors(neighbour_owned_states: dict, structure: set) -> dict:

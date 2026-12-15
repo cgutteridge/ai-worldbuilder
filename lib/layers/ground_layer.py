@@ -26,10 +26,13 @@ everything above the surface is cleared except blocks a neighbour owns or a tree
 
 Columns this layer never touches: building footprint polygons whose feature is unsettled (a
 settled building's outline columns that no build owns are surfaced like any other; task 295),
-columns where a structure build owns a solid block at or above the ground's surface (a feature's air-only
+occupied building-body columns and columns where a structure build owns the terrain or fill (a feature's air-only
 margin is surfaced, below that air, task 286; a column where a feature owns only blocks buried below
 the lidar surface, such as a door stoop, is the ground's above the feature's highest owned block, and
-the fill never overwrites them, task 297),
+the fill never overwrites them, task 297). A minor roof-only fringe outside a settled building body
+does not enlarge its ground footprint: evidenced terrain below all feature writes is surfaced while
+roof blocks and intentional air remain owned and protected (task 576). Without terrain evidence
+that fringe stays excluded,
 water and its bank, and anything outside the cell. A mapped bridge, tunnel or layer leaves its columns
 free: the ground under a bridge is the ground's at lidar terrain height (the deck is a structure's,
 never ground), and the surface above a tunnel is ground as normal (task 298). Where the column has a
@@ -87,11 +90,14 @@ def _deck(vmap) -> set:
 
 
 def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, owned_cols: set, details=None,
-                 floors=None, heights=None):
+                 floors=None, heights=None, overhead=None):
     """Columns this layer may surface, with their live surface (y, block).
 
     An owned structure column stays the structure's unless ``floors`` (:func:`layer_common.owned_floors`) puts
-    every owned block below the column's surface: lidar ``heights``, else the live surface (task 297).
+    every owned block below the column's surface: lidar ``heights``, else the live surface (task 297),
+    or ``overhead`` identifies evidenced terrain below a roof-only fringe or mapped structure.
+    In the latter case the real surface probe reads below the lowest owned write, so the roof
+    cannot become the terrain surface or hide water and live obstacles underneath it.
 
     A mapped bridge or tunnel does not take its columns out: the ground under a bridge is the
     ground's, at lidar terrain height, and the surface above a tunnel is ground as normal (#298). The
@@ -107,6 +113,7 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
     x0, z0, x1, z1 = cellmath.bounds(cell)
     live, skipped = {}, Counter()
     water = set(vmap.water)
+    overhead = overhead or {}
     probed = {}
     lc.warm_surface_probe(world, x0 - 1, z0 - 1, x1 + 1, z1 + 1)
     for x in range(x0 - 1, x1 + 2):
@@ -115,6 +122,12 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
             if probed[(x, z)] and (is_water(f'minecraft:{probed[(x, z)][1]}') or
                                    'waterlogged=true' in (world.block(x, probed[(x, z)][0], z) or '')):
                 water.add((x, z))
+            if (x, z) in overhead:
+                probed[(x, z)] = surface_y(world, x, z, top=min(110, overhead[(x, z)] - 1))
+                top = probed[(x, z)]
+                if top and (is_water(f'minecraft:{top[1]}') or
+                            'waterlogged=true' in (world.block(x, top[0], z) or '')):
+                    water.add((x, z))
     bank = lc.column_ring(water)
     # A mapped stream line with no water built keeps its bank, but not under a mapped bridge (#298).
     stream_bank = lc.column_ring(vmap.water_line)
@@ -127,7 +140,7 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
             reason = None
             if q in fp:
                 reason = 'building footprint'
-            elif q in owned_cols and not buried_under(q, top, floors, heights):
+            elif q in owned_cols and q not in overhead and not buried_under(q, top, floors, heights):
                 reason = 'structure build'
             elif q in bank or (q in stream_bank and q not in deck):
                 reason = 'water / bank'
@@ -791,8 +804,10 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     ``settled_fp`` (:func:`settled_footprint`) frees building outline columns whose feature is
     built or dismissed; ownership still decides each one (task 295).
     ``owned_states`` (``{pos: state}`` for ``neighbour_owned``) lets a column whose owned blocks all
-    lie below the lidar surface be filled above them (task 297); without it any owned solid block
-    keeps the whole column the structure's.
+    lie below the lidar surface be filled above them (task 297). It also establishes the lower
+    bound of roof-only writes immediately outside a settled body, or a mapped bridge/tunnel:
+    those columns may be surfaced below the feature with terrain evidence (task 576).
+    Without states any owned solid block keeps the whole column the structure's.
     """
     from osm_footprints import OSMIndex
 
@@ -806,12 +821,21 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
                else lc.railway_reserved_columns(cell))
     owned_cols, ceilings = lc.owned_air_ceilings(neighbour_owned, owned_air)
     floors = lc.owned_floors(owned_states, owned_cols) if owned_states else {}
-    floors = {q: y for q, y in floors.items() if lc.cell_contains(cell, *q)}
+    floors = {q: y for q, y in floors.items() if x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
     floor_heights = lc.lidar_base_map(floors, ev.get('lidar_maps')) if floors else {}
+    # The map body remains distinct from the written extent. Only its immediate, settled
+    # fringe can be roof-only; an owned interior is never freed by overhead geometry.
+    fringe = lc.column_ring(fp & set(settled_fp)) - fp
+    candidates = fringe | _deck(vmap) | set(getattr(vmap, 'tunnel', ()))
+    overhead = lc.overhead_ceilings(owned_states or {}, candidates & set(floors), floor_heights)
+    # Incomplete ownership states must retain the conservative whole-column exclusion.
+    for x, y, z in neighbour_owned:
+        if (x, z) in overhead and (x, y, z) not in (owned_states or {}):
+            del overhead[(x, z)]
     excluded = []
     live, skipped = free_columns(cell, world, vmap, (fp - set(settled_fp)) | railway, owned_cols, excluded,
-                                 floors=floors, heights=floor_heights)
-    buried = {q: floors[q] for q in live if q in owned_cols and q in floors}
+                                 floors=floors, heights=floor_heights, overhead=overhead)
+    buried = {q: floors[q] for q in live if q in owned_cols and q in floors and q not in overhead}
     if 'private_frontage' in ev or 'frontage_route' in ev:
         frontages = ev.get('frontages') or []
     else:
@@ -877,6 +901,9 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
         'bridge_ground': sum(1 for q in live if q in deck),
         'tunnel_ground': sum(1 for q in live if q in tunnel and q not in deck),
     })
+    below_overhead = sum(q in overhead for q in live)
+    if below_overhead:
+        stats['below_overhead_feature'] = below_overhead
     stats.update({f'how: {k}': v for k, v in how.items()})
     stats['frontage_blocked'] = gs.blocked_connections(frontages)
     stats['excluded_columns'] = excluded
@@ -897,6 +924,9 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
             stats['dirt_under_opaque'] += 1
         if q in stairs:
             mat = f'{STEP_STAIR}[facing={stairs[q]},half=bottom]'
+        if top in neighbour_owned:
+            retained.append({'position': list(top), 'reason': 'neighbour ownership'})
+            continue
         if top in masked:
             conflicts.append((top, mat, masked[top]))
         else:
