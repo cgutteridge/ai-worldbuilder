@@ -2,7 +2,8 @@
 
 Spec: ``kind: railway``, ``name: railway_<tx>_<tz>``, ``cell: [tx,tz]``,
 ``plans: [railway_plan.plan_line(...) outputs]``, optional ``modifies`` and
-``exclude_boxes`` (already-covered inclusive MC boxes). Each plan may carry
+``exclude_boxes`` (inclusive MC boxes covering exactly the columns that landed neighbours built, see
+:func:`built_boxes`; never their wider planner boxes). Each plan may carry
 ``clear_to: [[x,z,y],...]`` from its recorded surface evidence. Metadata keeps
 line ids, box cuts and gap end records (``junctions`` lists the ``junction`` gaps for a
 person to finish); active journal entries are the coverage record, so normal feature
@@ -49,6 +50,47 @@ def active_railways(reg):
         seen.add(entry.plan)
         if entry.status == 'landed' and entry.meta.get('kind') == KIND:
             yield entry
+
+
+def column_boxes(columns) -> list:
+    """Inclusive ``[x0, z0, x1, z1]`` boxes whose union is exactly the given ``(x, z)`` columns.
+
+    Runs of consecutive z per x are merged across consecutive x when the run is identical, so a
+    straight corridor is one box and a diagonal one is a staircase of runs.
+    """
+    by_x = {}
+    for x, z in columns:
+        by_x.setdefault(x, set()).add(z)
+    boxes, open_runs = [], {}
+    for x in sorted(by_x):
+        zs = sorted(by_x[x])
+        runs, start = [], zs[0]
+        for prev, z in zip(zs, zs[1:] + [None]):
+            if z is None or z != prev + 1:
+                runs.append((start, prev))
+                start = z
+        current = {}
+        for run in runs:
+            began = open_runs.pop(run)[0] if run in open_runs and open_runs[run][1] == x - 1 else x
+            current[run] = (began, x)
+        boxes.extend([a, run[0], b, run[1]] for run, (a, b) in open_runs.items())
+        open_runs = current
+    boxes.extend([a, run[0], b, run[1]] for run, (a, b) in open_runs.items())
+    return boxes
+
+
+def built_boxes(entry, reg) -> list:
+    """Boxes over the columns a landed railway entry actually built (its recorded plan positions).
+
+    A neighbour's planner box (512 square) is territory it was allowed, not territory it built: a
+    feature that continued from an earlier join builds only part of its box, and the strip it left
+    belongs to the feature before it. Falls back to the entry's planner boxes when the journal holds no
+    recorded plan for it.
+    """
+    recorded = reg.recorded(entry.plan)
+    if not recorded:
+        return [list(box) for box in entry.meta.get('boxes', ())]
+    return column_boxes({(x, z) for x, _y, z in recorded})
 
 
 def covered(cell, reg) -> bool:
@@ -273,9 +315,13 @@ def build(raw) -> Plan:
         place_rails(plan, corridor['rails'], corridor['torches'], corridor['torch_supports'])
         if any(plan.cells.get(p) != b for p, b in previous.items()):
             raise ValueError('railway corridor plans disagree in their overlapping footprint')
-    for x, _y, z in tuple(plan.cells):
-        if any(a <= x <= c and b <= z <= d for a, b, c, d in spec.get('exclude_boxes', ())):
-            plan.cells.pop((x, _y, z), None)
+    spans = {}
+    for a, b, c, d in spec.get('exclude_boxes', ()):
+        for x in range(a, c + 1):
+            spans.setdefault(x, []).append((b, d))
+    for x, y, z in tuple(plan.cells):
+        if any(b <= z <= d for b, d in spans.get(x, ())):
+            plan.cells.pop((x, y, z), None)
     if not plan.cells:
         raise ValueError('railway plan contains no uncovered positions')
     plan.outside_footprint_ok = 'mapped railway corridor; source ways recorded in railway spec'
@@ -418,7 +464,7 @@ def plan_feature(lines, ground, cell, *, reg=None, crossing_roads=None, road_sur
     to one owner (``railway_plan.share_footprints``). Anything else still refuses.
     """
     prior = list(active_railways(reg)) if reg is not None else []
-    excludes = [box for e in prior for box in e.meta.get('boxes', ())]
+    excludes = [box for e in prior for box in built_boxes(e, reg)]
     joined = [_incoming_joins(line, prior, cell) if prior else [] for line in lines]
 
     def plan_one(i, junctions=None):
@@ -481,10 +527,71 @@ def ground_for_box(box, *, world=None) -> dict:
     return result
 
 
-def run(path, *, do_apply=False) -> Plan:
-    """Build one saved spec through the normal guarded, backed-up apply path."""
+def previous_landed(name, reg):
+    """The latest landed (even if since undone) feature entry of a plan name, or None."""
+    entries = [e for e in reg.entries(plan=name)
+               if e.kind == 'build' and e.pass_ == 'feature' and e.status == 'landed']
+    return entries[-1] if entries else None
+
+
+def position_report(spec, plan, reg) -> dict:
+    """Planned position count against the latest landed entry of the same feature.
+
+    A re-plan that drops territory (a neighbour's exclusion eating the feature's own strip) still
+    passes the clash and readback gates, so the count is the only signal. ``text`` is the line to print;
+    ``shrunk`` is true when fewer positions are planned than the earlier landed entry held.
+    """
+    planned = len(plan.cells)
+    earlier = previous_landed(spec['name'], reg)
+    if earlier is None:
+        return {'planned': planned, 'landed': None, 'shrunk': False,
+                'text': f"{spec['name']}: {planned:,} positions planned; no earlier landed entry"}
+    landed, drop = earlier.n, earlier.n - planned
+    state = 'undone' if earlier.undone else 'live'
+    text = f"{spec['name']}: {planned:,} positions planned; earlier landed entry (seq {earlier.seq}, {state}) holds {landed:,}"
+    if drop > 0:
+        text += (f"\n!!! SHRUNK RE-PLAN: {drop:,} fewer positions than the landed entry. A neighbour's exclusion or a "
+                 'changed corridor dropped territory; find it before applying (apply refuses without --accept-shrink)')
+    return {'planned': planned, 'landed': landed, 'shrunk': drop > 0, 'text': text}
+
+
+def join_report(spec) -> list:
+    """One line per crossing, bridge or tunnel gap: pinned flush, or why not and how far off flush."""
+    lines = []
+    for p in spec['plans']:
+        for g in p['gaps']:
+            if 'join_pinned' not in g:
+                continue
+            where = f"{p['line_id']} {g['kind']} at {g['where'][0]},{g['where'][1]} (track {g['track_index']})"
+            if g['join_pinned']:
+                lines.append(f'{where}: deck pinned flush with the banks')
+                continue
+            why = g.get('join_unpinned')
+            if why is None:
+                lines.append(f'{where}: NOT pinned (reason not recorded; re-plan to see why)')
+                continue
+            lines.append(f"{where}: NOT pinned ({why['reason']}): {why['detail']}; "
+                         f"banks {why['banks']}, deck {why['deck']}")
+    return lines
+
+
+def run(path, *, do_apply=False, accept_shrink=False, reg=None) -> Plan:
+    """Build one saved spec through the normal guarded, backed-up apply path.
+
+    Prints the join pin report and the planned-versus-landed position count; a shrunken re-plan is
+    refused on apply unless ``accept_shrink``.
+    """
     spec = load_spec(path)
     plan = build(spec)
+    for line in join_report(spec):
+        print(line)
+    if reg is None:
+        from cell_registry import view_registry
+        reg = view_registry()
+    report = position_report(spec, plan, reg)
+    print(report['text'])
+    if report['shrunk'] and do_apply and not accept_shrink:
+        raise SystemExit(f"{spec['name']}: refusing to apply a re-plan that holds fewer positions than the landed entry")
     from builder_provenance import builder_record, provenance
     from site_kit import apply
     apply(plan, dry=not do_apply, stage='feature-' + spec['name'], cell=spec['cell'],
@@ -504,10 +611,12 @@ def main(argv=None) -> int:
     ap.add_argument('--points-extract', type=Path)
     ap.add_argument('--roads-extract', type=Path)
     ap.add_argument('--apply', action='store_true')
+    ap.add_argument('--accept-shrink', action='store_true',
+                    help='apply a spec holding fewer positions than its earlier landed entry')
     args = ap.parse_args(argv)
     script_env.activate_world_from_args(args)
     if args.spec:
-        run(args.spec, do_apply=args.apply)
+        run(args.spec, do_apply=args.apply, accept_shrink=args.accept_shrink)
         return 0
     if not all((args.cell, args.railway_extract, args.points_extract, args.roads_extract)):
         ap.error('use a saved spec, or --cell with railway, points and roads extracts')
@@ -566,4 +675,7 @@ def main(argv=None) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(spec, indent=1)+'\n')
     print(out)
+    for line in join_report(spec):
+        print(line)
+    print(position_report(spec, build(spec), reg)['text'])
     return 0
