@@ -284,6 +284,38 @@ def ring_cells(r: int, home: tuple[int, int] | None = None) -> list[tuple[int, i
             + [(ox + dx, oz - r) for dx in range(-r + 1, 0)])
 
 
+def ring_candidates(anchors, taken=(), *, max_ring: int = 2,
+                    limit: int | None = None) -> list[tuple[int, int]]:
+    """Cells near any anchor that are not in ``taken``, nearest ring first.
+
+    Order: ring distance to the closest anchor (0..``max_ring``), then anchor order (list the
+    home cell first), then :func:`ring_cells` order (north centre, clockwise). Each cell appears
+    once, under the first anchor that reaches it at that ring. An anchor is returned at ring 0
+    only when it is not in ``taken`` (an unmentioned home cell on an empty journal); seeds are
+    always mentioned, so they stay out. Used to pick cells that grow the registry universe (burn
+    lane 3).
+
+    @param anchors: cells to measure from (home cell, then seeds); order breaks ties
+    @param taken: cells to leave out (every cell the journal already mentions)
+    @param max_ring: furthest Chebyshev ring around an anchor to search
+    @param limit: stop after this many cells (None = all)
+    @returns: candidate cells in selection order
+    """
+    anchors = [tuple(a) for a in anchors]
+    skip = {tuple(c) for c in taken}
+    out: list[tuple[int, int]] = []
+    for r in range(0, max_ring + 1):
+        for anchor in anchors:
+            for cell in ring_cells(r, home=anchor):
+                if cell in skip:
+                    continue
+                skip.add(cell)
+                out.append(cell)
+                if limit is not None and len(out) >= limit:
+                    return out
+    return out
+
+
 def regions_for_bbox(
     x0: int, z0: int, x1: int, z1: int, margin: int = 0,
 ) -> list[tuple[int, int]]:
