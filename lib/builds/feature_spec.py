@@ -10,6 +10,7 @@ from cellmath import DIRS
 from chimney import validate_chimney
 from feature_dormer import validate_dormer
 from fascia_band import validate_fascia_band
+from roof_passage import validate_passages
 import block_reference
 import facade_plan as facade_plan_mod
 import sign_options as sign_options_mod
@@ -121,6 +122,7 @@ def load_spec(path) -> dict:
     _validate_roof_frame(path, spec)
     _validate_roof_finish(path, spec)
     _validate_exclude(path, spec, labels)
+    validate_passages(path, spec, labels)
     _validate_volumes(path, spec, labels)
     _validate_material_regions(path, spec)
     return spec

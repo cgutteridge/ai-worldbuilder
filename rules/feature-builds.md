@@ -469,7 +469,27 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   vector outline is larger than the real building (lidar shows open ground, or
   separate houses, inside it). Clips only the named label; clipped cells are
   not treated as another building's footprint. Dry run still prints the
-  footprint counts, so check `cover` after clipping.
+  footprint counts, so check `cover` after clipping. It cuts the full height, roof included; for a passage
+  under a roof use `passages`.
+- optional `passages` — per-label through-passages cut **under** the roof (`lib/builds/roof_passage.py`, #581).
+  `exclude` removes whole columns including the roof; `passages` cuts only the walls, storey slabs and windows
+  from the floor up and keeps the roof (or a ceiling slab) above. Off by default: a spec without it plans
+  exactly as before.
+  `{"main": [{"box": [x0, z0, x1, z1], "height": 2, "source": "street photo + aerial", "floor": "stone_bricks"}]}`.
+  - `box`: inclusive block-column box. Only columns inside the label's footprint are cut; a box with none is
+    refused.
+  - `height`: air blocks above the floor row, an int from 2 up to 3 x storeys (3 blocks per storey). `2` leaves
+    the first storey slab; `5` of two storeys leaves the roof.
+  - `source`: required evidence. `floor`: optional known block that paves the floor row (default: spec `floor`).
+  - Height is measured from each column's own ground (`zone_ground` when zoned), but storey slabs sit at the
+    median ground. On sloping ground a cut can remove a slab; the row above the cut must be solid in the plan
+    (not the live world) or the build is refused ("leaves no roof or ceiling above"). Lower `height`.
+  - The cut runs after the shell, roof and windows, so a window inside it is cleared. Shop-front dressing and
+    the shop door skip the passage columns and the column beside them, so a mouth on a street face stays open.
+  - The dry run prints one `passage ...` line per row, read from the final plan (after shop fronts and details).
+    `WARNING passage ... overwritten by <block> at x,y,z` means a later step re-closed the cut; `WARNING ...
+    removes the planned door` means a `facade_plan` entrance sits inside the box; `WARNING only N column(s)
+    touch the outside` means it is not a through-passage. Cut the box to the real opening only.
 - optional `volumes` — per-label masses **outside** the map way, for a part of the building the map does
   not draw (a rear bin store, a single-storey rear extension). `exclude` can only remove columns; this key
   adds them. Off by default: a spec without it plans exactly as before. Example:
