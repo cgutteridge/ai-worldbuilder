@@ -133,6 +133,18 @@ class SignSpecValidationTest(unittest.TestCase):
                 FS.load_spec(self._write(signs={'A': {key: bad}}))
             self.assertIn(key, str(raised.exception))
 
+    def test_pier_keys_load_and_refuse_bad_values(self):
+        row = {'pier_every': 4, 'pier_width': 2}
+        self.assertEqual(FS.load_spec(self._write(signs={'A': row}))['signs']['A'], row)
+        self.assertEqual(FS.load_spec(self._write(signs={'A': {'pier_every': 3}}))['signs']['A'], {'pier_every': 3})
+        for bad in ({'pier_every': 1}, {'pier_every': 13}, {'pier_every': True}, {'pier_every': 'three'},
+                    {'pier_every': 3, 'pier_width': 0}, {'pier_every': 3, 'pier_width': 3}):
+            with self.subTest(row=bad), self.assertRaises(SystemExit) as raised:
+                FS.load_spec(self._write(signs={'A': bad}))
+            self.assertIn('pier', str(raised.exception))
+        with self.assertRaisesRegex(SystemExit, 'pier_every'):
+            FS.load_spec(self._write(signs={'A': {'pier_width': 1}}))
+
     def test_shopfront_selection_requires_an_explicit_boolean(self):
         for choice in (True, False):
             loaded = FS.load_spec(self._write(signs={'A': {'shopfront': choice}}))

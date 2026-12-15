@@ -821,6 +821,87 @@ class StreetFaceBuildTest(unittest.TestCase):
         self.assertEqual(col[54], 'black_concrete')
         self.assertNotEqual(col[55], 'black_concrete')
 
+    def _glass_columns(self, plan, y=52, z=20):
+        return {x: plan.cells.get((x, y, z), 'minecraft:air').removeprefix('minecraft:') for x in range(10, 25)}
+
+    def test_pier_every_breaks_the_glass_with_brick_piers_between_units(self):
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_colour': 'black', 'glass_rows': 2, 'fascia_rows': 1, 'pier_every': 3}}
+        _, plan = self._shop(shop='books', spec=spec)
+        door_x = next(x for (x, _y, z), state in plan.cells.items()
+                      if '_door[' in state and 'half=lower' in state and z == 20)
+        row = self._glass_columns(plan)
+        piers = [x for x, name in row.items() if name == 'bricks']
+        self.assertTrue(piers, 'at least one pier')
+        for x in piers:
+            col = self._front(plan, x)
+            self.assertEqual((col[51], col[52]), ('bricks', 'bricks'), 'pier runs the full glass height')
+            self.assertEqual(col[53], 'black_concrete', 'the fascia runs over the pier')
+        self.assertNotIn(door_x, piers)
+        self.assertNotIn(row[10], ('bricks',), 'the front starts with glass')
+        self.assertNotIn(row[24], ('bricks',), 'the front ends with glass')
+        # three glass columns between piers, never two piers side by side
+        self.assertFalse({x + 1 for x in piers} & set(piers))
+
+    def test_pier_spacing_counts_glass_columns_and_width_widens_the_pier(self):
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_colour': 'black', 'glass_rows': 2, 'fascia_rows': 1,
+                               'pier_every': 4, 'pier_width': 2}}
+        _, plan = self._shop(shop='books', spec=spec)
+        row = self._glass_columns(plan)
+        piers = {x for x, name in row.items() if name == 'bricks'}
+        self.assertEqual(piers, {14, 15, 20, 21}, 'four glass columns, then two pier columns, repeated')
+        for x in piers:
+            self.assertEqual(self._front(plan, x)[51], 'bricks')
+
+    def test_a_pier_never_lands_on_the_door_or_the_glass_beside_it(self):
+        for every in (2, 3, 4, 5, 6):
+            with self.subTest(every=every):
+                spec = fixtures.build_spec(storeys=2)
+                spec['signs'] = {'A': {'fascia_colour': 'black', 'glass_rows': 2, 'fascia_rows': 1,
+                                       'pier_every': every}}
+                _, plan = self._shop(shop='books', spec=spec)
+                door_x = next(x for (x, _y, z), state in plan.cells.items()
+                              if '_door[' in state and 'half=lower' in state and z == 20)
+                row = self._glass_columns(plan)
+                for x in (door_x - 1, door_x, door_x + 1):
+                    self.assertNotEqual(row[x], 'bricks', x)
+
+    def test_piers_follow_the_street_along_a_stepped_front(self):
+        stepped = {(x, z) for z in range(20, 36) for x in range(10 + (z - 20) // 2, 25)}
+        streets = [street(((0, -30), (0, 60)))]
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_colour': 'black', 'glass_rows': 2, 'fascia_rows': 1, 'pier_every': 3}}
+        _, plan = self._shop(shop='books', cells=stepped, streets=streets, spec=spec)
+        _, plain = self._shop(shop='books', cells=stepped, streets=streets,
+                              spec=fixtures.build_spec(storeys=2))
+
+        def glass(p):
+            return sum(state == 'minecraft:glass' for state in p.cells.values())
+        self.assertGreater(glass(plain), 0)
+        self.assertLess(glass(plan), glass(plain), 'piers replace some of the glass')
+        pier_rows = {z for (x, y, z), state in plan.cells.items()
+                     if y == 52 and state == 'minecraft:bricks' and x < 14}
+        self.assertTrue(pier_rows, 'a pier stands on the stepped front')
+
+    def test_no_pier_key_leaves_one_continuous_glass_run(self):
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_colour': 'black', 'glass_rows': 2, 'fascia_rows': 1}}
+        _, plan = self._shop(shop='books', spec=spec)
+        row = self._glass_columns(plan)
+        self.assertNotIn('bricks', row.values())
+        self.assertEqual(sum(name == 'glass' for name in row.values()), 14, 'every column but the door is glass')
+
+    def test_upper_windows_over_a_pier_front_keep_their_own_rhythm(self):
+        spec = fixtures.build_spec(storeys=2)
+        spec['signs'] = {'A': {'fascia_colour': 'black', 'glass_rows': 2, 'fascia_rows': 1, 'pier_every': 3}}
+        spec['facade_plan'] = {'A': {'faces': {'N': {'glazing': [
+            {'storey': 2, 'glazed_h': 1, 'pier': 1}]}}}}
+        _, plan = self._shop(shop='books', spec=spec)
+        upper = {x for (x, y, z), state in plan.cells.items() if z == 20 and y == 55 and 'glass' in state}
+        self.assertTrue(upper, 'storey 2 row still glazes above the dressed, pierced shop front')
+        self.assertTrue(any(name == 'bricks' for name in self._glass_columns(plan).values()))
+
     def test_a_building_without_the_keys_keeps_the_class_two_glass_two_fascia(self):
         spec = fixtures.build_spec(storeys=2)
         spec['signs'] = {'A': {'fascia_colour': 'black'}}

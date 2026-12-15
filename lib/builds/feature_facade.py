@@ -639,6 +639,8 @@ class FacadePlanning:
         look shared between buildings. Zero fascia rows omit the band without increasing the glass rows.
         ``glass_height`` is the whole opening from the shop floor to the underside
         of the fascia, so base and glass together, which is what band fitting and window planning measure.
+        ``pier_every`` (glass columns between piers) and ``pier_width`` (pier columns, default 1) are read from the
+        same row (#583) and passed on only when ``pier_every`` is set.
 
         @param f: feature mass
         @param rule: shop recipe from :func:`land_use.street_face_defaults`
@@ -650,6 +652,9 @@ class FacadePlanning:
         glass = max(glass, sign_options.SHOP_DOOR_ROWS - base)    # never under the door's own two rows
         look = {**rule, 'base_rows': base, 'glass_rows': glass, 'glass_height': base + glass,
                 'fascia_rows': own.get('fascia_rows', SHOP_FASCIA_ROWS)}
+        if own.get('pier_every'):    # brick piers between units (#583); absent keeps one continuous glass run
+            look['pier_every'] = own['pier_every']
+            look['pier_width'] = own.get('pier_width', 1)
         return self._low_eave_look(f, look)
 
     def _low_eave_look(self, f: Feature, look: dict) -> dict:
@@ -898,6 +903,44 @@ class FacadePlanning:
                 out[cell] = rows[joined[0]]
         return out
 
+    @staticmethod
+    def _shop_pier_cells(rows: dict, face_of: dict, every: int, width: int, keep_glass: set) -> set:
+        """Glass columns of a shop front that become wall piers between units (#583).
+
+        Columns are counted along each face over unbroken stretches of dressed columns, a stair-stepped
+        front included, so the spacing follows the street and not the wall steps. A stretch starts with
+        ``every`` glass columns, then ``width`` pier columns, and repeats. The stretch ends are glass
+        and a pier is never the last block of a stretch. A pier that would land on a door column or the
+        glass or frame beside a door is dropped whole, so the door stays a unit divider of its own.
+
+        @param rows: dressed front columns ``{(x, z): row}``
+        @param face_of: face of every dressed column
+        @param every: glass columns between piers
+        @param width: pier columns in a row of piers
+        @param keep_glass: columns that must stay glass or door (door columns and the cells beside them)
+        @returns: set of ``(x, z)`` pier columns
+        """
+        piers = set()
+        for face in sorted(set(face_of.values())):
+            along = 0 if face in 'NS' else 1
+            by_along = {}
+            for cell in sorted(rows):
+                if face_of.get(cell) == face:
+                    by_along.setdefault(cell[along], cell)
+            stretch = []
+            for key in sorted(by_along) + [None]:
+                if stretch and (key is None or key != stretch[-1][along] + 1):
+                    start = every
+                    while start + width < len(stretch):    # at least one glass column after the pier
+                        pier = stretch[start:start + width]
+                        if not any(cell in keep_glass for cell in pier):
+                            piers.update(pier)
+                        start += every + width
+                    stretch = []
+                if key is not None:
+                    stretch.append(by_along[key])
+        return piers
+
     def _dress_shop_front(self, f: Feature, fronts: dict, rule: dict, name: str) -> None:
         """Glass, a pavement-level door and a fascia band (#470: no awning, no wall sign).
 
@@ -913,7 +956,8 @@ class FacadePlanning:
         the column floor, whichever is higher (:meth:`_shop_floor`). The door block is
         ``signs[label].door`` or the class shop door. The rows are the class recipe (two glass, two fascia)
         unless the building's own read set ``base_rows`` (wall under the glass, not in the door column),
-        ``glass_rows`` or ``fascia_rows`` (#512; see :meth:`_own_shop_look`).
+        ``glass_rows`` or ``fascia_rows`` (#512; see :meth:`_own_shop_look`). ``pier_every`` breaks the glass run with
+        wall piers between units (#583; :meth:`_shop_pier_cells`); absent, the glass runs unbroken.
 
         @param f: feature mass
         @param fronts: ``{(x, z): 'N'|'S'|'E'|'W'}`` from :func:`facade_plan.front_columns`
@@ -984,6 +1028,12 @@ class FacadePlanning:
             jambs.update((cell[0] + lateral[0] * side, cell[1] + lateral[1] * side) for side in (1, -1))
         risers = self._stair_risers(f, runs, rows, jambs)
         doors = self._door_keepout(f)
+        piers = set()
+        if rule.get('pier_every'):
+            piers = self._shop_pier_cells(
+                rows, face_of, rule['pier_every'], rule.get('pier_width', 1),
+                set(door_line) | jambs | doors,
+            )
         protected = set(self.keep)
         for (x, y, z), state in self.p.cells.items():
             if '_door[' in state:
@@ -1020,6 +1070,8 @@ class FacadePlanning:
             if cell != door_cell:
                 # an inside-corner block is empty (#514): the forward pane is the frame, not more glass
                 state = 'air' if cell in risers and cell not in rows else 'glass'
+                if cell in piers:
+                    state = self.wall    # a brick pier between two units (#583), full glass height
                 for y in range(floor + 1, fascia_y):
                     # a wall base (#512) under the glass, never in the door's own column
                     base = (y <= floor + base_rows and state == 'glass' and cell not in door_line)
