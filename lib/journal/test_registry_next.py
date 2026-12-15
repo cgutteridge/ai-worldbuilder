@@ -326,5 +326,42 @@ class LandedOverlapNextTest(unittest.TestCase):
         self.assertIn(rows[0]['dismiss'], format_readiness(report))
 
 
+    def follow_up(self, plan='w100-lower', *, undone=False, parent_feature=True, modifies=('w100',)):
+        """A follow-up of landed ``w100`` (reset_to_base style: no spec, links only on the journal entry)."""
+        x0, z0, _x1, _z1 = cellmath.bounds((48, -44))
+        meta = {'parent_feature': 'w100'} if parent_feature else None
+        self.jw.reg.change(Note((48, -44), 'plan_feature', plan, plan))
+        self.jw.build(plan, 'feature', {(x0 + 9, 61, z0 + 9): 'minecraft:bricks'}, cell=(48, -44),
+                      modifies=modifies, meta=meta)
+        if undone:
+            from cell_journal import Undo
+            self.jw.reg.change(Undo(plan), self.jw.apply)
+
+    def test_follow_up_of_a_landed_parent_is_still_offered(self):
+        """Extending a landed plan on purpose (parent_feature / modifies on the entry) is not an overlap."""
+        for undone in (True,):          # a landed follow-up is built, not offered at all
+            for parent_feature, modifies in ((True, ()), (False, ('w100',)), (True, ('w100',))):
+                with self.subTest(undone=undone, parent_feature=parent_feature, modifies=modifies):
+                    self.setUp()
+                    self.row_plan()
+                    self.follow_up(undone=undone, parent_feature=parent_feature, modifies=modifies)
+                    self.ready()
+                    task = N.next_task(self.jw.reg, root=self.root)
+                    self.assertEqual((task['kind'], task['feature']), ('feature', 'w100-lower'))
+                    self.assertNotIn('overlap_skipped', task)
+
+    def test_follow_up_is_still_flagged_against_a_different_landed_plan(self):
+        """A dressing plan inherits its parent's refs; a different landed plan covering them still flags it."""
+        self.jw.seed((48, -44), ground=True, features=('w300',))
+        self.spec('w300', ['100'])
+        self.jw.reg.change(Note((48, -44), 'plan_feature', 'w100', 'w100'))            # unlanded parent
+        self.follow_up('w100_dressing', undone=True, modifies=())
+        self.ready()
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual(task['kind'], 'blocked')
+        self.assertEqual({(r['feature'], r['landed']) for r in task['overlaps']},
+                         {('w100', 'w300'), ('w100_dressing', 'w300')})
+
+
 if __name__ == '__main__':
     unittest.main()

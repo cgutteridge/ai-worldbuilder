@@ -236,7 +236,11 @@ def landed_overlaps(reg: CellRegistry) -> dict[str, list[dict[str, Any]]]:
         return {}
     parents = {e.plan: e.meta['parent_feature'] for e in reg.entries()
                if e.kind == 'build' and e.pass_ == 'feature' and (e.meta or {}).get('parent_feature')}
-    return find(reg.root, unbuilt, landed, parents)
+    modifies: dict[str, set[str]] = {}
+    for e in reg.entries():
+        if e.kind == 'build' and e.pass_ == 'feature' and e.modifies:
+            modifies.setdefault(e.plan, set()).update(e.modifies)
+    return find(reg.root, unbuilt, landed, parents, modifies)
 
 
 def overlap_rows(reg: CellRegistry, cid: str, overlaps: dict[str, list[dict[str, Any]]],
@@ -250,9 +254,9 @@ def overlap_rows(reg: CellRegistry, cid: str, overlaps: dict[str, list[dict[str,
     @returns: rows ``{'cell', 'feature', 'landed', 'refs', 'dismiss', 'undo'}`` sorted by feature
     """
     rows = []
-    hit = sorted(set(features) & overlaps.keys())
-    world = Path(reg.root).name if hit else ''
-    for fid in hit:
+    flagged = sorted(set(features) & overlaps.keys())
+    world = Path(reg.root).name if flagged else ''
+    for fid in flagged:
         for hit in overlaps[fid]:
             landed = hit['landed']
             rows.append({

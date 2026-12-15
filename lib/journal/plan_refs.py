@@ -282,7 +282,7 @@ def spec_modifies(root, plan_id: str) -> set[str]:
     return {str(m) for m in mods} if isinstance(mods, list) else set()
 
 
-def landed_overlaps(root, unbuilt, landed, parents=None) -> dict[str, list[dict]]:
+def landed_overlaps(root, unbuilt, landed, parents=None, modifies=None) -> dict[str, list[dict]]:
     """Unbuilt plans that share map refs with a landed (built) plan (#587).
 
     Read-only and cheap: it reuses the refs ``duplicate_plans`` reads (spec ways, else the name's ref),
@@ -294,7 +294,10 @@ def landed_overlaps(root, unbuilt, landed, parents=None) -> dict[str, list[dict]
     @param unbuilt: ids of planned or in-progress feature plans
     @param landed: ids of built feature plans
     @param parents: ``{plan: parent plan}`` (a dressing plan's recorded ``parent_feature``): a plan with
-        no refs of its own covers its parent's
+        no refs of its own covers its parent's. The parent itself is never reported: a follow-up
+        extends its parent on purpose.
+    @param modifies: ``{plan: plans its journal builds were allowed to modify}``; like the spec's
+        ``modifies`` it authorizes an overlap (follow-ups made by ``reset_to_base`` have no spec)
     @returns: ``{unbuilt plan: [{'landed': plan, 'refs': [shared refs]}, ...]}`` for plans with an
         overlap only; entries sorted by landed plan
     """
@@ -314,7 +317,7 @@ def landed_overlaps(root, unbuilt, landed, parents=None) -> dict[str, list[dict]
                     hits.setdefault(other, set()).add(ref)
         if not hits:
             continue
-        mods = spec_modifies(root, pid)
+        mods = spec_modifies(root, pid) | set((modifies or {}).get(pid, ())) | {(parents or {}).get(pid)}
         rows = [{'landed': other, 'refs': sorted(shared)} for other, shared in sorted(hits.items())
                 if other not in mods]
         if rows:
