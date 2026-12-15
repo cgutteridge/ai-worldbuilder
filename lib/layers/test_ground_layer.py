@@ -1440,6 +1440,208 @@ class SyntheticGroundBox:
         return plan, stats, kind, skipped
 
 
+class TestRoofOverhangGround(SyntheticGroundBox, unittest.TestCase):
+    """#576: real roof tops stay owned while terrain below the fringe becomes ground."""
+
+    BODY = {(x, z) for x in range(4, 9) for z in range(2, 6)}
+    FRINGE = (3, 3)
+    ROOF = 'minecraft:brick_stairs[facing=east,half=bottom,shape=straight]'
+
+    @staticmethod
+    def lidar(x, z):
+        return 44
+
+    def world(self, extra=None):
+        from block_store import MemoryBlocks
+        from site_kit import World
+        blocks = {(x, y, z): 'minecraft:stone' for x in range(-1, 17) for z in range(-1, 9)
+                  for y in range(1, 40)}
+        blocks.update({(x, 40, z): 'minecraft:black_concrete' for x in range(-1, 17) for z in range(-1, 9)})
+        blocks.update(extra or {})
+        return World(store=MemoryBlocks(blocks, default='air'))
+
+    def states(self):
+        x, z = self.FRINGE
+        return {(x, 54, z): self.ROOF, (x, 53, z): 'minecraft:air',
+                **{(bx, y, bz): 'minecraft:bricks' for bx, bz in self.BODY for y in range(40, 54)}}
+
+    def roof_plan(self, states=None, *, extra=None, settled=True, vmap=None, owned=()):
+        states = self.states() if states is None else states
+        world = self.world({**states, **(extra or {})})
+        result = self.run_plan(vmap or self.Osm(), world, fp=self.BODY,
+                               settled_fp=self.BODY if settled else (), owned_states=states, owned=owned)
+        self.assertFalse(set(states) & set(result[0].cells))
+        return result
+
+    def test_real_probe_sees_roof_then_ground_surfaces_below_it(self):
+        x, z = self.FRINGE
+        states = self.states()
+        self.assertEqual(gl.surface_y(self.world(states), x, z), (54, 'brick_stairs'))
+        plan, stats, _, _ = self.roof_plan()
+        self.assertEqual(plan.cells[(x, 44, z)], 'minecraft:grass_block')
+        self.assertEqual([plan.cells[(x, y, z)] for y in range(41, 44)], ['minecraft:dirt'] * 3)
+        self.assertEqual(stats['below_overhead_feature'], 1)
+        self.assertEqual(stats['above_buried_feature'], 0)
+        self.assertEqual(stats['floating_columns'], [])
+        after = self.world({**states, **plan.cells})
+        for pos, state in states.items():
+            self.assertEqual(after.block(*pos), state)
+        self.assertFalse(any((x, z) in self.BODY for x, _y, z in plan.cells))
+
+    def test_target_fill_and_mixed_foundation_roof_remain_protected(self):
+        x, z = self.FRINGE
+        for pos, state in (((x, 44, z), 'minecraft:smooth_stone'),
+                           ((x, 44, z), 'minecraft:air'),
+                           ((x, 42, z), 'minecraft:air'),
+                           ((x, 40, z), 'minecraft:stone')):
+            with self.subTest(pos=pos, state=state):
+                plan, _, _, skipped = self.roof_plan({**self.states(), pos: state})
+                self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
+                self.assertGreater(skipped['structure build'], 0)
+
+    def test_owned_interior_ceiling_is_not_a_roof_fringe(self):
+        x, z = (6, 3)
+        states = {(x, 54, z): self.ROOF}
+        plan, _, _, _ = self.roof_plan(states)
+        self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
+
+    def test_missing_evidence_states_or_settlement_keep_conservative_exclusion(self):
+        from unittest import mock
+        x, z = self.FRINGE
+        for missing in ('terrain', 'states', 'incomplete states', 'settlement'):
+            with self.subTest(missing=missing):
+                if missing == 'terrain':
+                    with mock.patch.object(self, 'lidar', return_value=0):
+                        plan, *_ = self.roof_plan()
+                elif missing == 'states':
+                    plan, *_ = self.run_plan(self.Osm(), self.world(self.states()), fp=self.BODY,
+                                             settled_fp=self.BODY, owned=set(self.states()))
+                else:
+                    plan, *_ = self.roof_plan(settled=missing != 'settlement',
+                                              owned={(x, 42, z)} if missing == 'incomplete states' else ())
+                self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
+
+    def test_water_obstacle_and_railway_under_roof_stay_protected(self):
+        from unittest import mock
+        x, z = self.FRINGE
+        for obstacle in ('minecraft:water', 'minecraft:oak_fence',
+                         'minecraft:oak_stairs[facing=east,half=bottom,waterlogged=true]'):
+            with self.subTest(obstacle=obstacle):
+                plan, *_ = self.roof_plan(extra={(x, 40, z): obstacle})
+                self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
+        with mock.patch.object(lc, 'railway_reserved_columns', return_value={self.FRINGE}):
+            plan, *_ = self.roof_plan()
+        self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
+
+    def test_built_bridge_and_tunnel_preserve_reserved_volume_and_water(self):
+        x, z = self.FRINGE
+        states = {(x, 54, z): 'minecraft:oak_planks', (x, 45, z): 'minecraft:air'}
+        for mapped in (self.Osm(bridge={self.FRINGE}), self.Osm(tunnel={self.FRINGE})):
+            with self.subTest(mapped=mapped):
+                plan, *_ = self.run_plan(mapped, self.world(states), owned_states=states)
+                self.assertIn((x, 44, z), plan.cells)
+                self.assertFalse(set(states) & set(plan.cells))
+                wet = {**states, (x, 40, z): 'minecraft:water'}
+                plan, *_ = self.run_plan(mapped, self.world(wet), owned_states=states)
+                self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
+        buried = {(x, 35, z): 'minecraft:stone', (x, 36, z): 'minecraft:air'}
+        plan, *_ = self.run_plan(self.Osm(tunnel={self.FRINGE}), self.world(buried), owned_states=buried)
+        self.assertIn((x, 44, z), plan.cells)
+        self.assertFalse(set(buried) & set(plan.cells))
+
+    def test_unowned_obstacle_between_roof_and_owned_air_stays_excluded(self):
+        x, z = self.FRINGE
+        for roof_levels in ((54,), (54, 50), (54, 46)):
+            for obstacle in ('minecraft:water', 'minecraft:oak_fence',
+                             'minecraft:oak_stairs[facing=east,half=bottom,waterlogged=true]'):
+                with self.subTest(roof_levels=roof_levels, obstacle=obstacle):
+                    states = {**self.states(), (x, 45, z): 'minecraft:cave_air',
+                              **{(x, y, z): self.ROOF for y in roof_levels}}
+                    world = self.world({**states, (x, 48, z): obstacle})
+                    self.assertEqual(gl.surface_y(world, x, z), (54, 'brick_stairs'))
+                    plan, stats, _, skipped = self.roof_plan(states, extra={(x, 48, z): obstacle})
+                    self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
+                    reason = 'structure top oak_fence' if obstacle == 'minecraft:oak_fence' else 'water / bank'
+                    self.assertGreater(skipped[reason], 0)
+                    self.assertIn({'x': x, 'z': z, 'reason': reason}, stats['excluded_columns'])
+                    if reason == 'water / bank':
+                        self.assertFalse(any((px, pz) == (x - 1, z) for px, _y, pz in plan.cells))
+
+    def test_both_builders_keep_roof_extent_ownership_readback_clashes_and_undo(self):
+        from contextlib import redirect_stdout
+        import io
+        import feature_build as F
+        import house_build as H
+        from cell_journal import Build, Clash, Undo
+        from feature_build_fixtures import build_spec
+        from journal_testkit import JournalWorld
+        from site_kit import Plan, World
+
+        for kind in ('house', 'feature'):
+            with self.subTest(kind=kind), JournalWorld() as jw, redirect_stdout(io.StringIO()):
+                if kind == 'house':
+                    group = {'nos': ['A'], 'front': 'N', 'mode': 'each'}
+                    builder = H.Build.__new__(H.Build)
+                    builder.groups = [group]
+                    builder.houses = [H.House('A', self.BODY, group)]
+                    builder.houses[0].b = 44
+                    builder.owner = dict.fromkeys(self.BODY, 0)
+                    builder.foreign, builder.shared = set(), set()
+                    builder.spec = {'roofs': {'A': 'bricks'}, 'roof_pitch': {'A': 1}}
+                    builder.p = Plan('house')
+                    builder.shell(0, builder.houses[0])
+                else:
+                    builder = F.Build(build_spec(storeys=2, kind='pitched', material='brick', floor_y=44),
+                                      footprints={'A': self.BODY}, world=self.world())
+                    builder.foreign, builder.shared = set(), set()
+                    builder.features[0].b = 44
+                    builder.shell(0, builder.features[0])
+                builder.roof()
+                feature = builder.p
+                x, z = self.FRINGE
+                roof = {p: s for p, s in feature.cells.items() if (p[0], p[2]) == (x, z)}
+                self.assertTrue(roof)
+                self.assertTrue(any('stairs' in s or 'slab' in s for s in roof.values()))
+                # cave_air is an intentional, journal-owned air state; ordinary air cancels.
+                air = (x, min(p[1] for p in roof) - 1, z)
+                feature.set(*air, 'cave_air')
+                ground_y, footprint = jw.reg._feature_ground_plan(feature.cells)
+                self.assertEqual(ground_y, 40)
+                self.assertNotIn((x, z), footprint)
+                lo, hi = feature.bounds()
+                for pos in roof:
+                    self.assertTrue(all(lo[i] <= pos[i] <= hi[i] for i in range(3)))
+                ghost = {(gx, y, gz): 'minecraft:stone' for gx in range(-1, 17) for gz in range(-1, 9)
+                         for y in range(1, 41)}
+                ghost[(x, 40, z)] = 'minecraft:black_concrete'
+                jw.build('ghost_0_0_ground', 'ghost-ground', ghost, cell=(0, 0))
+                jw.build(feature.name, 'feature', feature.cells, strict=True, cell=(0, 0))
+                states = jw.reg.owner_states([(0, 0)], exclude={'ghost_0_0_ground'})
+                self.assertEqual(states[air], 'minecraft:cave_air')
+                self.assertTrue(set(roof) <= set(states))
+                self.assertEqual(jw.reg.recorded(feature.name), feature.cells)
+                self.assertTrue(jw.reg.reconcile().clean)
+                with self.assertRaises(Clash):
+                    jw.reg.change(Build('clash', 'feature', {next(iter(roof)): 'minecraft:stone'}), jw.apply)
+                ground, stats, _, _ = self.run_plan(self.Osm(), World(store=jw.blocks), fp=self.BODY,
+                                                   settled_fp=self.BODY, owned_states=states)
+                self.assertIn((x, 44, z), ground.cells)
+                self.assertFalse(set(feature.cells) & set(ground.cells))
+                self.assertEqual(stats['floating_columns'], [])
+                jw.build('ground', 'ground', ground.cells, strict=True, cell=(0, 0))
+                self.assertTrue(set(roof) <= set(jw.reg.owned(roof)))
+                self.assertEqual(jw.blocks.read(air), 'minecraft:cave_air')
+                pos = next(iter(roof))
+                jw.blocks.write_many({pos: 'minecraft:stone'})
+                self.assertFalse(jw.reg.reconcile().clean)
+                jw.blocks.write_many(roof)
+                self.assertTrue(jw.reg.reconcile().clean)
+                jw.reg.change(Undo(feature.name), jw.apply)
+                self.assertTrue(all(jw.blocks.read(p) == 'minecraft:air' for p in roof))
+                self.assertEqual(jw.blocks.read(air), 'minecraft:air')
+                self.assertEqual(jw.blocks.read((x, 44, z)), ground.cells[(x, 44, z)])
+
+
 class TestMappedOutdoorSteps(SyntheticGroundBox, unittest.TestCase):
     """#294: ground-level highway=steps columns are surfaced at lidar height, stairs facing up the slope."""
 
