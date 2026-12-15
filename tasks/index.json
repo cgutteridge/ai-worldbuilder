@@ -28,16 +28,7 @@
     
     
     
-    {
-      "id": 580,
-      "title": "Feature builder: dormer detail kind (fitted gable on a sloped roof)",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "l",
-      "blockedBy": [],
-      "builderTask": true,
-      "notes": "DETAIL_KINDS in lib/builds/feature_spec.py has no dormer kind, and lib/builds/feature_roof_fit.py fits horizontal ridges only, so a ridge climbing the slope cannot be expressed. Portswood Centre needs about 15 dormers on the west eave and 3 on the south-south-west arm. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-580"},
+    
     {
       "id": 581,
       "title": "Feature builder: carve a through-passage under a roof (exclude cuts the full height)",

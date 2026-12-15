@@ -5844,5 +5844,16 @@
       "builderTask": false,
       "notes": "Follow-up from #575 (merged 0590869). #575 now explains an unpinned gap (join_unpinned reason) but does not fix it. On the 54,-34 level crossing (crossing_54_m34_1) the incoming join fixes formation 15, banks are 16, and the diagonal approach has no straight cell for the +1 step, so the deck stays one block under the banks. Options: (a) crossing builder ramps the abutment; (b) change the earlier feature's join level so the incoming formation already matches the bank; (c) plan the +1 step earlier on a straight stretch before the diagonal. Add a fixture with a diagonal approach and a start one block under the bank. Unblocks #574 (re-land railway_54_m34 and rebuild the crossing at the new level); #574 also waits on the owner riding Trial D feature 1. Code and tests only; no world writes.\n\nClosed at cfb0a801cd0e1059732d519862f33a8dd26e0ba1: Merged after review (APPROVE at 00fc61d). plan_line retries the join pin with shorter flat runs (8,4,2) so the +1 step sits on the nearest straight cell before the abutment; join_pin_run recorded. NOT dry-run against real 54,-34 data: #574 must run railway_build.py --cell 54,-34 dry run and read the join report; if the track stays diagonal to the crossing the gap still reports unreachable.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-585"}
+  ,
+    {
+      "id": 580,
+      "title": "Feature builder: dormer detail kind (fitted gable on a sloped roof)",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "l",
+      "blockedBy": [],
+      "builderTask": true,
+      "notes": "DETAIL_KINDS in lib/builds/feature_spec.py has no dormer kind, and lib/builds/feature_roof_fit.py fits horizontal ridges only, so a ridge climbing the slope cannot be expressed. Portswood Centre needs about 15 dormers on the west eave and 3 on the south-south-west arm. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes.\n\nClosed at 8102209cf1f0d7d6f4e6e1d83ca0eceb402d89be: Merged after review (APPROVE at 47f1105). New dormer detail kind (lib/builds/feature_dormer.py): front wall, window, cheeks following the slope, stair gable whose ridge meets the main roof; one row per dormer, exterior mass only, tested on synthetic roofs only. Rebuild verdict pending: Portswood Centre w1480342683 (about 15 dormers west eave, 3 SSW arm) needs dormer rows in its v3 spec; real fitted roofs unverified.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-580"}
   ]
 }
