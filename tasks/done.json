@@ -5811,5 +5811,16 @@
       "builderTask": true,
       "notes": "_dress_shop_front in lib/builds/feature_facade.py builds one continuous glass run with no pier key, so brick piers between shop units and dormer upper windows cannot be expressed. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes.\n\nClosed at b5e200f4a54e1932c3ebc04e4746744e5bc3b4dc: Merged after review (APPROVE at 81f18e2). Adds signs pier_every/pier_width brick piers between shop units. Dormer upper-window half NOT done: waits on #580 (dormer detail kind). Rebuild verdict pending: Portswood Centre w1480342683 needs pier_every added to its v3 spec.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-583"}
+  ,
+    {
+      "id": 584,
+      "title": "Verify burn lane 3 can grow the cell universe with prepare --apply",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Burn skill (.agents/skills/burn/SKILL.md, lane 3) assumes that when next returns blocked or null, prepare --apply on the nearest unmentioned cell records it in the journal so next can select it. Untested: the registry universe is cells the journal mentions (cell_journal.view), and cell-orchestrator says not to invent cells. Check on a scratch world or read-only first (check --cell, prepare dry run), confirm the cell enters view() and next, then correct the skill's lane 3 step 2 if it does not hold. Also confirm ring-order selection of candidate cells has a helper (cellmath) or add one.\n\nClosed at 4a73a38288012c84d6340d95b3d66d1bf284bd5f: Merged after review (APPROVE at 45ce182). Finding: prepare --apply that completes writes the journal so the cell enters view() and next; a prepare stopping before any repair writes nothing. Added cellmath.ring_candidates and read-only cell_registry grow-candidates; burn lane 3 step 2 corrected. Real LocalPreparation.ghost live apply not exercised.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-584"}
   ]
 }

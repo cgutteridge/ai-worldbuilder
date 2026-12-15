@@ -56,18 +56,6 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "feature_build has no partial-height carve; exclude removes the whole column and loses the roof over the passage. Portswood Centre has a through-passage under the PORTSWOOD sign. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes."
-    },
-    
-    
-    {
-      "id": 584,
-      "title": "Verify burn lane 3 can grow the cell universe with prepare --apply",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Burn skill (.agents/skills/burn/SKILL.md, lane 3) assumes that when next returns blocked or null, prepare --apply on the nearest unmentioned cell records it in the journal so next can select it. Untested: the registry universe is cells the journal mentions (cell_journal.view), and cell-orchestrator says not to invent cells. Check on a scratch world or read-only first (check --cell, prepare dry run), confirm the cell enters view() and next, then correct the skill's lane 3 step 2 if it does not hold. Also confirm ring-order selection of candidate cells has a helper (cellmath) or add one."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-584"}
+    }
   ]
 }
