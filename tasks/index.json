@@ -60,23 +60,23 @@
     {
       "id": 582,
       "title": "fascia_band: allow brick-family blocks and diagonal walls, and a real course height",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
       "notes": "fascia_band in lib/builds/feature_details.py writes concrete or terracotta only, as axis-aligned boxes, so it cannot follow a diagonal wall and a one-block band is about 4 times a real brick course. Needed for the blue-black brick bands on the Portswood Centre yard walls. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-582"},
     {
       "id": 583,
       "title": "Shop fronts: brick piers between units and upper windows on dormers",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
       "notes": "_dress_shop_front in lib/builds/feature_facade.py builds one continuous glass run with no pier key, so brick piers between shop units and dormer upper windows cannot be expressed. Found by the Portswood Centre v3 design (worlds/southampton-build/site/builds/w1480342683_v3-notes.md). Code and docs only; no world writes."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-583"},
     {
       "id": 584,
       "title": "Verify burn lane 3 can grow the cell universe with prepare --apply",
