@@ -87,3 +87,5 @@ Before starting a session or a subagent for a stretch, say in one line what you 
 ## Overnight (run-all-night, loop, scheduled, no one to answer)
 
 Start only tasks the default (or the ceiling the owner named for the run) can do well. Skip every stretch task and leave it `todo`. Never run a stretch task on a weaker model, and never raise the level unasked. End with a skipped list: task, why it is a stretch, the model and effort it needs, so the owner can start those by hand.
+
+The `burn` skill applies the same rule: it never runs a stretch task and never raises the level, and it parks every owner question instead of stopping.
