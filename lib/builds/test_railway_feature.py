@@ -156,8 +156,7 @@ class TestRailwaySpec(unittest.TestCase):
         evidence = line(((0, 0), (700, 0)))
         first = F.plan_feature([evidence], g, (0, 0))
         with JournalWorld() as jw:
-            jw.build(first['name'], 'feature', {(0, 30, 0): 'minecraft:gravel'},
-                     cell=(0, 0), meta=F.metadata(first))
+            jw.build(first['name'], 'feature', F.build(first).cells, cell=(0, 0), meta=F.metadata(first))
             second = F.plan_feature([evidence], g, (2, 0), reg=jw.reg)
             end = first['plans'][0]['joins'][0]['tracks'][0]
             start = second['plans'][0]['rails'][0]
@@ -296,6 +295,57 @@ class TestRailwayChain(unittest.TestCase):
         levels = {r[1] for raw in specs for r in raw['plans'][0]['rails']}
         self.assertEqual(levels, {31})
 
+    def test_replanning_a_landed_feature_keeps_its_strip_under_a_neighbours_planner_box(self):
+        """#575: a neighbour's 512 box overlaps the feature's own territory but it built only part of it."""
+        evidence = self.east(-100, 1000)
+        with JournalWorld() as jw:
+            first = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
+            self.land(jw, first)
+            second = F.plan_feature([evidence], self.g, self.join_cell(first), reg=jw.reg)
+            self.land(jw, second)
+            # The neighbour's planner box starts well inside the first feature's territory...
+            self.assertLess(second['plans'][0]['box'][0], first['plans'][0]['joins'][0]['tracks'][0]['next'][0] - 100)
+            # ...but it built only from the join onwards.
+            built = {x for (x, _y, _z) in jw.reg.recorded(second['name'])}
+            self.assertEqual(min(built), first['plans'][0]['joins'][0]['tracks'][0]['next'][0])
+            from cell_journal import Undo
+            jw.reg.change(Undo(first['name']), jw.apply)
+            again = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
+            self.assertEqual(F.build(again).cells, F.build(first).cells)
+            self.assertEqual(again['exclude_boxes'], F.built_boxes(
+                next(F.active_railways(jw.reg)), jw.reg))
+            for x0, _z0, x1, _z1 in again['exclude_boxes']:
+                self.assertGreaterEqual(x0, min(built))
+
+    def test_column_boxes_cover_exactly_the_given_columns(self):
+        for columns in (
+                {(x, z) for x in range(5) for z in range(3)},
+                {(i, i + k) for i in range(30) for k in range(3)},
+                {(0, 0), (0, 1), (0, 5), (1, 0), (1, 1), (2, 5), (4, 4)},
+                {(7, 7)}):
+            boxes = F.column_boxes(columns)
+            covered = [(x, z) for a, b, c, d in boxes for x in range(a, c + 1) for z in range(b, d + 1)]
+            self.assertEqual(sorted(covered), sorted(columns))
+        self.assertEqual(F.column_boxes({(x, z) for x in range(5) for z in range(3)}), [[0, 0, 4, 2]])
+        self.assertEqual(F.column_boxes(set()), [])
+
+    def test_position_report_names_a_shrunken_replan_and_apply_refuses_it(self):
+        evidence = self.east(-100, 1000)
+        with JournalWorld() as jw:
+            first = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
+            self.land(jw, first)
+            landed = len(F.build(first).cells)
+            fresh = F.position_report(first, F.build(first), jw.reg)
+            self.assertEqual((fresh['planned'], fresh['landed'], fresh['shrunk']), (landed, landed, False))
+            smaller = Plan('x')
+            smaller.cells = dict(list(F.build(first).cells.items())[:landed // 2])
+            report = F.position_report(first, smaller, jw.reg)
+            self.assertTrue(report['shrunk'])
+            self.assertIn('SHRUNK RE-PLAN', report['text'])
+            self.assertIn(f'{landed - landed // 2:,} fewer', report['text'])
+            other = dict(first, name='railway_9_9')
+            self.assertEqual(F.position_report(other, smaller, jw.reg)['landed'], None)
+
     def test_a_spent_join_inside_the_new_box_is_ignored(self):
         evidence = self.east(-100, 1000)
         with JournalWorld() as jw:
@@ -321,7 +371,7 @@ class TestRailwayChain(unittest.TestCase):
     def test_a_box_that_meets_an_earlier_one_with_no_recorded_join_is_refused(self):
         evidence = self.east(-100, 1000)
         with JournalWorld() as jw:
-            jw.build('railway_0_0', 'feature', {(0, 30, 0): 'minecraft:gravel'}, cell=(0, 0),
+            jw.build('railway_0_0', 'feature', {(x, 30, 0): 'minecraft:gravel' for x in range(64, 320)}, cell=(0, 0),
                      meta={'kind': 'railway', 'boxes': [[-192, -192, 319, 319]], 'joins': [], 'gaps': []})
             with self.assertRaisesRegex(ValueError, 'no recorded join leads into this box'):
                 F.plan_feature([evidence], self.g, (2, 0), reg=jw.reg)
@@ -754,6 +804,42 @@ class TestRailwayApply(LiveApplyCase):
         self.assertEqual(self.blocks.read_many(cells), before)
         self.assertEqual(list(F.active_railways(self.reg())), [])
         self.assertEqual(F.reserved_columns((0, 0), self.reg()), set())
+
+    def test_a_shrunken_replan_is_reported_in_the_dry_run_and_refused_on_apply(self):
+        import site_lock
+        big = spec()
+        small = F.plan_feature([line(((10, 10), (20, 10)))], ground(), (0, 0))
+        self.assertEqual(big['name'], small['name'])
+        self.assertLess(len(F.build(small).cells), len(F.build(big).cells))
+        with mock.patch.object(site_lock, 'check', lambda owner=None: None), redirect_stdout(io.StringIO()):
+            F.run(self.saved_spec(big), do_apply=True)
+        landed = self.entries(big['name'])[-1].n
+        with redirect_stdout(io.StringIO()):
+            self.run_undo(big['name'])
+        path = self.saved_spec(small)
+        out = io.StringIO()
+        with mock.patch.object(site_lock, 'check', lambda owner=None: None), redirect_stdout(out):
+            F.run(path)
+        self.assertIn('SHRUNK RE-PLAN', out.getvalue())
+        self.assertIn(f'{landed:,}', out.getvalue())
+        out = io.StringIO()
+        with mock.patch.object(site_lock, 'check', lambda owner=None: None), redirect_stdout(out), \
+                self.assertRaises(SystemExit):
+            F.run(path, do_apply=True)
+        self.assertEqual([e.status for e in self.entries(big['name']) if e.kind == 'build'], ['landed'])
+        with mock.patch.object(site_lock, 'check', lambda owner=None: None), redirect_stdout(io.StringIO()):
+            F.run(path, do_apply=True, accept_shrink=True)
+        self.assertEqual(len([e for e in self.entries(big['name']) if e.kind == 'build']), 2)
+
+    def test_dry_run_reports_why_a_crossing_is_not_pinned(self):
+        why = {'reason': 'unreachable', 'detail': 'no straight cell', 'banks': [31, 31], 'deck': [30, 30]}
+        gap = {'kind': 'crossing', 'where': [20, 10], 'track_index': 0, 'join_pinned': False, 'join_unpinned': why}
+        pinned = {**gap, 'join_pinned': True}
+        raw = {'plans': [{'line_id': 'line-one', 'gaps': [gap, pinned, {'kind': 'overhead', 'where': [1, 1]}]}]}
+        flagged, flush = F.join_report(raw)
+        self.assertIn('NOT pinned (unreachable): no straight cell', flagged)
+        self.assertIn('banks [31, 31], deck [30, 30]', flagged)
+        self.assertIn('pinned flush', flush)
 
     def test_readback_retry_repairs_dropped_rail_inside_one_journal_entry(self):
         raw = spec()

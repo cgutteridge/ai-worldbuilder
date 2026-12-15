@@ -946,7 +946,10 @@ invalid saved geometry or conflicting line plans refuses before block writes.
 
 The schema and public adapters live in `lib/builds/railway_feature.py`:
 `kind: railway`, `name`, starting `cell`, `plans` containing JSON-able
-`railway_plan.plan_line` results, optional earlier `exclude_boxes` and `modifies`.
+`railway_plan.plan_line` results, optional earlier `exclude_boxes` and `modifies`. `exclude_boxes` cover exactly the columns that
+landed neighbours built (their recorded plan positions, via `railway_feature.built_boxes`), not their
+512 planner boxes: a feature that continued from an earlier join builds only part of its box, and the
+strip it left belongs to the feature before it, which must survive a re-plan (#575).
 Each plan records rails, torch supports, torches, corridor columns, surfaces,
 planting, continuous profiles, gaps and joins; `clear_to` retains the surface
 clearance evidence, capped below overhead decks. The registry verifies the
@@ -993,6 +996,17 @@ there, when the abutting banks differ in height (the formation is constant acros
 conflicts with another gap's or an incoming join's level, or no profile can hold the pins and the
 step spacing; the crossing builder's `DeckStep` guard still applies. Lines planned before #573 keep
 their recorded levels until re-landed.
+
+An unpinned gap also carries `join_unpinned` (#575): `reason` (`banks_differ`, `incoming_join_level`,
+`other_pin` or `unreachable`), a `detail` sentence, and `banks` and `deck`, the terrain and formation
+levels at the abutting rails, so the dry run shows how far off flush the deck is. `unreachable` is the
+diagonal case: an incoming join fixes the formation at a level other than the pin, and the unit step can
+only sit on a straight cell (four collinear cells on one axis; a rail cannot ascend along a diagonal
+staircase), so a diagonal approach longer than the pin distance leaves no place for it. Such a gap is
+planned free and the crossing builder or a person finishes it. `railway_build.py` prints one line per
+pinnable gap (pinned, or why not) and the planned position count against the earlier landed entry of
+the same feature name; a re-plan with fewer positions prints `SHRUNK RE-PLAN`, and `--apply` refuses it
+unless `--accept-shrink` is given.
 
 **Junctions (#452).** Where line plans in one feature share rail columns, the planner
 (`railway_feature.plan_feature`, using `railway_plan.junction_gaps`) keeps the main
