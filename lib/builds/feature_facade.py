@@ -790,6 +790,9 @@ class FacadePlanning:
         """
         if cell in getattr(f, 'inner', ()):
             return False
+        from roof_passage import passage_columns  # a passage mouth stays open (#581)
+        if cell in passage_columns(self):
+            return False
         if cell in f.cells:
             return True
         return cell not in self.by_no_all_cells

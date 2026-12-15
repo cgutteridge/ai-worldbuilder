@@ -15,6 +15,7 @@ spec ``floor``). The carve runs after the shell, roof and windows are planned.
 from __future__ import annotations
 
 import block_reference
+from site_kit import AIR_IDS
 
 STOREY_H = 3
 ROW_KEYS = frozenset({'box', 'height', 'source', 'floor'})
@@ -62,47 +63,117 @@ def validate_passages(path, spec: dict, labels: set) -> None:
                 raise SystemExit(f'{ctx}.floor must be a known block id')
 
 
-def carve_passages(build) -> list[str]:
+def passage_columns(build) -> set[tuple[int, int]]:
+    """Footprint columns inside any passage box, plus the ring beside them (cached).
+
+    The shop-front dressing and door placement skip these columns so the mouth of a
+    passage on a street face stays open. The ring (4-neighbours) keeps a shop door
+    from being placed next to the mouth, where its jamb would close the passage edge.
+
+    @param build: ``feature_build.Build``
+    @returns: set of ``(x, z)``
+    """
+    cached = getattr(build, '_passage_cols', None)
+    if cached is None:
+        cached = set()
+        for lab, rows in (build.spec.get('passages') or {}).items():
+            for row in rows:
+                x0, z0, x1, z1 = row['box']
+                inside = {c for f in build.features if f.no == lab for c in f.cells
+                          if x0 <= c[0] <= x1 and z0 <= c[1] <= z1}
+                cached |= inside | {(x + dx, z + dz) for x, z in inside
+                                    for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))}
+        build._passage_cols = cached
+    return cached
+
+
+def _plan_solid(build, x: int, y: int, z: int) -> bool:
+    """True when the plan itself holds a non-air block here (no live-world fallback).
+
+    A passage lid must be planned geometry: a live block above an unplanned cell is not
+    something this build owns or rebuilds.
+    """
+    state = build.p.cells.get((x, y, z))
+    return bool(state) and not _is_air(state)
+
+
+def carve_passages(build) -> None:
     """Cut the planned passages into a finished shell plan; keep the roof above.
 
     For each column of each box that belongs to the label's footprint: the floor
     row becomes the passage paving and the ``height`` rows above it become air.
-    The row just above the cut must stay solid (the roof or a ceiling), else
-    the build is refused: the passage would open a hole in the roof.
+    Height counts from each column's own ground (``zone_ground`` when zoned), while
+    storey slabs sit at the median ground, so on sloping ground a cut can remove a
+    slab: the row above the cut must then still be solid in the plan. The cut rows are
+    recorded on ``build._passage_cuts`` for :func:`passage_report`.
 
     @param build: ``feature_build.Build`` after shell, roof and windows
-    @returns: dry-run report lines (empty without ``passages``)
     @raises SystemExit: when a box covers no footprint column or has no lid
     """
-    passages = build.spec.get('passages') or {}
-    lines: list[str] = []
-    for lab, rows in passages.items():
+    build._passage_cuts = []
+    for lab, rows in (build.spec.get('passages') or {}).items():
         feats = [f for f in build.features if f.no == lab]
+        owner_of = {c: f for f in feats for c in f.cells}
         for row in rows:
             x0, z0, x1, z1 = row['box']
             height = row['height']
             floor_block = row.get('floor') or build.floor_mat
-            cols = sorted(c for f in feats for c in f.cells
-                          if x0 <= c[0] <= x1 and z0 <= c[1] <= z1)
+            cols = sorted(c for c in owner_of if x0 <= c[0] <= x1 and z0 <= c[1] <= z1)
             if not cols:
                 raise SystemExit(f'{build.name}: passages[{lab}] box {row["box"]} covers no footprint column '
                                  f'(excluded or outside {lab})')
-            owner_of = {c: f for f in feats for c in f.cells}
-            lidless = []
+            lidless, bases = [], {}
             for x, z in cols:
-                base = build._column_floor(owner_of[(x, z)], (x, z))
+                base = bases[(x, z)] = build._column_floor(owner_of[(x, z)], (x, z))
                 build.set(x, base, z, floor_block)
                 for y in range(base + 1, base + height + 1):
                     build.set(x, y, z, 'air')
-                if not build._is_solid(x, base + height + 1, z):
+                if not _plan_solid(build, x, base + height + 1, z):
                     lidless.append((x, z))
             if lidless:
                 raise SystemExit(
                     f'{build.name}: passages[{lab}] box {row["box"]} height {height} leaves no roof or '
                     f'ceiling above at {len(lidless)} column(s), first {lidless[0]}; lower height')
-            ends = sum(1 for x, z in cols
-                       if any((x + dx, z + dz) not in build.owner for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))))
-            note = '' if ends >= 2 else f' WARNING only {ends} column(s) touch the outside; is it a through-passage?'
-            lines.append(f'passage {lab} box {row["box"]}: {len(cols)} columns, {height} blocks clear '
-                         f'above floor, roof kept above, floor={floor_block}, source={row["source"]}.{note}')
+            build._passage_cuts.append((lab, row, cols, bases))
+
+
+def passage_report(build) -> list[str]:
+    """Dry-run lines for the passages, read from the FINAL plan.
+
+    Run at the end of planning, after shop fronts, doors and details. A cut cell that is
+    no longer air gets a WARNING naming the block and cell; a planned door inside a
+    passage is also reported (the carve removed it).
+
+    @param build: ``feature_build.Build`` after ``carve_passages``
+    @returns: report lines (empty without ``passages``)
+    """
+    lines: list[str] = []
+    for lab, row, cols, bases in getattr(build, '_passage_cuts', ()):
+        height = row['height']
+        floor_block = row.get('floor') or build.floor_mat
+        bad = []
+        for x, z in cols:
+            for y in range(bases[(x, z)] + 1, bases[(x, z)] + height + 1):
+                state = build.p.cells.get((x, y, z))
+                if state is not None and not _is_air(state):
+                    bad.append((state.removeprefix('minecraft:'), x, y, z))
+        ends = sum(1 for x, z in cols
+                   if any((x + dx, z + dz) not in build.owner for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))))
+        note = '' if ends >= 2 else f' WARNING only {ends} column(s) touch the outside; is it a through-passage?'
+        lines.append(f'passage {lab} box {row["box"]}: {len(cols)} columns, {height} blocks clear '
+                     f'above floor, roof kept above, floor={floor_block}, source={row["source"]}.{note}')
+        doors = sorted(set(cols) & {c for f in build.features if f.no == lab for c in build._door_keepout(f)})
+        for x, z in doors:
+            lines.append(f'WARNING passage {lab} box {row["box"]} removes the planned door at {x},{z}; '
+                         'move the entrance or the passage box')
+        for block, x, y, z in bad[:5]:
+            lines.append(f'WARNING passage {lab} box {row["box"]} overwritten by {block} at {x},{y},{z} '
+                         '(shop front/detail); the passage is not clear')
+        if len(bad) > 5:
+            lines.append(f'WARNING passage {lab} box {row["box"]}: {len(bad) - 5} more overwritten cells')
     return lines
+
+
+def _is_air(state: str) -> bool:
+    """True when a planned state is air."""
+    return state.removeprefix('minecraft:').split('[', 1)[0] in AIR_IDS

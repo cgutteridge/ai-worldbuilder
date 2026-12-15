@@ -10,6 +10,8 @@ import unittest
 
 from unittest import mock
 
+import numpy as np
+
 from feature_build_fixtures import (
     PitchedZonesFixture,
     _StoneWorld,
@@ -179,6 +181,77 @@ class ZonedCarveTest(PitchedZonesFixture, unittest.TestCase):
                 self.assertTrue(is_air(plan, 16, y, z), (y, z))
             self.assertFalse(is_air(plan, 16, 43, z), 'storey slab lost')
             self.assertFalse(is_air(plan, 16, 50, z), 'plateau deck lost')
+
+
+class ShopFrontPassageTest(unittest.TestCase):
+    """A shop front on the street face must not re-close the passage mouth (#581)."""
+
+    def setUp(self):
+        self.cells = {(x, z) for x in range(10, 25) for z in range(20, 30)}
+
+    def build(self, rows, shop=True):
+        import feature_build_fixtures as fixtures
+        s = fixtures.build_spec(storeys=2)
+        s['passages'] = {'A': rows}
+        tags = {'building': 'retail', 'name': 'Books', **({'shop': 'books'} if shop else {})}
+        builder = F.Build(
+            s, footprints={'A': self.cells}, world=_StoneWorld(), building_tags={'A': tags},
+            zone_data={'A': {'ground_y': np.full((60, 60), 49), 'x0': -10, 'z0': -10}},
+            streets=[('service', [(-30, 10), (50, 10)], {})])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            plan = builder.build()
+        return builder, plan, out.getvalue()
+
+    def test_mouth_stays_open_and_no_door_inside_the_passage(self):
+        _, plan, out = self.build([row(box=[16, 20, 17, 29])])
+        self.assertIn('street face shop:', out)          # the shop front still dresses the rest
+        self.assertNotIn('WARNING passage', out)
+        for x in (16, 17):
+            for z in range(20, 30):
+                for y in (FLOOR + 1, FLOOR + 2):
+                    self.assertTrue(is_air(plan, x, y, z), (x, y, z))
+        doors = [p for p, st in plan.cells.items() if 'door' in st and 16 <= p[0] <= 17]
+        self.assertEqual(doors, [])
+        glass = {p for p, st in plan.cells.items() if 'glass' in st}
+        self.assertTrue(glass)                           # shop glass elsewhere on the face
+        self.assertTrue(all(not (16 <= x <= 17) for x, y, z in glass if z == 20 and y <= FLOOR + 3))
+
+    def test_overwrite_is_reported_from_the_final_plan(self):
+        builder, plan, _ = self.build([row(box=[16, 20, 17, 29])])
+        plan.cells[(16, FLOOR + 1, 20)] = 'minecraft:glass'      # a later step re-closes the mouth
+        lines = RP.passage_report(builder)
+        self.assertTrue(any(l.startswith('WARNING passage A') and 'glass at 16,51,20' in l
+                            for l in lines), lines)
+
+    def test_planned_door_inside_the_passage_is_reported(self):
+        builder, _, _ = self.build([row(box=[16, 20, 17, 29])])
+        builder.features[0].door_cells = {(16, 20)}
+        self.assertTrue(any('removes the planned door at 16,20' in l
+                            for l in RP.passage_report(builder)))
+
+
+class SlopedGroundTest(PitchedZonesFixture, unittest.TestCase):
+    """Height counts from each column's own ground; storey slabs sit at the median."""
+
+    def run_build(self, ground_x):
+        s = self._spec('flat', [45, 50])
+        s['passages'] = {'A': [row(box=[16, 20, 16, 24], height=2)]}
+        data = {k: dict(v) for k, v in self.flat_zone_data.items()}
+        data['A']['ground_y'] = np.full((7, 11), 40)
+        data['A']['ground_y'][:, 16 - 9] = ground_x
+        with mock.patch.object(FZ, 'metres_aod_to_y', side_effect=lambda m: int(m)), \
+                redirect_stdout(io.StringIO()):
+            return F.build(s, footprints={'A': self.cells}, world=_StoneWorld(), zone_data=data)
+
+    def test_cut_on_the_median_ground_works(self):
+        plan = self.run_build(40)
+        self.assertTrue(is_air(plan, 16, 41, 22))
+
+    def test_cut_on_higher_ground_that_removes_the_slab_is_refused(self):
+        with self.assertRaises(SystemExit) as ctx:
+            self.run_build(41)
+        self.assertIn('no roof or ceiling', str(ctx.exception))
 
 
 if __name__ == '__main__':
