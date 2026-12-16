@@ -84,6 +84,23 @@ commit hook refuses inherited tracker paths, byte-identical to main. Resolved
 merge remains staged/uncommitted at HEAD 9efe4cb, MERGE_HEAD 908f01c. No hook
 bypass authorized or attempted. Log `/tmp/task603-merge-commit.log`.
 
+Owner requested adapted scratch cases: nested evidence tags, profiles derived
+from actual deck/stair blocks, level.rise and join levels, nested covered tag;
+removed wording-only expectations. Seven of ten case methods pass on c3dd7ab.
+Four behavior assertions fail across three cases (no schema errors):
+
+- Connected stairs/ramp/deck: ramp [16,25], measured deck raised 20 to 25;
+  the shared join agrees at 25, but the supplied evidence height is displaced.
+- Numeric-incline case: incline=unknown is accepted rather than refused.
+- Same case, continued independently: descending six-step way with incline
+  -20% on terrain 10-x//5 refuses at [6,-1] as buried under four blocks; the
+  stair rise is clustered rather than following the descending terrain.
+- Optional tags: railing:material=metal is omitted from nested evidence.tags.
+
+Adapted runner `/tmp/adapt_footbridge_cases.py`; final output
+`/tmp/task602-adapted-cases-c3dd7ab.log`; scratch file path is in that log.
+No tracked test edits, canonical code changes, merge or duplicate cleanup.
+
 ## Measurements and close
 
 Ledger: `/tmp/worldbuilder-nonbuilder-20261216.jsonl`, explicitly passed to
