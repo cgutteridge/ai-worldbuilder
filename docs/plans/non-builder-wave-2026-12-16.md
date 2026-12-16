@@ -1,0 +1,34 @@
+# Non-builder task wave, 2026-12-16
+
+Owner/coordinator: Codex chat `01a28106-fba4-74a0-85c0-ce860896b196`.
+Wave lock: `non-builder-601-604`, holder `codex-non-builder-20261216`.
+Starting main: `3165ca8`. Clean checkout; no pre-existing strays or worktrees.
+Open save: `southampton-build` / `SouthamptonAI`; fixtures only in this wave.
+Owner explicitly approved high-effort workers for stretch tasks #601–#603.
+Reviewer selection: host default suited to a normal diff, fresh read-only context;
+no model increase. Concrete default model identity remains unknown.
+No remote write authorized; ship-branch merges use `--no-push`.
+
+## Dispatch
+
+| Task | Worker | Branch / absolute worktree | State |
+| --- | --- | --- | --- |
+| #601 | `/root/task_601` | `task/601-structure-complexes`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/601-structure-complexes` | Running, high effort; grouping/proposals/spec writer |
+| #603 | `/root/task_603` | `task/603-surface-cover`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/603-surface-cover` | Running, high effort; tunnel cover and ownership |
+| #604 | `/root/task_604` | `task/604-structure-gaps`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/604-structure-gaps` | Running, inherited host default; bridge fallback/path/undo |
+| #602 | Pending | Pending | Ready, high effort approved; sequence after overlapping changes land |
+
+All four tickets have `builderTask: false`. Current tickets and dispatch gates
+were checked before launch. Workers own code/tests only; coordinator owns
+tracker, reviews, local merges and cleanup. #599 is a builder task and excluded.
+Claims committed individually on main. #603 and #604 share structure_plan but
+operate on separate tunnel and bridge sections; #602 waits to avoid overlap.
+
+## Measurements and close
+
+Ledger: `/tmp/worldbuilder-nonbuilder-20261216.jsonl`, explicitly passed to
+participating commands. Coordinator and worker unknown usage reports seeded.
+Host usage capture at close covers this chat and its indexed agent family;
+unavailable counters remain null. Record reviewed SHA, verdict, checks, landing
+SHA and task archive for each ticket here at landing. Reconcile tracker against
+current main before each mutation. Preserve unrelated work in the close inventory.
