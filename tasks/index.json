@@ -38,12 +38,12 @@
     {
       "id": 593,
       "title": "Railway re-plan: explain the 2,375 landed positions the 54,-34 re-plan drops on one line, and report them honestly",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up from #590 (merged 25f18ac). The read-only re-plan of railway_54_m34 from the Trial D extracts (worlds/southampton-build/reference/vector_map/rail_trial_384) with its own landed entry hidden now plans 101,474 positions against 100,826 landed, with no shrink. But the position report shows 2,375 landed positions absent from the re-plan (none under any neighbour's built columns) and 3,023 planned positions that are new. All of it sits on one line (line-19071533-...-880996762, x 6886..7078, z -4373..-4242): 220 columns only in the saved spec, 171 only in the new plan. Rails are identical (1,442 rails; 0 rail columns dropped); the other four lines are identical. Not caused by #585 (same numbers with railway_plan.py from before 00fc61d). Cause unknown: possibly planner or evidence drift since the 2026-12-02 spec (railway_54_m34.pre573.json.bak).\n\nWhy it matters: #574 would undo the landed positions and apply the re-plan; any of the 2,375 that are real ground the new plan does not rebuild become holes, and the report calls them neither rebuilt nor explained.\n\nDeliver, code and docs only, no world writes: (1) explain the residue (diff the saved spec against the re-plan by column for that line: which footprint rule differs, evidence versus planner change) and record the cause; (2) position_report: expose the gross count of dropped positions under no neighbour as its own key (for example `elsewhere`) so the printed text and the `unexplained` field agree, keeping `shrunk` net-based; (3) decide whether the re-plan should keep those 2,375 columns (fix) or whether they are rightly dropped (record why, with evidence); fixture for whichever. Done when a read-only re-plan of 54,-34 reports every landed position either present, rebuilt by a named neighbour, or explained by a recorded rule. Blocks #574.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-593"}
   ]
 }
