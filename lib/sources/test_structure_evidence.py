@@ -201,6 +201,21 @@ class HeightTests(unittest.TestCase):
                 way(3, [(0, 9), (30, 9)], building='yes', bridge='yes')]
         self.assertEqual(se.build_structures(ways), ())
 
+    def test_tags_that_say_what_a_way_is_are_carried_only_when_tagged(self):
+        ways = [way(1, [(0, 0), (12, 0)], highway='steps', bridge='yes', step_count='12', incline='up',
+                    handrail='yes', name='Station steps'),
+                way(2, [(0, 9), (30, 9)], highway='footway', bridge='yes', ramp='yes', covered='yes',
+                    surface='  ', material='metal'),
+                way(3, [(0, 20), (30, 20)], railway='rail', bridge='yes')]
+        found = {s.osm_id: se.to_dict(s) for s in se.build_structures(ways)}
+        self.assertEqual(found['1']['tags'], {'handrail': 'yes', 'highway': 'steps', 'incline': 'up',
+                                              'step_count': '12'})
+        # an empty value is not a tag; untagged traits are absent, not null
+        self.assertEqual(found['2']['tags'], {'covered': 'yes', 'highway': 'footway', 'material': 'metal',
+                                              'ramp': 'yes'})
+        self.assertNotIn('tags', found['3'])
+        self.assertEqual(json.loads(json.dumps(found['1']))['tags']['step_count'], '12')
+
     def test_output_is_deterministic_and_json_able(self):
         ways = [way(9, [(20, 50), (80, 50)], highway='primary', bridge='yes'),
                 way(2, [(50, 10), (50, 90)], railway='rail', tunnel='yes')]

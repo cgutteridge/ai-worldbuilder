@@ -491,6 +491,199 @@ class PinTests(unittest.TestCase):
                          {'structure-1': (1,), 'structure-2': (0,)})
 
 
+def footpath(osm_id, points, **tags):
+    return way(osm_id, points, bridge='yes', layer='1', **tags)
+
+
+def plan_one(ways, terrain=None, **kw):
+    out = sp.plan_structures(structures(ways).values(), terrain or flat(), **kw)
+    return out, only_member(out)
+
+
+def deck_y(member, col):
+    """Top Y of the deck or stair at a column (walls and roof excluded)."""
+    ys = [b[1] for b in blocks_at(member, x=col[0], z=col[1])
+          if b[3] in ('minecraft:stone_bricks',) or 'stone_brick_stairs' in b[3]]
+    return max(ys) if ys else None
+
+
+class SlopingMemberTests(unittest.TestCase):
+    """Stair flights, graded ramps, covered decks and materials (#602)."""
+
+    def test_a_steps_way_builds_step_count_risers_between_landings(self):
+        out, m = plan_one([footpath(1, [(20, 50), (27, 50)], highway='steps', step_count='5',
+                                    incline='up')])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        row = {b[0]: b for b in blocks_at(m, z=50) if 'stairs' in b[3] or b[1] in (10, 15)
+               and b[3] == 'minecraft:stone_bricks'}
+        stairs = sorted((x, b[1]) for x, b in row.items() if 'stairs' in b[3])
+        self.assertEqual(len(stairs), 5)
+        # one block of rise per column, climbing east, from the ground at the low end
+        self.assertEqual([y for _x, y in stairs], [11, 12, 13, 14, 15])
+        self.assertTrue(all('facing=east' in row[x][3] for x, _y in stairs))
+        self.assertEqual((m['level']['top'], m['level']['base'], m['level']['rise']), (15, 10, 5))
+        self.assertEqual(m['level']['mode'], 'steps')
+        self.assertEqual([j['level'] for j in m['joins']], [10, 15])
+        self.assertTrue(any('step_count=5' in i for i in m['inferences']))
+
+    def test_incline_down_puts_the_low_end_at_the_end_of_the_way(self):
+        _out, m = plan_one([footpath(1, [(20, 50), (27, 50)], highway='steps', step_count='4',
+                                     incline='down')])
+        self.assertEqual([j['level'] for j in m['joins']], [14, 10])
+        stairs = [b for b in blocks_at(m, z=50) if 'stairs' in b[3]]
+        self.assertEqual(len(stairs), 4)
+        self.assertTrue(all('facing=west' in b[3] for b in stairs))
+
+    def test_without_step_count_the_rise_is_the_ground_difference_and_says_so(self):
+        ground = lambda x, z: 10 + max(0, min(x - 23, 4))
+        out, m = plan_one([footpath(1, [(20, 50), (28, 50)], highway='steps')], ground)
+        self.assertEqual(m['level']['rise'], 4)
+        self.assertTrue(any('no step_count tag' in i and 'ground difference' in i for i in m['inferences']))
+        self.assertTrue(any('no incline tag' in i for i in m['inferences']))
+
+    def test_a_flight_longer_than_the_way_is_shortened_and_reported(self):
+        out, m = plan_one([footpath(1, [(20, 50), (24, 50)], highway='steps', step_count='12',
+                                    incline='up')])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertEqual(m['level']['rise'], 4)
+        self.assertTrue(any(f['what'] == 'flight shortened' for f in m['fallbacks']))
+
+    def test_a_ramp_holds_its_grade_clearance_and_width_along_a_polyline_that_turns_back(self):
+        pts = [(20, 50), (50, 50), (50, 58), (20, 58)]
+        out, m = plan_one([footpath(1, pts, highway='footway', ramp='yes', incline='up')])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        spine = sp._centre(pts)
+        levels = [deck_y(m, c) for c in spine]
+        self.assertNotIn(None, levels)
+        run = m['params'].get('ramp_run', 6)
+        for a, b in zip(levels, levels[1:]):
+            self.assertIn(b - a, (0, 1))
+        for i in range(len(levels) - run):
+            self.assertLessEqual(levels[i + run] - levels[i], 1, (i, levels[i:i + run + 1]))
+        self.assertEqual(levels[0], 10)
+        self.assertEqual(max(levels), m['level']['top'])
+        self.assertGreater(m['level']['rise'], 5)
+        # it doubles back: the far leg is higher than the near leg
+        self.assertGreater(deck_y(m, (30, 58)), deck_y(m, (30, 50)))
+        # the deck is three columns wide and its headroom is air all the way
+        written = positions(m)
+        clear = positions(m, 'clear')
+        for c in spine[::5]:
+            y = deck_y(m, c)
+            for dz in (-1, 0, 1):
+                col = (c[0], c[1] + dz) if c[1] in (50, 58) and 22 < c[0] < 48 else None
+                if col:
+                    self.assertIsNotNone(deck_y(m, col))
+            for k in range(1, 4):
+                self.assertNotIn((c[0], y + k, c[1]), written)
+                self.assertIn((c[0], y + k, c[1]), clear)
+
+    def test_ramp_landings_are_level_and_set_by_parameters(self):
+        out = sp.plan_structures(
+            [{'structure': se.to_dict(structures([footpath(1, [(20, 50), (50, 50)], highway='footway',
+                                                           ramp='yes', incline='up')])['1']),
+              'params': {'landing_every': 2, 'landing_len': 3, 'ramp_run': 4}}], flat())
+        m = only_member(out)
+        levels = [deck_y(m, (x, 50)) for x in range(20, 51)]
+        # after every second block of rise the ramp runs level for three columns
+        self.assertEqual(levels[:12], [10, 10, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12])
+        # then a full run of four columns again before the next rise
+        self.assertEqual(levels[8:15], [12] * 7)
+        self.assertEqual(levels[15], 13)
+        self.assertTrue(all(b - a in (0, 1) for a, b in zip(levels, levels[1:])))
+
+    def test_covered_adds_a_roof_and_walls_over_clear_headroom(self):
+        ways = [footpath(1, [(20, 50), (40, 50)], highway='footway', covered='yes')]
+        _out, m = plan_one(ways)
+        top = m['level']['top']
+        roof = [b for b in m['blocks'] if b[1] == top + 4]
+        self.assertEqual({b[3] for b in roof}, {'minecraft:stone_bricks'})
+        self.assertEqual({(b[0], b[2]) for b in roof},
+                         {(x, z) for x in range(20, 41) for z in range(49, 52)})
+        self.assertEqual(len(blocks_at(m, x=30, z=49)) + len(blocks_at(m, x=30, z=51)),
+                         2 * (1 + 3 + 1))   # deck, three wall blocks, roof
+        # the way through stays air and is still protected
+        for y in range(top + 1, top + 4):
+            self.assertIn((30, y, 50), positions(m, 'clear'))
+            self.assertNotIn((30, y, 50), positions(m))
+        self.assertTrue(any('covered=yes' in i for i in m['inferences']))
+        self.assertFalse(any(b[3] == 'minecraft:stone_brick_wall' for b in m['blocks']))
+
+    def test_roof_form_param_covers_a_deck_without_the_tag(self):
+        ways = [footpath(1, [(20, 50), (40, 50)], highway='footway')]
+        s = se.to_dict(structures(ways)['1'])
+        m = only_member(sp.plan_structures(
+            [{'structure': s, 'params': {'roof_form': 'flat', 'roof_block': 'minecraft:stone'}}], flat()))
+        top = m['level']['top']
+        self.assertIn((30, top + 4, 50), positions(m))
+        self.assertEqual(blocks_at(m, x=30, y=top + 4, z=50)[0][3], 'minecraft:stone')
+        with self.assertRaises(ValueError):
+            sp.resolve_params(sp.FOOTBRIDGE, 'path', {'roof_form': 'gable'})
+
+    def test_a_record_without_the_new_tags_plans_exactly_as_before(self):
+        ways = [footpath(1, [(20, 50), (60, 50)], highway='footway'),
+                way(2, [(40, 10), (40, 90)], railway='rail')]
+        with_tags = structures(ways)['1']
+        bare = {k: v for k, v in se.to_dict(with_tags).items() if k != 'tags'}
+        a = sp.plan_structures([with_tags], flat())
+        b = sp.plan_structures([bare], flat())
+        self.assertEqual(a, b)
+        m = only_member(a)
+        self.assertNotIn('material_hint', m)
+        self.assertEqual(m['level'].get('mode'), None)
+        self.assertNotIn('roof_form', m['params'])
+
+    def test_material_hint_sits_between_the_defaults_and_params(self):
+        s = se.to_dict(structures([footpath(1, [(20, 50), (40, 50)], highway='footway')])['1'])
+        hint = {'deck_block': 'minecraft:green_concrete', 'parapet_block': 'minecraft:iron_bars'}
+        out = sp.plan_structures([{'structure': s, 'material_hint': hint,
+                                   'params': {'parapet_block': 'minecraft:stone_brick_wall'}}], flat())
+        m = only_member(out)
+        self.assertEqual(m['params']['deck_block'], 'minecraft:green_concrete')
+        self.assertEqual(m['params']['parapet_block'], 'minecraft:stone_brick_wall')
+        self.assertEqual(m['material_hint'], hint)
+        top = m['level']['top']
+        self.assertEqual({b[3] for b in blocks_at(m, x=30, y=top)}, {'minecraft:green_concrete'})
+        self.assertEqual({b[3] for b in blocks_at(m, x=30, y=top + 1)}, {'minecraft:stone_brick_wall'})
+        for bad in ({'half_width': 2}, {'deck_block': 'minecraft:not_a_block'}):
+            with self.assertRaises(ValueError):
+                sp.plan_structures([{'structure': s, 'material_hint': bad}], flat())
+
+    def test_a_stair_joined_to_a_higher_deck_is_raised_whole_and_meets_it(self):
+        deck = se.to_dict(structures([footpath(1, [(20, 50), (40, 50)], highway='footway')])['1'])
+        deck['height'] = {'status': 'measured', 'top': 13, 'underside': 13, 'uncertainty': 0,
+                          'columns': 20, 'reason': 'test'}
+        steps = se.to_dict(structures([footpath(2, [(40, 50), (47, 50)], highway='steps',
+                                                step_count='5', incline='up')])['2'])
+        out = sp.plan_structures([deck, steps], flat())
+        self.assertEqual(len(out['complexes']), 1, out['failures'])
+        plans = {m['id']: m for m in out['complexes'][0]['members']}
+        flight = plans['structure-2']
+        self.assertEqual(flight['status'], 'planned', out['failures'])
+        # its low end met the deck at 13, so the whole flight rose by three
+        self.assertEqual([j['level'] for j in flight['joins']], [13, 18])
+        self.assertEqual(plans['structure-1']['level']['top'], 13)
+        self.assertEqual(out['complexes'][0]['joins'][0]['levels'], {'structure-1': 13, 'structure-2': 13})
+        self.assertFalse(any(j.get('approach') for j in flight['joins']))
+        self.assertTrue(flight['joins'][0].get('joined'))
+
+    def test_spec_validation_takes_tags_and_material_hint(self):
+        import structure_feature as sf
+        s = se.to_dict(structures([footpath(1, [(20, 50), (40, 50)], highway='footway',
+                                             covered='yes')])['1'])
+        spec = {'kind': 'structure', 'cell': [0, 0], 'n': 1, 'name': sf.structure_name([0, 0], 1),
+                'members': [{'structure': s, 'material_hint': {'deck_block': 'minecraft:stone'}}]}
+        self.assertEqual(sf.load_spec_dict(spec)['members'][0]['material_hint'],
+                         {'deck_block': 'minecraft:stone'})
+        spec['members'][0]['material_hint'] = {'ramp_run': 3}
+        with self.assertRaises(ValueError):
+            sf.load_spec_dict(spec)
+        spec['members'][0]['material_hint'] = {}
+        spec['members'][0]['structure']['tags'] = {'covered': 1}
+        with self.assertRaises(ValueError):
+            sf.load_spec_dict(spec)
+
+
 class RecordedFootbridgeTests(unittest.TestCase):
     """OSM way 28019377: lidar shows no deck, so the plan is a labelled inference."""
 

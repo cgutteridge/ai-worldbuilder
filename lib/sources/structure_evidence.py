@@ -29,6 +29,10 @@ never read as one. Each record carries a :class:`DeckHeight` whose ``status`` is
 less :data:`DECK_THICKNESS` blocks plus one. Lidar sees tops, so the thickness
 is an assumption and the record says so.
 
+**What a way is.** A record carries the map tags that say what the way is (:data:`TRAIT_TAGS`: highway,
+ramp, incline, step_count, covered, surface, material, handrail, railing) as ``tags``, only those tagged.
+The recipe planner reads them to build stairs, graded ramps and covered decks.
+
 **Layers.** A bridge's layer defaults to 1 and a tunnel's to -1 when untagged
 (``layer_tagged`` says which). A bridge crosses a way whose layer is lower and a
 tunnel one whose layer is higher; equal layers are a junction, not a crossing.
@@ -65,6 +69,9 @@ WATER_HALF_WIDTH = 2.0
 
 DEFAULT_BRIDGE_LAYER = 1
 DEFAULT_TUNNEL_LAYER = -1
+# Map tags that say what a bridge or tunnel way is made of; copied to the record only when tagged.
+TRAIT_TAGS = ('highway', 'ramp', 'incline', 'step_count', 'covered', 'surface', 'material',
+              'handrail', 'railing')
 FOOT_HIGHWAYS = ('footway', 'path', 'cycleway', 'pedestrian', 'steps', 'bridleway', 'corridor')
 
 
@@ -128,6 +135,8 @@ class Structure:
     @param crosses: ways crossed, in way-id order
     @param height: measured deck height and its uncertainty
     @param refs: evidence references (map ways and lidar columns)
+    @param tags: the map tags that say what the way is (:data:`TRAIT_TAGS`), only those
+        present, as sorted ``(key, value)`` pairs
     """
 
     id: str
@@ -147,6 +156,7 @@ class Structure:
     crosses: tuple[Crossed, ...]
     height: DeckHeight
     refs: tuple[str, ...]
+    tags: tuple[tuple[str, str], ...] = ()
 
 
 def read_map_ways(path: Path, frame: wf.WorldFrame) -> tuple[dict, ...]:
@@ -217,7 +227,7 @@ def build_structures(
             ids[item['osm_id']], item['osm_id'], item['kind'], item['form'], item['carrier'],
             item['carrier_tag'], item['layer'], item['layer_tagged'], item['style'],
             tuple(item['points']), tuple(item['points'][0]), tuple(item['points'][-1]),
-            deck, tuple(cells), crosses, height, _refs(item, crosses, height)))
+            deck, tuple(cells), crosses, height, _refs(item, crosses, height), _traits(item['tags'])))
     return tuple(built)
 
 
@@ -243,7 +253,14 @@ def to_dict(structure: Structure) -> dict:
                    'uncertainty': structure.height.uncertainty,
                    'columns': structure.height.columns, 'reason': structure.height.reason},
         'refs': list(structure.refs),
+        **({'tags': dict(structure.tags)} if structure.tags else {}),
     }
+
+
+def _traits(tags: dict) -> tuple[tuple[str, str], ...]:
+    """The :data:`TRAIT_TAGS` a way carries, as sorted pairs; empty values are not tags."""
+    return tuple(sorted((k, str(tags[k]).strip()) for k in TRAIT_TAGS
+                        if tags.get(k) is not None and str(tags[k]).strip()))
 
 
 def _tag_set(tags: dict, key: str) -> str | None:
