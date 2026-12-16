@@ -100,6 +100,11 @@ def check_feature_specs(reg: CellRegistry, root: Path) -> list[dict[str, Any]]:
                 spec = load_spec_dict(data)
                 if spec['name'] != fid:
                     raise ValueError('railway spec name differs from its feature id')
+            elif fid.startswith('structure_') or isinstance(data, dict) and data.get('kind') == 'structure':
+                from structure_feature import load_spec_dict
+                spec = load_spec_dict(data)
+                if spec['name'] != fid:
+                    raise ValueError('structure complex spec name differs from its feature id')
             elif (fid.startswith(('crossing_', 'bridge_', 'tunnel_'))
                     or isinstance(data, dict) and data.get('kind') in ('crossing', 'bridge', 'tunnel')):
                 from crossing_feature import load_spec_dict

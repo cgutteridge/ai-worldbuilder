@@ -38,7 +38,9 @@ usable (no terrain at an end, a deck buried under ground, an approach longer tha
 is reported in ``failures`` with the location and conflict, has no blocks, and
 does not stop independent members from planning.
 
-All coordinates are Minecraft x, y, z. A block entry is ``[x, y, z, block]``.
+All coordinates are Minecraft x, y, z. A block entry is ``[x, y, z, block]``. A join ``direction`` is a
+facing word (``east``), the direction of travel from outside into the structure, as railway join
+records write it.
 """
 from __future__ import annotations
 
@@ -315,7 +317,7 @@ def _clearance(p: dict, crossed: dict) -> int:
 
 
 def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: int,
-                 closed=()) -> int:
+                 closed=(), ceiling=None) -> int:
     """Plan one bridge member at ``thickness``; returns the longest unsupported run (columns)."""
     st, p = d.st, d.p
     hw, headroom = p['half_width'], p['headroom']
@@ -384,6 +386,10 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         if floor is not None and top < floor:
             d.fallback('deck raised', f'raised from {top} to {floor} to match the joined structure')
             top = floor
+        if ceiling is not None and top > ceiling:
+            d.fail(st['start'], f'deck needs level {top} but the recorded join level is {ceiling}: '
+                                'it cannot be lowered to meet the structure built beside it')
+            return 0
     if rail and need is not None and need > top:
         short = [(c, level) for c, level, _ in corridors if level + _clearance(p, c) + thickness > top]
         c = short[0][0]
@@ -487,7 +493,7 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
     for which, (col, nxt) in enumerate(((spine[0], spine[1]), (spine[-1], spine[-2]))):
         out = _axis(col[0] - nxt[0], col[1] - nxt[1])
         join = {'at': list(col), 'level': top, 'ground_level': t_ends[which],
-                'direction': OPPOSITE[out], 'approach': 0, 'meets': list(col)}
+                'direction': FACING[OPPOSITE[out]], 'approach': 0, 'meets': list(col)}
         if which in closed:
             join['joined'] = True
         elif top > t_ends[which]:
@@ -639,7 +645,7 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
         for which, (col, nxt) in enumerate(((cols[0], cols[1]), (cols[-1], cols[-2]))):
             out = _axis(col[0] - nxt[0], col[1] - nxt[1])
             d.joins.append({'at': list(col), 'level': f[0 if which == 0 else -1],
-                            'direction': OPPOSITE[out], 'ground_level': t[0 if which == 0 else -1],
+                            'direction': FACING[OPPOSITE[out]], 'ground_level': t[0 if which == 0 else -1],
                             'approach': 0, 'meets': list(col)})
 
 
@@ -660,8 +666,22 @@ def _profile(cols, t, interior, p, cover, ceiling) -> list:
     return out
 
 
+def recipe_name(st: dict, recipe=None) -> str:
+    """The recipe for an evidence record: ``recipe`` when given, else the form's own.
+
+    @param st: evidence record in ``to_dict`` form
+    @param recipe: explicit recipe name or None
+    @raises ValueError: when the recipe does not fit the record's kind
+    """
+    name = recipe or ('viaduct' if st['style'] == 'viaduct' and st['kind'] == 'bridge'
+                      else FORM_RECIPE[st['form']])
+    if (name in (TUNNEL, CULVERT)) != (st['kind'] == 'tunnel'):
+        raise ValueError(f"recipe {name!r} does not fit a {st['kind']} ({st['id']})")
+    return name
+
+
 def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
-                levels=None, floor=None, closed=()) -> dict:
+                levels=None, floor=None, closed=(), ceiling=None) -> dict:
     """Plan one structure on its own (a complex of one member).
 
     @param structure: a :class:`structure_evidence.Structure` or its ``to_dict`` form
@@ -672,21 +692,20 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
     @param levels: planned deck top of other bridges by structure id (crossed bridges)
     @param floor: lowest acceptable deck top (used to match a joined member)
     @param closed: bridge end indices (0 start, 1 end) that meet a joined member: no approach
-    @returns: the member plan (see the module docstring)
+    @param ceiling: highest acceptable deck top (an exact recorded join level, with ``floor``)
+    @returns: the member plan (see the module docstring); its joins carry no ``cell``, which
+        :func:`plan_structures` adds
     """
     st = se.to_dict(structure) if is_dataclass(structure) else structure
     terr = terrain if isinstance(terrain, Terrain) else Terrain(terrain)
-    name = recipe or ('viaduct' if st['style'] == 'viaduct' and st['kind'] == 'bridge'
-                      else FORM_RECIPE[st['form']])
-    if (name in (TUNNEL, CULVERT)) != (st['kind'] == 'tunnel'):
-        raise ValueError(f"recipe {name!r} does not fit a {st['kind']} ({st['id']})")
+    name = recipe_name(st, recipe)
     p = resolve_params(name, st['carrier'], params)
     d = _Draft(st, name, p)
     if st['kind'] == 'tunnel':
         _plan_tunnel(d, terr, rail_ends)
     else:
         thickness = p['deck_thickness']
-        longest = _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed)
+        longest = _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed, ceiling)
         if longest > SPAN_LIMIT * p['max_span'] and not d.failed:
             d.fail(st['start'], f"unsupported span of {longest} columns exceeds {SPAN_LIMIT} x max_span "
                                 f"({p['max_span']}) even with a thickened deck: set pier_spacing or add supports")
@@ -695,7 +714,7 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
             d = _Draft(st, name, p)
             d.fallback('deck thickened', f"unsupported span of {longest} columns exceeds max_span "
                                          f"{p['max_span']}; deck is {thickness} blocks deep")
-            _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed)
+            _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed, ceiling)
     return _finish(d)
 
 
@@ -767,14 +786,15 @@ def _route_join(pa, sa, pb, sb):
     return None
 
 
-def _plan_all(items, terrain, rail_ends, params, floors, closed) -> dict:
+def _plan_all(items, terrain, rail_ends, params, floors, closed, ceilings) -> dict:
     order = sorted(items, key=lambda m: (m['structure']['layer'], _id_key(m['structure']['osm_id'])))
     plans, levels = {}, {}
     for m in order:
         st = m['structure']
         plan = plan_member(st, terrain, recipe=m['recipe'], params={**(params or {}), **m['params']},
                            rail_ends=(rail_ends or {}).get(st['id']), levels=levels,
-                           floor=floors.get(st['id']), closed=closed.get(st['id'], ()))
+                           floor=floors.get(st['id']), closed=closed.get(st['id'], ()),
+                           ceiling=ceilings.get(st['id']))
         plan['split_out'] = m['split_out']
         plans[st['id']] = plan
         if plan['status'] == 'planned' and st['kind'] == 'bridge':
@@ -819,13 +839,20 @@ def _fail_member(plan: dict, failure: dict) -> None:
     plan['failures'].append(failure)
 
 
-def _closed_ends(joins) -> dict:
-    """Bridge end indices that meet a joined member, by structure id."""
+def _closed_ends(structures) -> dict:
+    """Bridge end indices that meet another structure of the same route kind, by structure id.
+
+    Read from the evidence records, so a member's approach is planned knowing which ends are
+    joined from the first pass (a failed neighbour does not change it).
+    """
     out: dict = {}
-    for a, b, kind, met in joins:
-        if kind == 'route':
-            out.setdefault(a, set()).add(met[0])
-            out.setdefault(b, set()).add(met[1])
+    ids = sorted(structures)
+    for n, a in enumerate(ids):
+        for b in ids[n + 1:]:
+            met = _route_join(structures[a], structures[a], structures[b], structures[b])
+            if met:
+                out.setdefault(a, set()).add(met[0])
+                out.setdefault(b, set()).add(met[1])
     return {k: tuple(sorted(v)) for k, v in out.items()}
 
 
@@ -883,7 +910,7 @@ def _dedupe(complex_plans) -> tuple:
     return sorted(shared), notes
 
 
-def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=None) -> dict:
+def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=None, pins=None) -> dict:
     """Plan structures as complexes.
 
     @param members: structure records (:class:`structure_evidence.Structure`, its dict
@@ -893,6 +920,8 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
         end is ``track_index``, ``at`` (x, z), ``level`` and ``direction`` into the gap
     @param params: parameter overrides applied to every member
     @param cell_size: coverage-grid size for ``cells``
+    @param pins: ``{bridge structure id: deck top}`` fixed by a recorded join with a structure built
+        or to be built apart (a split-out member); the deck is built at exactly that level
     @returns: ``{'schema', 'complexes', 'failures'}``; each complex has ``id``, ``status``,
         ``members``, ``joins``, ``shared``, ``clear``, ``footprint``, ``cells``,
         ``fallbacks``, ``inferences`` and ``failures``
@@ -900,17 +929,17 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
     items = [_member(m) for m in members]
     structures = {m['structure']['id']: m['structure'] for m in items}
     terr = terrain if isinstance(terrain, Terrain) else Terrain(terrain)
-    floors: dict = {}
-    closed: dict = {}
+    pins = pins or {}
+    floors: dict = dict(pins)
+    ceilings: dict = dict(pins)
+    closed = _closed_ends(structures)
     level_failures: list = []
     for _ in range(len(items) + 2):
-        plans = _plan_all(items, terr, rail_ends, params, floors, closed)
+        plans = _plan_all(items, terr, rail_ends, params, floors, closed, ceilings)
         joins = _find_joins(plans, structures)
-        met = _closed_ends(joins)
         changed, level_failures = _equalise(plans, structures, joins, floors)
-        if not changed and met == closed:
+        if not changed:
             break
-        closed = met
     else:
         raise RuntimeError('structure complexes did not settle on shared levels')
     for f in level_failures:

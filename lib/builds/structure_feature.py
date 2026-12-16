@@ -1,0 +1,536 @@
+"""Structure complexes as journalled features: spec, readiness, apply, undo (#598).
+
+Follow-up C of ``docs/plans/bridges-and-tunnels.md``. A saved spec is
+``site/builds/structure_<tx>_<tz>_<n>.json`` (negative cell coordinates use the usual
+``m`` prefix). It holds one structure complex: its members' evidence records, recipe
+parameters, and, for a rail-carrying member, the line features it abuts. The builder runs the
+pure planner (:mod:`structure_plan`) over cached lidar ground at apply time, turns the plan
+into a :class:`site_kit.Plan`, and applies it through the same path as a crossing: one named
+feature across every touched cell, a tiled structure backup, read-back with retry, and one
+undo. Nothing here replaces the writers in :mod:`site_kit`.
+
+Header:
+
+* ``kind`` ``structure``, ``name``, ``cell`` ``[tx, tz]`` (the cell the feature is listed
+  under), ``n`` (starts at 1; ``name`` is ``structure_<tx>_<tz>_<n>``)
+* ``members``: one row per structure: ``structure`` (a :func:`structure_evidence.to_dict`
+  record), optional ``recipe`` and ``params`` (see :func:`structure_plan.resolve_params`),
+  optional ``split_out``. A rail-carrying member also needs ``abutments``, exactly two, in the
+  crossing form (``feature``, ``line_id``, ``source``, ``ends``): the landed railway features
+  whose recorded gap ends the structure must fit.
+* ``params``: overrides for every member. ``evidence``: free map tags and frame ids.
+* ``join_pins``: written by :func:`split_member`. Each row records a join cut when a member
+  was split out of a complex: ``member``, ``with``, ``neighbour`` (the other feature's name),
+  ``kind`` (``route`` or ``volume``), ``at``, ``level`` (route joins), ``direction`` and
+  ``cell``. A route join with a ``level`` builds exactly at that level.
+* ``build_alone``: a nonempty reason that lets a member with ``join_pins`` build before its
+  neighbour exists (it still builds to the recorded level).
+
+**Readiness.** A rail-carrying member refuses (:class:`NotReady`, nothing written) until both
+abutting line features are landed and their recorded ends match. A member with ``join_pins``
+refuses until each neighbour feature is landed, unless ``build_alone`` is set.
+
+**Ownership.** The journal owns the plan's solid blocks in three dimensions. Its clear air (headroom
+over decks and approaches, cuttings, bores) is written as air, and the air over a crossed route
+(``clear_under``) is not written at all, because the crossed route's own blocks live there. An air
+write never owns a position in the journal, so every protected air position is also recorded in the
+entry's ``protected_air`` meta and added to the layers' owned view (:func:`protected_states`). Ground,
+trees and decor read the journal's owned positions, so ground stays below a bridge and above a tunnel
+and crowns outside the volume are kept. Undo restores the entry's own prior state; a tree cleared
+from the volume is regrown by re-running the trees pass (the neighbour follow-up mechanism).
+
+  python3 scripts/structure_build.py --world WORLD PATH
+  python3 scripts/structure_build.py --world WORLD PATH --apply
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import sys
+from pathlib import Path
+
+import cellmath
+import structure_plan
+from crossing_feature import NotReady, _parse_abutment, feature_name, require_ready as _require_line
+from site_kit import Plan
+
+KIND = 'structure'
+BUILDER = 'structure_build'
+_CARRIERS = ('road', 'path', 'rail', 'water')
+_STATUS = ('measured', 'inferred', 'unknown')
+# Columns of ground read beyond the structure's own points: the longest approach plus its width.
+GROUND_MARGIN = 72
+
+
+class StructureRefused(ValueError):
+    """The plan has a failed member. Nothing is written."""
+
+
+def structure_name(cell, n: int) -> str:
+    """Stable id for the complex that starts in a cell: ``structure_<tx>_<tz>_<n>``."""
+    return feature_name(KIND, cell, n)
+
+
+# ---------------------------------------------------------------- spec
+
+
+def _ints(value, n: int, why: str) -> list:
+    if (not isinstance(value, (list, tuple)) or len(value) != n
+            or any(isinstance(v, bool) or not isinstance(v, int) for v in value)):
+        raise ValueError(why)
+    return [int(v) for v in value]
+
+
+def _point(value, why: str) -> None:
+    if (not isinstance(value, (list, tuple)) or len(value) != 2
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in value)):
+        raise ValueError(why)
+
+
+def _check_structure(st) -> None:
+    if not isinstance(st, dict):
+        raise ValueError('member structure must be an evidence record')
+    for key in ('id', 'osm_id', 'kind', 'form', 'carrier', 'style', 'points', 'start', 'end',
+                'crosses', 'height', 'layer'):
+        if key not in st:
+            raise ValueError(f'member structure needs {key!r}')
+    if st['kind'] not in ('bridge', 'tunnel'):
+        raise ValueError('member structure kind must be bridge or tunnel')
+    if st['carrier'] not in _CARRIERS:
+        raise ValueError('member structure carrier must be road, path, rail or water')
+    if not isinstance(st['id'], str) or not st['id'] or not isinstance(st['osm_id'], str):
+        raise ValueError('member structure needs string ids')
+    if not isinstance(st['points'], list) or len(st['points']) < 2:
+        raise ValueError('member structure needs a centre line of at least two points')
+    for p in (*st['points'], st['start'], st['end']):
+        _point(p, 'member structure points must be x, z numbers')
+    if not isinstance(st['height'], dict) or st['height'].get('status') not in _STATUS:
+        raise ValueError('member structure height needs a status of measured, inferred or unknown')
+    if not isinstance(st['crosses'], list):
+        raise ValueError('member structure crosses must be a list')
+    for c in st['crosses']:
+        if (not isinstance(c, dict) or c.get('carrier') not in _CARRIERS
+                or not isinstance(c.get('osm_id'), str)):
+            raise ValueError('a crossed way needs a carrier and an id')
+        _point(c.get('at'), 'a crossed way needs an x, z crossing point')
+        if isinstance(c.get('layer'), bool) or not isinstance(c.get('layer'), int):
+            raise ValueError('a crossed way needs an integer layer')
+
+
+def _check_member(raw, seen: set) -> dict:
+    if not isinstance(raw, dict):
+        raise ValueError('member must be an object')
+    st = raw.get('structure')
+    _check_structure(st)
+    if st['id'] in seen:
+        raise ValueError(f"member {st['id']} is listed twice")
+    seen.add(st['id'])
+    recipe = raw.get('recipe')
+    if recipe is not None and recipe not in structure_plan.RECIPES:
+        raise ValueError(f'unknown recipe {recipe!r}')
+    params = raw.get('params', {})
+    if not isinstance(params, dict):
+        raise ValueError('member params must be an object')
+    structure_plan.resolve_params(structure_plan.recipe_name(st, recipe), st['carrier'], params)
+    if not isinstance(raw.get('split_out', False), bool):
+        raise ValueError('split_out must be true or false')
+    abutments = raw.get('abutments') or []
+    if st['carrier'] == 'rail':
+        if not isinstance(abutments, list) or len(abutments) != 2:
+            raise ValueError(f"rail-carrying member {st['id']} needs exactly two abutments")
+        raw['abutments'] = [_parse_abutment(a) for a in abutments]
+    elif abutments:
+        raise ValueError(f"member {st['id']} carries no rail and takes no abutments")
+    return raw
+
+
+def _check_pin(row, ids: set) -> None:
+    if not isinstance(row, dict):
+        raise ValueError('join pin must be an object')
+    if row.get('member') not in ids:
+        raise ValueError('join pin names a member this spec does not hold')
+    if not isinstance(row.get('with'), str) or not isinstance(row.get('neighbour'), str):
+        raise ValueError('join pin needs the other member and feature names')
+    if row.get('kind') not in ('route', 'volume'):
+        raise ValueError('join pin kind must be route or volume')
+    _ints(row.get('at'), 2, 'join pin needs an integer x, z')
+    _ints(row.get('cell'), 2, 'join pin needs a cell')
+    level = row.get('level')
+    if level is not None and (isinstance(level, bool) or not isinstance(level, int)):
+        raise ValueError('join pin level must be an integer or null')
+    if row['kind'] == 'route' and level is None:
+        raise ValueError('a route join pin needs its level')
+    if row.get('direction') not in cellmath.FACING:
+        raise ValueError('join pin direction must be a facing')
+
+
+def load_spec_dict(raw) -> dict:
+    """Validate a structure complex spec. No journal and no world calls.
+
+    @param raw: decoded JSON object
+    @returns: a validated copy
+    @raises ValueError: when the spec is malformed
+    """
+    if not isinstance(raw, dict) or raw.get('kind') != KIND:
+        raise ValueError('spec kind must be structure')
+    spec = copy.deepcopy(raw)
+    _ints(spec.get('cell'), 2, 'cell must be two integers')
+    n = spec.get('n')
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ValueError('n must be an integer starting at 1')
+    if spec.get('name') != structure_name(spec['cell'], n):
+        raise ValueError('name must match kind, cell and n')
+    members = spec.get('members')
+    if not isinstance(members, list) or not members:
+        raise ValueError('spec needs at least one member')
+    seen: set = set()
+    spec['members'] = [_check_member(m, seen) for m in members]
+    if not isinstance(spec.get('params', {}), dict):
+        raise ValueError('params must be an object')
+    structure_plan.resolve_params(structure_plan.BEAM_BRIDGE, 'road', spec.get('params', {}))
+    for row in spec.get('join_pins', []):
+        _check_pin(row, seen)
+    alone = spec.get('build_alone')
+    if alone is not None and (not isinstance(alone, str) or not alone.strip()):
+        raise ValueError('build_alone needs a reason')
+    if not isinstance(spec.get('evidence', {}), dict):
+        raise ValueError('evidence must be an object')
+    return spec
+
+
+def load_spec(path) -> dict:
+    """Read and validate a saved spec.
+
+    @param path: spec file
+    @raises ValueError: when the file is not a valid structure spec
+    """
+    return load_spec_dict(json.loads(Path(path).read_text()))
+
+
+def rail_ends(spec) -> dict:
+    """Recorded line ends per rail-carrying member, in the planner's shape."""
+    return {m['structure']['id']: [{**end} for a in m['abutments'] for end in a['ends']]
+            for m in spec['members'] if m.get('abutments')}
+
+
+def line_features(spec) -> list:
+    """Names of the railway features the spec's rail members abut."""
+    return list(dict.fromkeys(a['feature'] for m in spec['members'] for a in m.get('abutments', ())))
+
+
+# ---------------------------------------------------------------- readiness
+
+
+def landed(reg, name: str) -> bool:
+    """Whether a feature of that name is landed and not undone."""
+    for entry in reversed(reg.entries(plan=name)):
+        if entry.kind == 'build' and entry.pass_ == 'feature' and not entry.undone:
+            return entry.status == 'landed'
+    return False
+
+
+def require_ready(spec, reg) -> None:
+    """Refuse until every rail abutment and every split-out neighbour is landed.
+
+    @param spec: validated spec
+    @param reg: cell journal
+    @raises NotReady: when an abutting line feature or a neighbour feature is missing
+    @raises ValueError: when a landed line feature has no matching end
+    """
+    for member in spec['members']:
+        if member.get('abutments'):
+            _require_line({'kind': member['structure']['kind'], 'abutments': member['abutments']}, reg)
+    if spec.get('join_pins') and not spec.get('build_alone'):
+        if reg is None:
+            raise NotReady('not ready: no journal to read neighbouring structure features')
+        missing = sorted({row['neighbour'] for row in spec['join_pins'] if not landed(reg, row['neighbour'])})
+        if missing:
+            raise NotReady('not ready: neighbouring structure features missing ('
+                           + ', '.join(missing) + '); build them first or set build_alone with a reason')
+
+
+# ---------------------------------------------------------------- plan
+
+
+def ground_box(spec) -> tuple:
+    """``(x0, z0, x1, z1)`` of every member's points plus :data:`GROUND_MARGIN`."""
+    xs = [p[0] for m in spec['members'] for p in m['structure']['points']]
+    zs = [p[1] for m in spec['members'] for p in m['structure']['points']]
+    return (int(min(xs)) - GROUND_MARGIN, int(min(zs)) - GROUND_MARGIN,
+            int(max(xs)) + GROUND_MARGIN, int(max(zs)) + GROUND_MARGIN)
+
+
+def ground_for_spec(spec) -> dict:
+    """Cached lidar ground over the structures plus a margin; never reads the game."""
+    from railway_feature import ground_for_box
+    return ground_for_box(ground_box(spec))
+
+
+def pins(spec) -> dict:
+    """``{member id: deck top}`` from the route join pins, for a deck built to a recorded level."""
+    members = {m['structure']['id']: m['structure'] for m in spec['members']}
+    out: dict = {}
+    for row in spec.get('join_pins', ()):
+        st = members[row['member']]
+        if row['kind'] == 'route' and st['kind'] == 'bridge' and st['carrier'] != 'rail':
+            out[row['member']] = row['level']
+    return out
+
+
+def plan_complex(spec, ground) -> dict:
+    """Run the planner for a spec's members over ``ground``.
+
+    @param spec: validated spec
+    @param ground: lidar arrays (``x0``, ``z0``, ``terrain``)
+    @returns: the :func:`structure_plan.plan_structures` result
+    """
+    members = [{'structure': m['structure'], 'recipe': m.get('recipe'), 'params': m.get('params', {}),
+                'split_out': m.get('split_out', False)} for m in spec['members']]
+    return structure_plan.plan_structures(
+        members, structure_plan.Terrain(ground), rail_ends=rail_ends(spec),
+        params=spec.get('params'), pins=pins(spec))
+
+
+def refusal(plan_doc) -> str:
+    """One line per failed member: its location and conflict."""
+    return '; '.join(f"{f['member']}: {f['conflict']}" + (f" at {f['location']}" if f.get('location') else '')
+                     for f in plan_doc['failures'])
+
+
+def _runs(positions) -> list:
+    """Compact ``[x, z, y0, y1]`` runs for a set of ``(x, y, z)`` positions."""
+    by_col: dict = {}
+    for x, y, z in positions:
+        by_col.setdefault((x, z), []).append(y)
+    rows = []
+    for (x, z), ys in sorted(by_col.items()):
+        ys.sort()
+        lo = prev = ys[0]
+        for y in ys[1:]:
+            if y != prev + 1:
+                rows.append([x, z, lo, prev])
+                lo = y
+            prev = y
+        rows.append([x, z, lo, prev])
+    return rows
+
+
+def build(raw, reg, ground) -> tuple:
+    """Plan a structure complex, or refuse when it is not ready or any member fails.
+
+    @param raw: spec dict
+    @param reg: cell journal to read abutments and neighbours from
+    @param ground: lidar arrays (``x0``, ``z0``, ``terrain``)
+    @returns: ``(site plan, planner result)``
+    @raises NotReady: when an abutting or neighbouring feature is missing
+    @raises StructureRefused: when the planner reports a failed member
+    """
+    spec = load_spec_dict(raw)
+    require_ready(spec, reg)
+    doc = plan_complex(spec, ground)
+    if doc['failures']:
+        raise StructureRefused('refusing: ' + refusal(doc))
+    plan = Plan(spec['name'], input_cells=[spec['cell']])
+    for c in doc['complexes']:
+        for x, y, z in c['clear']:
+            plan.set(x, y, z, 'minecraft:air')
+    for c in doc['complexes']:
+        for m in c['members']:
+            for x, y, z, block in m['blocks']:
+                plan.set(x, y, z, block)
+    plan.outside_footprint_ok = 'bridge or tunnel structure; evidence and recipe recorded in the structure spec'
+    plan.capture_inputs()
+    return plan, doc
+
+
+def metadata(spec, doc) -> dict:
+    """Journal fields for one structure feature.
+
+    @param spec: validated spec
+    @param doc: :func:`plan_complex` result
+    @returns: meta stored on the build entry
+    """
+    members = [m for c in doc['complexes'] for m in c['members']]
+    return {
+        'kind': KIND,
+        'tiled_backup': True,
+        'cell': list(spec['cell']),
+        'members': [{'id': m['id'], 'osm_id': m['osm_id'], 'kind': m['kind'], 'form': m['form'],
+                     'recipe': m['recipe'], 'split_out': m['split_out'], 'level': m['level']}
+                    for m in members],
+        'complexes': [{'id': c['id'], 'members': [m['id'] for m in c['members']], 'joins': c['joins'],
+                       'cells': c['cells']} for c in doc['complexes']],
+        'line_features': line_features(spec),
+        'join_pins': spec.get('join_pins', []),
+        'build_alone': spec.get('build_alone'),
+        'fallbacks': [f for c in doc['complexes'] for f in c['fallbacks']],
+        'inferences': [f for c in doc['complexes'] for f in c['inferences']],
+        'protected_air': _runs({tuple(p) for c in doc['complexes'] for p in c['clear']}
+                               | {tuple(p) for m in members for p in m['clear_under']}),
+    }
+
+
+def report(doc) -> str:
+    """Human summary of the plan: members, fallbacks and inferences."""
+    lines = []
+    for c in doc['complexes']:
+        lines.append(f"{c['id']}: {len(c['members'])} member(s), {len(c['footprint'])} positions, "
+                     f"cells {c['cells']}")
+        for m in c['members']:
+            lines.append(f"  {m['id']} {m['recipe']} level {m['level']}")
+        lines.extend(f"  fallback {f['member']}: {f['what']}: {f['reason']}" for f in c['fallbacks'])
+        lines.extend(f"  inferred {i['member']}: {i['text']}" for i in c['inferences'])
+    return '\n'.join(lines)
+
+
+# ---------------------------------------------------------------- split out
+
+
+def split_member(raw, member_id: str, n: int, ground) -> tuple:
+    """Cut one member out of a complex before anything is built.
+
+    Both specs record the joins that were cut (level, direction, cell) and name each other, so each
+    builds alone: a route join to exactly the recorded level, behind a gate that waits for the
+    neighbour feature (or ``build_alone``).
+
+    @param raw: the complex spec
+    @param member_id: structure id of the member to split out
+    @param n: ``n`` of the new spec, unique among structure specs of its cell
+    @param ground: lidar arrays used to plan the joins
+    @returns: ``(remaining spec, split-out spec)``
+    @raises ValueError: when the member is unknown, alone, or the plan fails
+    """
+    spec = load_spec_dict(raw)
+    rows = {m['structure']['id']: m for m in spec['members']}
+    if member_id not in rows:
+        raise ValueError(f'no member {member_id}')
+    if len(rows) == 1:
+        raise ValueError('a complex of one member has nothing to split out')
+    doc = plan_complex(spec, ground)
+    if doc['failures']:
+        raise ValueError('cannot split a plan with failed members: ' + refusal(doc))
+    plans = {m['id']: m for c in doc['complexes'] for m in c['members']}
+    st = rows[member_id]['structure']
+    home = list(cellmath.cell_of(int(st['start'][0]), int(st['start'][1])))
+    alone = copy.deepcopy(spec)
+    alone.update(cell=home, n=n, name=structure_name(home, n), members=[copy.deepcopy(rows[member_id])],
+                 join_pins=[])
+    alone['members'][0]['split_out'] = True
+    rest = copy.deepcopy(spec)
+    rest['members'] = [copy.deepcopy(m) for k, m in rows.items() if k != member_id]
+    rest['join_pins'] = [r for r in spec.get('join_pins', ()) if r['member'] != member_id]
+    for c in doc['complexes']:
+        for j in c['joins']:
+            if member_id not in (j['a'], j['b']):
+                continue
+            other = j['b'] if j['a'] == member_id else j['a']
+            for here, there, spec_here, spec_there in ((member_id, other, alone, rest),
+                                                       (other, member_id, rest, alone)):
+                row = _pin(plans[here], plans[there], j, spec_there['name'])
+                spec_here['join_pins'].append(row)
+    for s in (alone, rest):
+        s['join_pins'] = sorted(s['join_pins'], key=lambda r: (r['member'], r['with']))
+    return load_spec_dict(rest), load_spec_dict(alone)
+
+
+def _pin(here: dict, there: dict, join: dict, neighbour: str) -> dict:
+    """The join record on ``here`` that faces ``there`` (the nearest end of ``here`` to it)."""
+    ends = here['joins']
+    other = [tuple(e['at']) for e in there['joins']]
+    best = min(ends, key=lambda e: min(abs(e['at'][0] - o[0]) + abs(e['at'][1] - o[1]) for o in other))
+    level = best['level'] if join['kind'] == 'route' else None
+    return {'member': here['id'], 'with': there['id'], 'neighbour': neighbour, 'kind': join['kind'],
+            'at': [int(best['at'][0]), int(best['at'][1])], 'level': level,
+            'direction': best['direction'], 'cell': list(best['cell'])}
+
+
+# ---------------------------------------------------------------- reserved volume
+
+
+def active_structures(reg):
+    """Latest active, landed structure entries; an undone feature reserves nothing."""
+    seen = set()
+    for entry in reversed(reg.entries()):
+        if entry.plan in seen or entry.kind != 'build' or entry.pass_ != 'feature' or entry.undone:
+            continue
+        seen.add(entry.plan)
+        if entry.status == 'landed' and entry.meta.get('kind') == KIND:
+            yield entry
+
+
+def protected_states(reg, cells, exclude=()) -> dict:
+    """Air positions landed structures keep clear inside whole cells, as owned ``air`` states.
+
+    The journal lets an air write cancel earlier owners but never own the position, so the clear volume
+    (headroom over decks and approaches, cuttings, bores) and the air over a crossed route would be open
+    to trees, decor and ground. The structure's entry records them in ``protected_air``; the layers'
+    owned-state view (:func:`layer_common.neighbour_owned_states`) adds them. This is a volume, not a
+    whole column: ground and plants under a deck, and crowns outside the volume, are untouched.
+
+    @param reg: cell journal
+    @param cells: whole cells to read
+    @param exclude: plan names that do not count
+    @returns: ``{(x, y, z): 'minecraft:air'}``
+    """
+    wanted = {tuple(c) for c in cells}
+    out: dict = {}
+    for entry in active_structures(reg):
+        if entry.plan in exclude:
+            continue
+        for x, z, y0, y1 in entry.meta.get('protected_air', ()):
+            if cellmath.cell_of(x, z) in wanted:
+                out.update(((x, y, z), 'minecraft:air') for y in range(y0, y1 + 1))
+    return out
+
+
+# ---------------------------------------------------------------- run
+
+
+def run(path, *, do_apply=False, reg=None, ground=None) -> Plan:
+    """Build one saved spec. Apply journals it with a tiled backup and read-back.
+
+    @param path: spec file
+    @param do_apply: when False, dry-run through the normal apply path
+    @param reg: journal to read; the active world registry when omitted
+    @param ground: lidar arrays; the cached ground for the spec when omitted
+    @returns: the site plan
+    @raises NotReady: when an abutting or neighbouring feature is not landed
+    @raises StructureRefused: when a member cannot be planned
+    """
+    spec = load_spec(path)
+    if reg is None:
+        from cell_registry import view_registry
+        reg = view_registry()
+    if ground is None:
+        ground = ground_for_spec(spec)
+    plan, doc = build(spec, reg, ground)
+    print(report(doc))
+    from builder_provenance import builder_record, provenance
+    from site_kit import apply
+    apply(plan, dry=not do_apply, stage='feature-' + spec['name'], cell=spec['cell'],
+          modifies=tuple(spec.get('modifies', ())), strict=True, readback_retries=2,
+          meta={**metadata(spec, doc), 'builder': builder_record('spec', path), **provenance(BUILDER, path)})
+    return plan
+
+
+def main(argv=None) -> int:
+    """Dry-run or apply a saved structure complex spec.
+
+    @param argv: argument vector without the program name
+    @returns: 0, or 1 when the feature is not ready or a member cannot be planned
+    """
+    import script_env
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    script_env.add_world_arg(ap)
+    ap.add_argument('spec')
+    ap.add_argument('--apply', action='store_true')
+    args = ap.parse_args(argv)
+    script_env.activate_world_from_args(args)
+    try:
+        run(args.spec, do_apply=args.apply)
+    except (NotReady, StructureRefused) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0

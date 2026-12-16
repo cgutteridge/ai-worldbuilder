@@ -71,6 +71,8 @@ def builder_command(name: str, builder: dict) -> list[str]:
             from railway_feature import load_spec
         elif builder_name == 'crossing_build':
             from crossing_feature import load_spec
+        elif builder_name == 'structure_build':
+            from structure_feature import load_spec
         elif builder_name == HOUSE_BUILDER:
             from house_build import load_spec
         else:
