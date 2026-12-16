@@ -692,6 +692,57 @@ class SlopingMemberTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sp.resolve_params(sp.FOOTBRIDGE, 'path', {'start_level': value})
 
+    def test_a_ramp_between_a_stair_and_a_measured_deck_fits_the_levels_not_displaces_them(self):
+        ways = [footpath(1, [(0, 0), (30, 0)], highway='steps', step_count='6'),
+                footpath(2, [(30, 0), (90, 0)], highway='footway', ramp='yes'),
+                footpath(3, [(90, 0), (110, 0)], highway='footway')]
+        recs = [se.to_dict(structures(ways)[k]) for k in '123']
+        recs[2]['height'] = {'status': 'measured', 'top': 20, 'underside': 20, 'uncertainty': 0,
+                             'columns': 20, 'reason': 'test'}
+        out = sp.plan_structures(recs, flat())
+        self.assertFalse(out['failures'], out['failures'])
+        plans = {m['id']: m for c in out['complexes'] for m in c['members']}
+        self.assertEqual(plans['structure-1']['joins'][1]['level'], 16)
+        self.assertEqual([j['level'] for j in plans['structure-2']['joins']], [16, 20])
+        self.assertEqual(plans['structure-3']['level']['top'], 20)
+        self.assertEqual(plans['structure-3']['level']['source'], 'measured')
+        self.assertEqual(plans['structure-2']['level']['rise'], 4)
+        for join in out['complexes'][0]['joins']:
+            self.assertEqual(len(set(join['levels'].values())), 1, join)
+
+    def test_a_ramp_too_short_for_the_joined_levels_says_so_instead_of_failing_silently(self):
+        ways = [footpath(1, [(0, 0), (30, 0)], highway='steps', step_count='6'),
+                footpath(2, [(30, 0), (50, 0)], highway='footway', ramp='yes'),
+                footpath(3, [(50, 0), (70, 0)], highway='footway')]
+        recs = [se.to_dict(structures(ways)[k]) for k in '123']
+        recs[2]['height'] = {'status': 'measured', 'top': 40, 'underside': 40, 'uncertainty': 0,
+                             'columns': 20, 'reason': 'test'}
+        out = sp.plan_structures(recs, flat())
+        ramp = next(m for c in out['complexes'] for m in c['members'] if m['id'] == 'structure-2')
+        self.assertTrue(any(f['what'] == 'ramp not fitted' for f in ramp['fallbacks']), ramp['fallbacks'])
+
+    def test_descending_stairs_follow_ground_that_does_the_climbing(self):
+        ground = lambda x, z: 10 - x // 5
+        out, m = plan_one([footpath(1, [(0, 0), (30, 0)], highway='steps', step_count='6',
+                                    incline='-20%')], ground)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertEqual([j['level'] for j in m['joins']], [10, 4])
+        stairs = sorted(b[0] for b in m['blocks'] if 'stairs' in b[3] and b[2] == 0)
+        self.assertEqual(len(stairs), 6)
+        # a riser where the ground steps up, every five columns, never buried
+        self.assertEqual(stairs, [4, 9, 14, 19, 24, 29])
+        self.assertTrue(all('facing=west' in b[3] for b in m['blocks'] if 'stairs' in b[3]))
+        self.assertEqual({deck_y(m, (x, 0)) for x in (0, 4)}, {10})
+        self.assertEqual(deck_y(m, (30, 0)), 4)
+        self.assertTrue(any('follows the ground' in i for i in m['inferences']))
+
+    def test_an_unreadable_incline_is_labelled_and_ignored(self):
+        out, m = plan_one([footpath(1, [(0, 0), (30, 0)], highway='footway', ramp='yes',
+                                    incline='unknown')])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertTrue(any("incline='unknown' is not up, down or a grade: ignored" in i
+                            for i in m['inferences']))
+
     def test_ramp_landings_are_level_and_set_by_parameters(self):
         out = sp.plan_structures(
             [{'structure': se.to_dict(structures([footpath(1, [(20, 50), (50, 50)], highway='footway',
