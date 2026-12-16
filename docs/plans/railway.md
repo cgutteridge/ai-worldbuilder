@@ -235,6 +235,20 @@ None of these may be lost when the tickets are written. Each ticket should quote
     cell for the one-block step before the pin, the flat run shortens to 8, 4 or 2 cells so the step sits on the
     nearest straight cell; chosen over ramping the abutment in the crossing builder, which would have to rewrite
     landed rails, and over changing the earlier feature's join level.)
+    **Stagger (#589).** A pure 45 degree staircase has no straight cell at all (the 54,-34 approach: 111 cells,
+    longest equal run two moves), and a rail only ascends on a straight cell, so the shortened run could not help.
+    When every shortened run fails, the planner regroups one six-move window of the staircase (ESESES becomes
+    EEESSS) so three equal moves run together and the one-block step sits there. The window is the earliest one
+    that is free ground, clear of gaps, pins, other tracks and deck or structure columns, and solves; both window
+    end cells and the cell count are unchanged, and no cell is more than 1.5 blocks (cap 2) from the mapped line.
+    The gap records `join_stagger` and the track profile `stagger` (`index`, `from`, `to`, `shift`), so the dry run
+    says so. Of the three #585 options this one keeps the rails continuous and the deck flush with the banks, and
+    touches no landed rail or journal entry: (c) as worded (a step on a corner or diagonal edge) is impossible, since
+    ascending rail shapes are straight only; (a) a ramped abutment would rewrite landed rails or leave a road step
+    that the owner declined (2026-12-16, wait for this fix); (b) the earlier feature is landed at formation 15, so its
+    join level cannot move without undoing it. A train sees one extra corner pair in place of a run of curves.
+    Not covered: a step of two or more blocks needs two windows a hundred cells apart; the unreachable report stays
+    for that and for approaches with no free window.
 
 ## Trial D (#384): production line feature in the live world
 

@@ -854,6 +854,10 @@ class TestRailwayApply(LiveApplyCase):
         self.assertNotIn('flat run cut', flush)
         [short] = F.join_report({'plans': [{'line_id': 'l', 'gaps': [{**pinned, 'join_pin_run': 4}]}]})
         self.assertIn('flat run cut to 4 cells', short)
+        stagger = {'at': [6917, -4291], 'cells': 5, 'shift': 1.41}
+        [moved] = F.join_report({'plans': [{'line_id': 'l', 'gaps': [{**pinned, 'join_stagger': stagger}]}]})
+        self.assertIn('pinned flush', moved)
+        self.assertIn('5 staircase cells at 6917,-4291 regrouped (up to 1.41 blocks off the mapped line)', moved)
 
     def test_readback_retry_repairs_dropped_rail_inside_one_journal_entry(self):
         raw = spec()

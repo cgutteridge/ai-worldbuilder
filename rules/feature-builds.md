@@ -1062,7 +1062,11 @@ not pinned. Each pinnable gap record carries `join_pinned`. It is false, and the
 there, when the abutting banks differ in height (the formation is constant across a gap), the pin
 conflicts with another gap's or an incoming join's level, or no profile can hold the pins and the
 step spacing; the crossing builder's `DeckStep` guard still applies. Lines planned before #573 keep
-their recorded levels until re-landed.
+their recorded levels until re-landed. When no straight cell exists for the unit step at all (a pure diagonal
+staircase), the planner regroups one six-move window of the staircase so three equal moves run together and the
+step sits there (#589; the gap carries `join_stagger`, the track `stagger`, and the dry run says how many cells
+moved and how far from the mapped line, at most 2 blocks). Only when no such window exists does the gap stay
+`join_pinned: false` with reason `unreachable`.
 
 An unpinned gap also carries `join_unpinned` (#575): `reason` (`banks_differ`, `incoming_join_level`,
 `other_pin` or `unreachable`), a `detail` sentence, and `banks` and `deck`, the terrain and formation
@@ -1072,7 +1076,8 @@ only sit on a straight cell (four collinear cells on one axis; a rail cannot asc
 staircase). Before giving up, the planner shortens the flat run (`RAIL_JOIN_PIN_FALLBACK_RUNS`: 8, 4, then 2
 cells, longest that solves; #585) so the step can sit on the nearest straight cell before the abutment, and the
 gap is then pinned and carries `join_pin_run`; the dry run line says the flat run was cut. Only when no straight
-cell lies before even the 2-cell pin (the crossing sits on the staircase itself) is the gap `unreachable`: it is
+cell lies before even the 2-cell pin and no staircase window can be regrouped (#589, above; for instance the crossing sits
+on the staircase itself) is the gap `unreachable`: it is
 planned free and the crossing builder or a person finishes it. A feature planned before #585 keeps its recorded
 levels (a deck a block under the banks) until re-planned and re-landed. `railway_build.py` prints one line per
 pinnable gap (pinned, or why not) and the planned position count against the earlier landed entry of

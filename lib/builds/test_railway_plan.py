@@ -364,6 +364,84 @@ class RailwayPlannerTest(unittest.TestCase):
         self.assertEqual(set(levels[steps[0]:]), {31})
         self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(levels, levels[1:])))
 
+    def diagonal_only(self, incoming_level=31, at=(60, 60), g=None):
+        """Flat ground at 31 and a pure 45 degree staircase all the way into a crossing (#589).
+
+        The join fixes the formation one block under the bank and 100 cells have passed since the last step,
+        like the 54,-34 approach: no cell has four collinear neighbours anywhere before the crossing.
+        """
+        if g is None:
+            g = ground()
+            g['terrain'][:] = 31
+            g['h'] = g['terrain'].copy()
+        crossing = LevelCrossing('crossing-1', 'fixture-line', 0, at, at[0] * math.sqrt(2),
+                                 None, None, None, None, None)
+        incoming = [{'line_id': 'fixture-line', 'tracks': [
+            {'track_index': 0, 'next': [0, 0], 'level': incoming_level, 'direction': 'east', 'run': 100}]}]
+        evidence = line(((0, 0), (100, 100)), crossings=(crossing,))
+        return self.plan(evidence, g, incoming=incoming, crossing_roads=self.ROAD), evidence
+
+    def test_a_pure_staircase_approach_is_pinned_by_regrouping_one_window_for_the_step(self):
+        p, evidence = self.diagonal_only()
+        self.assertEqual(p['failures'], [])
+        gap = p['gaps'][0]
+        self.assertTrue(gap['join_pinned'])
+        self.assertNotIn('join_unpinned', gap)
+        self.assertEqual([e['level'] for e in gap['ends']], [32, 32])
+        track = p['tracks'][0]
+        self.assertEqual(gap['join_stagger'], {'at': track['stagger']['to'][0], 'cells': 5,
+                                               'shift': track['stagger']['shift']})
+        self.assertLessEqual(track['stagger']['shift'], R.RAIL_STAGGER_SHIFT)
+        levels, path = track['levels'], [tuple(c) for c in track['path']]
+        steps = [i for i in range(1, len(levels)) if levels[i] != levels[i - 1]]
+        self.assertEqual(len(steps), 1)
+        self.assertEqual((levels[0], levels[steps[0]]), (30, 31))
+        self.assertTrue(R._straight(path, steps[0]))
+        self.assertLess(steps[0], gap['start'] - R.RAIL_JOIN_PIN_RUN)
+
+    def test_regrouping_keeps_the_cell_count_the_ends_and_the_rest_of_the_line(self):
+        p, evidence = self.diagonal_only()
+        plain = R.snap_track(evidence.tracks[0])
+        track = p['tracks'][0]
+        path = [tuple(c) for c in track['path']]
+        self.assertEqual(len(path), len(plain))
+        index = track['stagger']['index']
+        window = range(index + 1, index + R.RAIL_STAGGER_MOVES)
+        self.assertEqual([path[i] for i in range(len(path)) if i not in window],
+                         [plain[i] for i in range(len(plain)) if i not in window])
+        self.assertEqual([list(path[i]) for i in window], track['stagger']['to'])
+        self.assertEqual(track['stagger']['from'], [list(plain[i]) for i in window])
+
+    def test_a_staircase_that_already_has_a_straight_cell_is_left_alone(self):
+        p, g = self.diagonal_approach(31)
+        self.assertNotIn('join_stagger', p['gaps'][0])
+        self.assertNotIn('stagger', p['tracks'][0])
+
+    def test_regrouping_needs_free_ground_beside_the_staircase(self):
+        g = ground()
+        g['terrain'][:] = 31
+        g['h'] = g['terrain'].copy()
+        for x in range(g['terrain'].shape[0]):
+            for z in range(g['terrain'].shape[1]):
+                if abs((x + g['x0']) - (z + g['z0'])) >= 2:
+                    g['have'][x][z] = False
+        p, _ = self.diagonal_only(g=g)
+        self.assertEqual(p['failures'], [])
+        gap = p['gaps'][0]
+        self.assertFalse(gap['join_pinned'])
+        self.assertEqual(gap['join_unpinned']['reason'], 'unreachable')
+        self.assertNotIn('stagger', p['tracks'][0])
+
+    def test_stagger_variants_regroup_two_perpendicular_moves_and_skip_the_rest(self):
+        stairs = [(0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (3, 2), (3, 3)]
+        self.assertEqual(R._stagger_variants(stairs, 0), [
+            [(1, 0), (2, 0), (3, 0), (3, 1), (3, 2)], [(0, 1), (0, 2), (0, 3), (1, 3), (2, 3)]])
+        self.assertEqual(R._stagger_variants(stairs, 1), [])  # window runs past the path
+        straight = [(0, 0), (1, 0), (2, 0), (3, 0), (3, 1), (3, 2), (3, 3)]
+        self.assertEqual(R._stagger_variants(straight, 0), [])  # three equal moves already
+        turning = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 2), (-1, 2), (-1, 3)]
+        self.assertEqual(R._stagger_variants(turning, 0), [])  # opposite moves
+
     def test_a_full_length_pin_is_not_marked_shortened(self):
         p, g = self.diagonal_approach(32)
         self.assertNotIn('join_pin_run', p['gaps'][0])

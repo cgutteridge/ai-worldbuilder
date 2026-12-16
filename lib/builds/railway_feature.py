@@ -567,6 +567,10 @@ def join_report(spec) -> list:
                 short = g.get('join_pin_run')
                 note = (f'; flat run cut to {short} cells so the one-block step sits on the nearest straight cell '
                         'before the abutment' if short else '')
+                moved = g.get('join_stagger')
+                if moved:
+                    note += (f'; {moved["cells"]} staircase cells at {moved["at"][0]},{moved["at"][1]} regrouped '
+                             f'(up to {moved["shift"]} blocks off the mapped line) so a straight cell takes the one-block step')
                 lines.append(f'{where}: deck pinned flush with the banks{note}')
                 continue
             why = g.get('join_unpinned')

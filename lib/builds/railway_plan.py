@@ -46,6 +46,9 @@ levels at the two abutting rails) so a dry run shows why it is unpinned and how 
 When no profile can hold the full run (a diagonal approach leaves no straight cell for the unit step before the
 pin), :func:`plan_line` retries with the shorter :data:`RAIL_JOIN_PIN_FALLBACK_RUNS`; a gap pinned that way carries
 ``join_pin_run`` (#585) so the dry run says the step sits closer to the abutment.
+When even those fail because the approach is a pure staircase (no cell has four collinear neighbours), one window
+of :data:`RAIL_STAGGER_MOVES` moves is regrouped so a straight cell exists (:func:`_stagger_for_step`, #589); the gap
+then carries ``join_stagger`` and the track profile ``stagger``.
 
 Where several lines of one feature share rail columns, :func:`junction_gaps`
 keeps the main line's rails and names the side tracks' overlapping (and
@@ -77,6 +80,15 @@ RAIL_JOIN_PIN_RUN = 16
 # sits as far from the abutting rail as the track's straight cells allow.
 RAIL_JOIN_PIN_FALLBACK_RUNS = (8, 4, 2)
 RAIL_JOIN_PIN_KINDS = ('crossing', 'bridge', 'tunnel')
+# Stagger (#589). A rail only ascends on a straight cell, so a 45 degree staircase (one move east, one move
+# south, ...) can never take the unit step to a pinned level. As a last resort before a pin is given up, one
+# window of this many moves of the staircase is regrouped (EEESSS for ESESES): same cells at both ends, same
+# length, at most RAIL_STAGGER_SHIFT blocks off the mapped line, and three equal moves in a row make one
+# straight cell for the step.
+RAIL_STAGGER_MOVES = 6
+RAIL_STAGGER_SHIFT = 2.0
+# Windows are tried this many cells apart (they never overlap), earliest first.
+RAIL_STAGGER_STRIDE = RAIL_STAGGER_MOVES + 1
 BED_RADIUS = 2.3
 SLOPE_RATIO = 2.0
 SLOPE_MAX = 40
@@ -518,6 +530,101 @@ def _straight(path, i) -> bool:
                  or path[i - 2][1] == path[i - 1][1] == path[i][1] == path[i + 1][1]))
 
 
+def _stagger_variants(path, m):
+    """Replacement cells for ``path[m + 1 .. m + RAIL_STAGGER_MOVES - 1]`` with the moves regrouped.
+
+    Only a window of two perpendicular moves is regrouped, and only when it holds no run of three equal
+    moves already (that stretch has a straight cell for the solver). Both end cells are unchanged.
+
+    @param path: (x, z) columns in order
+    @param m: index of the first cell of the window
+    @returns: list of interior-cell lists, the variant that keeps the first move first before the other
+    """
+    cells = path[m:m + RAIL_STAGGER_MOVES + 1]
+    if len(cells) <= RAIL_STAGGER_MOVES:
+        return []
+    moves = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(cells, cells[1:])]
+    kinds = list(dict.fromkeys(moves))
+    if len(kinds) != 2 or kinds[0][0] * kinds[1][0] + kinds[0][1] * kinds[1][1] != 0:
+        return []
+    if any(moves[j] == moves[j + 1] == moves[j + 2] for j in range(len(moves) - 2)):
+        return []
+    variants = []
+    for first, second in ((kinds[0], kinds[1]), (kinds[1], kinds[0])):
+        grouped = [first] * moves.count(first) + [second] * moves.count(second)
+        walk, at = [], cells[0]
+        for dx, dz in grouped[:-1]:
+            at = (at[0] + dx, at[1] + dz)
+            walk.append(at)
+        variants.append(walk)
+    return variants
+
+
+def _stagger_ok(path, m, interior, others, ground, deck) -> bool:
+    """Whether regrouped interior cells are free ground that no other rail would touch or join.
+
+    @param path: current path of this track
+    @param m: window start index; the window spans cells ``m .. m + RAIL_STAGGER_MOVES``
+    @param interior: replacement cells for the window's interior
+    @param others: cells of every other planned track
+    @param deck: overhead deck columns
+    """
+    own = {p for j, p in enumerate(path) if not m <= j <= m + RAIL_STAGGER_MOVES}
+    for q in interior:
+        if q in own or q in others or q in deck or _ground(ground, q) is None:
+            return False
+        if _sample(ground, 'kind', q, 0) == 4 or _sample(ground, 'supports', q, False):
+            return False
+        if not _sample(ground, 'solid', q, True):
+            return False
+        if any((q[0] + dx, q[1] + dz) in own or (q[0] + dx, q[1] + dz) in others for dx, dz in cellmath.N4):
+            return False
+    return True
+
+
+def _stagger_shift(old, new) -> float:
+    """Largest distance in blocks from a regrouped cell to the nearest cell of the mapped staircase it replaces."""
+    return max(min(math.dist(q, p) for p in old) for q in new)
+
+
+def _stagger_for_step(path, paths, ti, ground, deck, forbidden, pins, gaps, samples, targets_for, solve_with):
+    """Find the earliest staircase window whose regrouping lets the pinned profile solve (#589).
+
+    @param path: current path of track ``ti``
+    @param paths: every track's path, by track index
+    @param ground: planner ground arrays
+    @param deck: overhead deck columns
+    @param forbidden: path indices where no step may sit
+    @param pins: ``{index: level}`` from :func:`_join_pins`
+    @param gaps: gap dicts of this track
+    @param samples: lidar ground block Y per path index
+    @param targets_for: ``(path, samples) -> targets`` for a candidate path
+    @param solve_with: ``(path, samples, targets) -> levels or None``
+    @returns: ``(path, samples, targets, levels, record)`` for the first window that solves,
+        or None when no window does
+    """
+    others = {tuple(q) for o, p in enumerate(paths) if o != ti for q in p}
+    margin = {j for g in gaps for j in range(g['start'] - 2, g['end'] + 4)}
+    for m in range(3, len(path) - RAIL_STAGGER_MOVES - 3, RAIL_STAGGER_STRIDE):
+        span = range(m, m + RAIL_STAGGER_MOVES + 1)
+        if any(j in pins or j in forbidden or j in margin for j in span):
+            continue
+        for interior in _stagger_variants(path, m):
+            old = path[m + 1:m + RAIL_STAGGER_MOVES]
+            if _stagger_shift(old, interior) > RAIL_STAGGER_SHIFT or not _stagger_ok(path, m, interior, others, ground, deck):
+                continue
+            candidate = path[:m + 1] + interior + path[m + RAIL_STAGGER_MOVES:]
+            fresh = list(samples)
+            fresh[m + 1:m + RAIL_STAGGER_MOVES] = [_ground(ground, q) for q in interior]
+            targets = targets_for(candidate, fresh)
+            levels = solve_with(candidate, fresh, targets)
+            if levels is not None:
+                record = {'index': m, 'from': [list(q) for q in old], 'to': [list(q) for q in interior],
+                          'shift': round(_stagger_shift(old, interior), 2)}
+                return candidate, fresh, targets, levels, record
+    return None
+
+
 def _join_pins(path_length, gaps, terrain, start, run):
     """Formation levels pinned beside the crossing, bridge and tunnel gaps of one track.
 
@@ -568,7 +675,8 @@ def _unreachable_detail(path, pins, gap, start, forbidden, min_step_run, run=RAI
     if start is not None and start != level and not straight:
         return (f'the track starts at formation {start} but the pin holds {level} from {where} (even with the flat run '
                 f'cut to {run} cells), and no straight cell (four collinear cells on one axis) lies in the {first} cells '
-                'between: a diagonal approach has nowhere to take the one-block step')
+                'between, and no staircase window there could be regrouped into one (it needs free ground beside the '
+                f'track and steps {min_step_run} cells apart): a diagonal approach has nowhere to take the one-block step')
     if start is not None and start != level:
         return (f'the track starts at formation {start} but the pin holds {level} from {where}; the {len(straight)} '
                 f'straight cells before it cannot take a step that also keeps steps {min_step_run} cells apart')
@@ -842,18 +950,23 @@ def plan_line(
     shared_start = round(sum(heights[ti][0] for ti in valid) / len(valid))
     first_profile, first_path = None, None
     deck = {tuple(p) for span in line.overhead for p in span.deck}
+
+    def track_targets(ti, path, samples):
+        """Smoothed height target per cell: the mean of the paired tracks' ground, median over 9 cells."""
+        mean = np.asarray(samples, dtype=float)
+        for other in valid:
+            if other != ti:
+                near = _nearest_indices(path, paths[other])
+                mean += np.asarray([heights[other][i] for i in near])
+        mean /= len(valid)
+        return [float(np.median(mean[max(0, i - 4):i + 5])) for i in range(len(mean))]
+
     supports = set()
     # Structure evidence outside mapped deck polygons is still excluded.
     for ti in valid:
         path = paths[ti]
         before, after = previous_cells[ti], next_cells[ti]
-        targets = np.asarray(heights[ti], dtype=float)
-        for other in valid:
-            if other != ti:
-                near = _nearest_indices(path, paths[other])
-                targets += np.asarray([heights[other][i] for i in near])
-        targets /= len(valid)
-        targets = [float(np.median(targets[max(0, i - 4):i + 5])) for i in range(len(targets))]
+        targets = track_targets(ti, path, heights[ti])
         forbidden, gap_mask = set(), [False] * len(path)
         bad_gap = False
         for gap in gaps[ti]:
@@ -887,6 +1000,18 @@ def plan_line(
                 if levels is not None:
                     pins, unpinned, pin_run = shorter_pins, shorter_unpinned, shorter
                     break
+        stagger = None
+        if levels is None and pins:
+            # Still no straight cell for the unit step (a pure diagonal staircase): regroup one window of
+            # the staircase so three equal moves run together (#589).
+            found = _stagger_for_step(path, paths, ti, ground, deck, forbidden, pins, gaps[ti], heights[ti],
+                                      lambda cand, samples: track_targets(ti, cand, samples),
+                                      lambda cand, samples, cand_targets: _solve(
+                                          cand, cand_targets, samples, start, min_step_run, max_deviation,
+                                          forbidden, initial_run, pair_bounds, pins))
+            if found:
+                path, heights[ti], targets, levels, stagger = found
+                paths[ti] = path
         if levels is None and pins:
             # No profile can both hold the pins and keep the step spacing: leave the line free here and
             # say why in each gap record (join_pinned false, join_unpinned); the crossing builder still
@@ -934,6 +1059,8 @@ def plan_line(
                    'before': list(before) if before is not None else None,
                    'after': list(after) if after is not None else None,
                    'join_in': bool(entry)}
+        if stagger:
+            profile['stagger'] = stagger
         plan['tracks'].append(profile)
         rail_list, torch_list, support_list = rail_rows(
             path, levels, before=before, after=after,
@@ -956,6 +1083,9 @@ def plan_line(
                 gap = {**gap, 'join_pinned': gap['start'] not in unpinned}
                 if gap['join_pinned'] and pin_run != RAIL_JOIN_PIN_RUN:
                     gap['join_pin_run'] = pin_run
+                if gap['join_pinned'] and stagger:
+                    gap['join_stagger'] = {'at': stagger['to'][0], 'cells': len(stagger['to']),
+                                           'shift': stagger['shift']}
                 if not gap['join_pinned']:
                     gap['join_unpinned'] = _unpinned_record(
                         unpinned[gap['start']], unreachable.get(gap['start']), gap, heights[ti], levels,
