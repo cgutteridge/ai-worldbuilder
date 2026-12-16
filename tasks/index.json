@@ -26,13 +26,13 @@
     {
       "id": 602,
       "title": "Structure evidence and footbridge recipe: steps, graded ramps, covered decks and materials",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "l",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Structure evidence records and the footbridge recipe represent what each piece of a footbridge is: stair flights, graded ramps, covered decks, and their material. Found by trial #599 (owner verdict \"needs changes\"): the station footbridge has long switchback ramps, stair flights (12 and 23 steps) and a covered green wrought-iron deck; the build was a flat deck with generic approaches in stone brick.\n\nSCOPE. (1) structure_evidence.to_dict carries the tags that say what a way is: highway (footway or steps), ramp, incline, step_count, covered, surface, material and railing tags if present, each optional and only copied when tagged. (2) structure_plan footbridge recipe: a steps way builds a stair flight over its own length with step_count (or the level difference) setting rise, landing at each end; a ramp=yes way builds a graded deck following the polyline at the allowed grade (switchbacks, doubling back, with landings), not a straight approach; covered=yes (or a recorded roof_form param) adds a roof and side walls; the member records which tags and which defaults it used (inference labels). (3) Materials come from the spec: params and a new member field material_hint (from evidence frames), with defaults unchanged when absent. The designer step (street frames, prepared evidence) decides the material; the planner stays deterministic.\n\nCHECKS. Fixtures only: a steps way with step_count builds that many risers; a ramp way holds its grade and keeps clearance and width along a polyline that turns back; covered adds a roof with headroom and still leaves the clear air protected; a record without the new tags plans exactly as before. Existing structure tests pass.\n\nNON-GOALS. Grouping a network into a complex (own task). Tunnel cover. No live world.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/602-footbridge-detail", "claimedChatId": "01a28106-fba4-74a0-85c0-ce860896b196"},
     {
       "id": 603,
       "title": "Tunnel and passage cover from the lidar surface (under buildings, trees, embankments)",
