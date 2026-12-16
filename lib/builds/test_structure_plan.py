@@ -612,6 +612,86 @@ class SlopingMemberTests(unittest.TestCase):
                                     ramp='yes', incline='up')])
         self.assertEqual(ok['status'], 'planned')
 
+    def test_turns_are_flat_landings_a_deck_width_each_side(self):
+        pts = [(20, 50), (50, 50), (50, 58), (20, 58)]
+        out, m = plan_one([footpath(1, pts, highway='footway', ramp='yes', incline='up')])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        spine = sp._centre(pts)
+        levels = [deck_y(m, c) for c in spine]
+        corners = sp._vertex_columns(pts)[1:-1]
+        self.assertEqual(len(corners), 2)
+        for k in corners:
+            zone = levels[k - 2:k + 3]
+            self.assertEqual(len(set(zone)), 1, (k, zone))
+        self.assertTrue(any('sharp turns are flat landings' in i for i in m['inferences']))
+        # a gentle bend is not a turn landing
+        self.assertEqual(sp.turn_columns([(0, 0), (20, 0), (40, 8)], 1), set())
+        # grade still holds through the landings
+        for i in range(len(levels) - 6):
+            self.assertLessEqual(levels[i + 6] - levels[i], 1)
+
+    def test_a_stair_flight_does_not_climb_through_a_turn(self):
+        pts = [(20, 50), (24, 50), (24, 64)]
+        out, m = plan_one([footpath(1, pts, highway='steps', step_count='6', incline='up')])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        spine = sp._centre(pts)
+        levels = [deck_y(m, c) for c in spine]
+        corner = sp._vertex_columns(pts)[1]
+        self.assertEqual(len(set(levels[corner - 2:corner + 3])), 1, levels)
+        self.assertEqual(m['level']['rise'], 6)
+
+    def test_start_and_end_level_params_anchor_the_stairs_exactly(self):
+        s = se.to_dict(structures([footpath(1, [(20, 50), (27, 50)], highway='steps',
+                                            step_count='5')])['1'])
+        out = sp.plan_structures([{'structure': s, 'params': {'start_level': 12, 'end_level': 17}}], flat())
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertEqual([j['level'] for j in m['joins']], [12, 17])
+        self.assertEqual(m['level']['source'], 'level params')
+        # descending the other way round: the lower anchor is the low end
+        out = sp.plan_structures([{'structure': s, 'params': {'start_level': 17, 'end_level': 12}}], flat())
+        self.assertEqual([j['level'] for j in only_member(out)['joins']], [17, 12])
+        # a step count that disagrees with the anchors is refused, not bent
+        out = sp.plan_structures([{'structure': s, 'params': {'start_level': 12, 'end_level': 16}}], flat())
+        self.assertEqual(only_member(out)['status'], 'failed')
+        self.assertIn('step_count 5 disagrees', out['failures'][0]['conflict'])
+
+    def test_one_anchor_fixes_that_end_and_the_rise_does_the_rest(self):
+        way_ = [footpath(1, [(20, 50), (80, 50)], highway='footway', ramp='yes', incline='up')]
+        s = se.to_dict(structures(way_)['1'])
+        low = only_member(sp.plan_structures([{'structure': s, 'params': {'start_level': 20}}], flat()))
+        self.assertEqual(low['joins'][0]['level'], 20)
+        self.assertEqual(low['joins'][1]['level'], 20 + low['level']['rise'])
+        high = only_member(sp.plan_structures([{'structure': s, 'params': {'end_level': 30}}], flat()))
+        self.assertEqual(high['joins'][1]['level'], 30)
+        self.assertEqual(high['joins'][0]['level'], 30 - high['level']['rise'])
+
+    def test_both_anchors_fix_a_ramp_rise_or_refuse_when_the_way_is_too_short(self):
+        way_ = [footpath(1, [(20, 50), (80, 50)], highway='footway', ramp='yes')]
+        s = se.to_dict(structures(way_)['1'])
+        m = only_member(sp.plan_structures(
+            [{'structure': s, 'params': {'start_level': 10, 'end_level': 14}}], flat()))
+        self.assertEqual((m['joins'][0]['level'], m['joins'][1]['level']), (10, 14))
+        levels = [deck_y(m, (x, 50)) for x in range(20, 81)]
+        for i in range(len(levels) - 6):
+            self.assertLessEqual(levels[i + 6] - levels[i], 1)
+        short = only_member(sp.plan_structures(
+            [{'structure': s, 'params': {'start_level': 10, 'end_level': 40}}], flat()))
+        self.assertEqual(short['status'], 'failed')
+        self.assertEqual(short['blocks'], [])
+
+    def test_level_params_on_a_level_deck_and_bad_values(self):
+        s = se.to_dict(structures([footpath(1, [(20, 50), (40, 50)], highway='footway')])['1'])
+        m = only_member(sp.plan_structures([{'structure': s, 'params': {'start_level': 14,
+                                                                        'end_level': 14}}], flat()))
+        self.assertEqual(m['level']['top'], 14)
+        bad = only_member(sp.plan_structures([{'structure': s, 'params': {'start_level': 14,
+                                                                          'end_level': 15}}], flat()))
+        self.assertEqual(bad['status'], 'failed')
+        for value in (1.5, True, '12'):
+            with self.assertRaises(ValueError):
+                sp.resolve_params(sp.FOOTBRIDGE, 'path', {'start_level': value})
+
     def test_ramp_landings_are_level_and_set_by_parameters(self):
         out = sp.plan_structures(
             [{'structure': se.to_dict(structures([footpath(1, [(20, 50), (50, 50)], highway='footway',

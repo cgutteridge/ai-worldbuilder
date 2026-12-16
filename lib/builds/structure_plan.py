@@ -31,7 +31,11 @@ shortened and reported. ``ramp=yes`` builds a graded ramp along its whole polyli
 one block of rise per ``ramp_run`` columns, a level landing of ``landing_len`` columns after every
 ``landing_every`` blocks of rise. Both stand on the ground at the low end (``incline`` or the lower ground
 says which end) and climb from there; a member joined to a higher deck is raised whole, keeping its rise,
-and its join records the level at each end. ``covered=yes`` or ``roof_form`` adds side walls and a flat
+and its join records the level at each end. Columns within a deck width of a sharp turn (over 60 degrees)
+are flat landings, never a stair or a rise. The ``start_level`` and ``end_level`` params anchor the walking
+level at an end of the way: both set the rise and the low end (a ``step_count`` that disagrees, or a ramp too
+short to climb that far at its grade, is refused); one fixes that end and the rise builds the other.
+``covered=yes`` or ``roof_form`` adds side walls and a flat
 roof over the headroom, which stays clear air. Each tag or default used is listed in ``inferences``. A
 member's ``material_hint`` (block parameters read from the evidence frames) sits between the defaults and
 ``params``; it is recorded in the plan only when given.
@@ -114,7 +118,7 @@ _RECIPE = {
 }
 # Parameters read only by sloping or covered footbridge members (#602). They are left out of a plan's
 # ``params`` unless set, so a member without the tags plans and records exactly as before.
-_OPTIONAL = {'landing_every': 4, 'landing_len': 2, 'roof_form': None,
+_OPTIONAL = {'landing_every': 4, 'landing_len': 2, 'roof_form': None, 'start_level': None, 'end_level': None,
              'roof_block': 'minecraft:stone_bricks', 'wall_block': 'minecraft:stone_bricks'}
 ROOF_FORMS = (None, 'flat')
 KNOWN_PARAMS = (frozenset({'half_width', 'headroom', 'deck_block'}) | set(_BLOCKS) | set(_GENERAL)
@@ -178,6 +182,9 @@ def resolve_params(recipe: str, carrier: str, overrides=None) -> dict:
     for key in ('landing_every', 'landing_len'):
         if key in p and (isinstance(p[key], bool) or not isinstance(p[key], int) or p[key] < 1):
             raise ValueError(f'{key} must be an integer of at least 1')
+    for key in ('start_level', 'end_level'):
+        if p.get(key) is not None and (isinstance(p[key], bool) or not isinstance(p[key], int)):
+            raise ValueError(f'{key} must be an integer deck level')
     return p
 
 
@@ -405,25 +412,35 @@ def _incline_up(value):
     return None if not grade else grade > 0
 
 
-def _steps_profile(n: int, rise: int) -> tuple:
+def _steps_profile(n: int, rise: int, flat=frozenset()) -> tuple:
     """Climb per column from the low end: a landing, ``rise`` single risers, a landing.
 
-    The flight is shortened when the way has too few columns; the second value is the rise built.
+    Positions in ``flat`` (counted from the low end) stay level, so a turn is never a stair. The flight
+    is shortened when the way has too few columns; the second value is the rise built.
     """
-    rise = max(1, min(rise, n - 1))
-    top_landing = 1 if n - rise >= 2 else 0
-    low_landing = n - rise - top_landing
-    return [0] * low_landing + list(range(1, rise + 1)) + [rise] * top_landing, rise
+    allowed = [q for q in range(1, n) if q not in flat]
+    if len(allowed) > rise:
+        allowed = allowed[:-1]        # the last column of the way is the top landing
+    rise = max(1, min(rise, len(allowed)))
+    risers = set(allowed[-rise:])
+    climb, c = [0], 0
+    for q in range(1, n):
+        c += q in risers
+        climb.append(c)
+    return climb, rise
 
 
-def _ramp_profile(n: int, run: int, every: int, landing: int) -> tuple:
+def _ramp_profile(n: int, run: int, every: int, landing: int, flat=frozenset()) -> tuple:
     """Climb per column from the low end: one block of rise per ``run`` columns, never steeper.
 
-    After every ``every`` blocks of rise the ramp runs level for ``landing`` columns.
+    After every ``every`` blocks of rise the ramp runs level for ``landing`` columns. Positions in
+    ``flat`` (counted from the low end) never rise: they are the turn landings.
     """
     climb, c, since, rises, rest = [0], 0, 0, 0, 0
-    for _ in range(1, n):
-        if rest:
+    for q in range(1, n):
+        if q in flat:
+            since = min(since + 1, run - 1)
+        elif rest:
             rest -= 1
         elif since + 1 >= run:
             c += 1
@@ -437,12 +454,43 @@ def _ramp_profile(n: int, run: int, every: int, landing: int) -> tuple:
     return climb, c
 
 
+def _vertex_columns(points) -> list:
+    """Spine index of every drawn vertex of a way, as :func:`_centre` lays the columns."""
+    pts = [(_floor(x), _floor(z)) for x, z in points]
+    out, at = [0], 0
+    for a, b in zip(pts, pts[1:]):
+        at += len(_line(a, b)) - 1
+        out.append(at)
+    return out
+
+
+def turn_columns(points, half_width: int) -> set:
+    """Spine indices that lie within a deck width of a sharp turn (over 60 degrees) of the way.
+
+    A turn landing is flat across the whole corner, so the deck keeps its width there.
+    """
+    at = _vertex_columns(points)
+    pts = [(_floor(x), _floor(z)) for x, z in points]
+    out: set = set()
+    for k in range(1, len(pts) - 1):
+        a = (pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])
+        b = (pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1])
+        norm = math.hypot(*a) * math.hypot(*b)
+        if norm and (a[0] * b[0] + a[1] * b[1]) / norm < 0.5:
+            out.update(range(at[k] - half_width - 1, at[k] + half_width + 2))
+    return out
+
+
 def _slope(d: '_Draft', terrain, spine, t_ends) -> dict | None:
     """Plan the levels of a stair or graded-ramp member along its centre line.
 
-    @returns: ``{'mode', 'drop', 'rise', 'low', 'climb', 'order'}`` where ``drop[i]`` is how far
-        spine column ``i`` sits below the member's high end, or None for a level deck; None also
-        when the member cannot be planned (a failure is recorded)
+    The ``start_level`` and ``end_level`` params anchor the walking level at an end of the way. Both
+    set the rise and the low end; one fixes that end and the rise is built from there.
+
+    @returns: ``{'mode', 'drop', 'rise', 'low', 'climb', 'order', 'top'}`` where ``drop[i]`` is how far
+        spine column ``i`` sits below the member's high end and ``top`` is the high-end level the
+        params fix (else None); None when the member is a level deck, or cannot be planned (a failure
+        is recorded)
     """
     mode = _slope_mode(d)
     if mode is None:
@@ -450,8 +498,13 @@ def _slope(d: '_Draft', terrain, spine, t_ends) -> dict | None:
     st, p = d.st, d.p
     tags = st.get('tags') or {}
     n = len(spine)
+    anchors = {end: p[key] for end, key in ((0, 'start_level'), (1, 'end_level')) if p.get(key) is not None}
     up = _incline_up(tags.get('incline'))
-    if up is not None:
+    if len(anchors) == 2 and anchors[0] != anchors[1]:
+        low = 0 if anchors[0] < anchors[1] else 1
+        d.inferences.append(f"params start_level={anchors[0]} end_level={anchors[1]} put the low end at the "
+                            f"{'start' if low == 0 else 'end'} of the way")
+    elif up is not None:
         low = 0 if up else 1
         d.inferences.append(f"tag incline={tags['incline']} puts the low end at the "
                             f"{'start' if low == 0 else 'end'} of the way")
@@ -461,6 +514,12 @@ def _slope(d: '_Draft', terrain, spine, t_ends) -> dict | None:
                             f"({'start' if low == 0 else 'end'}) is the low end"
                             + ('; ground is level, so the start is taken' if t_ends[0] == t_ends[1] else ''))
     order = list(range(n)) if low == 0 else list(range(n - 1, -1, -1))
+    where = {i: q for q, i in enumerate(order)}
+    turns = turn_columns(st['points'], p['half_width'])
+    flat = frozenset(where[i] for i in turns if i in where)
+    if flat:
+        d.inferences.append(f'{len(turns & set(where))} columns at sharp turns are flat landings')
+    level_rise = abs(anchors[0] - anchors[1]) if len(anchors) == 2 else None
     if mode == 'steps':
         want = None
         raw = tags.get('step_count')
@@ -473,7 +532,17 @@ def _slope(d: '_Draft', terrain, spine, t_ends) -> dict | None:
                 if want < 1:
                     want = None
                     d.inferences.append(f'step_count {raw!r} is not positive: ignored')
-        if want is not None:
+        if level_rise is not None:
+            if want is not None and want != level_rise:
+                d.fail(st['start'], f'step_count {want} disagrees with start_level and end_level, '
+                                    f'which are {level_rise} apart')
+                return None
+            if level_rise == 0:
+                d.fail(st['start'], 'a stair needs different start_level and end_level')
+                return None
+            want = level_rise
+            d.inferences.append(f'params start_level and end_level set the rise to {want} risers')
+        elif want is not None:
             d.inferences.append(f'tag step_count={want} sets the rise to {want} risers')
         else:
             diff = abs(t_ends[0] - t_ends[1])
@@ -481,10 +550,14 @@ def _slope(d: '_Draft', terrain, spine, t_ends) -> dict | None:
             d.inferences.append('no step_count tag: the rise is ' + (
                 f'the ground difference between the ends ({diff})' if diff >= 1
                 else f'one riser per column of the way ({want}) because the ends are level'))
-        climb, rise = _steps_profile(n, want)
+        climb, rise = _steps_profile(n, want, flat)
         if rise < want:
             d.fallback('flight shortened', f'step_count {want} needs {want + 1} columns of way but it has '
-                                           f'{n}; {rise} risers built')
+                                           f'{n}, less any turn landings; {rise} risers built')
+            if level_rise is not None:
+                d.fail(st['start'], f'start_level and end_level are {level_rise} apart but the way holds '
+                                    f'only {rise} risers')
+                return None
     else:
         run, every, rest = p['ramp_run'], _opt(p, 'landing_every'), _opt(p, 'landing_len')
         grade = _incline_number(tags.get('incline'))
@@ -494,7 +567,14 @@ def _slope(d: '_Draft', terrain, spine, t_ends) -> dict | None:
             tagged_run = math.ceil(1.0 / abs(grade) - 1e-9)
             tagged = f"; tag incline={tags['incline']} allows one block per {tagged_run} columns"
             run = max(run, tagged_run)
-        climb, rise = _ramp_profile(n, run, every, rest)
+        climb, rise = _ramp_profile(n, run, every, rest, flat)
+        if level_rise is not None:
+            if rise < level_rise:
+                d.fail(st['start'], f'start_level and end_level are {level_rise} apart but the ramp climbs '
+                                    f'only {rise} over {n} columns at one block per {run}')
+                return None
+            climb, rise = [min(c, level_rise) for c in climb], level_rise
+            tagged += f'; params fix the rise at {level_rise}'
         d.inferences.append(f'ramp grade: one block of rise per {run} columns, a {rest}-column landing '
                             f'every {every} blocks of rise{tagged} (defaults unless set); '
                             f'rise {rise} over {n} columns')
@@ -505,7 +585,24 @@ def _slope(d: '_Draft', terrain, spine, t_ends) -> dict | None:
     for position, i in enumerate(order):
         by_index[i] = climb[position]
         drop[i] = rise - climb[position]
-    return {'mode': mode, 'drop': drop, 'rise': rise, 'low': low, 'climb': by_index, 'order': order}
+    top = None
+    if anchors:
+        top = max(anchors.values()) if len(anchors) == 2 else (
+            anchors[low] + rise if low in anchors else anchors[1 - low])
+    return {'mode': mode, 'drop': drop, 'rise': rise, 'low': low, 'climb': by_index, 'order': order,
+            'top': top}
+
+
+def _flat_anchor(d: '_Draft', st: dict):
+    """Deck top a level member takes from the ``start_level`` / ``end_level`` params, else None."""
+    levels = [d.p[k] for k in ('start_level', 'end_level') if d.p.get(k) is not None]
+    if not levels:
+        return None
+    if len(set(levels)) > 1:
+        d.fail(st['start'], f'start_level and end_level differ ({levels[0]} and {levels[1]}) but this '
+                            'member is a level deck: only steps and ramp ways climb')
+        return None
+    return levels[0]
 
 
 def _roof_form(d: '_Draft'):
@@ -580,16 +677,24 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             d.inferences.append(f'lidar deck {ev} differs from the recorded rail join formation {pinned}; '
                                 'the join level is used')
     else:
+        anchored = slope['top'] if slope else _flat_anchor(d, st)
+        if d.failed:
+            return 0
         if slope:
             # the low end stands on its ground; the rise carries the member up to its high end
-            ends_level = t_ends[slope['low']] + slope['rise']
+            ends_level = anchored if anchored is not None else t_ends[slope['low']] + slope['rise']
             if ev is not None:
                 d.inferences.append(f'lidar deck height {ev} is one number for a {slope["mode"]} that climbs '
                                     f'{slope["rise"]}: not used; levels come from the low-end ground and the rise')
                 ev = None
         else:
             ends_level = max(t for t in t_ends)
-        if ev is not None:
+        if anchored is not None and not slope:
+            ev = None
+        if anchored is not None:
+            top, source = anchored, 'level params'
+            d.inferences.append(f'deck level {anchored} is set by the start_level and end_level params')
+        elif ev is not None:
             top, source = ev, h['status']
             if h['status'] == se.INFERRED:
                 d.inferences.append(f"deck height {ev} is inferred ({h['reason']})")
@@ -599,7 +704,7 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
                                 + ('low-end ground and rise' if slope else 'abutment ground')
                                 + f' ({ends_level})' + (' and crossing clearance' if need else ''))
         if need is not None and top < need:
-            if source in (se.MEASURED, se.INFERRED):
+            if source in (se.MEASURED, se.INFERRED, 'level params'):
                 d.fallback('deck raised', f'{source} deck {top} leaves less than the required clearance '
                                           f'over a crossed route; raised to {need}')
             elif source == 'ground at the ends':
