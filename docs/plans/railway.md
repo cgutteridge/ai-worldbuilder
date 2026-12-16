@@ -613,6 +613,60 @@ runs only, never tied into junctions, reuse the cell journal, readiness gate and
 keep the powered-rail rule. Features 2 to 4 were built and ridden (sampled) for the verdict; feature 5 was not built
 (start cells 56,-35, 56,-34 and 57,-34 failed, see the overnight run).
 
+### Crossing (#385): the level crossing on Adelaide Road, cell 54,-34
+
+**Verdict (owner, 2026-12-16): looks right**, after one correction (the first look found furniture hovering one block
+above the pavement; see "What looked right and wrong"). Built as feature `crossing_54_m34_1` inside
+`railway_54_m34`'s gap (6976,-4342 to 6984,-4345 and 6975,-4337 to 6982,-4341), joining the abutting line ends at level 17.
+
+**What the evidence said.**
+- OSM (nodes 2445985815 and 2674562937, one per track): `railway=level_crossing`, `crossing:barrier=double_half`,
+  `crossing:light=yes`, `crossing:bell=yes`, `crossing:activation=remote`, a CCTV-monitored description. Road way 1206011,
+  residential, asphalt, two lanes.
+- Street View, seven frames from cell 54,-34 (`g00-y0`, `g00-y270`, `g01-y0/90/180/270`, `g10-y0`; saved under
+  the world's `instance/streetview/`, never committed): the half barriers are shown raised in every frame, a thin white arm with red
+  bands on a pale grey cabinet about 1.5 m high; the light units are a black panel with a red and white border and three
+  red lamps, one each kerb, on a short dark post; the road is dark grey asphalt. No frame shows a bell housing or a
+  lowered arm.
+
+**Choices and why** (full record in the world repo, `registry/decisions/crossing_54_m34_1.json`).
+- Barriers: two half barriers, one per approach, drawn raised: a 2-high `smooth_stone` cabinet (not light grey concrete,
+  so it reads against the light-grey ghost ground) and a 6-high arm of alternating `white_stained_glass_pane` and
+  `red_stained_glass_pane`, thin like the real arm. Posts are `polished_blackstone_wall`.
+- Lights and bell: four units, one each kerb at both approaches, a one-block post with a `red_concrete` block as the lamp
+  panel; two `bell` blocks, one per approach (a guess: no frame shows the housing).
+- Road: tarmac (`gray_concrete`) laid by the crossing across both tracks, one spec holding both tracks through per-end
+  `source` on the abutment ends. Centre line, zig-zags and pavements are ground-layer work, not this feature.
+- Not built, because the tags do not say so: the warning-triangle sign, the CCTV pole, lighting columns.
+
+**What looked right and wrong.**
+- Wrong, first look: after the #589 and #590 planner fixes lifted the approach one block (#573 join pin), the spec was
+  edited to raise every furniture piece by one. Only the pieces at the deck sit on ground that rose; four of the six
+  columns (the far barrier and three lights, with the bell) then hovered one block above pavement that stayed at its old
+  level. Fixed by lowering those four columns and re-laying the crossing. The cause was a blanket raise in the spec; the
+  tool let it through without checking support, so the process fix is #595 (derive furniture height from the ground
+  under each piece and flag floating pieces in the dry run), not a per-crossing patch.
+- Right: after the fix, owner verdict looks right. Rails join the road with no step (deck y16, rail y17, step 0), and
+  the approach rails, which the #589 staircase regroup can move up to 1.41 blocks from the mapped line, read fine.
+- Styles were Claude's choices from frames, not owner-picked; the arm as thin glass panes and the red-concrete lamp were
+  accepted as drawn.
+
+**What it cost.** Figures not read from billing are marked.
+
+| Item | Value | Method |
+| --- | --- | --- |
+| Model and effort | Sonnet 5.5 | session header |
+| Design | one overnight session, 2026-12-14: frames, OSM tags, decision records, first specs | task notes; decision record timestamps (03:32 and 12:36 UTC) |
+| Blocked time | about two days waiting on #574 and its planner fixes (#589, #590, #593); the owner chose to wait rather than build with `road.accept_step 1` | tracker notes |
+| Build (old level) | built once at level 16, then undone for the re-land | world journal |
+| Final apply | 305 positions, 0 mismatches, no retries; the correction was one undo plus one apply, not timed separately (logs start 15:29 and 15:30 UTC) | `site_apply.py` logs, 2026-12-16 |
+| Session tokens | not measured; no billed total was read | `get_usage` was not called |
+
+**Repeat for other crossings?** Yes, with two changes. Derive furniture height from the support under each piece rather
+than editing y by hand (#595). Fetch frames once per crossing, record them as evidence, and keep the style choice in the
+decision record so a rebuild repeats it without a second look. A crossing with no barrier, light or bell tags is a plain
+crossing: road surface only, no furniture, no Street View needed.
+
 ## Ticket plan
 
 Filed 2026-11-22 as #379 to #385 in `tasks/index.json`; the full text for each model is in its `notes`.
