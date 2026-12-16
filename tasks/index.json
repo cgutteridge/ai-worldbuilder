@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 596,
+  "nextTaskId": 597,
   "tasks": [
     
     
@@ -16,6 +16,16 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "Two begun entries remain in site_recover status: cell 42,-20 plan ghost_42_m20_ground (owner claude-385, 2026-12-14T16:02:43Z, a frontier ghost started by cell_marker raise; read-back failed with 288,935 mismatches) and cell 50,-32 plan ghost_50_m32_ground (owner orch-susu-run, 2026-12-03T00:13:52Z, same all-mismatch shape). Block scans show both cells empty (bedrock only), so nothing landed; recover says unsure because no structure backup is recorded and refuses to guess. Likely cause of the failed writes (unconfirmed): target chunks not loaded. Deliver: when the live scan shows no planned block present and no backup exists, let recover close the entry as 'nothing landed' with a recorded reason (owner confirmation before it writes the journal), plus a cause check on why the frontier ghost read-back saw air. Do not touch either entry by hand. Code and docs only."
+    },
+    {
+      "id": 596,
+      "title": "Reword redo_refusal_for docstring: a refusal is not certain",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "From the #592 review. lib/journal/registry_next.py redo_refusal_for (line ~179) says 'a refusal here is certain', but the check reads saved region files and can be stale. Reword to say the refusal is read from saved state and the redo itself re-checks. Docstring only; no behaviour change."
     }
   ]
 }

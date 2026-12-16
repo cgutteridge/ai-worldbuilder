@@ -283,7 +283,7 @@ None of these may be lost when the tickets are written. Each ticket should quote
     When every shortened run fails, the planner regroups one six-move window of the staircase (ESESES becomes
     EEESSS) so three equal moves run together and the one-block step sits there. The window is the earliest one
     that is free ground, clear of gaps, pins, other tracks and deck or structure columns, and solves; both window
-    end cells and the cell count are unchanged, and no cell is more than 1.5 blocks (cap 2) from the mapped line.
+    end cells and the cell count are unchanged, and no cell is more than 1.41 blocks (cap 2) from the mapped line.
     The gap records `join_stagger` and the track profile `stagger` (`index`, `from`, `to`, `shift`), so the dry run
     says so. Of the three #585 options this one keeps the rails continuous and the deck flush with the banks, and
     touches no landed rail or journal entry: (c) as worded (a step on a corner or diagonal edge) is impossible, since
