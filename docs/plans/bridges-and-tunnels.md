@@ -153,9 +153,9 @@ missing neighbours (zero writes), readback miss/retry and persistent failure, no
 out-of-footprint changes, later-pass protection, whole-structure undo restoring
 exactly the previous blocks and ownership. No live world or AI build interpretation.
 
-## Draft follow-up D: real structure build trial
+## Follow-up D: real structure build trial (#599, filed)
 
-**builderTask: true.** Depends on C. Do not file yet.
+**builderTask: true.** Depends on C (#598, implemented).
 
 **Goal:** interpret real evidence and choose/assess recipes for one road bridge over
 road or rail, one river bridge, one footbridge and one tunnel; trial a bespoke design
