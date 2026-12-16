@@ -620,7 +620,7 @@ above the pavement; see "What looked right and wrong"). Built as feature `crossi
 `railway_54_m34`'s gap (6976,-4342 to 6984,-4345 and 6975,-4337 to 6982,-4341), joining the abutting line ends at level 17.
 
 **What the evidence said.**
-- OSM (nodes 2445985815 and 2674562937, one per track): `railway=level_crossing`, `crossing:barrier=double_half`,
+- Map evidence (nodes 2445985815 and 2674562937, one per track): `railway=level_crossing`, `crossing:barrier=double_half`,
   `crossing:light=yes`, `crossing:bell=yes`, `crossing:activation=remote`, a CCTV-monitored description. Road way 1206011,
   residential, asphalt, two lanes.
 - Street View, seven frames from cell 54,-34 (`g00-y0`, `g00-y270`, `g01-y0/90/180/270`, `g10-y0`; saved under
@@ -656,7 +656,7 @@ above the pavement; see "What looked right and wrong"). Built as feature `crossi
 | Item | Value | Method |
 | --- | --- | --- |
 | Model and effort | Sonnet 5.5 | session header |
-| Design | one overnight session, 2026-12-14: frames, OSM tags, decision records, first specs | task notes; decision record timestamps (03:32 and 12:36 UTC) |
+| Design | one overnight session, 2026-12-14: frames, map tags, decision records, first specs | task notes; decision record timestamps (03:32 and 12:36 UTC) |
 | Blocked time | about two days waiting on #574 and its planner fixes (#589, #590, #593); the owner chose to wait rather than build with `road.accept_step 1` | tracker notes |
 | Build (old level) | built once at level 16, then undone for the re-land | world journal |
 | Final apply | 305 positions, 0 mismatches, no retries; the correction was one undo plus one apply, not timed separately (logs start 15:29 and 15:30 UTC) | `site_apply.py` logs, 2026-12-16 |
