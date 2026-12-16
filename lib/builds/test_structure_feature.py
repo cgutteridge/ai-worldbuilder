@@ -7,8 +7,10 @@ from __future__ import annotations
 import copy
 import io
 import json
+import tempfile
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -95,6 +97,24 @@ class SpecTests(unittest.TestCase):
         loaded = S.load_spec_dict(json.loads(json.dumps(spec)))
         self.assertEqual(loaded['name'], 'structure_0_0_1')
         self.assertEqual(S.structure_name((-1, 2), 3), 'structure_m1_2_3')
+
+    def test_saved_spec_loads_from_absolute_and_world_relative_paths(self):
+        spec = footbridge_spec()
+        with JournalWorld() as jw:
+            path = jw.root / 'site' / 'builds' / (spec['name'] + '.json')
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(spec))
+            with mock.patch('active_world.world_root', return_value=jw.root):
+                for argument in (path, path.relative_to(jw.root)):
+                    with self.subTest(path=str(argument)):
+                        self.assertEqual(S.load_spec(argument)['name'], spec['name'])
+
+    def test_ground_box_includes_default_viaduct_fallback_approaches(self):
+        ways = [way(1, [(20, 50), (30, 50)], highway='primary', bridge='yes')]
+        spec = spec_of([{'structure': record(ways, 1)}])
+        x0, z0, x1, z1 = S.ground_box(spec)
+        self.assertLessEqual(x0, 20 - 256)
+        self.assertGreaterEqual(x1, 30 + 256)
 
     def test_malformed_specs_are_refused(self):
         def bad(change, text):
@@ -234,6 +254,21 @@ class ApplyTests(LiveApplyCase):
             self.apply(rail_spec())
         self.assertEqual(list(self.entries('structure_0_0_1')), [])
         self.assertEqual(self.blocks.read((25, 18, 50)), 'minecraft:air')
+
+    def test_cli_dry_run_loads_a_world_relative_spec(self):
+        from active_world import world_root
+        spec = footbridge_spec()
+        root = world_root()
+        with tempfile.TemporaryDirectory(dir=root) as folder:
+            path = Path(folder) / 'site' / 'builds' / (spec['name'] + '.json')
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(spec))
+            with mock.patch('script_env.activate_world_from_args', return_value=root), \
+                    mock.patch('cell_registry.view_registry', return_value=self.reg()), \
+                    mock.patch.object(S, 'ground_for_spec', return_value=ground()), \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(S.main(['--world', 'unit-test', str(path.relative_to(root))]), 0)
+        self.assertEqual(list(self.entries(spec['name'])), [])
 
     def test_dry_run_writes_nothing(self):
         spec = footbridge_spec()

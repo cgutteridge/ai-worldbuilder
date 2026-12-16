@@ -1991,6 +1991,26 @@ class StructureEvidenceTest(unittest.TestCase):
         report = self.policy.check((1, 0), 'feature', neighbour=True, feature=self.PLAN)
         self.assertEqual((report['ready'], report['feature_evidence']), (True, 'structure'))
 
+    def test_named_structure_undo_checks_each_cells_evidence_without_cell_plan_accounting(self):
+        from unittest import mock
+        import element_undo
+        self.policy.validate((0, 0), feature=self.PLAN)
+        self.policy.validate_evidence((1, 0), feature=self.PLAN)
+        self.world.reg.build_policy = self.policy.enforce
+        self.world.reg.change(self.structure(), self.world.apply)
+        self.world.reg.change(Note((0, 0), 'plan_feature', 'New house', 'house'))
+        self.evidence.candidates = mock.Mock(side_effect=AssertionError('whole-cell plan scan'))
+        before = self.world.reg.journal_path.read_bytes()
+        with mock.patch('cell_registry.view_registry', return_value=self.world.reg), \
+                mock.patch('site_lock.check'), \
+                mock.patch('readiness_evidence.policy_for', return_value=self.policy), \
+                mock.patch.object(self.policy, 'check', wraps=self.policy.check) as check:
+            element_undo.require_rebuild_ready(self.PLAN)
+        self.assertEqual({c.args[0] for c in check.call_args_list}, {(0, 0), (1, 0)})
+        self.assertTrue(all(c.kwargs.get('neighbour') and c.kwargs.get('feature') == self.PLAN
+                            for c in check.call_args_list))
+        self.assertEqual(self.world.reg.journal_path.read_bytes(), before)
+
     def test_every_other_pass_and_feature_still_needs_aerial(self):
         self.policy.validate((0, 0), feature=self.PLAN)
         for operation in ('build', 'ground', 'trees', 'decor'):

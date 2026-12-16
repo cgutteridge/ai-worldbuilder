@@ -117,19 +117,19 @@ def require_rebuild_ready(target, *, lock=True):
     # A named railway or structure undo needs the same evidence checks as a touched neighbour
     # at apply, without validating unrelated feature plans in the cell.
     evidence_kind = feature_evidence_kind(registry, target) if isinstance(target, str) else None
-    railway = (evidence_kind is not None
-               and all(e.pass_ == 'feature' and (e.meta or {}).get('kind') == evidence_kind
-                       for e in registry.entries(plan=target)
-                       if e.kind == 'build' and not e.undone and e.status != 'begun'))
+    evidence_feature = (evidence_kind is not None
+                        and all(e.pass_ == 'feature' and (e.meta or {}).get('kind') == evidence_kind
+                                for e in registry.entries(plan=target)
+                                if e.kind == 'build' and not e.undone and e.status != 'begun'))
     policy = policy_for(registry)
     refused = []
     for cell in sorted(cells):
         report = (policy.check(cell, 'feature', redoing=undoing, neighbour=True, feature=target)
-                  if railway else policy.check(cell, 'build', redoing=undoing))
+                  if evidence_feature else policy.check(cell, 'build', redoing=undoing))
         if not report['ready']:
             label = f'{cell[0]},{cell[1]}'
             preparation = f'cell_registry.py --world <name> prepare --cell {label}'
-            preparation += (f' --evidence-only --feature {target}' if railway else
+            preparation += (f' --evidence-only --feature {target}' if evidence_feature else
                             ' (resolve listed aerial coverage/cache steps first)')
             refused.append(f'{label}: {describe_blockers(report)}; run {preparation}')
     if refused:
