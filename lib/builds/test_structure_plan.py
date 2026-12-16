@@ -578,6 +578,40 @@ class SlopingMemberTests(unittest.TestCase):
                 self.assertNotIn((c[0], y + k, c[1]), written)
                 self.assertIn((c[0], y + k, c[1]), clear)
 
+    def test_a_numeric_incline_limits_the_ramp_grade(self):
+        way_ = [footpath(1, [(20, 50), (80, 50)], highway='footway', ramp='yes', incline='5%')]
+        out, m = plan_one(way_)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        levels = [deck_y(m, (x, 50)) for x in range(20, 81)]
+        # 5% is one block per 20 columns: never steeper, whatever the default ramp_run
+        for i in range(len(levels) - 20):
+            self.assertLessEqual(levels[i + 20] - levels[i], 1)
+        self.assertEqual(m['level']['rise'], 3)
+        self.assertTrue(any('incline=5%' in i and 'per 20 columns' in i for i in m['inferences']))
+        # a negative or degree incline gives the direction and magnitude too
+        _o, down = plan_one([footpath(1, [(20, 50), (80, 50)], highway='footway', ramp='yes',
+                                      incline='-5%')])
+        self.assertEqual([j['level'] for j in down['joins']], [13, 10])
+        _o, deg = plan_one([footpath(1, [(20, 50), (80, 50)], highway='footway', ramp='yes',
+                                     incline='2.9\u00b0')])
+        self.assertEqual(deg['level']['rise'], 3)
+        # a steeper tag than the default grade does not steepen the ramp past ramp_run
+        _o, steep = plan_one([footpath(1, [(20, 50), (80, 50)], highway='footway', ramp='yes',
+                                       incline='50%')])
+        self.assertEqual(steep['level']['rise'], sp._ramp_profile(61, 6, 4, 2)[1])
+
+    def test_switchback_legs_closer_than_the_deck_width_are_refused(self):
+        pts = [(20, 50), (50, 50), (50, 52), (20, 52)]
+        out, m = plan_one([footpath(1, pts, highway='footway', ramp='yes', incline='up')])
+        self.assertEqual(m['status'], 'failed')
+        self.assertEqual(m['blocks'], [])
+        self.assertTrue(any('switchback legs are closer than the deck width' in f['conflict']
+                            for f in out['failures']))
+        # the same ramp with legs eight apart plans
+        _o, ok = plan_one([footpath(1, [(20, 50), (50, 50), (50, 58), (20, 58)], highway='footway',
+                                    ramp='yes', incline='up')])
+        self.assertEqual(ok['status'], 'planned')
+
     def test_ramp_landings_are_level_and_set_by_parameters(self):
         out = sp.plan_structures(
             [{'structure': se.to_dict(structures([footpath(1, [(20, 50), (50, 50)], highway='footway',

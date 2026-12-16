@@ -381,6 +381,19 @@ def _slope_mode(d: '_Draft'):
     return None
 
 
+def _incline_number(value):
+    """Signed grade as a fraction (rise over run) from a numeric ``incline`` tag, else None.
+
+    ``5%`` and a bare ``5`` are percent; ``5°`` is degrees.
+    """
+    text = str(value or '').strip().lower()
+    try:
+        number = float(text.rstrip('%°').strip())
+    except ValueError:
+        return None
+    return math.tan(math.radians(number)) if text.endswith('°') else number / 100.0
+
+
 def _incline_up(value):
     """True when the way climbs in its drawn direction, False when it descends, None when unsaid."""
     text = str(value or '').strip().lower()
@@ -388,11 +401,8 @@ def _incline_up(value):
         return True
     if text == 'down':
         return False
-    try:
-        number = float(text.rstrip('%°').strip())
-    except ValueError:
-        return None
-    return None if number == 0 else number > 0
+    grade = _incline_number(text)
+    return None if not grade else grade > 0
 
 
 def _steps_profile(n: int, rise: int) -> tuple:
@@ -477,9 +487,17 @@ def _slope(d: '_Draft', terrain, spine, t_ends) -> dict | None:
                                            f'{n}; {rise} risers built')
     else:
         run, every, rest = p['ramp_run'], _opt(p, 'landing_every'), _opt(p, 'landing_len')
+        grade = _incline_number(tags.get('incline'))
+        tagged = ''
+        if grade:
+            # the ramp is never steeper than its tagged incline: the longer run per block wins
+            tagged_run = math.ceil(1.0 / abs(grade) - 1e-9)
+            tagged = f"; tag incline={tags['incline']} allows one block per {tagged_run} columns"
+            run = max(run, tagged_run)
         climb, rise = _ramp_profile(n, run, every, rest)
         d.inferences.append(f'ramp grade: one block of rise per {run} columns, a {rest}-column landing '
-                            f'every {every} blocks of rise (defaults unless set); rise {rise} over {n} columns')
+                            f'every {every} blocks of rise{tagged} (defaults unless set); '
+                            f'rise {rise} over {n} columns')
         if rise == 0:
             d.fallback('ramp is level', f'the way is {n} columns long, shorter than one grade step of {run}')
     drop = [0] * n
@@ -633,14 +651,15 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             if slope['climb'][i] != slope['climb'][i - 1]:
                 # the higher of the two neighbours along the climb is the stair column
                 stairs.add(i if slope['climb'][i] > slope['climb'][i - 1] else i - 1)
-    clash = 0
-    for i, row in enumerate(sections):
-        for col in row:
-            if at[col] != i and abs(at[col] - i) > 4 and lv(at[col]) != lv(i):
-                clash += 1
+    clash = [(col, at[col], i) for i, row in enumerate(sections) for col in row
+             if at[col] != i and abs(at[col] - i) > 4 and lv(at[col]) != lv(i)]
     if clash:
-        d.fallback('legs overlap', f'{clash} deck columns are shared by parts of the way at different '
-                                   'levels; the earlier part along the way keeps them')
+        # a deck column can hold one level: sharing it would cut a leg short of its full width
+        col, a, b = clash[0]
+        d.fail(col, f'{len(clash)} deck columns are claimed by two parts of the way at different levels '
+                    f'({lv(a)} and {lv(b)}, first at {list(col)}): the switchback legs are closer than '
+                    'the deck width')
+        return 0
     for x, z in deck:
         y_top = lv_col((x, z))
         for y in range(y_top - thickness + 1, y_top + 1):
