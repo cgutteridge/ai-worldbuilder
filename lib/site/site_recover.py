@@ -26,8 +26,9 @@ Decision, per in-flight entry touching the cell (conservative: when unsure it re
       (``reconcile`` in-flight finding on the cell: planned blocks vs the world)
       all planned blocks match -> entry finished 'landed' (recovered). A staged pass mask is
       published; an aborted mask undo also gets its bookkeeping finished (mask_undo.finish_undo).
-      no planned block is present and no structure backup was recorded (a begun ghost-ground entry
-      whose writes never landed) -> 'nothing-landed': nothing to restore, so the entry is closed
+      no planned block is present, every planned position reads from a loaded chunk (an unknown read
+      proves nothing) and no structure backup was recorded (a begun ghost-ground entry whose writes never
+      landed; a plan holding air cells never qualifies, since air matches an empty world) -> 'nothing-landed': nothing to restore, so the entry is closed
       'abandoned' with the recorded reason. This writes the journal, so it needs the owner's yes
       (OWNER_QUESTION; rerun with --confirm-nothing-landed). Partly landed and no backup stays 'unsure'.
       otherwise -> restore the structure saved for THIS apply (restore_structure_backup), entry
@@ -160,25 +161,24 @@ def _undo_before(reg, e):
     return last if last is not None and last.kind == 'undo' else None
 
 
-def _live_values(sample) -> str:
-    """Cause hint from the sampled mismatches: ``None`` is an unknown/unloaded read, air is a loaded empty block."""
-    actual = [v[1] for v in sample.values()]
-    if not actual:
-        return 'no sample'
-    if all(v is None for v in actual):
-        return 'every sampled read is unknown (chunk not loaded now, or the saved region has no chunk): ' \
-               'a read-back of unloaded chunks looks like all air'
-    if all(v is None or str(v).endswith(':air') for v in actual):
-        return 'sampled reads are air in loaded chunks: the writes did not land'
-    return 'sampled reads hold other blocks: something else occupies the plan'
+def _read_summary(actual) -> tuple[int, int]:
+    """``(unknown, air)`` counts over a full read of the planned positions.
+
+    ``None`` is an unknown read (chunk not loaded, or not in the saved region), which looks like
+    a mismatch exactly as air does, so it cannot show that nothing landed.
+    """
+    unknown = sum(1 for v in actual.values() if v is None)
+    air = sum(1 for v in actual.values() if v is not None and str(v).split('[')[0].endswith('air'))
+    return unknown, air
 
 
-def _nothing_landed_question(cell, plan, seq, planned) -> str:
+def _nothing_landed_question(cell, plan, seq, planned, air) -> str:
     from owner_question import owner_question
     return owner_question(
         'close-nothing-landed-entry',
-        f'Entry {seq} ({plan}) in cell {cell[0]},{cell[1]} is begun, none of its {planned} planned blocks is in '
-        'the world, and no structure backup exists. Close it as nothing landed?',
+        f'Entry {seq} ({plan}) in cell {cell[0]},{cell[1]} is begun and no structure backup exists. All '
+        f'{planned} planned positions were read from loaded chunks and none holds its planned block '
+        f'({air} read as air). Close it as nothing landed?',
         changes=f'Journals entry {seq} abandoned (reason: nothing landed). No block is written or restored; '
                 'the cell shows the ghost ground as still to do.',
         command=f'python3 scripts/site_recover.py --world <world> recover {cell[0]},{cell[1]} '
@@ -294,19 +294,31 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=No
     steps = []
     if not e.meta.get('structure'):
         if planned and mismatches == len(planned):
-            say('no structure backup is recorded and none of the planned blocks is in the world: nothing landed. '
-                + _live_values(mine[0].sample if mine else {}))
+            # every planned position differs; only loaded reads show that nothing landed (a read of an
+            # unloaded chunk is None and mismatches the same way)
+            unknown, air = _read_summary(store.read_many(planned))
+            if unknown:
+                res['action'] = 'unsure'
+                say(f'{unknown} of {len(planned)} planned positions read as unknown (chunk not loaded): '
+                    'that does not show nothing landed. Load the cell\'s chunks (stand the player over it) '
+                    'and rerun. Nothing done.')
+                return res
+            say(f'no structure backup is recorded and all {len(planned)} planned positions read from loaded '
+                f'chunks differ ({air} are air): nothing landed; the writes did not reach the world.')
+            question = _nothing_landed_question(cell, e.plan, e.seq, len(planned), air)
             if not apply:
                 res['action'] = 'would-nothing-landed'
-                say(_nothing_landed_question(cell, e.plan, e.seq, len(planned)))
+                say(question)
                 return res
             if not confirm_nothing_landed:
                 res['action'] = 'unsure'
-                say(_nothing_landed_question(cell, e.plan, e.seq, len(planned)))
-                say('Owner has not confirmed closing the entry. Nothing done.')
+                say(question)
+                say('Owner has not confirmed closing the entry (ask the owner, then rerun with '
+                    '--confirm-nothing-landed). Nothing done.')
                 return res
             ticket.abandon(json.dumps({'nothing_landed': True, 'planned': len(planned),
-                                       'mismatches': mismatches, 'owner_confirmed': True}))
+                                       'mismatches': mismatches, 'air': air,
+                                       'owner_confirmed': 'close-nothing-landed-entry'}))
             release_stale()
             res['action'] = 'nothing-landed'
             say("entry closed 'abandoned' (nothing landed; the work reappears in cell_gaps)")

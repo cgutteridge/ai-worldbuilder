@@ -294,6 +294,8 @@ class TestNothingLanded(Aborted):
         self.assertEqual(dict(self.blocks._blocks), before)          # no block written or restored
         self.assertFalse(site_lock.LOCK.exists())
         self.assertEqual(sr.status()['in_flight'], [])
+        import cell_gaps as gaps
+        self.assertEqual(gaps.cell_gaps(CELL, features=False)['in_flight'], [])
 
     def test_partly_landed_without_backup_stays_unsure_even_when_confirmed(self):
         self.begun_without_backup(landed=1)
@@ -301,10 +303,20 @@ class TestNothingLanded(Aborted):
         self.assertEqual(res['action'], 'unsure')
         self.assertEqual(self.entry('ghost_48_m44_ground').status, 'begun')
 
+    def test_unloaded_chunks_do_not_show_nothing_landed(self):
+        self.begun_without_backup()
+        self.blocks.default = None                       # every unwritten position now reads as unknown
+        for kw in ({'apply': False}, {'apply': True, 'confirm_nothing_landed': True}):
+            res = sr.recover(CELL, flush=lambda: None, world_factory=lambda: self.blocks, **kw)   # raw store: None stays None
+            self.assertEqual(res['action'], 'unsure')
+            self.assertIn('not loaded', ' '.join(res['detail']))
+        self.assertEqual(self.entry('ghost_48_m44_ground').status, 'begun')
+
     def test_nothing_landed_names_the_read_back_cause(self):
         self.begun_without_backup()
         res = self.recover(apply=False)
-        self.assertIn('writes did not land', ' '.join(res['detail']))
+        self.assertIn('loaded chunks', ' '.join(res['detail']))
+        self.assertIn('writes did not reach', ' '.join(res['detail']))
 
 
 class TestRecover(Aborted):
