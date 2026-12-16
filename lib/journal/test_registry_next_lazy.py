@@ -103,6 +103,11 @@ class LazySelectionTest(unittest.TestCase):
     def setUp(self):
         cellmath.reload_grid({'cell': {'size': 128, 'home': [0, 0]}})
         self.addCleanup(cellmath.reload_grid)
+        # Selection order is compared against the eager reference here; refused redos (task 592) are
+        # covered in test_registry_next, and these mock registries cannot answer a preflight.
+        refusals = mock.patch.object(N, 'redo_refusals', return_value=[])
+        refusals.start()
+        self.addCleanup(refusals.stop)
 
     def registry(self, views, marker=None):
         reg = mock.Mock()

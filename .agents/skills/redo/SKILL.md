@@ -41,7 +41,8 @@ python3 scripts/site_lock.py --world <world> run <owner> "redo <target>" -- <com
 Include `--world <world>` in the child command. Layer redo (§2) and reapply
 (§3) own their sequence locks. Prepare feature evidence and the hand-off before
 live work. A failed step stops the redo; report what landed and what remains.
-Neither automatic retry nor `--skip-changed` is part of redo.
+Automatic retry is not part of redo. `--skip-changed` is only the owner-chosen
+`redo_layer.py` option below.
 
 Done when every step has a checked result and its lock has been released.
 
@@ -132,6 +133,20 @@ sequence lock. Wait for its final JSON as well as its exit status.
 - After required undos, each layer is previewed and validated against that state,
   then its live apply re-plans and performs the existing journal/readback checks.
   It never silently retries, skips changed blocks, or rolls back the sequence.
+- Drifted mask positions: a trees/decor undo refuses when a masked block no longer
+  holds its masked block (for example grass turned to dirt under decor): the dry run
+  says `N undo mask conflicts; nothing undone` and the redo changes nothing. Adding
+  `--skip-changed` (dry run and `--apply`) undoes every other mask position, leaves
+  those in place, and reports them under `left_changed` (count plus the first 100
+  positions with masked and live block). Use it only after deciding the drifted
+  blocks are not this layer's to clear; the left positions stay as they are and drop
+  out of the archived mask. The option reaches only the trees and decor undo steps.
+- `cell_registry.py next` and `check` run the same readiness and mask checks before
+  offering a trees, decor or ground redo. A redo that would be refused is not
+  offered: the cell is passed over (`skipped (redo_layer would refuse; not offered)`)
+  or, when nothing else is left, `next` reports `blocked` with the refusal and what
+  clears it, instead of returning the same cell each run. The undo conflict read uses
+  the saved region files; the redo's own dry run re-checks after a save.
 
 On nonzero exit, read `failed`, `completed`, `left_undone`, and `pending` before
 reporting what remains. An unfinished journal write uses

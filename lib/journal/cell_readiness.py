@@ -935,6 +935,9 @@ def format_readiness(report):
     if report.get('overlaps'):
         from cell_registry import format_overlap_rows
         lines += format_overlap_rows(report['overlaps'])
+    if report.get('redo_refused'):
+        from registry_next import format_redo_rows
+        lines += format_redo_rows(report['redo_refused'])
     for row in report.get('ground_floating', []):
         whose = f"feature {row['owner']}'s" if row['belongs'] == 'feature' else "ground's"
         lines.append(f"  ground floating: ({row['column'][0]},{row['column'][1]}) y{row['surface_y']} is {whose} "

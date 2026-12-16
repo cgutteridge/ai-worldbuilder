@@ -363,5 +363,89 @@ class LandedOverlapNextTest(unittest.TestCase):
                          {('w100', 'w300'), ('w100_dressing', 'w300')})
 
 
+class RefusedRedoNextTest(unittest.TestCase):
+    """Task 592: ``next`` and ``check`` do not offer a layer redo that redo_layer's preflight refuses."""
+    setUp = NextTaskTest.setUp
+    ready = NextTaskTest.ready
+
+    def stale_trees(self, cell=(48, -44)):
+        """Landed trees with no mask and no readiness revision: offered as a trees redo, refused as one."""
+        self.jw.seed(cell, ground=True, trees=True)
+        self.ready(cell)
+
+    def test_stale_trees_without_a_mask_is_blocked_not_offered(self):
+        self.stale_trees()
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual(task['kind'], 'blocked')
+        self.assertEqual(task['cells'], ['48,-44'])
+        row, = task['redo_refused']
+        self.assertEqual((row['cell'], row['layers']), ('48,-44', ['trees']))
+        self.assertIn('trees: landed layer has no mask', row['reason'])
+        text = N.format_next(task)
+        self.assertIn('redo trees in cell 48,-44 would be refused: trees: landed layer has no mask', text)
+        self.assertIn('redo trees in cell 48,-44 would be refused', task['reasons']['48,-44'][0])
+
+    def test_cell_scoped_next_says_why_instead_of_repeating_the_redo(self):
+        self.stale_trees()
+        task = N.next_task(self.jw.reg, root=self.root, cell=(48, -44))
+        self.assertEqual(task['kind'], 'blocked')
+        self.assertIn('landed layer has no mask', ' '.join(task['reasons']['48,-44']))
+
+    def test_refused_redo_cell_is_passed_over_for_other_cells_work(self):
+        self.jw.seed((48, -45), ground=True)
+        self.stale_trees()
+        self.ready((48, -45))
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual((task['cell'], task['layer']), ('48,-45', 'trees'))
+        self.assertEqual([r['cell'] for r in task['redo_skipped']], ['48,-44'])
+        text = N.format_next(task)
+        self.assertIn('skipped (redo_layer would refuse; not offered):', text)
+        self.assertIn('redo trees in cell 48,-44 would be refused', text)
+
+    def test_a_redo_that_would_go_ahead_is_still_offered(self):
+        self.stale_trees()
+        with mock.patch('layer_redo.redo_refusal', return_value=None) as refusal:
+            task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual((task['kind'], task['cell'], task['layer']), ('layer', '48,-44', 'trees'))
+        self.assertNotIn('redo_skipped', task)
+        self.assertEqual(refusal.call_args.args[3], ['trees'])
+
+    def test_first_build_is_never_checked_as_a_redo(self):
+        self.jw.seed((48, -44), ground=True)
+        self.ready()
+        with mock.patch('layer_redo.redo_refusal') as refusal:
+            task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual((task['kind'], task['layer']), ('layer', 'trees'))
+        refusal.assert_not_called()
+
+    def test_drifted_undo_mask_names_skip_changed_as_the_way_forward(self):
+        self.stale_trees()
+        reason = 'decor: 14 undo mask conflicts; nothing undone [clear: add --skip-changed to undo the rest]'
+        with mock.patch('layer_redo.redo_refusal', return_value=reason):
+            task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual(task['kind'], 'blocked')
+        self.assertIn('--skip-changed', N.format_next(task))
+
+    def test_check_lists_the_refused_redo_and_leaves_readiness_alone(self):
+        self.stale_trees()
+        report = self.policy.check((48, -44))
+        rows = N.check_redo_refusals(self.jw.reg, self.policy, (48, -44), report)
+        self.assertEqual([r['layers'] for r in rows], [['trees']])
+        from cell_readiness import format_readiness
+        self.assertTrue(report['ready'])
+        self.assertIn('redo trees in cell 48,-44 would be refused: trees: landed layer has no mask',
+                      format_readiness({**report, 'redo_refused': rows}))
+        self.assertEqual(N.check_redo_refusals(self.jw.reg, self.policy, (48, -44), {'ready': False}), [])
+
+    def test_ground_redo_offer_is_checked_with_its_trees_and_decor(self):
+        self.jw.seed((48, -44), ground=True, trees=True)
+        self.jw.seed((48, -44), features=('a',))
+        self.ready()
+        with mock.patch('layer_redo.redo_refusal', return_value='trees: landed layer has no mask') as refusal:
+            task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual(task['kind'], 'blocked')
+        self.assertEqual(refusal.call_args.args[3], ['ground', 'trees'])
+
+
 if __name__ == '__main__':
     unittest.main()
