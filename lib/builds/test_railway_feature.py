@@ -417,10 +417,10 @@ class TestRailwayChain(unittest.TestCase):
                               report['unaccounted']), (2, 2, 1, 1, 0))
             self.assertEqual((report['unexplained'], report['shrunk']), (0, False))
             self.assertIn('1 re-levelled foundation', report['text'])
-            self.assertIn('1 slope fringe released', report['text'])
+            self.assertIn('1 positions within reach of the re-levelled bed; cause not verified per column', report['text'])
             self.assertIn('undone first', report['text'])
             self.assertNotIn('!!!', report['text'])
-        # A column far from every bed column matches no rule: counted, named, but the shrink gate stays net-based.
+        # Gross unaccounted loss blocks apply even when added positions mask it.
         with JournalWorld() as jw:
             first = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
             jw.build(first['name'], 'feature', {**old, stray: state}, cell=tuple(first['cell']), meta=F.metadata(first))
@@ -432,6 +432,33 @@ class TestRailwayChain(unittest.TestCase):
             self.assertFalse(report['shrunk'])
             self.assertIn('1 unaccounted', report['text'])
             self.assertIn('!!! 1 landed positions are in no neighbour', report['text'])
+            with mock.patch.object(F, 'load_spec', return_value=first), \
+                    mock.patch.object(F, 'build', return_value=new), mock.patch('site_kit.apply') as apply, \
+                    redirect_stdout(io.StringIO()):
+                F.run('fixture.json', reg=jw.reg)
+                apply.assert_called_once()
+                apply.reset_mock()
+                with self.assertRaisesRegex(SystemExit, 'unaccounted dropped positions'):
+                    F.run('fixture.json', reg=jw.reg, do_apply=True)
+                apply.assert_not_called()
+                F.run('fixture.json', reg=jw.reg, do_apply=True, accept_shrink=True)
+                apply.assert_called_once()
+
+    def test_regraded_rule_is_bounded_and_released_warning_requires_a_live_entry(self):
+        from cell_journal import Undo
+        first = spec()
+        plan = Plan(first['name'])
+        plan.set(10, 30, 10, 'stone')
+        dropped = {(10, y, 10) for y in (29, 27, 26, -20)}
+        self.assertEqual(F._explain_dropped(dropped, first, plan), (2, 0))
+        with JournalWorld() as jw:
+            jw.build(first['name'], 'feature', {(10, 29, 20): 'minecraft:stone'},
+                     cell=tuple(first['cell']), meta=F.metadata(first))
+            self.assertIn('undone first', F.position_report(first, plan, jw.reg)['text'])
+            jw.reg.change(Undo(first['name']), jw.apply)
+            report = F.position_report(first, plan, jw.reg)
+            self.assertEqual(report['released'], 1)
+            self.assertNotIn('undone first', report['text'])
 
     def test_column_boxes_cover_exactly_the_given_columns(self):
         for columns in (

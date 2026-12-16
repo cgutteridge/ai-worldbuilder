@@ -559,11 +559,12 @@ def _explain_dropped(dropped, spec, plan) -> tuple:
     """Split landed positions the re-plan dropped under no neighbour into the two recorded rules (#593).
 
     ``regraded``: the column is still built but the dropped position lies below the re-plan's lowest position in
-    it. The stone foundation sits three blocks under the lower of ground and surface, so a bed re-levelled upward
+    it, at most three blocks below. The stone foundation sits three blocks under the lower of ground and surface, so a bed re-levelled upward
     (the #573 join pin lifts a whole approach ramp by one block) moves the foundation base up with it.
     ``released``: the column is gone from the re-plan but lies within ``SLOPE_MAX`` blocks of the re-plan's own
-    bed (rail and gap columns), where the planner looked and found ground already at the new surface; the slope
-    fringe moved with the re-levelled bed. A column far from every bed column matches neither rule.
+    bed (rail and gap columns): within reach of the re-levelled bed; cause not verified per column. Missing
+    ground evidence or a skipped support, gap or deck column can also explain absence. Both rules require
+    undoing the earlier entry before apply. A column far from every bed column matches neither rule.
 
     @returns: ``(regraded, released)`` position counts; the rest of ``dropped`` is unaccounted
     """
@@ -578,7 +579,7 @@ def _explain_dropped(dropped, spec, plan) -> tuple:
     near = {}
     for x, y, z in dropped:
         if (x, z) in lowest:
-            regraded += y < lowest[(x, z)]
+            regraded += 1 <= lowest[(x, z)] - y <= 3
             continue
         if (x, z) not in near:
             near[(x, z)] = bool(len(bed)) and bool((np.hypot(bed[:, 0] - x, bed[:, 1] - z) <= SLOPE_MAX).any())
@@ -595,7 +596,7 @@ def position_report(spec, plan, reg) -> dict:
     now), by a recorded re-level rule (:func:`_explain_dropped`), or unaccounted. ``elsewhere`` is the gross
     count under no neighbour (``regraded`` + ``released`` + ``unaccounted``). ``shrunk`` is true only for a net
     drop larger than what neighbours rebuilt (#590), so ``unexplained`` is net while ``elsewhere`` is gross;
-    ``text`` is the lines to print.
+    ``unaccounted`` gross losses also block apply, regardless of net growth. ``text`` is the lines to print.
     """
     planned = len(plan.cells)
     earlier = previous_landed(spec['name'], reg)
@@ -627,14 +628,16 @@ def position_report(spec, plan, reg) -> dict:
             under = ', '.join(f'{name} {n:,}' for name, n in sorted(rebuilt.items())) or 'none'
             text += (f"\n  {len(dropped):,} landed positions not in the re-plan ({len(dropped) - len(free):,} under columns a "
                      f"neighbour built: {under}; {len(free):,} elsewhere: {regraded:,} re-levelled foundation under a column "
-                     f"still built, {released:,} slope fringe released by a re-levelled bed, {report['unaccounted']:,} "
+                     f"still built, {released:,} positions within reach of the re-levelled bed; cause not verified per column, "
+                     f"{report['unaccounted']:,} "
                      f"unaccounted); {added:,} planned positions are new")
-        if released:
+        if released and not earlier.undone:
             text += ('\n  released positions keep the earlier cut or fill unless the landed entry is undone first '
-                     '(docs/plans/railway.md, decision 17)')
+                     '(docs/plans/railway.md, Territory a re-plan keeps, #590)')
         if report['unaccounted']:
             text += (f"\n!!! {report['unaccounted']:,} landed positions are in no neighbour's columns and match no re-level "
-                     'rule: a corridor moved or its evidence changed; find the cause before applying')
+                     'rule: a corridor moved or its evidence changed; find the cause before applying '
+                     '(apply refuses without --accept-shrink)')
     if report['unexplained'] > 0:
         text += (f"\n!!! SHRUNK RE-PLAN: {drop:,} fewer positions than the landed entry, {report['unexplained']:,} of them not "
                  'under columns a neighbour built. A changed corridor or an unrelated exclusion dropped territory; find it '
@@ -673,7 +676,7 @@ def join_report(spec) -> list:
 def run(path, *, do_apply=False, accept_shrink=False, reg=None) -> Plan:
     """Build one saved spec through the normal guarded, backed-up apply path.
 
-    Prints the join pin report and the planned-versus-landed position count; a shrunken re-plan is
+    Prints the join pin report and the planned-versus-landed position count; a shrunken re-plan or one with unaccounted dropped positions is
     refused on apply unless ``accept_shrink``.
     """
     spec = load_spec(path)
@@ -685,8 +688,8 @@ def run(path, *, do_apply=False, accept_shrink=False, reg=None) -> Plan:
         reg = view_registry()
     report = position_report(spec, plan, reg)
     print(report['text'])
-    if report['shrunk'] and do_apply and not accept_shrink:
-        raise SystemExit(f"{spec['name']}: refusing to apply a re-plan that holds fewer positions than the landed entry")
+    if (report['shrunk'] or report.get('unaccounted', 0)) and do_apply and not accept_shrink:
+        raise SystemExit(f"{spec['name']}: refusing to apply a shrunken re-plan or unaccounted dropped positions; use --accept-shrink to override")
     from builder_provenance import builder_record, provenance
     from site_kit import apply
     apply(plan, dry=not do_apply, stage='feature-' + spec['name'], cell=spec['cell'],
@@ -707,7 +710,7 @@ def main(argv=None) -> int:
     ap.add_argument('--roads-extract', type=Path)
     ap.add_argument('--apply', action='store_true')
     ap.add_argument('--accept-shrink', action='store_true',
-                    help='apply a spec holding fewer positions than its earlier landed entry')
+                    help='accept net shrinkage or unaccounted dropped positions from the earlier landed entry')
     args = ap.parse_args(argv)
     script_env.activate_world_from_args(args)
     if args.spec:
