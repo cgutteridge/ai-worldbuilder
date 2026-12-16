@@ -180,9 +180,9 @@ def redo_refusal_for(reg: CellRegistry, policy, cell: tuple[int, int], layers: l
                      world_getter=None) -> str | None:
     """Why ``redo_layer`` would refuse ``layers`` in ``cell`` right now (read-only), else None.
 
-    Same checks as the redo's own preflight (readiness, masks, undo mask conflicts). The live read
-    of undo mask conflicts uses the saved region files and is skipped when they cannot be read, so
-    a refusal here is certain and a clear answer is re-checked by the redo itself.
+    Same checks as the redo's own preflight (readiness, masks, undo mask conflicts). Undo mask
+    conflict refusals reflect saved region files, which may be stale; this check is skipped when
+    those files cannot be read. The redo itself re-checks before acting.
 
     @param world_getter: callable returning a block reader, or None; may raise
     @returns: refusal text with its clearing step, or None
