@@ -318,6 +318,82 @@ class TestRailwayChain(unittest.TestCase):
             for x0, _z0, x1, _z1 in again['exclude_boxes']:
                 self.assertGreaterEqual(x0, min(built))
 
+    def land_chain(self, jw, evidence, *, phantom_at=None):
+        """Land A, B and C in a chain; ``phantom_at`` adds to B a join at its planner-box edge over A's ground."""
+        first = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
+        self.land(jw, first)
+        second = F.plan_feature([evidence], self.g, self.join_cell(first), reg=jw.reg)
+        meta = F.metadata(second)
+        if phantom_at is not None:
+            # What railway_53_m32 recorded over railway_54_m34 (#590): the track left B's box over ground B
+            # excluded, so the join sits where B built nothing and points back into A's territory.
+            level = first['plans'][0]['joins'][0]['level']
+            record = {'track_index': 0, 'side': 'start', 'at': [phantom_at, 0], 'next': [phantom_at - 1, 0],
+                      'level': level, 'direction': 'west', 'run': 8, 'way_ids': ['w1']}
+            meta['joins'].append({'line_id': 'east', 'cell': list(cellmath.cell_of(phantom_at - 1, 0)), 'side': 'start',
+                                  'level': level, 'direction': 'west', 'tracks': [record]})
+        jw.build(second['name'], 'feature', F.build(second).cells, cell=tuple(second['cell']), meta=meta)
+        third = F.plan_feature([evidence], self.g, self.join_cell(second), reg=jw.reg)
+        self.land(jw, third)
+        return first, second, third
+
+    def test_replanning_the_first_feature_keeps_its_strip_when_neighbours_landed_over_its_box(self):
+        """#590: B and C landed over boxes overlapping A but built only from the join on; A re-plans whole."""
+        from cell_journal import Undo
+        evidence = self.east(-100, 1000)
+        with JournalWorld() as jw:
+            first = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
+            nxt = first['plans'][0]['joins'][0]['tracks'][0]['next'][0]
+            box_edge = F.plan_feature([evidence], self.g, self.join_cell(first), reg=jw.reg)['plans'][0]['box'][0]
+            self.assertLess(box_edge, nxt - 100)  # B's planner box reaches well into A's territory
+            first, second, third = self.land_chain(jw, evidence, phantom_at=box_edge)
+            landed = len(F.build(first).cells)
+            self.assertEqual(landed, jw.reg.recorded(first['name']) and len(jw.reg.recorded(first['name'])))
+            jw.reg.change(Undo(first['name']), jw.apply)
+            prior = list(F.active_railways(jw.reg))
+            owned = {e.plan: F.built_columns(e, jw.reg) for e in prior}
+            # Without the built-column rule the phantom join would lead A's re-plan in and cut its strip.
+            line = evidence
+            self.assertTrue(F._incoming_joins(line, prior, (0, 0)))
+            self.assertEqual(F._incoming_joins(line, prior, (0, 0), owned), [])
+            again = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
+            plan = F.build(again)
+            self.assertEqual(plan.cells, F.build(first).cells)
+            report = F.position_report(again, plan, jw.reg)
+            self.assertEqual((report['planned'], report['landed'], report['shrunk']), (landed, landed, False))
+            self.assertNotIn('SHRUNK', report['text'])
+            self.assertEqual(report['dropped'], 0)
+
+    def test_position_report_attributes_a_drop_to_the_neighbour_that_built_it(self):
+        from cell_journal import Undo
+        evidence = self.east(-100, 1000)
+        with JournalWorld() as jw:
+            first = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
+            self.land(jw, first)
+            old = F.build(first).cells
+            second = F.plan_feature([evidence], self.g, self.join_cell(first), reg=jw.reg)
+            cells = dict(F.build(second).cells)
+            taken = {pos: state for pos, state in old.items() if 0 <= pos[0] < 40 and pos[2] != 0}
+            self.assertTrue(taken)
+            cells.update(taken)  # the neighbour really rebuilt part of A's verge, beside the track
+            jw.build(second['name'], 'feature', cells, cell=tuple(second['cell']), meta=F.metadata(second))
+            jw.reg.change(Undo(first['name']), jw.apply)
+            again = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
+            plan = F.build(again)
+            report = F.position_report(again, plan, jw.reg)
+            self.assertEqual(report['planned'], len(old) - len(taken))
+            self.assertEqual(report['dropped'], len(taken))
+            self.assertEqual(report['rebuilt'], {second['name']: len(taken)})
+            self.assertEqual(report['unexplained'], 0)
+            self.assertFalse(report['shrunk'])
+            self.assertIn(f"{second['name']} {len(taken):,}", report['text'])
+            # A drop under nobody's built columns is still loud.
+            smaller = Plan('x')
+            smaller.cells = dict(list(plan.cells.items())[:len(plan.cells) // 2])
+            lost = F.position_report(again, smaller, jw.reg)
+            self.assertTrue(lost['shrunk'])
+            self.assertEqual(lost['unexplained'], len(old) - len(smaller.cells) - len(taken))
+
     def test_column_boxes_cover_exactly_the_given_columns(self):
         for columns in (
                 {(x, z) for x in range(5) for z in range(3)},

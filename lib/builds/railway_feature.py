@@ -79,6 +79,14 @@ def column_boxes(columns) -> list:
     return boxes
 
 
+def built_columns(entry, reg):
+    """``{(x, z)}`` columns a landed railway entry actually built, or None when the journal holds no plan for it."""
+    recorded = reg.recorded(entry.plan)
+    if not recorded:
+        return None
+    return {(x, z) for x, _y, z in recorded}
+
+
 def built_boxes(entry, reg) -> list:
     """Boxes over the columns a landed railway entry actually built (its recorded plan positions).
 
@@ -87,10 +95,10 @@ def built_boxes(entry, reg) -> list:
     belongs to the feature before it. Falls back to the entry's planner boxes when the journal holds no
     recorded plan for it.
     """
-    recorded = reg.recorded(entry.plan)
-    if not recorded:
+    columns = built_columns(entry, reg)
+    if columns is None:
         return [list(box) for box in entry.meta.get('boxes', ())]
-    return column_boxes({(x, z) for x, _y, z in recorded})
+    return column_boxes(columns)
 
 
 def covered(cell, reg) -> bool:
@@ -350,14 +358,20 @@ def metadata(spec) -> dict:
             'gaps': gaps, 'junctions': junctions}
 
 
-def _incoming_joins(line, prior, cell):
+def _incoming_joins(line, prior, cell, built=None):
     """Match constituent tracks and directed boundary segments, never aggregate ids alone.
 
     A join whose next column already lies inside a landed box is spent: another feature
     went on from it. Only live joins lead a new feature, so a chain of features can grow
     from either end. Two live joins of one track inside this box (a hole between two
     built features) cannot both fix the profile and are refused.
+
+    ``built`` maps a plan name to the columns that entry built. A join whose ``at`` column its
+    entry did not build is not a seam but the entry's planner-box edge, crossed over ground an
+    earlier feature owned (the entry excluded it). It leads nowhere; honouring it when that earlier
+    feature is re-planned would cut the re-plan down to the part past the phantom join (#590).
     """
+    built = built or {}
     spent = [tuple(box) for entry in prior for box in entry.meta.get('boxes', ())]
     from railway_plan import snap_track
     from plan_refs import norm_ref
@@ -370,9 +384,12 @@ def _incoming_joins(line, prior, cell):
         indices = {q: i for i, q in enumerate(path)}
         ways = {norm_ref(w) for w in line.track_way_ids[ti]}
         for entry in prior:
+            owned = built.get(entry.plan)
             for join in entry.meta.get('joins', ()):
                 for record in join['tracks']:
                     at, nxt = tuple(record['at']), tuple(record['next'])
+                    if owned is not None and at not in owned:
+                        continue
                     if not (bx <= nxt[0] <= ex and bz <= nxt[1] <= ez) or _in_boxes(nxt, spent):
                         continue
                     old_ways = {norm_ref(w) for w in record.get('way_ids', ())}
@@ -464,8 +481,12 @@ def plan_feature(lines, ground, cell, *, reg=None, crossing_roads=None, road_sur
     to one owner (``railway_plan.share_footprints``). Anything else still refuses.
     """
     prior = list(active_railways(reg)) if reg is not None else []
-    excludes = [box for e in prior for box in built_boxes(e, reg)]
-    joined = [_incoming_joins(line, prior, cell) if prior else [] for line in lines]
+    owned = {e.plan: built_columns(e, reg) for e in prior}
+    excludes = []
+    for e in prior:
+        cols = owned[e.plan]
+        excludes.extend(column_boxes(cols) if cols is not None else [list(b) for b in e.meta.get('boxes', ())])
+    joined = [_incoming_joins(line, prior, cell, owned) if prior else [] for line in lines]
 
     def plan_one(i, junctions=None):
         return plan_line(lines[i], ground, tuple(cell), joined[i], crossing_roads=crossing_roads,
@@ -535,11 +556,13 @@ def previous_landed(name, reg):
 
 
 def position_report(spec, plan, reg) -> dict:
-    """Planned position count against the latest landed entry of the same feature.
+    """Planned position count against the latest landed entry of the same feature, with the drop explained.
 
-    A re-plan that drops territory (a neighbour's exclusion eating the feature's own strip) still
-    passes the clash and readback gates, so the count is the only signal. ``text`` is the line to print;
-    ``shrunk`` is true when fewer positions are planned than the earlier landed entry held.
+    A re-plan that drops territory (a neighbour's exclusion or join eating the feature's own strip) still
+    passes the clash and readback gates, so the count is the signal. When the journal still holds the earlier
+    entry's cells, every dropped position is attributed: under columns a landed neighbour built (it owns them
+    now) or not. ``shrunk`` is true only for a net drop larger than what neighbours rebuilt (#590); ``text`` is
+    the lines to print.
     """
     planned = len(plan.cells)
     earlier = previous_landed(spec['name'], reg)
@@ -549,10 +572,30 @@ def position_report(spec, plan, reg) -> dict:
     landed, drop = earlier.n, earlier.n - planned
     state = 'undone' if earlier.undone else 'live'
     text = f"{spec['name']}: {planned:,} positions planned; earlier landed entry (seq {earlier.seq}, {state}) holds {landed:,}"
-    if drop > 0:
-        text += (f"\n!!! SHRUNK RE-PLAN: {drop:,} fewer positions than the landed entry. A neighbour's exclusion or a "
-                 'changed corridor dropped territory; find it before applying (apply refuses without --accept-shrink)')
-    return {'planned': planned, 'landed': landed, 'shrunk': drop > 0, 'text': text}
+    report = {'planned': planned, 'landed': landed, 'dropped': None, 'rebuilt': {}, 'unexplained': max(drop, 0)}
+    old = reg.cells_at(earlier.seq)
+    if old is not None:
+        neighbours = {e.plan: cols for e in active_railways(reg) if e.plan != spec['name']
+                      for cols in [built_columns(e, reg)] if cols}
+        dropped = [q for q in old if q not in plan.cells]
+        rebuilt = {}
+        for x, _y, z in dropped:
+            owner = next((name for name, cols in neighbours.items() if (x, z) in cols), None)
+            if owner:
+                rebuilt[owner] = rebuilt.get(owner, 0) + 1
+        added = sum(1 for q in plan.cells if q not in old)
+        report.update(dropped=len(dropped), rebuilt=rebuilt, added=added,
+                      unexplained=max(drop - sum(rebuilt.values()), 0))
+        if dropped or added:
+            under = ', '.join(f'{name} {n:,}' for name, n in sorted(rebuilt.items())) or 'none'
+            text += (f"\n  {len(dropped):,} landed positions not in the re-plan ({sum(rebuilt.values()):,} under columns a "
+                     f"neighbour built: {under}; {len(dropped) - sum(rebuilt.values()):,} elsewhere); {added:,} planned positions are new")
+    if report['unexplained'] > 0:
+        text += (f"\n!!! SHRUNK RE-PLAN: {drop:,} fewer positions than the landed entry, {report['unexplained']:,} of them not "
+                 'under columns a neighbour built. A changed corridor or an unrelated exclusion dropped territory; find it '
+                 'before applying (apply refuses without --accept-shrink)')
+    report.update(shrunk=report['unexplained'] > 0, text=text)
+    return report
 
 
 def join_report(spec) -> list:

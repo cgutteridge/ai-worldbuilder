@@ -207,6 +207,15 @@ None of these may be lost when the tickets are written. Each ticket should quote
       whose box misses the join). Start from the cell of the live join instead.
       When the hole is shorter than the box, any start cell whose box includes one join also includes the other, so
       choosing another start cell does not resolve it; that hole is a job for a person.
+    - **Territory a re-plan keeps (#590).** Exclusion and join liveness both go by what a neighbour *built* (its recorded
+      plan columns), never its 512 planner box. A join whose `at` column its feature did not build is the planner-box
+      edge crossed over ground an earlier feature owned (railway_53_m32 recorded such joins over railway_54_m34's
+      territory); it is ignored, otherwise re-planning the earlier feature (after undoing it) treated it as a live
+      lead-in and cut the re-plan to the part past it (62,551 of 100,826 positions). Chosen over honouring every join
+      and trimming afterwards, and over re-levelling in place without undo, because the rule is local to join
+      matching, needs no new journal data and leaves a never-built hole as a hole. The position report now lists
+      the landed positions missing from a re-plan, how many lie under columns a neighbour built (named) and how many
+      do not; apply refuses (`--accept-shrink`) only for a net drop beyond what neighbours rebuilt.
     - **Re-entering tracks.** A track that leaves the box and re-enters it (a U or S bend across the edge), with or
       without an incoming join, is refused with the exit and re-entry coordinates: its second visit would lie inside
       this box and be planned by no feature. Choose a start cell whose box holds the whole bend.
