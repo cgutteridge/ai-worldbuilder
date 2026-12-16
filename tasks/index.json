@@ -46,13 +46,13 @@
     {
       "id": 604,
       "title": "Structure planner: beam-to-viaduct fallback, world-relative spec path, structure undo test",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Three small planner and CLI gaps found by trial #599. (1) A beam bridge that is refused for a long approach (62 columns, 12 blocks above ground after approach_max) or for a span over 2 x max_span should fall back to the viaduct recipe on its own, reported as a fallback, instead of refusing; today a designer must set recipe viaduct and approach_max by hand (ways 662178974 and 4605583 plan once set). (2) scripts/structure_build.py (and structure_feature.run) refuses a world-relative spec path such as site/builds/structure_53_m33_1.json that feature_build.py accepts; resolve it with builder_provenance.resolve_builder_path. (3) element_undo local named railway now covers structure undo (rename) and a structure twin of the railway require_rebuild_ready test is missing.\n\nCHECKS. Fixtures: the two long-approach and long-span bridges plan without params; a short bridge keeps the beam recipe; a world-relative path loads; an absolute path still loads; the undo readiness check for a structure feature is tested.\n\nNON-GOALS. Tunnel cover and footbridge detail (own tasks). No live world.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/604-structure-gaps", "claimedChatId": "01a28106-fba4-74a0-85c0-ce860896b196"},
     {
       "id": 605,
       "title": "Station complex: plan footbridge, platforms, station building and the tracks beneath as one combined feature",
