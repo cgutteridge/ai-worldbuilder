@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 595,
+  "nextTaskId": 596,
   "tasks": [
     {
       "id": 385,
@@ -44,6 +44,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Review nits from #593 (merged d90565b), hardening position_report in lib/builds/railway_feature.py. None blocks #574 (54,-34 reports 0 unaccounted). Code, tests and docs only.\n1. A non-zero `unaccounted` count should block apply (through the same --accept-shrink flag, or by folding it into `shrunk`); today it only prints a `!!!` line, and net-based `shrunk` lets added positions mask a gross loss under no neighbour and no rule. Fixture: a re-plan with unaccounted drops plus enough added positions to be net-positive must refuse apply without --accept-shrink.\n2. `released` is a reach check (dropped column within SLOPE_MAX of the re-plan's bed); it cannot tell ground already at the new surface from missing ground evidence or a column skipped as support, gap or deck. Soften the report and docs/plans/railway.md wording to \"within reach of the re-levelled bed; cause not verified per column\", mention the missing-ground case, or verify surface == ground per column. Say the undo-first requirement.\n3. `regraded` accepts any depth below the re-plan's lowest position in the column; the docs describe a one-block rise (foundation 3 under the lower of ground and surface). Bound it (for example 3 blocks or fewer) so a genuine loss cannot be absorbed.\n4. Minor: the released warning prints even when the earlier entry is already undone; point docs at the #590 bullet rather than \"decision 17\" generally; uneven wrapping of the 393-rails sentence.\n"
+    },
+    {
+      "id": 595,
+      "title": "Crossing builder: derive furniture height from the ground under it and flag floating pieces in the dry run",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found 2026-12-16 while re-landing the 54,-34 level crossing (#574). The crossing spec (crossing_54_m34_1.json) holds hard-coded y positions for the barrier cabinets, arms, posts, lights and bell. When the abutment level moved from 16 to 17, all of them were raised by one by hand; the owner then saw four of six furniture columns hovering one block above the pavement (the pavement beside the road never rose; only the pieces right at the deck sit on ground that rose). Fixed by hand for this crossing only: lowered 11 barrier pieces, 3 lights and 1 bell back by one, then undo and re-apply (305 positions, 0 mismatches). The spec before the hand fix is crossing_54_m34_1.plus1-all.json.bak in site/builds.\n\nFix the tool, not the spec: (1) the crossing builder (lib/builds/crossing_feature.py) derives each furniture column's base y from the support surface under it (the ground or pavement top at that column, from the same ground source it plans with) instead of trusting hard-coded y; keep an explicit y only as an override with a recorded reason. (2) The dry run flags any furniture piece whose block below is air (a floating piece), and apply refuses it unless overridden. (3) Fixture: a crossing whose deck columns rise one block but whose far-side furniture stands on unchanged pavement; derived heights must put every piece on its support. Code, tests and docs only, no world writes. Do not touch the 54,-34 spec.\n"
     }
   ]
 }
