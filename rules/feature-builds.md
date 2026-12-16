@@ -1185,3 +1185,39 @@ abutting line was laid off the terrain at the gap (join formation below or above
 ground); lines planned since #573 pin the join to the terrain (see Join pin), so
 re-land an older line to fix it at that gap, or record the owner's decision with
 `road.accept_step` set to the measured step.
+
+## Structure plans (bridge, footbridge, viaduct, culvert, tunnel) (#597)
+
+`lib/builds/structure_plan.py` is the pure recipe planner behind the bridge and tunnel feature
+(draft follow-up B in `docs/plans/bridges-and-tunnels.md`; [ADR 009](../docs/adr/009-structure-features.md)
+and its structure-complex amendment). It writes nothing: it turns `structure_evidence` records,
+parameters, terrain and (for rail) the line's recorded join ends into a JSON-able plan, and its
+integration into a journalled feature is follow-up C.
+
+```python
+plan = structure_plan.plan_structures(structures, terrain, rail_ends=ends, params={...}, cell_size=128)
+```
+
+- **Complexes.** Members that touch in 3D (blocks touching or overlapping), or two structures of one
+  carrier meeting end to end, are one complex (`complexes[].id` `complex-<lowest way id>`).
+  Plan-view overlap on different layers does not join. The route or water crossed is not a member; its
+  clearance is `clear_under`. A lone structure is a complex of one. A joined end gets no approach, and
+  the lower end of a route join is raised so both decks share a level (reported as a fallback).
+- **Reads stay per member.** Each member has its own recipe (`beam_bridge`, `footbridge`, `viaduct`,
+  `tunnel`, `culvert`, from the evidence form or the member's `recipe`), `params`, `level`,
+  `fallbacks`, `inferences` and `failures`. Parameter names are checked (`KNOWN_PARAMS`) and block ids
+  go through `block_reference.known_block`.
+- **Levels.** Measured and inferred deck heights are used (inferred is labelled); an unknown height
+  is set from the abutment ground and the air needed over each crossed route (`UNDER_CLEARANCE`:
+  road 5, rail `RAIL_CLEARANCE`, path and water 3, taken from the crossed route). A deck is only
+  raised, never lowered, and a raise over a measured deck is reported. A rail-carrying structure
+  takes its level from the recorded ends and fails as not ready without them; `rail_rows` lays the
+  rails, torches and supports.
+- **Fallback, then failure.** A long unsupported span thickens the deck, a tunnel that cannot reach
+  its cover drops one block of cover at a time, and a pier with no clear position is omitted, each
+  reported. Otherwise the member fails with a location and conflict (no terrain, deck buried, approach
+  longer than `approach_max`, no cover, rail ends disagreeing), carries no blocks, and independent
+  members still plan.
+- **Split out.** A member given `split_out: True` keeps every block it would own (the other members drop
+  the duplicates), lists the members it `requires`, and its `joins` record level and direction.
+  `shared` lists the positions each non-split member dropped.
