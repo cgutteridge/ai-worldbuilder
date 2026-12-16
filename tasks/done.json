@@ -5998,5 +5998,16 @@
       "builderTask": false,
       "notes": "From the #592 review. lib/journal/registry_next.py redo_refusal_for (line ~179) says 'a refusal here is certain', but the check reads saved region files and can be stale. Reword to say the refusal is read from saved state and the redo itself re-checks. Docstring only; no behaviour change.\n\nClosed at 0a23c871137451d8fa9a582b7c988e62e58d684b: Docstring now describes potentially stale saved-region refusals and redo re-checking before acting. Executable AST unchanged. Full pre-commit suite, focused test_registry_next, and full post-merge suite passed. Independent read-only review APPROVE at 73563b975793fb28978cceaf6fe9d214c0ef826b. Implemented in isolated task/596-redo-refusal-docstring worktree; branch/worktree cleaned after local merge. No push.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/task-596-redo-refusal-docstring/ai-worldbuilder"}
+  ,
+    {
+      "id": 588,
+      "title": "Recovery: clear a begun ghost-ground entry that wrote nothing (site_recover says 'unsure' with no structure backup)",
+      "status": "done",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": true,
+      "notes": "Two begun entries remain in site_recover status: cell 42,-20 plan ghost_42_m20_ground (owner claude-385, 2026-12-14T16:02:43Z, a frontier ghost started by cell_marker raise; read-back failed with 288,935 mismatches) and cell 50,-32 plan ghost_50_m32_ground (owner orch-susu-run, 2026-12-03T00:13:52Z, same all-mismatch shape). Block scans show both cells empty (bedrock only), so nothing landed; recover says unsure because no structure backup is recorded and refuses to guess. Likely cause of the failed writes (unconfirmed): target chunks not loaded. Deliver: when the live scan shows no planned block present and no backup exists, let recover close the entry as 'nothing landed' with a recorded reason (owner confirmation before it writes the journal), plus a cause check on why the frontier ghost read-back saw air. Do not touch either entry by hand. Code and docs only.\n\nClosed at 8b4f0da45f07d91204c14c126c7710e1b9ca1028: Merged locally (not pushed). site_recover now closes a begun entry with no structure backup when every planned position reads from a loaded chunk and none holds its planned block: dry run emits the close-nothing-landed-entry OWNER_QUESTION; --apply alone refuses; --apply --confirm-nothing-landed journals it abandoned and writes no block. Unknown reads (chunk not loaded), partly landed and air-cell plans stay unsure. Cause check: live dry run on 42,-20 read all 288,935 planned positions as air in loaded chunks, so the writes did not land; 'chunks not loaded' is contradicted (both failed runs followed the 2026-12-02 chunk-load check) and the original cause is still unknown. Entries 42,-20 and 50,-32 remain begun until the owner confirms the close; 50,-32 was not dry-run against the new code.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
   ]
 }

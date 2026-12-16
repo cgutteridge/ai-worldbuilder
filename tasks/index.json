@@ -7,15 +7,6 @@
     
     
     
-    {
-      "id": 588,
-      "title": "Recovery: clear a begun ghost-ground entry that wrote nothing (site_recover says 'unsure' with no structure backup)",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": true,
-      "notes": "Two begun entries remain in site_recover status: cell 42,-20 plan ghost_42_m20_ground (owner claude-385, 2026-12-14T16:02:43Z, a frontier ghost started by cell_marker raise; read-back failed with 288,935 mismatches) and cell 50,-32 plan ghost_50_m32_ground (owner orch-susu-run, 2026-12-03T00:13:52Z, same all-mismatch shape). Block scans show both cells empty (bedrock only), so nothing landed; recover says unsure because no structure backup is recorded and refuses to guess. Likely cause of the failed writes (unconfirmed): target chunks not loaded. Deliver: when the live scan shows no planned block present and no backup exists, let recover close the entry as 'nothing landed' with a recorded reason (owner confirmation before it writes the journal), plus a cause check on why the frontier ghost read-back saw air. Do not touch either entry by hand. Code and docs only."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
+    
   ]
 }
