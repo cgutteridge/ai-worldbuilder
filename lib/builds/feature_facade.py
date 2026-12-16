@@ -688,7 +688,7 @@ class FacadePlanning:
         tags = self.building_tags.get(f.no, {})
         return facade_plan_mod.front_columns(
             f.cells, self.streets, occupied=self.by_no_all_cells,
-            street_name=tags.get('addr:street'))
+            street_name=tags.get('addr:street'), normal_context=self._frontage_context)
 
     def _shop_band_fits(
         self, f: Feature, cell: tuple[int, int], glass_height: int, floor: int | None = None,

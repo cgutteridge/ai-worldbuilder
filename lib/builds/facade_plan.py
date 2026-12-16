@@ -58,7 +58,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 import math
 from typing import Any
 
-from cellmath import DIRS
+from cellmath import DIRS, components
 import provenance as prov
 
 FACES = ('N', 'S', 'E', 'W')
@@ -81,7 +81,21 @@ class FacadePlanError(ValueError):
     """Refused facade_plan input (shape, entrance, glazing, or portal coverage)."""
 
 
-def front_columns(footprint: set, streets: Sequence, *, occupied=(), street_name=None) -> dict:
+def frontage_context(columns: set) -> dict:
+    """Map each plan-owned column to its four-connected outside silhouette.
+
+    Supply only this plan's masses after excludes, without passage columns.
+    Detached pieces, including pieces of one label, keep separate silhouettes;
+    internal party edges of touching units contribute no outside normal.
+
+    @param columns: eligible plan-owned columns, without foreign footprints
+    @returns: column-to-component mapping; component sets are shared, not copied
+    """
+    return {cell: piece for piece in components(columns) for cell in piece}
+
+
+def front_columns(footprint: set, streets: Sequence, *, occupied=(), street_name=None,
+                  normal_context: Mapping | None = None) -> dict:
     """Find exposed wall columns whose outside neighbour is nearer a mapped street line.
 
     Street rows are ``(highway, points, flattened tags)``. Alleys, driveways and parking aisles
@@ -93,6 +107,8 @@ def front_columns(footprint: set, streets: Sequence, *, occupied=(), street_name
     @param streets: mapped street rows (e.g. ``footprint_overlap.streets_from_index``)
     @param occupied: all building columns, including this footprint and party-wall neighbours
     @param street_name: optional mapped ``addr:street``
+    @param normal_context: optional :func:`frontage_context` result for this plan;
+        only mapped columns are eligible; ownership and street selection stay per footprint
     @returns: ``{(x, z): 'N'|'S'|'E'|'W'}``; empty without a usable street
     """
     rows = [(pts, tags) for highway, pts, tags in streets
@@ -129,6 +145,9 @@ def front_columns(footprint: set, streets: Sequence, *, occupied=(), street_name
 
     result = {}
     for x, z in sorted(footprint):
+        outline = footprint if normal_context is None else normal_context.get((x, z))
+        if outline is None:
+            continue
         p = (x + 0.5, z + 0.5)
         hit = nearest(p)
         if hit is None or hit[0] < 1:
@@ -150,9 +169,9 @@ def front_columns(footprint: set, streets: Sequence, *, occupied=(), street_name
         nx = nz = 0
         for sx in range(x - 1, x + 2):
             for sz in range(z - 1, z + 2):
-                if (sx, sz) in footprint:
+                if (sx, sz) in outline:
                     for dx, dz in DIRS.values():
-                        if (sx + dx, sz + dz) not in footprint:
+                        if (sx + dx, sz + dz) not in outline:
                             nx += dx
                             nz += dz
         normal = math.hypot(nx, nz)

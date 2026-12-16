@@ -85,6 +85,173 @@ class FrontColumnsTest(unittest.TestCase):
         self.assertTrue(set(front.values()) <= {'N', 'W'})
 
 
+class AttachedFrontageBuildTest(unittest.TestCase):
+    """Shared normals repair a join without changing the constituent shop plans (#591)."""
+
+    # Designed independently from detection: east edge of a nine-column strip
+    # moving seven columns east per ten rows. A ends at z=12; B starts at z=13.
+    JOIN = [(15, 10), (15, 11), (16, 12), (17, 13), (17, 14), (18, 15), (19, 16)]
+    STREET = [street(((20, -10), (62, 50)), highway='tertiary', name='Diagonal')]
+
+    def setUp(self):
+        strip = {(x, z) for z in range(8, 35)
+                 for x in range(7 * z // 10, 7 * z // 10 + 9)}
+        self.units = {'A': {c for c in strip if c[1] < 13},
+                      'B': {c for c in strip if c[1] >= 13}}
+
+    def build(self, units=None, *, streets=None, tags=None, foreign=(), **options):
+        units = self.units if units is None else units
+        spec = fixtures.build_spec(storeys=2)
+        spec.update(ways={str(i): lab for i, lab in enumerate(units, 1)},
+                    storeys={lab: 2 if lab == 'A' else 3 for lab in units},
+                    roofs={lab: {'kind': 'flat', 'material': 'smooth_stone'} for lab in units},
+                    groups=[{'nos': [lab], 'front': 'E', 'mode': 'each'} for lab in units],
+                    signs={lab: {'glass_rows': 2 if lab == 'A' else 3, 'fascia_rows': 1,
+                                 'door': 'iron_door' if lab == 'A' else 'birch_door',
+                                 'fascia_colour': 'black' if lab == 'A' else 'red'} for lab in units})
+        spec.update(options)
+        ground = {lab: {'ground_y': np.full((100, 100), 49), 'x0': -20, 'z0': -20}
+                  for lab in units}
+        builder = F.Build(spec, footprints=units, world=fixtures._StoneWorld(), zone_data=ground,
+                          building_tags={lab: {'building': 'retail', 'shop': 'books',
+                                               **(tags or {}).get(lab, {})} for lab in units},
+                          streets=self.STREET if streets is None else streets)
+        with mock.patch.object(builder, '_foreign_cells', return_value=set(foreign)), redirect_stdout(io.StringIO()):
+            plan = builder.build()
+        return builder, plan
+
+    def test_join_receives_glass_and_each_shops_own_fascia_in_final_plan(self):
+        occupied = set().union(*self.units.values())
+        # Both old omissions belong to A. This guards the fixture's causal premise.
+        alone = FP.front_columns(self.units['A'], self.STREET, occupied=occupied)
+        self.assertNotIn((15, 11), alone)
+        self.assertNotIn((16, 12), alone)
+        builder, plan = self.build()
+        fronts = {c: face for f in builder.features for c, face in builder._fronts_for(f).items()}
+        for x, z in self.JOIN:
+            with self.subTest(column=(x, z)):
+                self.assertEqual(fronts[(x, z)], 'E')
+                for y in (51, 52):
+                    if (x, z) == (15, 10):
+                        self.assertIn('minecraft:iron_door[', plan.cells[(x, y, z)])
+                    else:
+                        self.assertEqual(plan.cells[(x, y, z)], 'minecraft:glass')
+                if z < 13:
+                    self.assertEqual(plan.cells[(x, 53, z)], 'minecraft:black_concrete')
+                else:
+                    self.assertEqual(plan.cells[(x, 53, z)], 'minecraft:glass')
+                    self.assertEqual(plan.cells[(x, 54, z)], 'minecraft:red_concrete')
+        for a, b in zip(self.JOIN, self.JOIN[1:]):
+            self.assertLessEqual(abs(a[0] - b[0]), 1)
+            self.assertEqual(b[1] - a[1], 1)
+        self.assertEqual([f.storeys for f in builder.features], [2, 3])
+        for x, z, block in ((15, 10, 'iron_door'), (23, 22, 'birch_door')):
+            self.assertIn(f'minecraft:{block}[', plan.cells[(x, 51, z)])
+            self.assertIn('half=lower', plan.cells[(x, 51, z)])
+        for f in builder.features:
+            self.assertLessEqual(set(builder._fronts_for(f)), f.cells)
+        self.assertIn('smooth_stone_slab', plan.cells[(10, 56, 10)])
+        self.assertIn('smooth_stone_slab', plan.cells[(18, 59, 22)])
+
+    def test_attached_recessed_entrance_keeps_its_door_and_clear_approach(self):
+        units = {'A': {(x, z) for x in range(10, 21) for z in range(20, 30)} - {(15, 20)},
+                 'B': {(x, z) for x in range(21, 30) for z in range(20, 30)}}
+        entrances = {'A': {'entrances': [fixtures._entrance_row(
+            face='N', at=[15, 21], block='dark_oak_door')]}}
+        builder, plan = self.build(units, streets=[street()], facade_plan=entrances)
+        self.assertEqual(builder.features[0].door_cells, {(15, 20)})
+        self.assertIn('minecraft:dark_oak_door[', plan.cells[(15, 51, 20)])
+        for z in (19, 21):
+            for y in (51, 52):
+                self.assertIn(plan.cells.get((15, y, z)), (None, 'minecraft:air'))
+        self.assertEqual(plan.cells[(15, 53, 20)], 'minecraft:black_concrete')
+
+    def test_single_unit_keeps_its_side_wall_and_existing_frontage(self):
+        unit = self.units['A']
+        builder, plan = self.build({'A': unit})
+        self.assertEqual(builder._fronts_for(builder.features[0]), FP.front_columns(unit, self.STREET))
+        for x, z in ((15, 11), (16, 12)):
+            self.assertEqual(plan.cells[(x, 53, z)], 'minecraft:bricks')
+
+    def test_straight_attached_row_keeps_both_fronts_and_party_wall(self):
+        units = {'A': {(x, z) for x in range(10, 18) for z in range(20, 28)},
+                 'B': {(x, z) for x in range(18, 27) for z in range(20, 28)}}
+        builder, plan = self.build(units, streets=[street()])
+        for f in builder.features:
+            expected = {(x, 20): 'N' for x, z in f.cells if z == 20}
+            self.assertEqual(builder._fronts_for(f), expected)
+        self.assertEqual(plan.cells[(14, 53, 20)], 'minecraft:black_concrete')
+        self.assertEqual(plan.cells[(23, 54, 20)], 'minecraft:red_concrete')
+        self.assertNotEqual(plan.cells.get((17, 51, 24)), 'minecraft:glass')
+
+    def test_true_l_corner_keeps_a_side_wall(self):
+        units = {'A': {(x, z) for x in range(8, 17) for z in range(10, 20)},
+                 'B': {(x, z) for x in range(8, 27) for z in range(20, 29)}}
+        builder, plan = self.build(units, streets=[street(((0, -30), (0, 50)))])
+        self.assertEqual(builder._fronts_for(builder.features[0]), {(8, z): 'W' for z in range(10, 20)})
+        self.assertEqual(builder._fronts_for(builder.features[1]), {(8, z): 'W' for z in range(20, 29)})
+        self.assertEqual(plan.cells[(22, 51, 20)], 'minecraft:bricks')
+
+    def test_detached_and_foreign_neighbours_do_not_repair_the_join(self):
+        # A one-row opening separates the units. Adjacent foreign B also must not
+        # supply A's missing normal, even though it remains a route obstacle.
+        detached = {c for c in self.units['B'] if c[1] > 13}
+        for units, foreign in (({'A': self.units['A'], 'B': detached}, ()),
+                               ({'A': self.units['A']}, self.units['B'])):
+            with self.subTest(foreign=bool(foreign)):
+                builder, plan = self.build(units, foreign=foreign)
+                a = builder.features[0]
+                self.assertEqual(builder._fronts_for(a), FP.front_columns(
+                    a.cells, self.STREET, occupied=set(builder.owner) | set(foreign)))
+                self.assertEqual(plan.cells[(16, 53, 12)], 'minecraft:bricks')
+                self.assertFalse(any(z == 13 and ('glass' in state or '_door[' in state)
+                                     for (x, y, z), state in plan.cells.items()))
+
+    def test_disconnected_pieces_of_one_label_do_not_share_normals(self):
+        # The detached piece sits inside the 3x3 normal neighbourhood but has no
+        # cardinal contact. A label is an ownership key, not connectivity evidence.
+        columns = {(0, 0), (1, 1)}
+        context = FP.frontage_context(columns)
+        self.assertEqual(context[(0, 0)], {(0, 0)})
+        self.assertEqual(context[(1, 1)], {(1, 1)})
+        detached = {c for c in self.units['B'] if c[1] > 13}
+        builder, _plan = self.build({'A': self.units['A'] | detached})
+        self.assertEqual(builder._frontage_context[(16, 12)], self.units['A'])
+
+    def test_excluded_slit_and_real_passage_do_not_join_the_outline(self):
+        for key, value in (
+            ('exclude', {'B': [[-20, 13, 60, 13]]}),
+            ('passages', {'B': [{'box': [-20, 13, 60, 13], 'height': 2,
+                                'source': 'synthetic through-passage', 'floor': 'stone_bricks'}]}),
+        ):
+            with self.subTest(kind=key):
+                builder, plan = self.build(**{key: value})
+                self.assertFalse(any(z == 13 for x, z in builder._frontage_context))
+                self.assertNotIn((18, 15), builder._frontage_context[(15, 11)])
+                for x in range(9, 18):
+                    for y in ((51, 52) if key == 'passages' else (51, 52, 53)):
+                        self.assertIn(plan.cells.get((x, y, 13)), (None, 'minecraft:air'))
+                # Surviving front away from the protected mouth still receives the recipe.
+                self.assertEqual(plan.cells[(20, 54, 18)], 'minecraft:red_concrete')
+                if key == 'passages':
+                    self.assertEqual(plan.cells[(14, 50, 13)], 'minecraft:stone_bricks')
+                    self.assertNotIn(plan.cells.get((14, 53, 13)), (None, 'minecraft:air'))
+
+    def test_attached_units_keep_distinct_address_streets(self):
+        streets = [*self.STREET, street(((-10, -30), (-10, 60)), name='West Road')]
+        builder, _plan = self.build(streets=streets, tags={
+            'A': {'addr:street': 'Diagonal'}, 'B': {'addr:street': 'West Road'}})
+        a, b = builder.features
+        self.assertEqual(builder._fronts_for(a)[(16, 12)], 'E')
+        self.assertTrue(builder._fronts_for(b))
+        self.assertEqual(set(builder._fronts_for(b).values()), {'W'})
+
+    def test_foreign_barrier_still_blocks_street_routes(self):
+        barrier = {(x, z) for x in range(19, 55) for z in range(-5, 40)}
+        builder, _plan = self.build({'A': self.units['A']}, foreign=barrier)
+        self.assertEqual(builder._fronts_for(builder.features[0]), {})
+
+
 class StraightRunTest(unittest.TestCase):
     def test_straight_front_is_unchanged(self):
         fronts = {(x, 5): 'N' for x in range(4)}
