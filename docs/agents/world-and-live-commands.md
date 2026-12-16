@@ -25,6 +25,7 @@ Choose the runner by command:
 | --- | --- |
 | `feature_build.py --apply` | Inside `site_apply.py run`; it claims and releases the lock. |
 | `site_recover.py recover <tx,tz> [--apply]` | Bare, without `site_apply.py run` or `site_lock.py run`. Recovery refuses an inherited lock-runner environment and exits nonzero. |
+| `site_recover.py recover <tx,tz> --apply --confirm-nothing-landed` | Only after the owner's yes to the `close-nothing-landed-entry` OWNER_QUESTION. For a begun entry with no structure backup where the live scan shows none of its planned blocks present (typically a ghost-ground entry whose writes never landed). Journals it `abandoned` with the reason; writes and restores no block. Partly landed with no backup stays `unsure`. |
 | `site_recover.py status`, dry-run planners and other read-only inspection | Bare; no apply wrapper or lock claim is needed. |
 | Other live writes (layers, ghost baseline) | Inside `site_lock.py run`, as described in [locked execution](../../rules/slow-commands.md#execution). |
 | `redo_layer.py --apply`, `reapply_feature.py --apply` | Bare; these commands own their sequence locks. |

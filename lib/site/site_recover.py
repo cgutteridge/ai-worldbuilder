@@ -15,6 +15,7 @@ land-or-not decision here reads the world through ``reconcile`` (its in-flight f
   python3 scripts/site_recover.py status                  # read-only: stale lock, in-flight, rolled-back entries
   python3 scripts/site_recover.py recover 46,-43          # dry run: what it would do
   python3 scripts/site_recover.py recover 46,-43 --apply  # do it
+  python3 scripts/site_recover.py recover 46,-43 --apply --confirm-nothing-landed   # owner said yes (see below)
 
 Decision, per in-flight entry touching the cell (conservative: when unsure it reports and does nothing):
   * inside a lock runner (SITE_LOCK_FILE set) -> refuse; run recovery bare or through
@@ -25,6 +26,10 @@ Decision, per in-flight entry touching the cell (conservative: when unsure it re
       (``reconcile`` in-flight finding on the cell: planned blocks vs the world)
       all planned blocks match -> entry finished 'landed' (recovered). A staged pass mask is
       published; an aborted mask undo also gets its bookkeeping finished (mask_undo.finish_undo).
+      no planned block is present and no structure backup was recorded (a begun ghost-ground entry
+      whose writes never landed) -> 'nothing-landed': nothing to restore, so the entry is closed
+      'abandoned' with the recorded reason. This writes the journal, so it needs the owner's yes
+      (OWNER_QUESTION; rerun with --confirm-nothing-landed). Partly landed and no backup stays 'unsure'.
       otherwise -> restore the structure saved for THIS apply (restore_structure_backup), entry
       'abandoned' (rolled back: it owns nothing, so the work reappears). Trees/decor re-applied after
       a journal undo: the structure taken before that undo is restored too (and the archived mask
@@ -155,10 +160,39 @@ def _undo_before(reg, e):
     return last if last is not None and last.kind == 'undo' else None
 
 
-def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=None, observe=None) -> dict:
+def _live_values(sample) -> str:
+    """Cause hint from the sampled mismatches: ``None`` is an unknown/unloaded read, air is a loaded empty block."""
+    actual = [v[1] for v in sample.values()]
+    if not actual:
+        return 'no sample'
+    if all(v is None for v in actual):
+        return 'every sampled read is unknown (chunk not loaded now, or the saved region has no chunk): ' \
+               'a read-back of unloaded chunks looks like all air'
+    if all(v is None or str(v).endswith(':air') for v in actual):
+        return 'sampled reads are air in loaded chunks: the writes did not land'
+    return 'sampled reads hold other blocks: something else occupies the plan'
+
+
+def _nothing_landed_question(cell, plan, seq, planned) -> str:
+    from owner_question import owner_question
+    return owner_question(
+        'close-nothing-landed-entry',
+        f'Entry {seq} ({plan}) in cell {cell[0]},{cell[1]} is begun, none of its {planned} planned blocks is in '
+        'the world, and no structure backup exists. Close it as nothing landed?',
+        changes=f'Journals entry {seq} abandoned (reason: nothing landed). No block is written or restored; '
+                'the cell shows the ghost ground as still to do.',
+        command=f'python3 scripts/site_recover.py --world <world> recover {cell[0]},{cell[1]} '
+                '--apply --confirm-nothing-landed')
+
+
+def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=None, observe=None,
+            confirm_nothing_landed: bool = False) -> dict:
     """Resolve the in-flight journal entry of one cell. Returns {'cell', 'action', 'detail'}.
 
-    action: 'none' | 'applied' | 'rolled-back' | 'unsure' | 'failed' (prefixed 'would-' unless apply).
+    action: 'none' | 'applied' | 'rolled-back' | 'nothing-landed' | 'unsure' | 'failed'
+    (prefixed 'would-' unless apply).
+    ``confirm_nothing_landed`` records the owner's yes to close an entry with no planned block in the
+    world and no backup; without it that case reports the question and writes nothing.
     flush / world_factory / loader are injectable for tests.
     observe receives optional stage timing records; it does not select a block store.
     """
@@ -259,6 +293,24 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=No
     # --- roll back ---------------------------------------------------------------------------
     steps = []
     if not e.meta.get('structure'):
+        if planned and mismatches == len(planned):
+            say('no structure backup is recorded and none of the planned blocks is in the world: nothing landed. '
+                + _live_values(mine[0].sample if mine else {}))
+            if not apply:
+                res['action'] = 'would-nothing-landed'
+                say(_nothing_landed_question(cell, e.plan, e.seq, len(planned)))
+                return res
+            if not confirm_nothing_landed:
+                res['action'] = 'unsure'
+                say(_nothing_landed_question(cell, e.plan, e.seq, len(planned)))
+                say('Owner has not confirmed closing the entry. Nothing done.')
+                return res
+            ticket.abandon(json.dumps({'nothing_landed': True, 'planned': len(planned),
+                                       'mismatches': mismatches, 'owner_confirmed': True}))
+            release_stale()
+            res['action'] = 'nothing-landed'
+            say("entry closed 'abandoned' (nothing landed; the work reappears in cell_gaps)")
+            return res
         res['action'] = 'unsure'
         say('world differs from the plan and no structure backup is recorded for this apply. Nothing done.')
         return res
@@ -325,6 +377,8 @@ def main(argv=None) -> int:
     r = sub.add_parser('recover', help='resolve one cell')
     r.add_argument('cell', help='tx,tz')
     r.add_argument('--apply', action='store_true', help='LIVE: otherwise a dry run')
+    r.add_argument('--confirm-nothing-landed', action='store_true',
+                   help="record the owner's yes to close an entry with no planned block present and no backup")
     r.add_argument('--timings', type=Path, help='append stage wall/CPU records as JSONL (local file)')
     a = ap.parse_args(argv)
     if a.cmd == 'status':
@@ -342,7 +396,8 @@ def main(argv=None) -> int:
     with a.timings.open('a') if a.timings else nullcontext(None) as stream:
         observe = (lambda event: print(json.dumps(event), file=stream, flush=True)) if stream else None
         with timing_stage('recover', observe):
-            res = recover(tuple(int(v) for v in a.cell.split(',')), apply=a.apply, observe=observe)
+            res = recover(tuple(int(v) for v in a.cell.split(',')), apply=a.apply, observe=observe,
+                          confirm_nothing_landed=a.confirm_nothing_landed)
     print(f'{res["cell"][0]},{res["cell"][1]}: {res["action"]}')
     for line in res['detail']:
         print('  ' + line)
