@@ -170,12 +170,46 @@ class HeightTests(unittest.TestCase):
         self.assertEqual(m['level']['top'] - m['level']['underside'], 1)
         self.assertEqual(m['level']['top'], 17)
 
-    def test_span_beyond_twice_max_span_is_refused_not_thickened(self):
+    def test_span_beyond_twice_max_span_retries_as_a_viaduct(self):
         ways = [way(1, [(0, 50), (90, 50)], highway='primary', bridge='yes', layer='1'),
                 way(2, [(45, 10), (45, 90)], railway='rail')]
         out = sp.plan_structures(structures(ways).values(), flat())
-        self.assertEqual(only_member(out)['blocks'], [])
-        self.assertIn('unsupported span', out['failures'][0]['conflict'])
+        m = only_member(out)
+        self.assertEqual((m['recipe'], m['status'], out['failures']), ('viaduct', 'planned', []))
+        self.assertEqual(m['fallbacks'][0]['what'], 'beam_bridge to viaduct')
+        self.assertIn('unsupported span', m['fallbacks'][0]['reason'])
+        self.assertTrue(any(b == m['params']['pier_block'] for x, y, z, b in m['blocks']))
+        self.assertFalse(positions(m) & positions(m, 'clear_under'))
+
+    def test_long_approach_retries_as_a_viaduct_without_overrides(self):
+        st = se.to_dict(structures(ROAD_OVER_RAIL)['1'])
+        st['height'] = {'status': se.MEASURED, 'top': 32}
+        m = sp.plan_member(st, flat())
+        self.assertEqual((m['recipe'], m['status']), ('viaduct', 'planned'))
+        self.assertIn('approach', m['fallbacks'][0]['reason'])
+        self.assertTrue(all(64 < j['approach'] <= m['params']['approach_max'] for j in m['joins']))
+        self.assertEqual(sp.plan_member(st, flat()), m)
+
+    def test_thickened_beam_with_a_long_approach_also_retries(self):
+        ways = [way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+                way(2, [(40, 10), (40, 90)], railway='rail')]
+        m = only_member(sp.plan_structures(structures(ways).values(),
+                                           lambda x, z: 14 if x == 40 else 10))
+        self.assertEqual((m['recipe'], m['status']), ('viaduct', 'planned'))
+        self.assertIn('approach', m['fallbacks'][0]['reason'])
+
+    def test_explicit_approach_limit_is_preserved_in_fallback(self):
+        m = sp.plan_member(structures(ROAD_OVER_RAIL)['1'], flat(), params={'approach_max': 3})
+        self.assertEqual((m['recipe'], m['status'], m['blocks']), ('viaduct', 'failed', []))
+        self.assertEqual(m['params']['approach_max'], 3)
+        self.assertIn('approach', m['failures'][0]['conflict'])
+
+    def test_viaduct_approach_fallback_remains_bounded(self):
+        st = se.to_dict(structures(ROAD_OVER_RAIL)['1'])
+        st['height'] = {'status': se.MEASURED, 'top': 80}
+        m = sp.plan_member(st, flat())
+        self.assertEqual((m['recipe'], m['status'], m['blocks']), ('viaduct', 'failed', []))
+        self.assertIn('256 columns', m['failures'][0]['conflict'])
 
 
 class RailTests(unittest.TestCase):

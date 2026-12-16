@@ -21,7 +21,8 @@ it can be built alone; its end records carry the join level and direction.
 **Recipes.** ``beam_bridge`` (road, path, waterway or rail deck), ``footbridge``
 (stair approaches, piers), ``viaduct`` (closely spaced piers), ``tunnel`` (lined
 bore with portals) and ``culvert`` (small tunnel, water-filled for a waterway).
-The recipe follows the evidence form unless the member names one.
+The recipe follows the evidence form unless the member names one. A beam bridge
+whose span or approach exceeds its limits retries as a viaduct, with a reported reason.
 
 **Levels.** Deck height comes from the evidence record: ``measured`` and
 ``inferred`` heights are used (inferred ones are labelled), ``unknown`` heights
@@ -67,7 +68,7 @@ FORM_RECIPE = {
     'rail_tunnel': TUNNEL, 'waterway_tunnel': TUNNEL, 'culvert': CULVERT,
 }
 
-# A beam deck is thickened past ``max_span`` unsupported columns and refused past this multiple of it.
+# A deck is thickened past ``max_span``; a beam retries as a viaduct past this multiple.
 SPAN_LIMIT = 2
 CORRIDOR_RADIUS = {'road': 3, 'rail': 3, 'water': 2, 'path': 2}
 # Air blocks that must stay free between a crossed route's top surface and a deck underside.
@@ -94,7 +95,7 @@ _GENERAL = {
 _RECIPE = {
     BEAM_BRIDGE: {},
     FOOTBRIDGE: {'pier_spacing': 8, 'approach': 'stairs', 'approach_max': 48},
-    VIADUCT: {'pier_spacing': 6},
+    VIADUCT: {'pier_spacing': 6, 'approach_max': 256},
     TUNNEL: {},
     CULVERT: {'inner_half_width': 0, 'headroom': 2, 'cover_min': 1, 'portal_len': 1,
               'run_per_rise': 2},
@@ -244,6 +245,7 @@ class _Draft:
         self.inferences: list = []
         self.failures: list = []
         self.joins: list = []
+        self.approach_exhausted = False
         self.level: dict = {}
 
     @property
@@ -549,6 +551,7 @@ def _approach(d: _Draft, terrain, col, out, top, join) -> None:
         join['approach'], join['meets'] = i, list(c)
         if y <= ground + (1 if kind == 'stairs' else 0):
             return
+    d.approach_exhausted = True
     d.fail(c, f"approach from {list(col)} still {top - ground} blocks above the ground after "
               f"{p['approach_max']} columns")
 
@@ -706,7 +709,8 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
     else:
         thickness = p['deck_thickness']
         longest = _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed, ceiling)
-        if longest > SPAN_LIMIT * p['max_span'] and not d.failed:
+        long_span = longest > SPAN_LIMIT * p['max_span'] and not d.failed
+        if long_span:
             d.fail(st['start'], f"unsupported span of {longest} columns exceeds {SPAN_LIMIT} x max_span "
                                 f"({p['max_span']}) even with a thickened deck: set pier_spacing or add supports")
         elif longest > p['max_span'] and not d.failed:
@@ -715,6 +719,13 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
             d.fallback('deck thickened', f"unsupported span of {longest} columns exceeds max_span "
                                          f"{p['max_span']}; deck is {thickness} blocks deep")
             _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed, ceiling)
+        if name == BEAM_BRIDGE and (d.approach_exhausted or long_span):
+            reason = (f"approach exceeds {p['approach_max']} columns" if d.approach_exhausted else
+                      f"unsupported span of {longest} columns exceeds {SPAN_LIMIT} x max_span ({p['max_span']})")
+            result = plan_member(st, terr, recipe=VIADUCT, params=params, rail_ends=rail_ends,
+                                 levels=levels, floor=floor, closed=closed, ceiling=ceiling)
+            result['fallbacks'].insert(0, {'what': 'beam_bridge to viaduct', 'reason': reason})
+            return result
     return _finish(d)
 
 

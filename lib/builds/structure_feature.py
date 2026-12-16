@@ -49,7 +49,6 @@ import copy
 import json
 import os
 import sys
-from pathlib import Path
 
 import cellmath
 import structure_plan
@@ -60,7 +59,7 @@ KIND = 'structure'
 BUILDER = 'structure_build'
 _CARRIERS = ('road', 'path', 'rail', 'water')
 _STATUS = ('measured', 'inferred', 'unknown')
-# Columns of ground read beyond the structure's own points: the longest approach plus its width.
+# Minimum terrain margin beyond member points; ground_box also includes recipe approaches.
 GROUND_MARGIN = 72
 
 
@@ -221,7 +220,8 @@ def load_spec(path) -> dict:
     @param path: spec file
     @raises ValueError: when the file is not a valid structure spec
     """
-    return load_spec_dict(json.loads(Path(path).read_text()))
+    from builder_provenance import resolve_builder_path
+    return load_spec_dict(json.loads(resolve_builder_path(path).read_text()))
 
 
 def rail_ends(spec) -> dict:
@@ -270,11 +270,21 @@ def require_ready(spec, reg) -> None:
 
 
 def ground_box(spec) -> tuple:
-    """``(x0, z0, x1, z1)`` of every member's points plus :data:`GROUND_MARGIN`."""
+    """Bounds of member points plus terrain for their approaches, including viaduct fallback."""
     xs = [p[0] for m in spec['members'] for p in m['structure']['points']]
     zs = [p[1] for m in spec['members'] for p in m['structure']['points']]
-    return (int(min(xs)) - GROUND_MARGIN, int(min(zs)) - GROUND_MARGIN,
-            int(max(xs)) + GROUND_MARGIN, int(max(zs)) + GROUND_MARGIN)
+    margin = GROUND_MARGIN
+    for member in spec['members']:
+        st = member['structure']
+        recipe = structure_plan.recipe_name(st, member.get('recipe'))
+        recipes = (recipe, structure_plan.VIADUCT) if recipe == structure_plan.BEAM_BRIDGE else (recipe,)
+        overrides = {**spec.get('params', {}), **member.get('params', {})}
+        for candidate in recipes:
+            params = structure_plan.resolve_params(candidate, st['carrier'], overrides)
+            if st['kind'] == 'bridge' and params['approach'] != 'none':
+                margin = max(margin, params['approach_max'] + params['half_width'] + 2)
+    return (int(min(xs)) - margin, int(min(zs)) - margin,
+            int(max(xs)) + margin, int(max(zs)) + margin)
 
 
 def ground_for_spec(spec) -> dict:
