@@ -1254,5 +1254,12 @@ python3 scripts/structure_build.py --world WORLD site/builds/structure_0_0_1.jso
   so the entry's `protected_air` meta lists them and `layer_common.neighbour_owned_states` adds them
   for ground, trees and decor. Ground stays under a bridge and over a tunnel; crowns outside the volume
   are kept. Trees cleared from the volume are not restored by undo; re-run the trees pass.
+- **Readiness and the cell plan.** A structure needs map and lidar evidence but not aerial coverage
+  (same rule as a railway feature, task 600): its planner reads mapped ways, lidar terrain and surface
+  and the crossed routes' records. Put the saved complex on its home cell's plan first:
+  `python3 scripts/cell_registry.py --world WORLD note TX,TZ --kind plan_feature --ref structure_TX_TZ_N --body "<label>"`
+  (only a canonical structure name on its own home cell is accepted), then prepare each touched cell in
+  feature scope: `prepare --cell TX,TZ --apply --evidence-only --feature structure_TX_TZ_N` for neighbours
+  and `prepare --cell TX,TZ --apply --feature structure_TX_TZ_N` for the home cell.
 - **Registered everywhere builders are.** `structure_build` is a builder name (provenance and reapply),
   and `registry_verify` validates `structure_*` specs.

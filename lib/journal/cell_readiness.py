@@ -21,27 +21,31 @@ CLI = 'python3 scripts/cell_registry.py --world <world>'
 # Evidence a feature kind consumes (task 454). Map query coverage and the lidar cache are
 # always required; the table only says whether aerial coverage is. A kind not listed, and
 # every non-feature pass, needs all three. The railway planner reads railway lines, map
-# points, roads, lidar terrain/surface and earlier railway joins, never aerial imagery.
+# points, roads, lidar terrain/surface and earlier railway joins, never aerial imagery. The
+# structure planner (bridges, footbridges, tunnels; #598) reads mapped ways, lidar terrain and
+# surface and the crossed routes' records, also never aerial imagery (task 600).
 ALL_EVIDENCE = frozenset({'map', 'lidar', 'aerial'})
-FEATURE_EVIDENCE = {'railway': frozenset({'map', 'lidar'})}
+FEATURE_EVIDENCE = {'railway': frozenset({'map', 'lidar'}), 'structure': frozenset({'map', 'lidar'})}
 
 
 def feature_evidence_kind(reg, plan):
     """Feature kind of a journalled plan whose evidence needs differ from the default.
 
     A railway feature is the plan ``railway_<tx>_<tz>`` (``railway_feature.feature_name`` of
-    its starting cell) that stands on that cell's plan in the journal; the name alone, or a
-    plan absent from the journal, is not enough.
+    its starting cell), a structure feature is ``structure_<tx>_<tz>_<n>``
+    (``structure_feature.structure_name``); either must stand on its home cell's plan in the
+    journal; the name alone, or a plan absent from the journal, is not enough.
 
     @param reg: cell journal
     @param plan: plan / feature id, or None
-    @returns: ``'railway'`` or None (default evidence needs)
+    @returns: ``'railway'``, ``'structure'`` or None (default evidence needs)
     """
     from railway_feature import feature_cell
-    cell = feature_cell(plan)
-    if cell is None:
-        return None
-    return 'railway' if any(f.id == plan for f in reg.cell(cell).features) else None
+    from structure_feature import feature_cell as structure_cell
+    for kind, cell in (('railway', feature_cell(plan)), ('structure', structure_cell(plan))):
+        if cell is not None:
+            return kind if any(f.id == plan for f in reg.cell(cell).features) else None
+    return None
 
 
 def needs_aerial(kind) -> bool:
@@ -581,10 +585,11 @@ class ReadinessPolicy:
         # Apply re-runs checks under the lock and refreshes validation when those checks pass
         # (task 232); hold/coverage/recovery blockers still refuse, and plan identities are
         # checked after refresh so an outdated plan is never approved by a fresh readiness note.
-        # A railway feature (the build records kind railway, and its plan is the journalled
-        # railway_<tx>_<tz>) needs no aerial coverage in any cell it touches (task 454).
-        feature = (build.plan if build.pass_ == 'feature' and (build.meta or {}).get('kind') == 'railway'
-                   else None)
+        # A railway or structure feature (the build records that kind, and its plan is the
+        # journalled railway_<tx>_<tz> or structure_<tx>_<tz>_<n>) needs no aerial coverage in any
+        # cell it touches (tasks 454, 600).
+        feature = (build.plan if build.pass_ == 'feature'
+                   and (build.meta or {}).get('kind') in FEATURE_EVIDENCE else None)
         reports = []
         for cell in sorted(required):
             neighbour = build.pass_ == 'feature' and cell != primary
@@ -676,7 +681,7 @@ class ReadinessPolicy:
         primary = tuple(primary)
         parent = ((build.meta or {}).get('parent_feature')
                   or getattr(build.payload, 'parent_feature', None))
-        feature = (build.plan if (build.meta or {}).get('kind') == 'railway' else None)
+        feature = (build.plan if (build.meta or {}).get('kind') in FEATURE_EVIDENCE else None)
         kind = feature_evidence_kind(self.reg, feature)
         feature = feature if kind else None
         lock = site_lock_status()
@@ -783,7 +788,7 @@ def evidence_kinds_status(report, kind=None):
     """Per-kind evidence presence for a check report (task 479).
 
     @param report: a ``ReadinessPolicy.check`` report (may omit coverage keys on evidence error)
-    @param kind: feature evidence kind (``'railway'``) or None for the default set
+    @param kind: feature evidence kind (``'railway'``, ``'structure'``) or None for the default set
     @returns: ``{map|lidar|aerial: 'present'|'missing'|'waived'}``
     """
     needed = FEATURE_EVIDENCE.get(kind, ALL_EVIDENCE)

@@ -114,10 +114,11 @@ def require_rebuild_ready(target, *, lock=True):
                 if entry.kind == 'build' and not entry.undone and entry.status != 'begun':
                     cells.update(entry.cells)
             cells.update(cellmath.cell_of(x, z) for x, _y, z in (registry.recorded(name) or {}))
-    # A named railway undo needs the same evidence checks as a touched railway
-    # neighbour at apply, without validating unrelated feature plans in the cell.
-    railway = (isinstance(target, str) and feature_evidence_kind(registry, target) == 'railway'
-               and all(e.pass_ == 'feature' and (e.meta or {}).get('kind') == 'railway'
+    # A named railway or structure undo needs the same evidence checks as a touched neighbour
+    # at apply, without validating unrelated feature plans in the cell.
+    evidence_kind = feature_evidence_kind(registry, target) if isinstance(target, str) else None
+    railway = (evidence_kind is not None
+               and all(e.pass_ == 'feature' and (e.meta or {}).get('kind') == evidence_kind
                        for e in registry.entries(plan=target)
                        if e.kind == 'build' and not e.undone and e.status != 'begun'))
     policy = policy_for(registry)

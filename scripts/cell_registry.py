@@ -1085,8 +1085,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser('note', help='journal a review note (e.g. trees over roof resolved)')
     p.add_argument('cell')
-    p.add_argument('--kind', choices=('review',), default='review')
-    p.add_argument('--ref', required=True, help='note id, e.g. trees-over-roof:x0,z0,x1,z1')
+    p.add_argument('--kind', choices=('review', 'plan_feature'), default='review',
+                   help='plan_feature plans a saved structure complex on its home cell (structure_<tx>_<tz>_<n>)')
+    p.add_argument('--ref', required=True, help='note id, e.g. trees-over-roof:x0,z0,x1,z1, or the structure plan name')
     p.add_argument('--body', default='', help='text (the reason)')
 
     p = sub.add_parser('approve', help='record which layers the owner approved on a cell (#327)')
@@ -1146,14 +1147,20 @@ def _dispatch(args):
                 from cell_readiness import feature_evidence_kind
                 if not feature_evidence_kind(reg, args.feature):
                     from railway_feature import feature_cell
+                    from structure_feature import feature_cell as structure_cell
                     home = feature_cell(args.feature)
                     guidance = ''
                     if home is not None:
                         guidance = (f'; record its home-cell plan first: cell_registry.py --world {args.world} '
                                     f'propose-features --cell {home[0]},{home[1]} --record '
                                     '(also records other eligible features in that cell), then retry prepare')
-                    raise RegistryError(f'--feature {args.feature}: not a railway feature planned in the journal'
-                                        + guidance)
+                    elif structure_cell(args.feature) is not None:
+                        home = structure_cell(args.feature)
+                        guidance = (f'; record its home-cell plan first: cell_registry.py --world {args.world} '
+                                    f'note {home[0]},{home[1]} --kind plan_feature --ref {args.feature} '
+                                    '--body "<label>", then retry prepare')
+                    raise RegistryError(f'--feature {args.feature}: not a railway or structure feature planned '
+                                        'in the journal' + guidance)
             if args.cmd == 'prepare' and args.apply and not os.environ.get('SITE_OWNER'):
                 import site_lock
                 owner = args.owner or f'prepare-{os.getpid()}'
@@ -1302,6 +1309,12 @@ def _dispatch(args):
             return 0
 
         if args.cmd == 'note':
+            if args.kind == 'plan_feature':
+                from structure_feature import feature_cell as structure_cell
+                if structure_cell(args.ref) != cellmath.parse_cell(args.cell):
+                    raise RegistryError(f'--kind plan_feature takes a structure plan on its home cell '
+                                        f'(structure_<tx>_<tz>_<n> on <tx>,<tz>); {args.ref!r} is not one '
+                                        f'for {args.cell}')
             note(reg, cellmath.parse_cell(args.cell), args.kind, args.body, args.ref)
             print(f'{args.kind} {args.ref} on {args.cell}')
             return 0
