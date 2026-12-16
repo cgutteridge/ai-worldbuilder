@@ -132,7 +132,7 @@ height; connected rail joins; cover/clearance; crowns outside the protected volu
 usable simplified fallback; unresolvable route/clearance conflict fails before apply;
 repeat input gives identical plan. No MCP, journal writes or representative build.
 
-## Follow-up C: structure feature integration (#598, filed)
+## Follow-up C: structure feature integration (#598, implemented)
 
 **builderTask: false.** Depends on B (#597, landed) and railway/crossing join mechanisms #382/#383
 (landed). Filed 2026-12-16 on the owner's instruction; D remains an unfiled draft.
