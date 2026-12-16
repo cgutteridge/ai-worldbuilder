@@ -65,6 +65,8 @@ FORM_RECIPE = {
     'rail_tunnel': TUNNEL, 'waterway_tunnel': TUNNEL, 'culvert': CULVERT,
 }
 
+# A beam deck is thickened past ``max_span`` unsupported columns and refused past this multiple of it.
+SPAN_LIMIT = 2
 CORRIDOR_RADIUS = {'road': 3, 'rail': 3, 'water': 2, 'path': 2}
 # Air blocks that must stay free between a crossed route's top surface and a deck underside.
 UNDER_CLEARANCE = {'road': 5, 'path': 3, 'rail': railway_plan.RAIL_CLEARANCE, 'water': 3}
@@ -267,7 +269,11 @@ def _pairs(rail_ends) -> list:
 
 
 def _rail_level(d: _Draft, rail_ends) -> tuple:
-    """Pinned level and per-track paths from the recorded line ends, or a failure."""
+    """Pinned formation level and per-track paths from the recorded line ends, or a failure.
+
+    A recorded end ``level`` is the rail Y (the line records ``formation + 1``, as the crossing
+    builder reads it back), so the block under the rail is one lower.
+    """
     tracks = _pairs(rail_ends)
     if not tracks:
         d.fail(None, 'not ready: no recorded rail join ends for a rail-carrying structure')
@@ -286,7 +292,7 @@ def _rail_level(d: _Draft, rail_ends) -> tuple:
     if any(len(p) < 3 for p in paths):
         d.fail(tracks[0][0]['at'], 'rail join ends leave no gap to bridge')
         return None, []
-    return levels.pop(), paths
+    return levels.pop() - 1, paths
 
 
 def _crossed_level(c: dict, terrain, levels: dict, d: _Draft):
@@ -356,7 +362,7 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         top = pinned
         source = 'rail join'
         if ev is not None and abs(ev - pinned) > 1:
-            d.inferences.append(f'lidar deck {ev} differs from the recorded rail join level {pinned}; '
+            d.inferences.append(f'lidar deck {ev} differs from the recorded rail join formation {pinned}; '
                                 'the join level is used')
     else:
         ends_level = max(t for t in t_ends)
@@ -381,11 +387,13 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
     if rail and need is not None and need > top:
         short = [(c, level) for c, level, _ in corridors if level + _clearance(p, c) + thickness > top]
         c = short[0][0]
-        d.fail(c['at'], f"rail join level {top} leaves less than {_clearance(p, c)} air over "
-                        f"{c['carrier']} way {c['osm_id']}; needs {need}")
+        d.fail(c['at'], f"rail join level {top + 1} leaves less than {_clearance(p, c)} air over "
+                        f"{c['carrier']} way {c['osm_id']}; needs {need + 1}")
         return 0
     underside = top - thickness + 1
     d.level = {'top': top, 'underside': underside, 'source': source, 'status': h['status']}
+    if rail:
+        d.level['rail'] = top + 1
     corridor_cols = set().union(*[cols for _, _, cols in corridors]) if corridors else set()
     for c, level, cols in corridors:
         for col in cols:
@@ -407,12 +415,14 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         d.put(x, top + 1, z, p['parapet_block'])
         d.clear.discard((x, top + 1, z))
     supported = [False] * n
+    unknown_ground = 0
     for i, row in enumerate(sections):
         for col in row:
             if col in corridor_cols:
                 continue
             g = terrain(*col)
             if g is None:
+                unknown_ground += 1
                 continue
             gap = underside - 1 - g
             if g > top + headroom:
@@ -430,6 +440,8 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         g = terrain(*centre)
         if i in (0, n - 1) or (g is not None and underside - 1 - g <= p['fill_max']):
             supported[i] = True
+    if unknown_ground:
+        d.inferences.append(f'no terrain at {unknown_ground} deck columns: fill and ground checks skipped there')
     spacing = p['pier_spacing']
     if spacing:
         wanted = sorted(set(range(0, n, spacing)) | {n - 1})
@@ -579,12 +591,14 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
             where = cols[bad[0]] if bad else cols[0]
             d.fail(where, f"bore cannot be given usable cover under the ground at {list(where)} "
                           f"within a slope of 1 in {p['run_per_rise']}"
-                   if not rail else f'rail join level leaves no cover at {list(where)}')
+                   if not rail else f'recorded rail join level leaves no cover at {list(where)}')
             return
         d.fallback('cover reduced', f'cannot reach {cover} blocks of cover; trying {cover - 1}')
         cover -= 1
     d.level = {'floor_start': f[0], 'floor_end': f[-1], 'source': source, 'cover': cover,
                'status': st['height']['status']}
+    if rail:
+        d.level['rail'] = f[0] + 1
     if not rail:
         d.inferences.append('bore level is inferred from portal ground: lidar cannot see a bore')
     secs = _sections(cols, iw + 1)
@@ -673,7 +687,10 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
     else:
         thickness = p['deck_thickness']
         longest = _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed)
-        if longest > p['max_span'] and not d.failed:
+        if longest > SPAN_LIMIT * p['max_span'] and not d.failed:
+            d.fail(st['start'], f"unsupported span of {longest} columns exceeds {SPAN_LIMIT} x max_span "
+                                f"({p['max_span']}) even with a thickened deck: set pier_spacing or add supports")
+        elif longest > p['max_span'] and not d.failed:
             thickness += 1
             d = _Draft(st, name, p)
             d.fallback('deck thickened', f"unsupported span of {longest} columns exceeds max_span "
@@ -796,6 +813,12 @@ def _find_joins(plans, structures) -> list:
     return joins
 
 
+def _fail_member(plan: dict, failure: dict) -> None:
+    """Turn a planned member into a failed one: no blocks, the failure recorded."""
+    plan.update(status='failed', blocks=[], clear=[], clear_under=[], joins=[])
+    plan['failures'].append(failure)
+
+
 def _closed_ends(joins) -> dict:
     """Bridge end indices that meet a joined member, by structure id."""
     out: dict = {}
@@ -809,7 +832,7 @@ def _closed_ends(joins) -> dict:
 def _equalise(plans, structures, joins, floors) -> tuple:
     """Raise the lower end of each end-to-end route join; returns (changed, failures)."""
     changed, failures = False, []
-    for a, b, kind, _ends_met in joins:
+    for a, b, kind, met in joins:
         if kind != 'route':
             continue
         la, lb = plans[a]['level'].get('top'), plans[b]['level'].get('top')
@@ -817,15 +840,13 @@ def _equalise(plans, structures, joins, floors) -> tuple:
             continue
         pa = plans[a]['level']['source'] == 'rail join'
         pb = plans[b]['level']['source'] == 'rail join'
-        if pa and pb:
-            failures.append({'member': a, 'location': None,
-                             'conflict': f'joined structures {a} and {b} are pinned to different levels '
-                                         f'({la} and {lb})'})
-            continue
         lo, hi = (a, b) if la < lb else (b, a)
-        if (pa and hi == a) or (pb and hi == b):
-            failures.append({'member': lo, 'location': None,
-                             'conflict': f'joined structure {lo} cannot be lowered to the pinned level of {hi}'})
+        # the lower end is raised to the higher one, so it must not be pinned
+        if (pa and lo == a) or (pb and lo == b):
+            for member, end in ((a, met[0]), (b, met[1])):
+                failures.append({'member': member, 'location': plans[member]['joins'][end]['at'],
+                                 'conflict': f'joined structures {a} and {b} are at levels {la} and {lb} and '
+                                             f'{lo} is pinned by its rail join, so it cannot be raised'})
             continue
         target = max(la, lb)
         if floors.get(lo, -10 ** 9) < target:
@@ -890,6 +911,10 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
         if not changed and met == closed:
             break
         closed = met
+    else:
+        raise RuntimeError('structure complexes did not settle on shared levels')
+    for f in level_failures:
+        _fail_member(plans[f['member']], f)
     failed = sorted(i for i, p in plans.items() if p['status'] == 'failed')
     groups = _groups(sorted(structures), joins) if joins else [[i] for i in sorted(structures)]
     complexes = []
@@ -908,8 +933,10 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
         footprint = sorted({(x, y, z) for p in mine for x, y, z, _b in p['blocks']}
                            | set(clear) | {tuple(c) for p in mine for c in p['clear_under']})
         cells = sorted({cellmath.cell_of(x, z, size=cell_size) for x, _y, z in footprint})
-        failures = [f for p in mine for f in p['failures']] + [f for f in level_failures
-                                                               if f['member'] in ids]
+        for p in mine:
+            for j in p['joins']:
+                j['cell'] = list(cellmath.cell_of(_floor(j['at'][0]), _floor(j['at'][1]), size=cell_size))
+        failures = [f for p in mine for f in p['failures']]
         complexes.append({
             'id': 'complex-' + structures[ids[0]]['osm_id'],
             'status': ('failed' if all(p['status'] == 'failed' for p in mine)

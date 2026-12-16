@@ -163,19 +163,26 @@ class HeightTests(unittest.TestCase):
         self.assertTrue(any('unknown' in i for i in m['inferences']))
 
     def test_long_unsupported_span_thickens_the_deck(self):
-        ways = [way(1, [(20, 50), (80, 50)], highway='primary', bridge='yes', layer='1'),
-                way(2, [(50, 10), (50, 90)], railway='rail')]
+        ways = [way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+                way(2, [(40, 10), (40, 90)], railway='rail')]
         m = only_member(sp.plan_structures(structures(ways).values(), flat()), 'structure-1')
         self.assertEqual(m['fallbacks'][0]['what'], 'deck thickened')
         self.assertEqual(m['level']['top'] - m['level']['underside'], 1)
         self.assertEqual(m['level']['top'], 17)
+
+    def test_span_beyond_twice_max_span_is_refused_not_thickened(self):
+        ways = [way(1, [(0, 50), (90, 50)], highway='primary', bridge='yes', layer='1'),
+                way(2, [(45, 10), (45, 90)], railway='rail')]
+        out = sp.plan_structures(structures(ways).values(), flat())
+        self.assertEqual(only_member(out)['blocks'], [])
+        self.assertIn('unsupported span', out['failures'][0]['conflict'])
 
 
 class RailTests(unittest.TestCase):
     ways = [way(1, [(20, 50), (30, 50)], railway='rail', bridge='yes', layer='1'),
             way(2, [(25, 40), (25, 60)], highway='residential')]
 
-    def ends(self, level=18, other=None):
+    def ends(self, level=19, other=None):
         return {'structure-1': [
             {'track_index': 0, 'at': (20, 50), 'level': level, 'direction': 'E'},
             {'track_index': 0, 'at': (30, 50), 'level': other if other is not None else level,
@@ -186,8 +193,10 @@ class RailTests(unittest.TestCase):
 
     def test_rails_are_laid_at_the_recorded_level(self):
         m = only_member(self.plan(self.ends()), 'structure-1')
-        self.assertEqual((m['status'], m['level']['top'], m['level']['source']),
-                         ('planned', 18, 'rail join'))
+        # the recorded level is the rail Y; the block under the rail (the deck) is one lower
+        self.assertEqual((m['status'], m['level']['top'], m['level']['rail'], m['level']['source']),
+                         ('planned', 18, 19, 'rail join'))
+        self.assertEqual(blocks_at(m, x=22, y=18, z=50)[0][3], m['params']['deck_block'])
         rails = {(x, z): b for x, y, z, b in m['blocks'] if y == 19 and 'rail' in b}
         self.assertEqual(sorted(x for x, _ in rails), list(range(21, 30)))
         self.assertTrue(all(z == 50 for _, z in rails))
@@ -196,7 +205,7 @@ class RailTests(unittest.TestCase):
         self.assertEqual(blocks_at(m, x=25, y=17, z=50)[0][3], m['params']['torch_block'])
         self.assertEqual(blocks_at(m, x=25, y=16, z=50)[0][3], m['params']['support_block'])
         self.assertEqual([(j['at'], j['level'], j['direction']) for j in m['joins']],
-                         [([20, 50], 18, 'E'), ([30, 50], 18, 'W')])
+                         [([20, 50], 19, 'E'), ([30, 50], 19, 'W')])
         self.assertTrue(all('approach' not in j for j in m['joins']))
 
     def test_refuses_without_recorded_ends(self):
@@ -209,12 +218,61 @@ class RailTests(unittest.TestCase):
         out = self.plan(self.ends(18, 17))
         self.assertIn('disagree', out['failures'][0]['conflict'])
 
+    def test_end_to_end_rail_bridges_pinned_to_different_levels_both_fail(self):
+        ways = [way(1, [(20, 50), (30, 50)], railway='rail', bridge='yes', layer='1'),
+                way(2, [(30, 50), (40, 50)], railway='rail', bridge='yes', layer='1')]
+
+        def pair(a, b, level):
+            return [{'track_index': 0, 'at': a, 'level': level, 'direction': 'E'},
+                    {'track_index': 0, 'at': b, 'level': level, 'direction': 'W'}]
+        ends = {'structure-1': pair((20, 50), (30, 50), 19), 'structure-2': pair((30, 50), (40, 50), 22)}
+        out = sp.plan_structures(structures(ways).values(), flat(), rail_ends=ends)
+        members = out['complexes'][0]['members']
+        self.assertEqual([(m['status'], m['blocks']) for m in members], [('failed', [])] * 2)
+        self.assertIn('pinned by its rail join', out['failures'][0]['conflict'])
+        self.assertIsNotNone(out['failures'][0]['location'])
+
     def test_pinned_level_with_too_little_clearance_fails_at_the_road(self):
-        out = self.plan(self.ends(16))
+        out = self.plan(self.ends(17))
         f = out['failures'][0]
         self.assertEqual(f['location'], [25.0, 50.0])
         self.assertIn('road way 2', f['conflict'])
         self.assertEqual(only_member(out)['blocks'], [])
+
+
+class FailureTests(unittest.TestCase):
+    foot = [way(1, [(20, 50), (60, 50)], highway='footway', bridge='yes', layer='1'),
+            way(2, [(40, 10), (40, 90)], railway='rail')]
+
+    def failure(self, terrain, **params):
+        out = sp.plan_structures(structures(self.foot).values(), terrain, params=params)
+        m = only_member(out, 'structure-1')
+        self.assertEqual((m['status'], m['blocks'], m['clear'], m['clear_under']), ('failed', [], [], []))
+        self.assertTrue(out['failures'])  # one per failing end at most
+        return out['failures'][0]
+
+    def test_approach_longer_than_the_limit(self):
+        f = self.failure(flat(), approach_max=3)
+        self.assertIn('approach', f['conflict'])
+        self.assertIsNotNone(f['location'])
+
+    def test_deck_buried_under_ground(self):
+        f = self.failure(lambda x, z: 40 if (x, z) == (30, 50) else 10)
+        self.assertEqual(f['location'], [30, 50])
+        self.assertIn('buried', f['conflict'])
+
+    def test_no_terrain_at_a_bridge_end(self):
+        f = self.failure(lambda x, z: None if x == 20 else 10)
+        self.assertEqual(f['location'], [20, 50])
+
+    def test_footprint_stays_inside_the_structure_volume(self):
+        out = sp.plan_structures(structures(self.foot).values(), flat())
+        m = only_member(out)
+        top, head = m['level']['top'], m['params']['headroom']
+        footprint = [tuple(c) for c in out['complexes'][0]['footprint']]
+        # a tree crown beside the deck or above its headroom is outside the plan
+        self.assertTrue(all(49 <= z <= 51 for _x, _y, z in footprint))
+        self.assertTrue(all(11 <= y <= top + head for _x, y, _z in footprint))
 
 
 class TunnelTests(unittest.TestCase):
@@ -271,8 +329,17 @@ class TunnelTests(unittest.TestCase):
                                 {'track_index': 0, 'at': (40, 50), 'level': 10, 'direction': 'W'}]}
         m = only_member(sp.plan_structures(structures(ways).values(), lambda x, z: 10 if x < 24 or x > 36 else 20,
                                            rail_ends=ends, params={'portal_len': 4, 'headroom': 4}))
-        self.assertEqual((m['status'], m['level']['floor_start']), ('planned', 10))
-        self.assertTrue([b for b in m['blocks'] if b[1] == 11 and 'powered_rail' in b[3]])
+        self.assertEqual((m['status'], m['level']['floor_start'], m['level']['rail']), ('planned', 9, 10))
+        self.assertTrue([b for b in m['blocks'] if b[1] == 10 and 'powered_rail' in b[3]])
+
+    def test_rail_tunnel_without_cover_at_the_recorded_level_fails(self):
+        ways = [way(1, [(20, 50), (40, 50)], railway='rail', tunnel='yes', layer='-1')]
+        ends = {'structure-1': [{'track_index': 0, 'at': (20, 50), 'level': 10, 'direction': 'E'},
+                                {'track_index': 0, 'at': (40, 50), 'level': 10, 'direction': 'W'}]}
+        out = sp.plan_structures(structures(ways).values(), lambda x, z: 10 if x < 24 or x > 36 else 12,
+                                 rail_ends=ends, params={'portal_len': 4, 'headroom': 4})
+        self.assertEqual(only_member(out)['blocks'], [])
+        self.assertIn('cover', out['failures'][0]['conflict'])
 
 
 class CellBoundaryTests(unittest.TestCase):
@@ -354,12 +421,13 @@ class ComplexTests(unittest.TestCase):
                 way(2, [(40, 50), (60, 50)], highway='primary', bridge='yes', layer='1')]
         members = [{'structure': s, 'split_out': s.osm_id == '2'}
                    for s in structures(ways).values()]
-        out = sp.plan_structures(members, flat())
+        out = sp.plan_structures(members, flat(), cell_size=128)
         a, b = out['complexes'][0]['members']
         self.assertEqual(a['blocks'] and not blocks_at(a, x=40), True)
         self.assertTrue(blocks_at(b, x=40))
         self.assertEqual((b['split_out'], b['requires']), (True, ['structure-1']))
         self.assertEqual({j['direction'] for j in b['joins']}, {'E', 'W'})
+        self.assertEqual({tuple(j['cell']) for j in b['joins']}, {(0, 0)})
         self.assertTrue(all(j['level'] == b['level']['top'] for j in b['joins']))
 
 
