@@ -59,6 +59,31 @@ focused suite passed; fresh reviewer `/root/review_603` APPROVE. Merge pending.
 #601 remains in its required hook-backed commit; worker owns completion.
 Wave lock remains held by this coordinator; no close or cleanup claimed.
 
+## Preserved-case check on corrected #602
+
+Owner supplied corrected canonical tip
+`c3dd7ab346177bc1c1fe8f938b70a1e43454ac72` and authorized ship/archive/duplicate
+cleanup only if preserved test_footbridge_detail cases all pass. Copied that
+file unchanged to disposable scratch, loaded canonical branch modules under
+unit_test_world, and ran all ten cases. Two passed; eight case methods failed
+or errored (three failures plus six error entries, including 12/23 subtests).
+Full output: `/tmp/task602-preserved-cases-c3dd7ab.log`.
+
+Failures include patch-specific schema expectations (top-level evidence tags,
+level.profile/risers), inference/refusal wording expectations, and a connected
+network behavior difference: ramp endpoints [16,25] versus expected [16,20].
+No canonical merge, archive or duplicate deletion occurred. Preserve duplicate
+worktree/branch and patch until a successful merge, as requested by the owner.
+
+#601 independent reviewer `/root/review_601` returned CHANGES on
+`064179c391a89716dcef54d90d5a8ed3df998d96`: measured parallel deck volumes that
+touch must group even without endpoint proximity (structure_evidence.py:258).
+#603 attempted main incorporation: executable code auto-merged; docstring
+conflict retained both paragraphs. Three focused suites pass, but its normal
+commit hook refuses inherited tracker paths, byte-identical to main. Resolved
+merge remains staged/uncommitted at HEAD 9efe4cb, MERGE_HEAD 908f01c. No hook
+bypass authorized or attempted. Log `/tmp/task603-merge-commit.log`.
+
 ## Measurements and close
 
 Ledger: `/tmp/worldbuilder-nonbuilder-20261216.jsonl`, explicitly passed to
