@@ -16,13 +16,17 @@ No remote write authorized; ship-branch merges use `--no-push`.
 | #601 | `/root/task_601` | `task/601-structure-complexes`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/601-structure-complexes` | Running, high effort; grouping/proposals/spec writer |
 | #603 | `/root/task_603` | `task/603-surface-cover`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/603-surface-cover` | Running, high effort; tunnel cover and ownership |
 | #604 | `/root/task_604` | `task/604-structure-gaps`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/604-structure-gaps` | Running, inherited host default; bridge fallback/path/undo |
-| #602 | Pending | Pending | Ready, high effort approved; sequence after overlapping changes land |
+| #602 | `/root/task_602` | `task/602-footbridge-detail`, `/Users/cjg/Projects/ai-worldbuilder/.worktrees/602-footbridge-detail` | Running, high effort; started after first-wave code finished, while hook suites queue |
 
 All four tickets have `builderTask: false`. Current tickets and dispatch gates
 were checked before launch. Workers own code/tests only; coordinator owns
 tracker, reviews, local merges and cleanup. #599 is a builder task and excluded.
 Claims committed individually on main. #603 and #604 share structure_plan but
-operate on separate tunnel and bridge sections; #602 waits to avoid overlap.
+operate on separate tunnel and bridge sections. #602 began after those code
+changes finished, while full suites queued; incorporate landed main before its
+final validation. Fresh reviewer `/root/review_604` approved
+`25f3d4f4715f0dd88af8776c5c5d1e81b73a5bf4`; orchestrator tip checks passed.
+Local ship-branch merge is waiting/running with log `/tmp/wave604-merge.log`.
 
 ## Measurements and close
 
