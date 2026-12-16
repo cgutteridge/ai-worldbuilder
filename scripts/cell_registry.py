@@ -1173,6 +1173,10 @@ def _dispatch(args):
                 report = policy.check(cell, args.operation)
                 if report.get('ground') == 'generated':
                     report['ground_floating'] = _ground_floating(reg, cell)
+                from registry_next import check_redo_refusals
+                rows = check_redo_refusals(reg, policy, cell, report)
+                if rows:
+                    report['redo_refused'] = rows       # informational, like overlaps: ready is unchanged
                 rows = overlap_rows(reg, cellmath.cell_id(cell), landed_overlaps(reg),
                                     [f.id for f in reg.cell(cell).features if f.status != 'built'])
                 if rows:

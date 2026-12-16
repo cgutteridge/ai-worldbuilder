@@ -424,3 +424,109 @@ class TestAdditionalRedoChecks(unittest.TestCase):
         self.assertEqual(calls, [
             ('element_undo.py', '--cell', '3,-4', '--pass', 'decor', '--apply'),
         ])
+
+
+class TestSkipChanged(unittest.TestCase):
+    """Task 592: drifted decor mask positions refuse a redo unless --skip-changed leaves them."""
+
+    def drifted_decor(self, jw, drift=2):
+        from pass_mask import build_mask
+        jw.seed((0, 0), ground=True)
+        name = 'seed_0_0_decor'
+        jw.build(name, 'decor', {(2 + i, 61, 9): 'minecraft:poppy' for i in range(8)}, cell=(0, 0))
+        blocks = jw.reg.recorded(name)
+        mask = build_mask('decor', (0, 0), name, blocks, lambda p: True)
+        drifted = sorted(blocks)[:drift]
+        for pos in drifted:
+            jw.blocks.write(pos, 'minecraft:dirt')
+        return mask, drifted, len(blocks)
+
+    def patches(self, jw, mask, backend, stack):
+        from types import SimpleNamespace
+        from unittest import mock
+        for target in (
+                mock.patch('world_discovery.require_running_world'),
+                mock.patch('cell_registry.view_registry', return_value=jw.reg),
+                mock.patch('readiness_evidence.policy_for',
+                           return_value=SimpleNamespace(check=lambda *a, **k: {'ready': True})),
+                mock.patch.object(backend, 'has_mask', side_effect=lambda layer: layer == 'decor'),
+                mock.patch('site_kit.fresh_planning_world',
+                           return_value=SimpleNamespace(block=lambda *p: jw.blocks.read(p))),
+                mock.patch('pass_mask.read_mask', return_value=mask),
+                mock.patch('pass_mask.shared_positions', return_value=set()),
+                mock.patch.object(backend, 'hover'),
+                mock.patch.object(backend, 'cue')):
+            stack.enter_context(target)
+
+    def test_without_the_option_drifted_positions_still_refuse_before_any_undo(self):
+        import contextlib
+        from unittest import mock
+        from layer_redo import LayerCommands
+        with JournalWorld() as jw, contextlib.ExitStack() as stack:
+            mask, _drifted, _total = self.drifted_decor(jw)
+            backend = LayerCommands('demo', (0, 0))
+            self.patches(jw, mask, backend, stack)
+            command = stack.enter_context(mock.patch.object(backend, 'command'))
+            for live in (False, True):
+                result = redo((0, 0), ['decor'], backend, live=live)
+                self.assertFalse(result['ok'])
+                self.assertEqual(result['failed']['stage'], 'preflight')
+                self.assertIn('2 undo mask conflicts; nothing undone', result['failed']['reason'])
+                self.assertIn('--skip-changed', result['failed']['reason'])   # what clears it
+                self.assertNotIn('left_changed', result)
+            command.assert_not_called()
+
+    def test_with_the_option_undo_gets_it_and_the_report_lists_the_left_positions(self):
+        import contextlib
+        from unittest import mock
+        from layer_redo import LayerCommands
+        with JournalWorld() as jw, contextlib.ExitStack() as stack:
+            mask, drifted, _total = self.drifted_decor(jw)
+            backend = LayerCommands('demo', (0, 0), skip_changed=True)
+            self.patches(jw, mask, backend, stack)
+            command = stack.enter_context(mock.patch.object(backend, 'command'))
+            preview = redo((0, 0), ['decor'], backend, live=False)
+            command.assert_not_called()
+            result = redo((0, 0), ['decor'], backend, live=True)
+            for report in (preview, result):
+                self.assertTrue(report['ok'], report)
+                left = report['left_changed']['decor']
+                self.assertEqual(left['count'], 2)
+                self.assertEqual([row['pos'] for row in left['positions']], [list(p) for p in drifted])
+                self.assertEqual({row['live'] for row in left['positions']}, {'minecraft:dirt'})
+            undo = [c.args for c in command.call_args_list if c.args[0] == 'element_undo.py']
+            self.assertEqual(undo, [('element_undo.py', '--cell', '0,0', '--pass', 'decor', '--apply',
+                                     '--skip-changed')])
+            others = [c.args for c in command.call_args_list if c.args[0] != 'element_undo.py']
+            self.assertTrue(others)
+            for args in others:
+                self.assertNotIn('--skip-changed', args)           # only the undo steps get it
+
+    def test_option_without_drift_reports_nothing_left(self):
+        import contextlib
+        from unittest import mock
+        from layer_redo import LayerCommands
+        with JournalWorld() as jw, contextlib.ExitStack() as stack:
+            mask, _drifted, _total = self.drifted_decor(jw, drift=0)
+            backend = LayerCommands('demo', (0, 0), skip_changed=True)
+            self.patches(jw, mask, backend, stack)
+            stack.enter_context(mock.patch.object(backend, 'command'))
+            result = redo((0, 0), ['decor'], backend, live=True)
+            self.assertTrue(result['ok'], result)
+            self.assertNotIn('left_changed', result)
+
+    def test_cli_flag_reaches_the_backend_and_survives_the_lock_wrapper(self):
+        from unittest import mock
+        import layer_redo
+        with mock.patch.dict('os.environ', {'SITE_OWNER': ''}), \
+                mock.patch('script_env.activate_world_from_args'), \
+                mock.patch('site_lock.run', return_value=0) as run:
+            layer_redo.main(['--world', 'unit-test', '--cell', '0,0', '--layers', 'decor', '--apply',
+                             '--skip-changed'])
+        self.assertIn('--skip-changed', run.call_args.args[2])
+        backend = mock.Mock(left_changed={})
+        backend.has_mask.return_value = False
+        with mock.patch('script_env.activate_world_from_args'), \
+                mock.patch.object(layer_redo, 'LayerCommands', return_value=backend) as made:
+            layer_redo.main(['--world', 'unit-test', '--cell', '0,0', '--layers', 'decor', '--skip-changed'])
+        self.assertTrue(made.call_args.kwargs['skip_changed'])

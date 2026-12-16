@@ -22,13 +22,15 @@ def redo(cell, layers, backend, *, live=False) -> dict:
     """Return completed, pending and undone stages, stopping at the first failure.
 
     The backend is the command boundary: production uses existing CLIs; tests
-    exercise the same outcomes with a cell journal over MemoryBlocks.
+    exercise the same outcomes with a cell journal over MemoryBlocks. A backend that
+    leaves drifted mask positions in place (``--skip-changed``) lists them in
+    ``backend.left_changed`` (``layer -> [(pos, masked, live)]``) and the result reports
+    them under ``left_changed``.
     """
     if not layers or len(set(layers)) != len(layers) or set(layers) - set(LAYERS):
         raise ValueError('layers must be unique names from ground,trees,decor')
     layers = [layer for layer in LAYERS if layer in layers]
-    undos = [layer for layer in ('decor', 'trees')
-             if (layer in layers or layer == 'decor' and 'trees' in layers) and backend.has_mask(layer)]
+    undos = undo_layers(layers, backend.has_mask)
     steps = [f'undo {layer}' for layer in undos] + [f'apply {layer}' for layer in layers]
     result = {'ok': False, 'dry_run': not live, 'completed': [], 'pending': list(steps),
               'left_undone': [], 'failed': None, 'timings_seconds': {}}
@@ -36,6 +38,9 @@ def redo(cell, layers, backend, *, live=False) -> dict:
     try:
         with timed_stage('preflight', result['timings_seconds']):
             backend.preflight(cell, layers, undos, live)
+        left_changed = getattr(backend, 'left_changed', None)
+        if isinstance(left_changed, dict) and left_changed:
+            result['left_changed'] = {layer: left_report(rows) for layer, rows in left_changed.items()}
         if not live:
             result['ok'] = True
             return result
@@ -77,12 +82,125 @@ def redo(cell, layers, backend, *, live=False) -> dict:
     return result
 
 
+LEFT_CAP = 100      # drifted mask positions listed in a report; the count is always complete
+
+
+def undo_layers(layers, has_mask):
+    """The layers a redo of ``layers`` undoes first: decor, then trees, when each has a mask.
+
+    @param layers: layers being redone
+    @param has_mask: callable ``layer -> bool``
+    @returns: layer names in undo order
+    """
+    return [layer for layer in ('decor', 'trees')
+            if (layer in layers or layer == 'decor' and 'trees' in layers) and has_mask(layer)]
+
+
+def readiness_checks(reg, policy, cell, layers):
+    """Per-layer readiness checks of a redo, and the first refusal text (None when all ready).
+
+    Every layer redone in this sequence replaces its own mismatched apply, so each check may
+    pass the mismatches of all the redone layers (#284), not only its own. A ground redone
+    first also refreshes a stale ground before trees/decor (task 285).
+
+    @returns: ``(checks, refusal)`` where ``refusal`` is ``needs-prep: ...`` or None
+    """
+    from cell_readiness import describe_blockers
+    own = {e.plan for e in reg.entries(cells=[cell]) if e.kind == 'build' and e.pass_ in layers}
+    checks = [policy.check(cell, layer, redoing=own) for layer in layers]
+    for check in checks:
+        if not check['ready']:
+            return checks, 'needs-prep: ' + describe_blockers(check)
+    return checks, None
+
+
+def mask_check(reg, cell, layer, undone, has_mask, world, skip_changed=False):
+    """Refusal for one trees/decor layer's mask and its undo, or the positions left in place.
+
+    @param reg: cell journal
+    @param cell: ``(tx, tz)``
+    @param layer: trees or decor
+    @param undone: whether this layer is in the redo's undo list
+    @param has_mask: callable ``layer -> bool``
+    @param world: object with ``block(x, y, z)``; None skips the live conflict read
+    @param skip_changed: leave positions that no longer hold the masked block instead of refusing
+    @returns: ``(refusal or None, left)``; ``left`` lists ``(pos, masked, live)`` positions an undo
+      with ``skip_changed`` would leave in place
+    """
+    from pass_mask import mask_path, read_mask, plan_undo, shared_positions
+    entries = [e for e in reg.entries(cells=[cell]) if e.kind == 'build' and e.pass_ == layer
+               and e.cell == cell and e.status == 'landed' and not e.undone]
+    if entries and not has_mask(layer):
+        return f'{layer}: landed layer has no mask; inspect recovery before redo', []
+    if not undone:
+        return None, []
+    mask = read_mask(mask_path(layer, cell))
+    if not isinstance(mask, dict):
+        return f'{layer}: malformed mask; expected an object', []
+    try:
+        if tuple(mask['cell']) != tuple(cell) or mask['pass'] != layer:
+            return f'{layer}: mask belongs to another cell/pass', []
+        if not entries or mask['plan'] not in {e.plan for e in entries}:
+            return f'{layer}: mask has no matching landed journal owner', []
+        if world is None:
+            return None, []
+        _clear, conflicts = plan_undo(mask, lambda p: world.block(*p), shared_positions(mask))
+    except (KeyError, TypeError, IndexError, ValueError) as exc:
+        return f'{layer}: malformed mask; nothing undone ({exc})', []
+    if conflicts and not skip_changed:
+        return (f'{layer}: {len(conflicts)} undo mask conflicts; nothing undone '
+                f'[clear: add --skip-changed to undo the rest and leave these {len(conflicts)} '
+                f'drifted position(s) in place]'), []
+    return None, conflicts
+
+
+def left_report(left):
+    """Report rows for positions an undo leaves in place: count plus the first ``LEFT_CAP``.
+
+    @param left: ``(pos, masked, live)`` tuples from :func:`mask_check`
+    @returns: ``{'count', 'positions': [{'pos', 'mask', 'live'}], 'truncated'}``
+    """
+    return {'count': len(left), 'truncated': len(left) > LEFT_CAP,
+            'positions': [{'pos': list(pos), 'mask': want, 'live': got} for pos, want, got in left[:LEFT_CAP]]}
+
+
+def redo_refusal(reg, policy, cell, layers, *, world=None, has_mask=None, skip_changed=False):
+    """Why ``redo_layer`` would refuse this redo, read-only (None when it would go ahead).
+
+    Reuses the preflight's own checks, so ``next`` and ``check`` can say the same thing a redo
+    would. The deferred-group question and the live player are not checked here.
+
+    @param reg: cell journal
+    @param policy: readiness policy
+    @param cell: ``(tx, tz)``
+    @param layers: layers the redo covers
+    @param world: block reader for undo mask conflicts; None skips that live read
+    @param has_mask: callable ``layer -> bool`` (default: the mask file exists)
+    @param skip_changed: as the redo option
+    @returns: refusal text, or None
+    """
+    from pass_mask import mask_path
+    layers = [layer for layer in LAYERS if layer in layers]
+    has_mask = has_mask or (lambda layer: mask_path(layer, cell).exists())
+    _checks, refusal = readiness_checks(reg, policy, cell, layers)
+    if refusal:
+        return refusal
+    undos = undo_layers(layers, has_mask)
+    for layer in ('trees', 'decor'):
+        refusal, _left = mask_check(reg, cell, layer, layer in undos, has_mask, world, skip_changed)
+        if refusal:
+            return refusal
+    return None
+
+
 class LayerCommands:
     """Production adapter: explicit-world subprocesses, current evidence and masks."""
 
-    def __init__(self, world: str, cell, *, confirm_deferred=False):
+    def __init__(self, world: str, cell, *, confirm_deferred=False, skip_changed=False):
         self.world, self.cell = world, cell
         self.confirm_deferred = confirm_deferred
+        self.skip_changed = skip_changed
+        self.left_changed = {}
 
     def command(self, script: str, *args: str, confirmed_plan=None) -> None:
         """Run synchronously with streamed output, preserving nonzero exits."""
@@ -106,20 +224,13 @@ class LayerCommands:
         from world_discovery import require_running_world
         from cell_registry import view_registry
         from readiness_evidence import policy_for
-        from cell_readiness import describe_blockers
-        from pass_mask import mask_path, read_mask, plan_undo, shared_positions
         from site_kit import fresh_planning_world
         require_running_world()
         reg = view_registry()
         policy = policy_for(reg)
-        # Every layer redone in this sequence replaces its own mismatched apply, so each check may
-        # pass the mismatches of all the redone layers (#284), not only its own. A ground redone
-        # first also refreshes a stale ground before trees/decor (task 285).
-        own = {e.plan for e in reg.entries(cells=[cell]) if e.kind == 'build' and e.pass_ in layers}
-        checks = [policy.check(cell, layer, redoing=own) for layer in layers]
-        for check in checks:
-            if not check['ready']:
-                raise ValueError('needs-prep: ' + describe_blockers(check))
+        checks, refusal = readiness_checks(reg, policy, cell, layers)
+        if refusal:
+            raise ValueError(refusal)
         from run_mode import is_unattended
         deferred = [{'cell': f'{cell[0]},{cell[1]}', **group} for group in checks[0].get('deferred', [])]
         if live and deferred and not is_unattended():
@@ -139,30 +250,21 @@ class LayerCommands:
         for cause in checks[0].get('ground_stale', []):
             print(f'redo: ground stale: {cause} (this redo refreshes it)', flush=True)
         world = None
+        self.left_changed = {}
         for layer in ('trees', 'decor'):
-            entries = [e for e in reg.entries(cells=[cell]) if e.kind == 'build' and e.pass_ == layer
-                       and e.cell == cell and e.status == 'landed' and not e.undone]
-            if entries and not self.has_mask(layer):
-                raise ValueError(f'{layer}: landed layer has no mask; inspect recovery before redo')
             if layer in undos:
                 world = world or fresh_planning_world(strict=True)
-                mask = read_mask(mask_path(layer, cell))
-                if not isinstance(mask, dict):
-                    raise ValueError(f'{layer}: malformed mask; expected an object')
-                try:
-                    if tuple(mask['cell']) != tuple(cell) or mask['pass'] != layer:
-                        raise ValueError(f'{layer}: mask belongs to another cell/pass')
-                    if not entries or mask['plan'] not in {e.plan for e in entries}:
-                        raise ValueError(f'{layer}: mask has no matching landed journal owner')
-                    _clear, conflicts = plan_undo(mask, lambda p: world.block(*p), shared_positions(mask))
-                    if conflicts:
-                        raise ValueError(f'{layer}: {len(conflicts)} undo mask conflicts; nothing undone')
-                except (KeyError, TypeError, IndexError) as exc:
-                    raise ValueError(f'{layer}: malformed mask; nothing undone ({exc})') from exc
+            refusal, left = mask_check(reg, cell, layer, layer in undos, self.has_mask, world, self.skip_changed)
+            if refusal:
+                raise ValueError(refusal)
+            if left:
+                self.left_changed[layer] = left
+                print(f'redo: {layer}: --skip-changed leaves {len(left)} drifted mask position(s) in place', flush=True)
 
     def undo(self, cell, layer):
         """Undo one trees or decor pass through element_undo."""
-        self.command('element_undo.py', '--cell', f'{cell[0]},{cell[1]}', '--pass', layer, '--apply')
+        self.command('element_undo.py', '--cell', f'{cell[0]},{cell[1]}', '--pass', layer, '--apply',
+                     *(['--skip-changed'] if self.skip_changed else []))
 
     def preview(self, cell, layer):
         """Plan the layer after its prerequisite undos."""
@@ -231,6 +333,9 @@ def main(argv=None) -> int:
     ap.add_argument('--apply', action='store_true', help='run live under one lock; default only previews the sequence')
     ap.add_argument('--confirm-deferred', action='store_true',
                     help='owner explicitly confirms the selected layers with the listed deferred groups')
+    ap.add_argument('--skip-changed', action='store_true',
+                    help='undo trees/decor mask positions that still hold their masked block and leave the '
+                         'drifted ones (e.g. grass turned to dirt under decor); the report lists them')
     ap.add_argument('--owner', default=f'redo-layer-{os.getpid()}', help='lock owner for the live sequence')
     ap.add_argument('--locked', action='store_true', help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
@@ -244,11 +349,13 @@ def main(argv=None) -> int:
         return site_lock.run(args.owner, f'redo layers {args.cell}', [
             sys.executable, str(TOOL_ROOT / 'scripts/redo_layer.py'), '--world', args.world,
             '--cell', args.cell, '--layers', args.layers, '--apply', '--locked', '--owner', args.owner]
-            + (['--confirm-deferred'] if args.confirm_deferred else []))
+            + (['--confirm-deferred'] if args.confirm_deferred else [])
+            + (['--skip-changed'] if args.skip_changed else []))
     if args.apply:
         import site_lock
         site_lock.check()
-    backend = LayerCommands(args.world, cell, confirm_deferred=args.confirm_deferred)
+    backend = LayerCommands(args.world, cell, confirm_deferred=args.confirm_deferred,
+                            skip_changed=args.skip_changed)
     def terminate(signum, frame):
         raise KeyboardInterrupt()
     previous = signal.signal(signal.SIGTERM, terminate) if args.apply else None
