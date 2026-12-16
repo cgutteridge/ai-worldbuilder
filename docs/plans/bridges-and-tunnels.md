@@ -103,9 +103,10 @@ footbridge, culvert and tunnel; separate overlapping structures by layers; disti
 an overhead span from a rail-carried span; retain missing/ambiguous height evidence;
 use the shared world-frame/cell and provider interfaces. No live build or AI judgement.
 
-## Draft follow-up B: structure recipe planner
+## Follow-up B: structure recipe planner (#597, filed)
 
-**builderTask: false.** Depends on A and #380. Do not file yet.
+**builderTask: false.** Depends on A and #380. Filed 2026-12-16 on the owner's instruction;
+C and D remain unfiled drafts.
 
 **Goal:** a pure deterministic planner turning evidence records (one or several
 members of a structure complex, see the 2026-12-16 decision), supplied recipe
