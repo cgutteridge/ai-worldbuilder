@@ -216,6 +216,27 @@ None of these may be lost when the tickets are written. Each ticket should quote
       matching, needs no new journal data and leaves a never-built hole as a hole. The position report now lists
       the landed positions missing from a re-plan, how many lie under columns a neighbour built (named) and how many
       do not; apply refuses (`--accept-shrink`) only for a net drop beyond what neighbours rebuilt.
+    - **Landed positions a re-level drops (#593).** Re-planning `railway_54_m34` (read-only, Trial D extracts) held
+      100,826 landed positions against 101,474 planned, but 2,375 landed positions were absent and 3,023 planned ones
+      new, all on line `line-19071533-236572191-880996761-880996762` (x 6886 to 7078). Cause: the planner, not
+      evidence. With `railway_plan.py` from before #573 (18c1b7f) the re-plan reproduces the saved spec exactly (0
+      columns differ); with #573 (2add735, join pin) it gives the 2,375 / 3,023. The pin lifts the level profile of the
+      approach to the 54,-34 crossing by one block (crossing ends 16 to 17): 393 rails of 1,442 rise by 1 (the approach
+      runs of 187 and 161 cells, short runs just past the crossing and near x 7064 to 7077), 1,309 bed columns change surface 15 to 16,
+      and the slope fringe moves (220 slope columns only in the old spec, 171 only in the new). This is the change
+      #574 expects ("about 397 rails along roughly 170 cells before the crossing"). The dropped positions are
+      rightly dropped, by two rules that `position_report` applies and names:
+      - *re-levelled foundation* (390 positions, `regraded`): the column is still built but the position lies below the
+        re-plan's lowest one in it. The stone foundation sits three blocks under the lower of ground and surface, so
+        a bed raised one block raises the base one block;
+      - *slope fringe released* (1,985 positions, `released`): the column is gone but lies within `SLOPE_MAX` (40)
+        blocks of the re-plan's own bed (rail and gap columns). The planner looked at it and found the ground already
+        at the new surface (it adds no slope column then), or the fringe shifted with the bed.
+      The report's `elsewhere` key is the gross count under no neighbour (`regraded` + `released` + `unaccounted`);
+      `unexplained` and `shrunk` stay net-based. `unaccounted` positions (no neighbour, no rule) print a warning line.
+      The 54,-34 re-plan reports 0 unaccounted. Both rules assume the landed entry is undone before the re-plan is
+      applied (the #574 steps), which restores the original ground under the released positions; applied over the
+      live entry they would keep the old cut or fill, so the report says so.
     - **Re-entering tracks.** A track that leaves the box and re-enters it (a U or S bend across the edge), with or
       without an incoming join, is refused with the exit and re-entry coordinates: its second visit would lie inside
       this box and be planned by no feature. Choose a start cell whose box holds the whole bend.

@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 
 import cellmath
-from railway_plan import (PLANNER_BOX, RAIL_CLEARANCE, deck_evidence, junction_corners, junction_gaps, plan_line,
+from railway_plan import (PLANNER_BOX, RAIL_CLEARANCE, SLOPE_MAX, deck_evidence, junction_corners, junction_gaps, plan_line,
                           share_footprints, validate_plan)
 from site_kit import Plan
 from tree_species import DEFAULT_LEAVES
@@ -555,14 +555,47 @@ def previous_landed(name, reg):
     return entries[-1] if entries else None
 
 
+def _explain_dropped(dropped, spec, plan) -> tuple:
+    """Split landed positions the re-plan dropped under no neighbour into the two recorded rules (#593).
+
+    ``regraded``: the column is still built but the dropped position lies below the re-plan's lowest position in
+    it. The stone foundation sits three blocks under the lower of ground and surface, so a bed re-levelled upward
+    (the #573 join pin lifts a whole approach ramp by one block) moves the foundation base up with it.
+    ``released``: the column is gone from the re-plan but lies within ``SLOPE_MAX`` blocks of the re-plan's own
+    bed (rail and gap columns), where the planner looked and found ground already at the new surface; the slope
+    fringe moved with the re-levelled bed. A column far from every bed column matches neither rule.
+
+    @returns: ``(regraded, released)`` position counts; the rest of ``dropped`` is unaccounted
+    """
+    import numpy as np
+    lowest = {}
+    for x, y, z in plan.cells:
+        lowest[(x, z)] = min(y, lowest.get((x, z), y))
+    bed = {(r[0], r[2]) for p in spec['plans'] for r in p['rails']}
+    bed.update(tuple(q) for p in spec['plans'] for gap in p['gaps'] for q in gap['columns'])
+    bed = np.array(sorted(bed), dtype=float).reshape(-1, 2)
+    regraded = released = 0
+    near = {}
+    for x, y, z in dropped:
+        if (x, z) in lowest:
+            regraded += y < lowest[(x, z)]
+            continue
+        if (x, z) not in near:
+            near[(x, z)] = bool(len(bed)) and bool((np.hypot(bed[:, 0] - x, bed[:, 1] - z) <= SLOPE_MAX).any())
+        released += near[(x, z)]
+    return int(regraded), int(released)
+
+
 def position_report(spec, plan, reg) -> dict:
     """Planned position count against the latest landed entry of the same feature, with the drop explained.
 
     A re-plan that drops territory (a neighbour's exclusion or join eating the feature's own strip) still
     passes the clash and readback gates, so the count is the signal. When the journal still holds the earlier
     entry's cells, every dropped position is attributed: under columns a landed neighbour built (it owns them
-    now) or not. ``shrunk`` is true only for a net drop larger than what neighbours rebuilt (#590); ``text`` is
-    the lines to print.
+    now), by a recorded re-level rule (:func:`_explain_dropped`), or unaccounted. ``elsewhere`` is the gross
+    count under no neighbour (``regraded`` + ``released`` + ``unaccounted``). ``shrunk`` is true only for a net
+    drop larger than what neighbours rebuilt (#590), so ``unexplained`` is net while ``elsewhere`` is gross;
+    ``text`` is the lines to print.
     """
     planned = len(plan.cells)
     earlier = previous_landed(spec['name'], reg)
@@ -578,18 +611,30 @@ def position_report(spec, plan, reg) -> dict:
         neighbours = {e.plan: cols for e in active_railways(reg) if e.plan != spec['name']
                       for cols in [built_columns(e, reg)] if cols}
         dropped = [q for q in old if q not in plan.cells]
-        rebuilt = {}
-        for x, _y, z in dropped:
-            owner = next((name for name, cols in neighbours.items() if (x, z) in cols), None)
+        rebuilt, free = {}, []
+        for q in dropped:
+            owner = next((name for name, cols in neighbours.items() if (q[0], q[2]) in cols), None)
             if owner:
                 rebuilt[owner] = rebuilt.get(owner, 0) + 1
+            else:
+                free.append(q)
+        regraded, released = _explain_dropped(free, spec, plan)
         added = sum(1 for q in plan.cells if q not in old)
-        report.update(dropped=len(dropped), rebuilt=rebuilt, added=added,
+        report.update(dropped=len(dropped), rebuilt=rebuilt, added=added, elsewhere=len(free), regraded=regraded,
+                      released=released, unaccounted=len(free) - regraded - released,
                       unexplained=max(drop - sum(rebuilt.values()), 0))
         if dropped or added:
             under = ', '.join(f'{name} {n:,}' for name, n in sorted(rebuilt.items())) or 'none'
-            text += (f"\n  {len(dropped):,} landed positions not in the re-plan ({sum(rebuilt.values()):,} under columns a "
-                     f"neighbour built: {under}; {len(dropped) - sum(rebuilt.values()):,} elsewhere); {added:,} planned positions are new")
+            text += (f"\n  {len(dropped):,} landed positions not in the re-plan ({len(dropped) - len(free):,} under columns a "
+                     f"neighbour built: {under}; {len(free):,} elsewhere: {regraded:,} re-levelled foundation under a column "
+                     f"still built, {released:,} slope fringe released by a re-levelled bed, {report['unaccounted']:,} "
+                     f"unaccounted); {added:,} planned positions are new")
+        if released:
+            text += ('\n  released positions keep the earlier cut or fill unless the landed entry is undone first '
+                     '(docs/plans/railway.md, decision 17)')
+        if report['unaccounted']:
+            text += (f"\n!!! {report['unaccounted']:,} landed positions are in no neighbour's columns and match no re-level "
+                     'rule: a corridor moved or its evidence changed; find the cause before applying')
     if report['unexplained'] > 0:
         text += (f"\n!!! SHRUNK RE-PLAN: {drop:,} fewer positions than the landed entry, {report['unexplained']:,} of them not "
                  'under columns a neighbour built. A changed corridor or an unrelated exclusion dropped territory; find it '
