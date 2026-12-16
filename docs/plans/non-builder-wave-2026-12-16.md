@@ -28,6 +28,37 @@ final validation. Fresh reviewer `/root/review_604` approved
 `25f3d4f4715f0dd88af8776c5c5d1e81b73a5bf4`; orchestrator tip checks passed.
 Local ship-branch merge is waiting/running with log `/tmp/wave604-merge.log`.
 
+## Duplicate #602 checkpoint
+
+Owner reported Claude's completed `task/602-footbridge-recipe`, worktree
+`/Users/cjg/Projects/ai-worldbuilder/.worktrees/602-footbridge-recipe`, commit
+`7e8a17faa696dce7ccee23e71ed8860e22673194`. Do not discard that work.
+Codex duplicate worker stopped with owned uncommitted code/tests preserved in
+`/Users/cjg/Projects/ai-worldbuilder/.worktrees/602-footbridge-detail` and
+`/tmp/602-footbridge-detail-preserved.patch`. No duplicate commit/full suite.
+Unique behavior: numeric incline magnitude limits; unsafe switchback refusal;
+turn landings, exact 12/23-riser and protected-air fixtures.
+
+Immediate Claude-branch merge is blocked by review observations in its
+`lib/builds/structure_plan.py`: lines 637–641 retain earlier columns of
+overlapping switchback legs, dropping required full-width high-leg deck;
+lines 382–393 and 477–480 ignore numeric incline magnitude. Reproduced a
+planned two-block-separated return leg at Y18 whose shared width column stays
+at Y11. Worker also reproduced incline=5% rising 9 over 60 columns (15%).
+Owner's automatic instruction to ship applies only when no duplicate work and
+no objection exist; neither condition holds. Preserve both worktrees pending
+reconciliation. Intended order: corrected #602 first, then #601 updated from
+main (merge suffices; no mandatory rebase), validate combined tag/spec flow.
+
+## Landings and remaining checks
+
+#604 merged locally at `3d6cc9db0cc8a4998dd6a0e3e9f5ddaf91953ee4`, post-merge
+full suite passed; archived in `b574664`. Its branch/worktree were removed.
+#603 tip `9efe4cb50a24cdb17a62a863fa96d8ffa3243b6a`: full hook and coordinator
+focused suite passed; fresh reviewer `/root/review_603` APPROVE. Merge pending.
+#601 remains in its required hook-backed commit; worker owns completion.
+Wave lock remains held by this coordinator; no close or cleanup claimed.
+
 ## Measurements and close
 
 Ledger: `/tmp/worldbuilder-nonbuilder-20261216.jsonl`, explicitly passed to
