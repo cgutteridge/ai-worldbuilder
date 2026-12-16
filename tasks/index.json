@@ -43,16 +43,7 @@
       "builderTask": false,
       "notes": "GOAL. Plan a mapped tunnel or passage whose cover is a building, trees or an embankment, not bare-earth terrain. Found by trial #599: all 11 mapped tunnels, culverts and underpasses tried (e.g. service-road passages 178470121, 178765727, 757663931, 281162813; footway tunnel 579039829; culvert 1483425310; waterway tunnels 187106231, 176679842, 159885231) refuse with \"bore cannot be given usable cover under the ground\". Along each, lidar terrain is flat while the lidar surface is 6 to 10 blocks higher (kind roof or tree), so the cover is the building or vegetation. The planner measures cover on terrain only.\n\nSCOPE. In structure_plan, measure cover against the surface where the lidar class over the bore is roof, tree or structure (not only terrain), and choose the recipe form: a passage through a building or embankment is a lined bore at ground level with portals and the covering blocks left alone (never carved, since another feature owns them), reported as an inference; a cut-and-cover or short culvert form where terrain really is the cover. Keep refusal when neither holds, with the reason. The feature must not write over blocks owned by a house or ground feature (the journal's owned positions are the guard).\n\nCHECKS. Fixtures: a flat-terrain bore with a roof-class surface over it plans; the same bore with open sky above still refuses; a bore under terrain cover plans as today; a passage never writes into positions another feature owns; the ground pass later keeps the covering blocks.\n\nNON-GOALS. Surveying which mapped tunnels are real passages. No live world.\n"
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/603-surface-cover", "claimedChatId": "01a28106-fba4-74a0-85c0-ce860896b196"},
-    {
-      "id": 604,
-      "title": "Structure planner: beam-to-viaduct fallback, world-relative spec path, structure undo test",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Three small planner and CLI gaps found by trial #599. (1) A beam bridge that is refused for a long approach (62 columns, 12 blocks above ground after approach_max) or for a span over 2 x max_span should fall back to the viaduct recipe on its own, reported as a fallback, instead of refusing; today a designer must set recipe viaduct and approach_max by hand (ways 662178974 and 4605583 plan once set). (2) scripts/structure_build.py (and structure_feature.run) refuses a world-relative spec path such as site/builds/structure_53_m33_1.json that feature_build.py accepts; resolve it with builder_provenance.resolve_builder_path. (3) element_undo local named railway now covers structure undo (rename) and a structure twin of the railway require_rebuild_ready test is missing.\n\nCHECKS. Fixtures: the two long-approach and long-span bridges plan without params; a short bridge keeps the beam recipe; a world-relative path loads; an absolute path still loads; the undo readiness check for a structure feature is tested.\n\nNON-GOALS. Tunnel cover and footbridge detail (own tasks). No live world.\n"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/604-structure-gaps", "claimedChatId": "01a28106-fba4-74a0-85c0-ce860896b196"},
+    
     {
       "id": 605,
       "title": "Station complex: plan footbridge, platforms, station building and the tracks beneath as one combined feature",
