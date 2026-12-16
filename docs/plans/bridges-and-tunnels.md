@@ -153,9 +153,16 @@ missing neighbours (zero writes), readback miss/retry and persistent failure, no
 out-of-footprint changes, later-pass protection, whole-structure undo restoring
 exactly the previous blocks and ownership. No live world or AI build interpretation.
 
-## Follow-up D: real structure build trial (#599, filed)
+## Follow-up D: real structure build trial (#599, paused after the first trial)
 
-**builderTask: true.** Depends on C (#598, implemented).
+**builderTask: true.** Depends on C (#598, implemented). First trial 2026-12-16 (log in the world repo:
+`site/task-599-structure-trial.md`): the St Denys station footbridge was built and judged "needs changes",
+then undone exactly. The owner's verdict was that the build covered only one way of a nine-way footbridge
+network (ramps, stair flights, covered green wrought-iron deck), left out the platforms and station
+building and the tracks beneath, and that the station should be planned as one combined feature. The fix
+is to the design system, not to that bridge: tasks #601 (network grouping), #602 (steps, ramps, covered
+decks, materials), #603 (tunnel cover), #604 (planner gaps) and #605 (station complex), plus #600
+(readiness evidence, done). #599 reruns after #601, #602 and #605 land.
 
 **Goal:** interpret real evidence and choose/assess recipes for one road bridge over
 road or rail, one river bridge, one footbridge and one tunnel; trial a bespoke design
