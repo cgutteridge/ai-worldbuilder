@@ -16,13 +16,13 @@
     {
       "id": 600,
       "title": "Structure features need only map and lidar evidence (no aerial coverage gate), prepare in feature scope",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Make cell readiness treat a structure feature (structure_<tx>_<tz>_<n>, #598) like a railway feature: it needs map and lidar evidence but not aerial coverage, and its cells can be prepared in its feature scope. Found by trial #599: every structure dry-run reports \"aerial coverage: N uncovered columns ... owner supplies local data\", which blocks --apply, yet the structure planner reads only map ways, lidar terrain and surface, and the crossed routes' records, never aerial imagery (the same ground task 454 used to exempt railway features).\n\nSCOPE. lib/journal/cell_readiness.py: FEATURE_EVIDENCE gets a 'structure' row with map and lidar; feature_evidence_kind returns 'structure' for a canonical structure_<tx>_<tz>_<n> plan that stands on its home cell's journal plan (as the railway rule requires), using a structure_feature.feature_cell parser (negative cells use the m prefix, round-trips through structure_name). Check every railway-specific spot that follows the kind: readiness over every cell the feature touches (the line near cell_readiness.py:585), cell_preparation.py (feature scope), element_undo.py:119, scripts/cell_registry.py (prepare --feature guidance currently says \"not a railway feature\"). Generalise them so a structure behaves the same, without changing railway behaviour.\n\nNON-GOALS. No other feature kind changes. Do not weaken aerial requirements for houses, ground, trees or decor. No live world.\n\nCHECKS. Fixture tests next to the railway ones in lib/journal/test_cell_readiness.py: a landed or planned structure feature needs no aerial in a cell without aerial; a plan that merely has the structure name but is not on the cell plan still needs all three; a house or other feature in the same cell still needs aerial; prepare --feature accepts a structure plan and refuses a non-feature name with guidance naming structure features. python3 scripts/run_tests.py passes.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/600-structure-readiness-evidence"}
   
     
   
