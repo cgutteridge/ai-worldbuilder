@@ -20,12 +20,12 @@
     {
       "id": 596,
       "title": "Reword redo_refusal_for docstring: a refusal is not certain",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the #592 review. lib/journal/registry_next.py redo_refusal_for (line ~179) says 'a refusal here is certain', but the check reads saved region files and can be stale. Reword to say the refusal is read from saved state and the redo itself re-checks. Docstring only; no behaviour change."
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/task-596-redo-refusal-docstring/ai-worldbuilder"}
   ]
 }
