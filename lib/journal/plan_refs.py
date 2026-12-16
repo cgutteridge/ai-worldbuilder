@@ -40,6 +40,13 @@ def spec_refs(root, plan_id: str) -> set[str] | None:
     except (OSError, ValueError):
         return None
     ways = data.get('ways') if isinstance(data, dict) else None
+    if isinstance(data, dict) and data.get('kind') == 'structure':
+        members = data.get('members')
+        if not isinstance(members, list):
+            return None
+        return {norm_ref(m['structure']['osm_id']) for m in members
+                if isinstance(m, dict) and isinstance(m.get('structure'), dict)
+                and m['structure'].get('osm_id')} or None
     return {norm_ref(k) for k in ways} if isinstance(ways, dict) and ways else None
 
 
@@ -164,6 +171,8 @@ def candidate_covered(item, covered) -> bool:
     @returns: bool
     """
     refs = {norm_ref(r) for r in item.get('refs') or () if r}
+    if item.get('kind') == 'structure':
+        return item.get('id') in covered or bool(refs) and refs <= set(covered)
     if item.get('kind') in ('houses', 'group'):
         return bool(refs) and refs <= set(covered)
     keys = {str(item['id'])} if item.get('id') else set()

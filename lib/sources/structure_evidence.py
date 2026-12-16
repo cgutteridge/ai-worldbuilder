@@ -42,6 +42,7 @@ columns, because lidar there shows the upper deck.
 from __future__ import annotations
 
 import json
+import math
 import statistics
 from dataclasses import dataclass
 from pathlib import Path
@@ -234,6 +235,44 @@ def build_structures(
 def by_osm_id(structures) -> dict[str, Structure]:
     """Index structure records by their way id (the key railway overhead spans carry)."""
     return {s.osm_id: s for s in structures}
+
+
+def connected_complexes(structures) -> tuple[tuple[Structure, ...], ...]:
+    """Group endpoint-connected structures of one kind, layer and carrier.
+
+    Uses the planner's route-join rule: floored endpoint columns may differ by
+    at most one in either axis. Path carriers include footways, steps and ramps.
+    Measured deck intervals that clearly differ vertically cannot join. Unknown
+    heights establish no volume contact; mapped endpoint connections still count.
+    Interior crossings and adjacent parallel decks do not establish a route join.
+    Members and complexes are ordered by numeric OSM id, independent of input order.
+    """
+    ordered = sorted(structures, key=lambda s: _id_key(s.osm_id))
+    groups = []
+    remaining = set(range(len(ordered)))
+    while remaining:
+        first = min(remaining)
+        remaining.remove(first)
+        component, pending = [first], [first]
+        while pending:
+            a = ordered[pending.pop()]
+            for i in sorted(remaining):
+                b = ordered[i]
+                if (a.kind, a.layer, a.carrier) != (b.kind, b.layer, b.carrier):
+                    continue
+                if (a.height.status == b.height.status == MEASURED
+                        and a.height.top is not None and b.height.top is not None
+                        and abs(a.height.top - b.height.top)
+                        > (a.height.uncertainty or 0) + (b.height.uncertainty or 0) + 1):
+                    continue
+                if any(max(abs(math.floor(p[0]) - math.floor(q[0])),
+                           abs(math.floor(p[1]) - math.floor(q[1]))) <= 1
+                       for p in (a.start, a.end) for q in (b.start, b.end)):
+                    remaining.remove(i)
+                    pending.append(i)
+                    component.append(i)
+        groups.append(tuple(ordered[i] for i in sorted(component)))
+    return tuple(groups)
 
 
 def to_dict(structure: Structure) -> dict:

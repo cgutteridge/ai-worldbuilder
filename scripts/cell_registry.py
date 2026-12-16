@@ -452,6 +452,9 @@ def candidate_plan_id(item: dict[str, Any]) -> str:
     if item.get('kind') == 'railway':
         from railway_feature import feature_name
         return feature_name(item['cell'])
+    if item.get('kind') == 'structure':
+        from structure_feature import structure_name
+        return structure_name(item['cell'], item['n'])
     refs = [str(r) for r in (item.get('refs') or []) if r]
     if not refs:
         raise RegistryError(f'candidate {item.get("label")!r} has no refs for a plan id')
@@ -693,7 +696,10 @@ def propose_feature_candidates(cid: str) -> list[dict[str, Any]]:
     import cell_features as cf  # noqa: WPS433
     tx, tz = cellmath.parse_cell(cid)
     from railway_feature import proposal
-    return list(cf.missing_features(tx, tz)) + proposal((tx, tz), view_registry())
+    from structure_feature import proposal as structure_proposal
+    reg = view_registry()
+    return (list(cf.missing_features(tx, tz)) + proposal((tx, tz), reg)
+            + structure_proposal((tx, tz), reg))
 
 
 def candidate_home(item: dict[str, Any]) -> tuple[int, int] | None:
@@ -864,7 +870,7 @@ def record_feature_candidates(reg: CellRegistry, cid: str,
         if fid in seen or candidate_recorded(reg, cell, item, fid):
             continue
         body = str(item.get('label') or '')
-        if item.get('kind') == 'group':
+        if item.get('kind') in ('group', 'structure'):
             body += '\nrefs: ' + ','.join(sorted(item['refs']))
         note(reg, cell, 'plan_feature', body, fid)
         if item.get('kind') == 'group' and item.get('members'):
