@@ -68,6 +68,21 @@ class StructureRefused(ValueError):
     """The plan has a failed member. Nothing is written."""
 
 
+def feature_cell(name):
+    """Home cell of a canonical structure feature name, or None for another name.
+
+    @param name: plan name, for example ``structure_53_m33_1``
+    @returns: ``(tx, tz)`` whose :func:`structure_name` with the trailing number is ``name``
+    """
+    import re
+    match = re.fullmatch(r'structure_(m?\d+)_(m?\d+)_(\d+)', name or '')
+    if not match:
+        return None
+    tx, tz, n = match.groups()
+    cell = tuple(-int(v[1:]) if v[0] == 'm' else int(v) for v in (tx, tz))
+    return cell if structure_name(cell, int(n)) == name else None
+
+
 def structure_name(cell, n: int) -> str:
     """Stable id for the complex that starts in a cell: ``structure_<tx>_<tz>_<n>``."""
     return feature_name(KIND, cell, n)

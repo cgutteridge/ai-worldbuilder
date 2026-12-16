@@ -1962,6 +1962,80 @@ class TestGroundFloatingLines(unittest.TestCase):
         self.assertIn("ground floating: (7,6) y49 is ground's -> clear: python3 scripts/redo_layer.py", text)
 
 
+class StructureEvidenceTest(unittest.TestCase):
+    """Task 600: a structure feature needs map and lidar evidence, never aerial coverage."""
+
+    PLAN = 'structure_0_0_1'
+    CELLS = {(1, 65, 1): 'minecraft:stone_bricks', (129, 65, 1): 'minecraft:stone_bricks'}   # cells 0,0 and 1,0
+
+    def setUp(self):
+        from cell_readiness import ReadinessPolicy
+        self.world = JournalWorld()
+        self.addCleanup(self.world.__exit__)
+        self.world.__enter__()
+        self.evidence = Evidence()
+        self.evidence.aerial = 0.0                       # no aerial anywhere
+        for cell in ((0, 0), (1, 0)):
+            self.world.seed(cell, ghost_ground=True)
+        self.world.reg.change(Note((0, 0), 'plan_feature', 'Footbridge', self.PLAN))
+        self.policy = ReadinessPolicy(self.world.reg, self.evidence)
+
+    def structure(self, plan=PLAN, cells=None, kind='structure'):
+        return Build(plan, 'feature', cells or self.CELLS, cell=(0, 0), meta={'kind': kind})
+
+    def test_primary_and_neighbour_without_aerial_pass_the_apply_gate(self):
+        self.policy.validate((0, 0), feature=self.PLAN)
+        self.policy.validate_evidence((1, 0), feature=self.PLAN)
+        self.world.reg.build_policy = self.policy.enforce
+        self.assertEqual(self.world.reg.change(self.structure(), self.world.apply).status, 'landed')
+        report = self.policy.check((1, 0), 'feature', neighbour=True, feature=self.PLAN)
+        self.assertEqual((report['ready'], report['feature_evidence']), (True, 'structure'))
+
+    def test_every_other_pass_and_feature_still_needs_aerial(self):
+        self.policy.validate((0, 0), feature=self.PLAN)
+        for operation in ('build', 'ground', 'trees', 'decor'):
+            with self.subTest(operation=operation):
+                self.assertIn('aerial coverage: 0.0%', self.policy.check((1, 0), operation)['blockers'])
+        self.world.reg.build_policy = self.policy.enforce
+        self.world.reg.change(Note((0, 0), 'plan_feature', 'house', 'house'))
+        with self.assertRaisesRegex(Refused, 'aerial coverage'):
+            self.world.reg.begin(Build('house', 'feature', self.CELLS, cell=(0, 0), meta={'kind': 'houses'}))
+        with self.assertRaisesRegex(Refused, 'aerial coverage'):                 # no kind recorded
+            self.world.reg.begin(Build(self.PLAN, 'feature', self.CELLS, cell=(0, 0)))
+
+    def test_identity_needs_a_canonical_name_and_a_journalled_plan(self):
+        from cell_readiness import feature_evidence_kind
+        reg = self.world.reg
+        self.assertEqual(feature_evidence_kind(reg, self.PLAN), 'structure')
+        for plan in (None, 'house', 'structure_0_0', 'structure_0_0_1x', 'structure_1_0_1', 'structure_00_0_1',
+                     'structure_0_0_01', 'structure_-1_0_1'):
+            self.assertIsNone(feature_evidence_kind(reg, plan), plan)
+        reg.change(Note((-1, 0), 'plan_feature', 'Footbridge', 'structure_m1_0_2'))
+        self.assertEqual(feature_evidence_kind(reg, 'structure_m1_0_2'), 'structure')
+        # the name alone, or a build kind other than structure, does not waive aerial
+        self.world.reg.build_policy = self.policy.enforce
+        self.policy.validate((0, 0), feature=self.PLAN)
+        with self.assertRaisesRegex(Refused, 'aerial coverage'):
+            self.world.reg.begin(self.structure(kind='water'))
+        with self.assertRaisesRegex(Refused, 'aerial coverage'):
+            self.world.reg.begin(self.structure(plan='structure_5_5_1', cells={(641, 65, 1): 'minecraft:stone'}))
+
+    def test_a_neighbour_without_map_or_lidar_still_blocks(self):
+        self.evidence.fraction = 0.5
+        report = self.policy.check((1, 0), 'feature', neighbour=True, feature=self.PLAN)
+        self.assertIn('map query coverage: 50.0%', report['blockers'])
+        self.assertNotIn('aerial coverage', ' '.join(report['blockers']))
+        self.evidence.fraction, self.evidence.missing = 1.0, ['tile.tif']
+        report = self.policy.check((1, 0), 'feature', neighbour=True, feature=self.PLAN)
+        self.assertIn('lidar cache: missing local tiles', report['blockers'])
+
+    def test_feature_cell_round_trips_structure_names(self):
+        from structure_feature import feature_cell, structure_name
+        for cell, n in (((0, 0), 1), ((53, -33), 4), ((-2, -7), 12)):
+            self.assertEqual(feature_cell(structure_name(cell, n)), cell)
+        self.assertIsNone(feature_cell('railway_0_0'))
+
+
 class RailwayEvidenceTest(unittest.TestCase):
     """Task 454: a railway feature needs map and lidar evidence, never aerial coverage."""
 
@@ -2189,7 +2263,33 @@ class RailwayEvidenceTest(unittest.TestCase):
                 contextlib.redirect_stderr(out):
             code = cell_registry.main(['--world', 'unit-test', 'prepare', '--cell', '1,0', '--evidence-only', '--feature', 'house'])
         self.assertEqual(code, 2)
-        self.assertIn('not a railway feature planned in the journal', out.getvalue())
+        self.assertIn('not a railway or structure feature planned in the journal', out.getvalue())
+
+    def test_cli_structure_guidance_and_plan_feature_note_guard(self):
+        import contextlib
+        import io
+        from unittest import mock
+        import cell_registry
+
+        def cli(*argv):
+            out = io.StringIO()
+            with mock.patch.object(cell_registry, 'activate_world_from_args', return_value=self.world.root), \
+                    mock.patch.object(cell_registry, 'view_registry', return_value=self.world.reg), \
+                    contextlib.redirect_stderr(out), contextlib.redirect_stdout(out):
+                return cell_registry.main(['--world', 'unit-test', *argv]), out.getvalue()
+
+        code, text = cli('prepare', '--cell', '1,0', '--evidence-only', '--feature', 'structure_2_m3_1')
+        self.assertEqual(code, 2)
+        self.assertIn('note 2,-3 --kind plan_feature --ref structure_2_m3_1', text)
+        # a plan_feature note only plans a structure complex on its own home cell
+        for cell, ref in (('0,0', 'structure_2_m3_1'), ('2,-3', 'house'), ('2,-3', 'railway_2_m3')):
+            code, text = cli('note', cell, '--kind', 'plan_feature', '--ref', ref, '--body', 'x')
+            self.assertEqual(code, 2, (cell, ref))
+            self.assertIn('takes a structure plan on its home cell', text)
+        code, text = cli('note', '2,-3', '--kind', 'plan_feature', '--ref', 'structure_2_m3_1', '--body', 'Footbridge')
+        self.assertEqual(code, 0, text)
+        code, text = cli('prepare', '--cell', '1,0', '--evidence-only', '--feature', 'structure_2_m3_1')
+        self.assertNotIn('not a railway or structure feature', text)
 
 
 class FeatureDryReadinessSurveyTest(unittest.TestCase):
