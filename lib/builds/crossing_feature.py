@@ -26,7 +26,11 @@ Crossing body:
 * ``barrier``, ``light``, ``bell``: present only when the matching OSM tag is
   set. ``flag`` repeats that tag. Barrier ``blocks`` names a block id for each
   ``part`` a position uses (``bar`` and ``post`` are the usual parts). Light
-  and bell each carry one ``block``. Positions are explicit. Ids are checked
+  and bell each carry one ``block``. Positions give x/z and vertical offsets within each column (legacy y values are normalised).
+  Each column starts one block above the planned deck or cached ground top.
+* ``furniture_y_overrides``: optional rows with ``column`` [x, z], absolute ``base_y``,
+  and a nonempty ``reason``. These are the only way to retain an absolute furniture base.
+  Overrides and any ``--accept-floating REASON`` are recorded in journal metadata. Ids are checked
   with :func:`block_reference.known_block`. A name in
   :data:`barrier_vocab.BARRIER_KINDS` resolves through that table.
 
@@ -73,6 +77,10 @@ _FLAGS = (
 
 class NotReady(Exception):
     """Abutting line features are not both landed. Nothing is written."""
+
+
+class FloatingFurniture(ValueError):
+    """Furniture has air or unknown ground below it. Nothing is written."""
 
 
 class DeckStep(ValueError):
@@ -249,11 +257,6 @@ def _check_tracks(raw: dict) -> None:
     levels = {end['level'] for abutment in raw['abutments'] for end in abutment['ends']}
     if len(levels) != 1:
         raise ValueError('crossing joins are not at one level')
-    rail_level = next(iter(levels))
-    occupied = {(column[0], rail_level, column[1]) for column in rail_cells}
-    for x, y, z, _block in _equipment_rows(raw):
-        if (x, y, z) in occupied:
-            raise ValueError('equipment must not replace a rail')
 
 
 def _join_neighbours(ends, columns):
@@ -326,6 +329,21 @@ def load_spec_dict(raw) -> dict:
         _check_flags(raw)
         _check_equipment(raw)
         _check_tracks(raw)
+        columns = {(x, z) for x, _y, z, _block in _equipment_rows(raw)}
+        overrides = raw.get('furniture_y_overrides', [])
+        if not isinstance(overrides, list):
+            raise ValueError('furniture_y_overrides must be a list')
+        seen = set()
+        for row in overrides:
+            if not isinstance(row, dict):
+                raise ValueError('furniture y override must be an object')
+            column = tuple(_ints(row.get('column'), 2, 'furniture override needs integer x, z'))
+            _ints([row.get('base_y')], 1, 'furniture override needs integer base_y')
+            if not isinstance(row.get('reason'), str) or not row['reason'].strip():
+                raise ValueError('furniture y override needs a reason')
+            if column not in columns or column in seen:
+                raise ValueError('furniture y override must name one unique furniture column')
+            seen.add(column)
     elif any(key in raw for key in ('road', 'tracks', 'barrier', 'light', 'bell')):
         raise ValueError(f'{raw["kind"]} geometry is not part of this spec yet')
     return raw
@@ -413,6 +431,56 @@ def _terrain(ground, x: int, z: int):
     return int(value)
 
 
+def furniture_rows(spec, ground) -> list:
+    """Anchor each furniture column on the planned deck or the cached ground top.
+
+    Legacy Y values preserve relative heights within a column, across all equipment
+    sections. Only a reasoned ``furniture_y_overrides`` row fixes an absolute base.
+    Missing ground refuses derivation instead of falling back to a saved Y.
+    """
+    rows = _equipment_rows(spec)
+    lowest = {}
+    for x, y, z, _block in rows:
+        lowest[(x, z)] = min(y, lowest.get((x, z), y))
+    road = {tuple(q) for q in spec['road']['columns']}
+    overrides = {tuple(row['column']): row['base_y'] for row in spec.get('furniture_y_overrides', [])}
+    bases = {}
+    for x, z in lowest:
+        if (x, z) in overrides:
+            bases[(x, z)] = overrides[(x, z)]
+            continue
+        if (x, z) in road:
+            top = deck_level(spec)
+        else:
+            top = _terrain(ground, x, z) if ground is not None else None
+        if top is None:
+            raise NotReady(f'furniture at {x},{z} has no ground evidence; cannot derive base y')
+        bases[(x, z)] = top + 1
+    return [(x, bases[(x, z)] + y - lowest[(x, z)], z, block) for x, y, z, block in rows]
+
+
+def furniture_report(spec, plan, ground) -> dict:
+    """Check the final planned block below every furniture piece, then cached ground.
+
+    Planned air takes precedence over ground evidence. No live-world reads are used.
+    Unknown support is reported separately and also blocks apply.
+    """
+    floating, unknown = [], []
+    air = {'minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'}
+    for x, y, z, _block in furniture_rows(spec, ground):
+        below = plan.cells.get((x, y - 1, z))
+        if below is not None:
+            if below.split('[', 1)[0] in air:
+                floating.append([x, y, z])
+            continue
+        top = _terrain(ground, x, z) if ground is not None else None
+        if top is None:
+            unknown.append([x, y, z])
+        elif y - 1 > top:
+            floating.append([x, y, z])
+    return {'floating': floating, 'unknown_support': unknown}
+
+
 def level_report(spec, ground) -> dict:
     """Where the deck sits against the approach ground and the abutting line.
 
@@ -492,6 +560,7 @@ def metadata(spec) -> dict:
         'cell': list(spec['cell']),
         'abutments': spec['abutments'],
         'line_features': list(dict.fromkeys(row['feature'] for row in spec['abutments'])),
+        'furniture_y_overrides': spec.get('furniture_y_overrides', []),
     }
 
 
@@ -503,7 +572,8 @@ def build(raw, reg, ground=None) -> Plan:
 
     @param raw: spec dict
     @param reg: cell journal to read join records from
-    @param ground: lidar arrays (``x0``, ``z0``, ``terrain``); when given, the deck must meet the approach
+    @param ground: lidar arrays (``x0``, ``z0``, ``terrain``); needed for furniture outside the deck;
+        when given, the deck must meet the approach
     @returns: the site plan, before apply
     @raises NotReady: when an abutting line feature is missing
     @raises DeckStep: when ``ground`` shows a step the spec has not accepted
@@ -531,7 +601,10 @@ def build(raw, reg, ground=None) -> Plan:
         rails, torches, supports = rail_rows(
             columns, [level - 1] * len(columns), before=tuple(before), after=tuple(after))
         place_rails(plan, rails, torches, supports)
-    for x, y, z, block in _equipment_rows(spec):
+    rails = {(x, level, z) for track in spec['tracks'] for x, z in track['columns']}
+    for x, y, z, block in furniture_rows(spec, ground):
+        if (x, y, z) in rails:
+            raise ValueError('equipment must not replace a rail after deriving furniture heights')
         plan.set(x, y, z, block)
     plan.outside_footprint_ok = 'level crossing; joins and road recorded in the crossing spec'
     plan.capture_inputs()
@@ -539,23 +612,28 @@ def build(raw, reg, ground=None) -> Plan:
 
 
 def ground_for_spec(spec) -> dict:
-    """Cached lidar ground over the road columns plus a margin; never reads the game."""
+    """Cached lidar ground over road and furniture columns plus a margin; never reads the game."""
     from railway_feature import ground_for_box
-    xs = [c[0] for c in spec['road']['columns']]
-    zs = [c[1] for c in spec['road']['columns']]
+    columns = [*spec['road']['columns'], *[(x, z) for x, _y, z, _block in _equipment_rows(spec)]]
+    xs = [c[0] for c in columns]
+    zs = [c[1] for c in columns]
     return ground_for_box((min(xs) - 2, min(zs) - 2, max(xs) + 2, max(zs) + 2))
 
 
-def run(path, *, do_apply=False, reg=None) -> Plan:
+def run(path, *, do_apply=False, accept_floating=None, reg=None) -> Plan:
     """Build one saved spec. Apply journals it with a tiled backup and read-back.
 
     @param path: spec file
     @param do_apply: when False, dry-run through the normal apply path
+    @param accept_floating: nonempty reason to apply unsupported furniture, recorded in the journal
     @param reg: journal to read; the active world registry when omitted
     @returns: the plan
     @raises NotReady: when the abutting line features are not landed
     @raises DeckStep: when the deck does not meet the approach ground
+    @raises FloatingFurniture: on apply when support is air or unknown without a reasoned override
     """
+    if accept_floating is not None and (not isinstance(accept_floating, str) or not accept_floating.strip()):
+        raise ValueError('accept_floating needs a reason')
     spec = load_spec(path)
     if reg is None:
         from cell_registry import view_registry
@@ -563,11 +641,21 @@ def run(path, *, do_apply=False, reg=None) -> Plan:
     ground = ground_for_spec(spec)
     print('crossing levels: ' + describe_levels(level_report(spec, ground)))
     plan = build(spec, reg, ground)
+    report = furniture_report(spec, plan, ground)
+    print(f"crossing furniture: {len(report['floating'])} floating pieces; "
+          f"{len(report['unknown_support'])} pieces with unknown support")
+    for key, positions in report.items():
+        if positions:
+            print(f'!!! {key}: {positions[:20]}'
+                  + (f' (first 20 of {len(positions)})' if len(positions) > 20 else ''))
+    if do_apply and any(report.values()) and accept_floating is None:
+        raise FloatingFurniture('refusing unsupported furniture; use --accept-floating REASON to override')
     from builder_provenance import builder_record, provenance
     from site_kit import apply
     apply(plan, dry=not do_apply, stage='feature-' + spec['name'], cell=spec['cell'],
           modifies=tuple(spec.get('modifies', ())), strict=True, readback_retries=2,
-          meta={**metadata(spec), 'builder': builder_record('spec', path), **provenance(BUILDER, path)})
+          meta={**metadata(spec), 'furniture_support': report, 'accept_floating': accept_floating,
+                'builder': builder_record('spec', path), **provenance(BUILDER, path)})
     return plan
 
 
@@ -582,11 +670,12 @@ def main(argv=None) -> int:
     script_env.add_world_arg(ap)
     ap.add_argument('spec')
     ap.add_argument('--apply', action='store_true')
+    ap.add_argument('--accept-floating', metavar='REASON', help='apply unsupported furniture with a recorded reason')
     args = ap.parse_args(argv)
     script_env.activate_world_from_args(args)
     try:
-        run(args.spec, do_apply=args.apply)
-    except (NotReady, DeckStep) as exc:
+        run(args.spec, do_apply=args.apply, accept_floating=args.accept_floating)
+    except (NotReady, DeckStep, FloatingFurniture) as exc:
         print(exc, file=sys.stderr)
         return 1
     return 0

@@ -161,6 +161,16 @@ None of these may be lost when the tickets are written. Each ticket should quote
    exist only if the map tags say so (`crossing:barrier`, `crossing:light`, `crossing:bell`); their style and
    colours come from Street View as part of that crossing's build. There is no separate style survey and no
    "unstyled" default. A crossing with no such tags is a plain crossing.
+   Furniture bases follow the support at each column (#595): the planned road deck where it is paved, otherwise
+   the cached lidar terrain top used by this builder. Saved position Y values preserve only the vertical offsets
+   from the lowest furniture piece in that column, shared across barriers, lights and bells. Raising the line/deck
+   therefore leaves furniture on unchanged pavement at its old height. Missing ground evidence refuses derivation.
+   An absolute base needs a `furniture_y_overrides` row, e.g.
+   `{"column": [10, 20], "base_y": 32, "reason": "surveyed mounting height"}`; overrides enter the journal.
+   The dry run checks the final planned block below every piece (including gaps within a column), falling back
+   to cached terrain outside the plan. Planned air takes precedence; unknown support is also flagged. Apply
+   refuses either finding unless `--accept-floating REASON` records why the unsupported pieces are intentional.
+   This check predicts support from the plan and cached ground; it does not scan the live world.
 10. **Order at a crossing, bridge or tunnel:** the line is planned straight through the span, builds nothing in the
     gap, and records level, direction and tracks at each end of the gap. The crossing, bridge or tunnel is built
     afterwards, reads those records, and refuses ("not ready") until both abutting line features exist.

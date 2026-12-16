@@ -292,6 +292,119 @@ class TestDeckLevel(TestCrossingGate):
             C.require_flush(spec, blind)
 
 
+class TestFurniture(TestCrossingGate):
+    def furniture_spec(self):
+        spec = self.spec()
+        spec['evidence']['osm'] = {'crossing:barrier': 'yes', 'crossing:light': 'yes', 'crossing:bell': 'yes'}
+        spec['barrier'] = {'flag': 'yes', 'blocks': {'post': 'oak_fence', 'arm': 'iron_bars'},
+                           'positions': [{'at': [6, 32, -1], 'part': 'post'},
+                                         {'at': [6, 33, -1], 'part': 'arm'},
+                                         {'at': [8, 32, -2], 'part': 'post'}]}
+        spec['light'] = {'flag': 'yes', 'block': 'redstone_lamp', 'positions': [[8, 33, -2]]}
+        spec['bell'] = {'flag': 'yes', 'block': 'bell', 'positions': [[9, 32, -2]]}
+        return spec
+
+    def ready(self, jw, spec):
+        for abutment in spec['abutments']:
+            self.land(jw, abutment['feature'], abutment['ends'][0])
+
+    def test_deck_rises_but_far_furniture_stays_on_unchanged_pavement(self):
+        spec = self.furniture_spec()
+        for abutment in spec['abutments']:
+            abutment['ends'][0]['level'] += 1
+        spec['road']['accept_step'] = 1
+        g = ground()
+        before = json.loads(json.dumps(spec))
+        with JournalWorld() as jw:
+            self.ready(jw, spec)
+            plan = C.build(spec, jw.reg, g)
+        self.assertEqual(plan.cells[(6, 32, -1)], 'minecraft:oak_fence')
+        self.assertEqual(plan.cells[(6, 33, -1)], 'minecraft:iron_bars')
+        self.assertEqual(plan.cells[(8, 31, -2)], 'minecraft:oak_fence')
+        self.assertEqual(plan.cells[(8, 32, -2)], 'minecraft:redstone_lamp')
+        self.assertEqual(plan.cells[(9, 31, -2)], 'minecraft:bell')
+        self.assertEqual(C.furniture_report(spec, plan, g), {'floating': [], 'unknown_support': []})
+        self.assertEqual(spec, before)
+
+    def test_missing_ground_refuses_instead_of_trusting_saved_height(self):
+        spec = self.furniture_spec()
+        g = ground()
+        g['terrain'][8 - g['x0'], -2 - g['z0']] = np.nan
+        with JournalWorld() as jw:
+            self.ready(jw, spec)
+            with self.assertRaisesRegex(C.NotReady, 'no ground evidence'):
+                C.build(spec, jw.reg, g)
+            self.assertEqual(list(jw.reg.entries(plan=spec['name'])), [])
+
+    def test_absolute_height_override_requires_a_reason_and_names_a_unique_column(self):
+        for row in ({'column': [8, -2], 'base_y': 32},
+                    {'column': [8, -2], 'base_y': 32, 'reason': ' '},
+                    {'column': [8, -2], 'base_y': True, 'reason': 'measured'},
+                    {'column': [99, -2], 'base_y': 32, 'reason': 'measured'}):
+            spec = self.furniture_spec()
+            spec['furniture_y_overrides'] = [row]
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                C.load_spec_dict(spec)
+
+    def test_dry_run_flags_a_gap_and_apply_requires_a_recorded_override(self):
+        spec = self.furniture_spec()
+        spec['furniture_y_overrides'] = [{'column': [8, -2], 'base_y': 32, 'reason': 'measured bracket'}]
+        # A second floating piece within a column, above a missing intermediate block.
+        spec['barrier']['positions'][1]['at'][1] = 34
+        with JournalWorld() as jw:
+            self.ready(jw, spec)
+            out = io.StringIO()
+            with mock.patch.object(C, 'load_spec', return_value=spec), \
+                    mock.patch.object(C, 'ground_for_spec', return_value=ground()), \
+                    mock.patch('site_kit.apply') as apply, redirect_stdout(out):
+                plan = C.run('fixture.json', reg=jw.reg)
+                self.assertIn('2 floating pieces', out.getvalue())
+                self.assertEqual(C.furniture_report(spec, plan, ground())['floating'], [[6, 33, -1], [8, 32, -2]])
+                apply.assert_called_once()
+                self.assertTrue(apply.call_args.kwargs['dry'])
+                apply.reset_mock()
+                with self.assertRaisesRegex(C.FloatingFurniture, '--accept-floating'):
+                    C.run('fixture.json', reg=jw.reg, do_apply=True)
+                apply.assert_not_called()
+                C.run('fixture.json', reg=jw.reg, do_apply=True, accept_floating='intentional suspended fixtures')
+                meta = apply.call_args.kwargs['meta']
+                self.assertEqual(meta['furniture_y_overrides'], spec['furniture_y_overrides'])
+                self.assertEqual(meta['accept_floating'], 'intentional suspended fixtures')
+                self.assertEqual(len(meta['furniture_support']['floating']), 2)
+                with self.assertRaisesRegex(ValueError, 'needs a reason'):
+                    C.run('fixture.json', reg=jw.reg, do_apply=True, accept_floating=' ')
+
+    def test_planned_air_and_unknown_support_are_reported(self):
+        spec = self.furniture_spec()
+        with JournalWorld() as jw:
+            self.ready(jw, spec)
+            plan = C.build(spec, jw.reg, ground())
+        plan.set(8, 30, -2, 'air')
+        self.assertIn([8, 31, -2], C.furniture_report(spec, plan, ground())['floating'])
+        blind = ground()
+        blind['have'] = np.zeros(blind['terrain'].shape, dtype=bool)
+        spec['furniture_y_overrides'] = [{'column': [8, -2], 'base_y': 31, 'reason': 'survey'},
+                                         {'column': [9, -2], 'base_y': 31, 'reason': 'survey'}]
+        report = C.furniture_report(spec, plan, blind)
+        self.assertIn([9, 31, -2], report['unknown_support'])
+
+    def test_derived_furniture_cannot_overwrite_rails(self):
+        spec = self.spec()
+        spec['evidence']['osm'] = {'crossing:light': 'yes'}
+        spec['light'] = {'flag': 'yes', 'block': 'redstone_lamp', 'positions': [[6, 99, 0]]}
+        with JournalWorld() as jw:
+            self.ready(jw, spec)
+            with self.assertRaisesRegex(ValueError, 'replace a rail after deriving'):
+                C.build(spec, jw.reg, ground())
+
+    def test_ground_request_covers_far_furniture(self):
+        spec = self.furniture_spec()
+        spec['bell']['positions'] = [[1000, 32, -2000]]
+        with mock.patch('railway_feature.ground_for_box', return_value={}) as fetch:
+            C.ground_for_spec(spec)
+        self.assertEqual(fetch.call_args.args[0], (4, -2002, 1002, 3))
+
+
 class TestCrossingApply(LiveApplyCase):
     def test_apply_then_undo_restores_the_crossing_cells(self):
         raw = railway()
