@@ -6,8 +6,20 @@ drafts and must not be added to the tracker without the owner's instruction.
 
 ## Decisions
 
-- **One structure feature type**, with `kind: bridge|tunnel`. Each mapped structure
-  is its own named major feature; it is not a ground, trees or decor pass.
+- **One structure feature type**, with `kind: bridge|tunnel`. Each structure
+  complex (a lone structure is a complex of one member) is its own named major
+  feature; it is not a ground, trees or decor pass. See the next decision.
+- **Structure complexes (2026-12-16).** Structures that share 3D volume or a
+  carried route (deck and supports, stair/ramp approaches, towers, shared
+  abutments, parallel structures) are planned and built as one feature of
+  members, as touching shops are. Reads, recipes and fallbacks stay per member; the
+  plan sets shared join levels, approaches, one clearance envelope and no
+  duplicate supports. Joining is a 3D test: plan-view overlap on different layers
+  does not join, and the road, rail or water passing under is not a member (only
+  its clearance is protected). Combine before any member is built; a member may be
+  split out and built alone using recorded join levels (cell, level, direction)
+  and refuses until its neighbour exists. Undo is per complex, or per member only
+  if split out before building. See [ADR 009](../adr/009-structure-features.md#amendment-2026-12-16-structure-complexes).
 - **Three-dimensional ownership.** Its footprint covers every changed structural
   block, excavation and required clear-air position across all touched cells.
   A tunnel can run below ground, with entrances and approaches partly above it.
@@ -95,7 +107,8 @@ use the shared world-frame/cell and provider interfaces. No live build or AI jud
 
 **builderTask: false.** Depends on A and #380. Do not file yet.
 
-**Goal:** a pure deterministic planner turning an evidence record, supplied recipe
+**Goal:** a pure deterministic planner turning evidence records (one or several
+members of a structure complex, see the 2026-12-16 decision), supplied recipe
 parameters, terrain and optional railway end records into a JSON-able structure plan.
 Read this design, evidence records, shared builder helpers and the railway join
 contract first. A Claude design can supply parameters for an unusual structure;
@@ -106,6 +119,10 @@ supports and approaches; changed blocks, protected clear air, full 3D footprint,
 rail joins, labelled inference, fallback report and explicit failures. Reuse railway
 rail/power rules. Preserve terrain above a tunnel and below a bridge outside that
 volume. Never hide an unusable fallback.
+
+**Complex checks:** members join by a 3D volume test, not plan-view overlap; a route
+passing under a member is not a member; shared join levels and one clearance
+envelope; a member split out records its join level and direction.
 
 **Checks:** synthetic examples for every recipe; underground bore with partly exposed
 portals; bridge and tunnel crossing a cell boundary; measured deck rather than DTM
@@ -122,7 +139,8 @@ Do not file yet.
 apply, ownership and whole-feature undo. Read the journal, feature, site_kit and
 existing element-undo interfaces first; use those paths rather than new writers.
 
-**Build:** validated specs, one feature across all touched cells, tiled structure
+**Build:** validated specs, one feature per complex across all touched cells,
+member-level split-out before building (with join-level readiness gate), tiled structure
 backups, ownership of structural and clear-air positions, the two-neighbour railway
 readiness gate, readback/retry, and complete undo including covered-cell markers.
 Later ground/trees/decor respect the volume while preserving ground/crowns outside

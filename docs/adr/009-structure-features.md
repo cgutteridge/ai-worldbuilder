@@ -26,3 +26,35 @@ their equipment follows map tags and their appearance follows their own evidence
 The bridge/tunnel fallback does not supply a default crossing style. See the
 [scope and four draft follow-ups](../plans/bridges-and-tunnels.md); these decisions
 do not authorize real-place builds or filing those drafts.
+
+## Amendment (2026-12-16): structure complexes
+
+Accepted by the owner, following the combined shop-run precedent (one plan over
+touching buildings, with per-building reads). Structures that share
+three-dimensional volume or a carried route are planned and built as one
+**structure complex**: one feature made of members. Typical members are a deck
+with its supports, stair or ramp approaches, lift or stair towers, a shared
+abutment, and parallel structures side by side.
+
+- **Reads stay per member.** Each member keeps its own lidar deck height, evidence,
+  recipe and fallback report. The combined plan sets only what is shared: matching
+  levels at each join, approaches that meet ground, one clearance envelope and no
+  duplicate supports where members touch.
+- **Joining is a 3D test.** Members join when their volumes touch or overlap, or
+  they carry one route. Structures that overlap only in plan view, on different
+  layers, stay separate. A road, railway or river passing under a member is not a
+  member: it keeps its own feature or ground, and the complex only protects its
+  clearance.
+- **Default is combined, built before any member exists.** A run built one member at
+  a time cannot easily be regrouped (the shop-run lesson), so the grouping is
+  decided before building.
+- **A member can be split out and built alone.** Each member boundary records its
+  cell, level and direction, as the railway join contract does. A member built alone
+  refuses as not ready until its neighbour exists, or builds to the recorded level.
+- **Undo.** The complex is the unit of undo, with one logical backup. A member has
+  its own undo only if it was split out before building.
+
+This replaces the first paragraph's one-feature-per-mapped-structure reading with
+one-feature-per-complex; a lone structure is a complex of one member. The
+three-dimensional ownership, recipe, fallback and railway-join decisions are
+unchanged.

@@ -84,6 +84,10 @@ _Avoid_: railway layer, rail pass
 A bridge or tunnel carrying a mapped route, including its approaches and the space needed to use it. One feature may span several cells and extend below, through or above ground.
 _Avoid_: bridge layer, tunnel layer, per-cell structure fragment
 
+**Structure complex**:
+One structure feature made of members that share three-dimensional volume or a carried route: a deck with its supports, approaches, towers, shared abutments, parallel structures. Each member is read on its own; the plan sets the shared levels, approaches and clearance. A lone structure is a complex of one member. The route or water passing under a member is not a member.
+_Avoid_: bridge group, structure run
+
 **Bridge**:
 A structure feature carrying a road, path, railway or waterway above terrain or another route. Its deck and the space underneath belong to the same structure.
 _Avoid_: ground deck, railway-only bridge
