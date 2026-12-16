@@ -348,14 +348,13 @@ class TestRailwayChain(unittest.TestCase):
             self.assertLess(box_edge, nxt - 100)  # B's planner box reaches well into A's territory
             first, second, third = self.land_chain(jw, evidence, phantom_at=box_edge)
             landed = len(F.build(first).cells)
-            self.assertEqual(landed, jw.reg.recorded(first['name']) and len(jw.reg.recorded(first['name'])))
+            self.assertEqual(landed, len(jw.reg.recorded(first['name'])))
             jw.reg.change(Undo(first['name']), jw.apply)
             prior = list(F.active_railways(jw.reg))
             owned = {e.plan: F.built_columns(e, jw.reg) for e in prior}
             # Without the built-column rule the phantom join would lead A's re-plan in and cut its strip.
-            line = evidence
-            self.assertTrue(F._incoming_joins(line, prior, (0, 0)))
-            self.assertEqual(F._incoming_joins(line, prior, (0, 0), owned), [])
+            self.assertTrue(F._incoming_joins(evidence, prior, (0, 0)))
+            self.assertEqual(F._incoming_joins(evidence, prior, (0, 0), owned), [])
             again = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
             plan = F.build(again)
             self.assertEqual(plan.cells, F.build(first).cells)
@@ -393,6 +392,46 @@ class TestRailwayChain(unittest.TestCase):
             lost = F.position_report(again, smaller, jw.reg)
             self.assertTrue(lost['shrunk'])
             self.assertEqual(lost['unexplained'], len(old) - len(smaller.cells) - len(taken))
+
+    def test_position_report_explains_dropped_positions_by_the_recorded_relevel_rules(self):
+        """#593: a re-levelled bed moves the foundation base and the slope fringe; the report names both, gross."""
+        evidence = self.east(-100, 1000)
+        with JournalWorld() as jw:
+            first = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
+            replan = F.build(first)
+            old = dict(replan.cells)
+            state = next(iter(old.values()))
+            columns = {(x, z) for x, _y, z in old}
+            x, z = next(iter(sorted(columns)))
+            lowest = min(y for px, y, pz in old if (px, pz) == (x, z))
+            reach = max(pz for _px, pz in columns) + 10  # inside SLOPE_MAX of the bed, outside the planned columns
+            far = reach + R.SLOPE_MAX + 5
+            self.assertNotIn((5, reach), columns)
+            foundation, fringe, stray = (x, lowest - 1, z), (5, 29, reach), (5, 29, far)
+            landed = {**old, foundation: state, fringe: state}
+            jw.build(first['name'], 'feature', landed, cell=tuple(first['cell']), meta=F.metadata(first))
+            new = Plan('x')
+            new.cells = {**old, **{(900 + i, 40, 0): state for i in range(3)}}  # three new positions elsewhere
+            report = F.position_report(first, new, jw.reg)
+            self.assertEqual((report['dropped'], report['elsewhere'], report['regraded'], report['released'],
+                              report['unaccounted']), (2, 2, 1, 1, 0))
+            self.assertEqual((report['unexplained'], report['shrunk']), (0, False))
+            self.assertIn('1 re-levelled foundation', report['text'])
+            self.assertIn('1 slope fringe released', report['text'])
+            self.assertIn('undone first', report['text'])
+            self.assertNotIn('!!!', report['text'])
+        # A column far from every bed column matches no rule: counted, named, but the shrink gate stays net-based.
+        with JournalWorld() as jw:
+            first = F.plan_feature([evidence], self.g, (0, 0), reg=jw.reg)
+            jw.build(first['name'], 'feature', {**old, stray: state}, cell=tuple(first['cell']), meta=F.metadata(first))
+            new = Plan('x')
+            new.cells = {**old, (900, 40, 0): state, (901, 40, 0): state}
+            report = F.position_report(first, new, jw.reg)
+            self.assertEqual((report['elsewhere'], report['regraded'], report['released'], report['unaccounted']),
+                             (1, 0, 0, 1))
+            self.assertFalse(report['shrunk'])
+            self.assertIn('1 unaccounted', report['text'])
+            self.assertIn('!!! 1 landed positions are in no neighbour', report['text'])
 
     def test_column_boxes_cover_exactly_the_given_columns(self):
         for columns in (
