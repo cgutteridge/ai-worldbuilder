@@ -83,9 +83,16 @@ def neighbour_owned_states(cell: tuple[int, int], exclude=()) -> dict:
     @returns: {(x, y, z): state, ...}
     """
     from cell_registry import view_registry
+    from structure_feature import protected_states
     tx, tz = cell
     around = [(tx + dx, tz + dz) for dx in (-1, 0, 1) for dz in (-1, 0, 1)]
-    return view_registry().owner_states(around, exclude=exclude)
+    reg = view_registry()
+    states = dict(reg.owner_states(around, exclude=exclude))
+    # Air that landed bridges and tunnels keep clear: owned for the layers although the journal's own
+    # ownership drops air (a bridge's headroom, a cutting, a bore, the air over a crossed route).
+    for pos, state in protected_states(reg, around, frozenset(exclude)).items():
+        states.setdefault(pos, state)
+    return states
 
 
 def neighbour_owned(cell: tuple[int, int], exclude=()) -> set:

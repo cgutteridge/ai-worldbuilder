@@ -184,9 +184,9 @@ class RailTests(unittest.TestCase):
 
     def ends(self, level=19, other=None):
         return {'structure-1': [
-            {'track_index': 0, 'at': (20, 50), 'level': level, 'direction': 'E'},
+            {'track_index': 0, 'at': (20, 50), 'level': level, 'direction': 'east'},
             {'track_index': 0, 'at': (30, 50), 'level': other if other is not None else level,
-             'direction': 'W'}]}
+             'direction': 'west'}]}
 
     def plan(self, ends, ground=None):
         return sp.plan_structures(structures(self.ways).values(), ground or flat(), rail_ends=ends)
@@ -205,7 +205,7 @@ class RailTests(unittest.TestCase):
         self.assertEqual(blocks_at(m, x=25, y=17, z=50)[0][3], m['params']['torch_block'])
         self.assertEqual(blocks_at(m, x=25, y=16, z=50)[0][3], m['params']['support_block'])
         self.assertEqual([(j['at'], j['level'], j['direction']) for j in m['joins']],
-                         [([20, 50], 19, 'E'), ([30, 50], 19, 'W')])
+                         [([20, 50], 19, 'east'), ([30, 50], 19, 'west')])
         self.assertTrue(all('approach' not in j for j in m['joins']))
 
     def test_refuses_without_recorded_ends(self):
@@ -223,8 +223,8 @@ class RailTests(unittest.TestCase):
                 way(2, [(30, 50), (40, 50)], railway='rail', bridge='yes', layer='1')]
 
         def pair(a, b, level):
-            return [{'track_index': 0, 'at': a, 'level': level, 'direction': 'E'},
-                    {'track_index': 0, 'at': b, 'level': level, 'direction': 'W'}]
+            return [{'track_index': 0, 'at': a, 'level': level, 'direction': 'east'},
+                    {'track_index': 0, 'at': b, 'level': level, 'direction': 'west'}]
         ends = {'structure-1': pair((20, 50), (30, 50), 19), 'structure-2': pair((30, 50), (40, 50), 22)}
         out = sp.plan_structures(structures(ways).values(), flat(), rail_ends=ends)
         members = out['complexes'][0]['members']
@@ -297,7 +297,7 @@ class TunnelTests(unittest.TestCase):
         footprint = {tuple(c) for c in out['complexes'][0]['footprint']}
         self.assertTrue(all(y <= 14 for x, y, z in footprint))
         self.assertTrue(all(47 <= z <= 53 for x, y, z in footprint))  # bore plus one wall each side
-        self.assertIn(m['joins'][0]['direction'], 'E')
+        self.assertEqual(m['joins'][0]['direction'], 'east')
 
     def test_cover_is_reduced_when_the_slope_cannot_reach_it(self):
         terrain = lambda x, z: 10 if x < 26 or x > 54 else 14  # noqa: E731
@@ -325,8 +325,8 @@ class TunnelTests(unittest.TestCase):
 
     def test_rail_tunnel_takes_its_level_from_the_joins(self):
         ways = [way(1, [(20, 50), (40, 50)], railway='rail', tunnel='yes', layer='-1')]
-        ends = {'structure-1': [{'track_index': 0, 'at': (20, 50), 'level': 10, 'direction': 'E'},
-                                {'track_index': 0, 'at': (40, 50), 'level': 10, 'direction': 'W'}]}
+        ends = {'structure-1': [{'track_index': 0, 'at': (20, 50), 'level': 10, 'direction': 'east'},
+                                {'track_index': 0, 'at': (40, 50), 'level': 10, 'direction': 'west'}]}
         m = only_member(sp.plan_structures(structures(ways).values(), lambda x, z: 10 if x < 24 or x > 36 else 20,
                                            rail_ends=ends, params={'portal_len': 4, 'headroom': 4}))
         self.assertEqual((m['status'], m['level']['floor_start'], m['level']['rail']), ('planned', 9, 10))
@@ -334,8 +334,8 @@ class TunnelTests(unittest.TestCase):
 
     def test_rail_tunnel_without_cover_at_the_recorded_level_fails(self):
         ways = [way(1, [(20, 50), (40, 50)], railway='rail', tunnel='yes', layer='-1')]
-        ends = {'structure-1': [{'track_index': 0, 'at': (20, 50), 'level': 10, 'direction': 'E'},
-                                {'track_index': 0, 'at': (40, 50), 'level': 10, 'direction': 'W'}]}
+        ends = {'structure-1': [{'track_index': 0, 'at': (20, 50), 'level': 10, 'direction': 'east'},
+                                {'track_index': 0, 'at': (40, 50), 'level': 10, 'direction': 'west'}]}
         out = sp.plan_structures(structures(ways).values(), lambda x, z: 10 if x < 24 or x > 36 else 12,
                                  rail_ends=ends, params={'portal_len': 4, 'headroom': 4})
         self.assertEqual(only_member(out)['blocks'], [])
@@ -426,9 +426,35 @@ class ComplexTests(unittest.TestCase):
         self.assertEqual(a['blocks'] and not blocks_at(a, x=40), True)
         self.assertTrue(blocks_at(b, x=40))
         self.assertEqual((b['split_out'], b['requires']), (True, ['structure-1']))
-        self.assertEqual({j['direction'] for j in b['joins']}, {'E', 'W'})
+        self.assertEqual({j['direction'] for j in b['joins']}, {'east', 'west'})
         self.assertEqual({tuple(j['cell']) for j in b['joins']}, {(0, 0)})
         self.assertTrue(all(j['level'] == b['level']['top'] for j in b['joins']))
+
+
+class PinTests(unittest.TestCase):
+    ways = [way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+            way(2, [(40, 10), (40, 90)], railway='rail')]
+
+    def plan(self, level):
+        return sp.plan_structures(structures(self.ways).values(), flat(), params={'max_span': 80},
+                                  pins={'structure-1': level})
+
+    def test_a_pinned_member_is_built_at_exactly_the_recorded_level(self):
+        m = only_member(self.plan(20), 'structure-1')
+        self.assertEqual((m['status'], m['level']['top']), ('planned', 20))
+        self.assertEqual({j['level'] for j in m['joins']}, {20})
+
+    def test_a_pin_below_what_clearance_needs_fails_instead_of_lowering_the_deck(self):
+        out = self.plan(12)
+        self.assertEqual(only_member(out)['blocks'], [])
+        self.assertIn('cannot be lowered', out['failures'][0]['conflict'])
+
+    def test_joined_ends_are_known_before_the_first_pass(self):
+        ways = [way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+                way(2, [(60, 50), (100, 50)], highway='primary', bridge='yes', layer='1')]
+        s = {k: se.to_dict(v) for k, v in structures(ways).items()}
+        self.assertEqual(sp._closed_ends({v['id']: v for v in s.values()}),
+                         {'structure-1': (1,), 'structure-2': (0,)})
 
 
 class RecordedFootbridgeTests(unittest.TestCase):

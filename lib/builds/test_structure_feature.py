@@ -1,0 +1,401 @@
+"""Structure complex features: spec, readiness, apply, ownership, undo and split-out (#598).
+
+Synthetic evidence and MemoryBlocks only; no live world and no AI.
+"""
+from __future__ import annotations
+
+import copy
+import io
+import json
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+import numpy as np
+
+import cellmath
+import layer_common as lc
+import structure_evidence as se
+import structure_feature as S
+from crossing_feature import NotReady
+from journal_testkit import FakePaced, JournalWorld, LiveApplyCase
+
+
+def ground(x0=-120, z0=-60, width=420, depth=220, y=10.0, hill=None):
+    terrain = np.full((width, depth), float(y))
+    if hill is not None:
+        for i in range(width):
+            terrain[i, :] = hill(x0 + i)
+    return {'x0': x0, 'z0': z0, 'terrain': terrain, 'h': terrain.copy()}
+
+
+def way(osm_id, points, **tags):
+    return {'osm_id': str(osm_id), 'tags': tags, 'points': [tuple(p) for p in points]}
+
+
+def record(ways, osm_id):
+    found = {s.osm_id: s for s in se.build_structures(ways)}
+    return se.to_dict(found[str(osm_id)])
+
+
+def spec_of(members, cell=(0, 0), n=1, **extra):
+    spec = {'kind': 'structure', 'name': S.structure_name(cell, n), 'cell': list(cell), 'n': n,
+            'members': members, 'evidence': {'osm': {}, 'frames': []}}
+    spec.update(extra)
+    return spec
+
+
+FOOT_OVER_RAIL = [way(1, [(110, 50), (150, 50)], highway='footway', bridge='yes', layer='1'),
+                  way(2, [(130, 10), (130, 90)], railway='rail')]
+
+
+def footbridge_spec():
+    return spec_of([{'structure': record(FOOT_OVER_RAIL, 1)}])
+
+
+END_A = {'track_index': 0, 'at': [20, 50], 'level': 19, 'direction': 'east'}
+END_B = {'track_index': 0, 'at': [30, 50], 'level': 19, 'direction': 'west'}
+RAIL_BRIDGE = [way(1, [(20, 50), (30, 50)], railway='rail', bridge='yes', layer='1'),
+               way(2, [(25, 40), (25, 60)], highway='residential')]
+
+
+def rail_spec():
+    abutments = [{'feature': 'railway_a', 'line_id': 'line-one', 'source': 'span-1', 'ends': [copy.deepcopy(END_A)]},
+                 {'feature': 'railway_b', 'line_id': 'line-one', 'source': 'span-1', 'ends': [copy.deepcopy(END_B)]}]
+    return spec_of([{'structure': record(RAIL_BRIDGE, 1), 'abutments': abutments}])
+
+
+def line_meta(end):
+    return {'kind': 'railway', 'boxes': [[0, 0, 127, 127]], 'line_ids': ['line-one'], 'joins': [],
+            'junctions': [],
+            'gaps': [{'kind': 'bridge', 'source': 'span-1', 'line_id': 'line-one', 'track_index': 0,
+                      'ends': [end], 'where': list(end['at']), 'columns': [[25, 50]]}]}
+
+
+def land_lines(jw):
+    jw.build('railway_a', 'feature', {(19, 18, 50): 'minecraft:stone'}, cell=(0, 0), meta=line_meta(END_A))
+    jw.build('railway_b', 'feature', {(31, 18, 50): 'minecraft:stone'}, cell=(0, 0), meta=line_meta(END_B))
+
+
+def two_road_bridges():
+    """Two road bridges meeting end to end at x=60, on ground that is higher east of 60."""
+    ways = [way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+            way(2, [(60, 50), (100, 50)], highway='primary', bridge='yes', layer='1')]
+    return spec_of([{'structure': record(ways, 1)}, {'structure': record(ways, 2)}],
+                   params={'max_span': 80})
+
+
+def stepped():
+    return ground(hill=lambda x: 10.0 if x <= 60 else 14.0)
+
+
+class SpecTests(unittest.TestCase):
+    def test_a_valid_spec_round_trips_through_json(self):
+        spec = footbridge_spec()
+        loaded = S.load_spec_dict(json.loads(json.dumps(spec)))
+        self.assertEqual(loaded['name'], 'structure_0_0_1')
+        self.assertEqual(S.structure_name((-1, 2), 3), 'structure_m1_2_3')
+
+    def test_malformed_specs_are_refused(self):
+        def bad(change, text):
+            spec = footbridge_spec()
+            change(spec)
+            with self.assertRaisesRegex(ValueError, text):
+                S.load_spec_dict(spec)
+        bad(lambda s: s.update(name='structure_0_0_2'), 'name must match')
+        bad(lambda s: s.update(members=[]), 'at least one member')
+        bad(lambda s: s['members'].append(s['members'][0]), 'listed twice')
+        bad(lambda s: s['members'][0].update(recipe='dam'), 'unknown recipe')
+        bad(lambda s: s['members'][0].update(params={'deck_colour': 'red'}), 'unknown structure parameter')
+        bad(lambda s: s['members'][0].update(params={'deck_block': 'minecraft:nope'}), 'unknown block')
+        bad(lambda s: s['members'][0].update(split_out='yes'), 'split_out')
+        bad(lambda s: s['members'][0].update(abutments=[{}]), 'takes no abutments')
+        bad(lambda s: s['members'][0]['structure'].pop('height'), "needs 'height'")
+        bad(lambda s: s.update(build_alone=' '), 'build_alone needs a reason')
+        bad(lambda s: s.update(join_pins=[{'member': 'nope'}]), 'member this spec does not hold')
+
+    def test_rail_member_needs_two_abutments(self):
+        spec = rail_spec()
+        spec['members'][0]['abutments'].pop()
+        with self.assertRaisesRegex(ValueError, 'exactly two abutments'):
+            S.load_spec_dict(spec)
+
+    def test_registry_check_reports_a_malformed_structure_spec(self):
+        from cell_journal import Note
+        from registry_verify import check_feature_specs
+        spec = footbridge_spec()
+        with JournalWorld() as jw:
+            jw.reg.change(Note((0, 0), 'plan_feature', 'structure', spec['name']))
+            folder = jw.root / 'site' / 'builds'
+            folder.mkdir(parents=True)
+            path = folder / (spec['name'] + '.json')
+            path.write_text(json.dumps(spec))
+            self.assertEqual(check_feature_specs(jw.reg, jw.root), [])
+            path.write_text(json.dumps({'kind': 'structure', 'name': spec['name']}))
+            self.assertTrue(any(row['id'] == 'invalid-spec:' + spec['name']
+                                for row in check_feature_specs(jw.reg, jw.root)))
+
+
+class ReadinessTests(unittest.TestCase):
+    def test_missing_line_features_write_nothing(self):
+        with JournalWorld() as jw:
+            with self.assertRaisesRegex(NotReady, 'railway_a'):
+                S.build(rail_spec(), jw.reg, ground())
+            self.assertEqual(list(jw.reg.entries(plan='structure_0_0_1')), [])
+
+    def test_one_landed_neighbour_is_not_enough(self):
+        with JournalWorld() as jw:
+            jw.build('railway_a', 'feature', {(19, 18, 50): 'minecraft:stone'}, cell=(0, 0),
+                     meta=line_meta(END_A))
+            with self.assertRaisesRegex(NotReady, 'railway_b'):
+                S.build(rail_spec(), jw.reg, ground())
+
+    def test_both_neighbours_let_the_rails_lay_at_the_recorded_level(self):
+        with JournalWorld() as jw:
+            land_lines(jw)
+            plan, doc = S.build(rail_spec(), jw.reg, ground())
+        rails = {x for (x, y, z), b in plan.cells.items() if y == 19 and z == 50 and 'rail' in b}
+        self.assertEqual(rails, set(range(21, 30)))
+        self.assertEqual(doc['complexes'][0]['members'][0]['level']['rail'], 19)
+
+    def test_a_recorded_end_that_matches_no_gap_is_an_error(self):
+        spec = rail_spec()
+        spec['members'][0]['abutments'][0]['ends'][0]['level'] = 20
+        with JournalWorld() as jw:
+            land_lines(jw)
+            with self.assertRaisesRegex(ValueError, 'does not match a recorded gap end'):
+                S.build(spec, jw.reg, ground())
+
+    def test_a_failed_member_refuses_with_its_location(self):
+        spec = footbridge_spec()
+        spec['members'][0]['params'] = {'approach_max': 2}
+        with JournalWorld() as jw:
+            with self.assertRaisesRegex(S.StructureRefused, 'structure-1: approach'):
+                S.build(spec, jw.reg, ground())
+
+    def test_the_plan_is_deterministic(self):
+        with JournalWorld() as jw:
+            a, _ = S.build(footbridge_spec(), jw.reg, ground())
+            b, _ = S.build(json.loads(json.dumps(footbridge_spec())), jw.reg, ground())
+        self.assertEqual(a.cells, b.cells)
+
+
+class ApplyTests(LiveApplyCase):
+    def apply(self, spec, ground_=None, *, do_apply=True):
+        folder = self.t / 'site' / 'builds'
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / (spec['name'] + '.json')
+        path.write_text(json.dumps(spec))
+        import site_lock
+        with mock.patch.object(site_lock, 'check', lambda owner=None: None), redirect_stdout(io.StringIO()):
+            return S.run(path, do_apply=do_apply, reg=self.reg(), ground=ground_ or ground())
+
+    def test_footbridge_across_a_cell_boundary_applies_and_undoes_exactly(self):
+        spec = footbridge_spec()
+        plan, doc = S.build(spec, self.reg(), ground())
+        cells = {cellmath.cell_of(x, z) for x, _y, z in plan.cells}
+        self.assertEqual(cells, {(0, 0), (1, 0)})
+        member = doc['complexes'][0]['members'][0]
+        route = member['clear_under']
+        self.assertTrue(route)
+        crown = (112, 40, 60)               # a crown outside the footprint
+        inside = (130, 18, 50)              # a tree block in the deck's headroom
+        rail_block = (130, 11, 50)          # the crossed route's own block, under the deck
+        self.blocks.write_many({crown: 'minecraft:oak_leaves', inside: 'minecraft:oak_leaves',
+                                rail_block: 'minecraft:rail'})
+        before = {p: b for p, b in self.blocks.read_many(plan.cells).items() if p != inside}
+        self.apply(spec)
+        entry = self.entries(spec['name'])[-1]
+        self.assertEqual((entry.status, entry.meta['kind'], entry.meta['builder_name']),
+                         ('landed', 'structure', S.BUILDER))
+        self.assertTrue(entry.meta['tiled_backup'])
+        self.assertEqual(set(self.reg().recorded(spec['name'])), set(plan.cells))
+        # structure placed, headroom cleared, nothing outside the footprint or over the route touched
+        top = member['level']['top']
+        self.assertNotEqual(self.blocks.read((130, top, 50)), 'minecraft:air')
+        self.assertEqual(self.blocks.read(inside), 'minecraft:air')
+        self.assertEqual(self.blocks.read(crown), 'minecraft:oak_leaves')
+        self.assertEqual(self.blocks.read(rail_block), 'minecraft:rail')
+        self.assertNotIn(rail_block, plan.cells)
+        self.assertEqual({tuple(p) for p in route} & set(plan.cells), set())
+        with redirect_stdout(io.StringIO()):
+            self.run_undo(spec['name'])
+        # every position the structure changed is back; the tree it cleared from its headroom is
+        # not restored (the trees pass regrows it), and nothing outside the footprint was touched
+        self.assertEqual({p: self.blocks.read(p) for p in before}, before)
+        self.assertEqual(self.blocks.read(inside), 'minecraft:air')
+        self.assertEqual(self.blocks.read(crown), 'minecraft:oak_leaves')
+        self.assertEqual(self.blocks.read(rail_block), 'minecraft:rail')
+        self.assertTrue(self.entries(spec['name'])[-1].undone)
+        self.assertIsNone(self.reg().recorded(spec['name']))
+
+    def test_missing_line_features_leave_the_world_untouched(self):
+        with self.assertRaises(NotReady):
+            self.apply(rail_spec())
+        self.assertEqual(list(self.entries('structure_0_0_1')), [])
+        self.assertEqual(self.blocks.read((25, 18, 50)), 'minecraft:air')
+
+    def test_dry_run_writes_nothing(self):
+        spec = footbridge_spec()
+        self.apply(spec, do_apply=False)
+        self.assertEqual([e for e in self.entries(spec['name']) if e.status == 'landed'], [])
+        self.assertEqual(self.blocks.read((130, 16, 50)), 'minecraft:air')
+
+    def test_readback_retries_a_dropped_block(self):
+        spec = footbridge_spec()
+        plan, _ = S.build(spec, self.reg(), ground())
+        lost = next(p for p, b in sorted(plan.cells.items()) if b != 'minecraft:air')
+        original = FakePaced.text
+        dropped = []
+
+        def text(client, name, args):
+            result = original(client, name, args)
+            if name == 'block_fill_batch' and not dropped:
+                dropped.append(lost)
+                self.blocks.write(lost, 'minecraft:air')
+            return result
+
+        with mock.patch.object(FakePaced, 'text', text):
+            self.apply(spec)
+        entry = self.entries(spec['name'])[-1]
+        self.assertEqual(entry.status, 'landed')
+        self.assertEqual(len(self.entries(spec['name'])), 1)
+
+    def test_persistent_readback_failure_is_not_landed(self):
+        spec = footbridge_spec()
+        plan, _ = S.build(spec, self.reg(), ground())
+        lost = next(p for p, b in sorted(plan.cells.items()) if b != 'minecraft:air')
+        original = FakePaced.text
+
+        def text(client, name, args):
+            result = original(client, name, args)
+            if name == 'block_fill_batch':
+                self.blocks.write(lost, 'minecraft:air')
+            return result
+
+        with mock.patch.object(FakePaced, 'text', text), self.assertRaises(BaseException):
+            self.apply(spec)
+        self.assertNotEqual(self.entries(spec['name'])[-1].status, 'landed')
+
+    def test_partly_buried_tunnel_keeps_the_ground_over_its_roof(self):
+        ways = [way(1, [(20, 50), (60, 50)], highway='residential', tunnel='yes', layer='-1')]
+        spec = spec_of([{'structure': record(ways, 1), 'params': {'headroom': 3, 'portal_len': 6}}])
+        hill = ground(hill=lambda x: min(18.0, 10.0 + 3 * max(0, min(x - 24, 56 - x))))
+        plan, doc = S.build(spec, self.reg(), hill)
+        self.blocks.write_many({(x, y, z): 'minecraft:stone' for x in range(18, 63) for z in range(44, 57)
+                                for y in range(0, int(hill['terrain'][x - hill['x0'], 0]) + 1)})
+        self.apply(spec, hill)
+        self.assertEqual(self.blocks.read((40, 11, 50)), 'minecraft:air')          # the bore is excavated
+        self.assertEqual(self.blocks.read((40, 14, 50)), 'minecraft:stone_bricks')  # roof
+        self.assertEqual(self.blocks.read((40, 15, 50)), 'minecraft:stone')         # ground over it stays
+        self.assertEqual(self.blocks.read((40, 11, 53)), 'minecraft:stone_bricks')  # wall
+        self.assertEqual(self.blocks.read((40, 11, 54)), 'minecraft:stone')         # beside it stays
+        self.assertTrue(all(y <= 14 for _x, y, _z in plan.cells))
+        # the entry owns the volume in three dimensions, so later passes see air and walls, not columns
+        owned = lc.neighbour_owned_states((0, 0))
+        self.assertEqual(owned[(40, 11, 50)], 'minecraft:air')
+        self.assertNotIn((40, 15, 50), owned)
+        solid, ceilings = lc.owned_air_ceilings(set(owned), {p for p, s in owned.items() if s == 'minecraft:air'})
+        self.assertIn((40, 50), solid)
+        floors = lc.owned_floors(owned, solid)
+        self.assertEqual(floors[(40, 50)], 14)  # buried: everything owned lies under the surface at 18
+
+
+class LaterPassTests(LiveApplyCase):
+    def test_bridge_owns_its_headroom_and_ground_stays_under_it(self):
+        spec = footbridge_spec()
+        folder = self.t / 'site' / 'builds'
+        folder.mkdir(parents=True)
+        path = folder / (spec['name'] + '.json')
+        path.write_text(json.dumps(spec))
+        import site_lock
+        with mock.patch.object(site_lock, 'check', lambda owner=None: None), redirect_stdout(io.StringIO()):
+            S.run(path, do_apply=True, reg=self.reg(), ground=ground())
+        owned = lc.neighbour_owned_states((0, 0))
+        top = 16
+        self.assertEqual(owned[(130, top + 1, 50)], 'minecraft:air')       # trees and decor may not enter
+        self.assertIn((130, top, 50), owned)
+        # the air over the crossed rail is protected, though nothing is written there
+        self.assertTrue(all(owned.get((130, y, 50)) == 'minecraft:air' for y in range(11, top)))
+        # a volume, not a column: under the deck far from the rail, and beside it, stay free
+        self.assertNotIn((112, 12, 50), owned)
+        self.assertNotIn((130, top + 6, 50), owned)
+        self.assertNotIn((130, top + 1, 56), owned)
+        self.assertNotIn((130, 11, 56), owned)
+
+    def test_protected_air_goes_with_an_undo_and_a_plan_can_exclude_itself(self):
+        spec = footbridge_spec()
+        folder = self.t / 'site' / 'builds'
+        folder.mkdir(parents=True)
+        path = folder / (spec['name'] + '.json')
+        path.write_text(json.dumps(spec))
+        import site_lock
+        self.assertEqual(lc.neighbour_owned_states((0, 0)), {})
+        with mock.patch.object(site_lock, 'check', lambda owner=None: None), redirect_stdout(io.StringIO()):
+            S.run(path, do_apply=True, reg=self.reg(), ground=ground())
+            self.assertTrue(lc.neighbour_owned_states((0, 0)))
+            self.assertEqual(lc.neighbour_owned_states((0, 0), exclude=(spec['name'],)), {})
+            self.run_undo(spec['name'])
+        self.assertEqual(lc.neighbour_owned_states((0, 0)), {})
+
+
+class SplitOutTests(unittest.TestCase):
+    def test_end_to_end_bridges_share_a_level_and_split_into_two_pinned_specs(self):
+        spec = two_road_bridges()
+        with JournalWorld() as jw:
+            _, doc = S.build(spec, jw.reg, stepped())
+            tops = {m['id']: m['level']['top'] for m in doc['complexes'][0]['members']}
+            self.assertEqual(set(tops.values()), {14})
+            rest, alone = S.split_member(spec, 'structure-2', 2, stepped())
+        self.assertEqual((rest['name'], alone['name']), ('structure_0_0_1', 'structure_0_0_2'))
+        self.assertEqual([m['structure']['id'] for m in rest['members']], ['structure-1'])
+        self.assertTrue(alone['members'][0]['split_out'])
+        (a_pin,), (r_pin,) = alone['join_pins'], rest['join_pins']
+        self.assertEqual((a_pin['neighbour'], a_pin['kind'], a_pin['level']), ('structure_0_0_1', 'route', 14))
+        self.assertEqual((r_pin['neighbour'], r_pin['level']), ('structure_0_0_2', 14))
+        self.assertEqual((a_pin['cell'], a_pin['direction']), ([0, 0], 'east'))   # into the bridge from the west
+        self.assertEqual(r_pin['direction'], 'west')
+
+    def test_a_split_out_member_refuses_until_its_neighbour_exists(self):
+        _rest, alone = S.split_member(two_road_bridges(), 'structure-2', 2, stepped())
+        with JournalWorld() as jw:
+            with self.assertRaisesRegex(NotReady, 'structure_0_0_1'):
+                S.build(alone, jw.reg, stepped())
+            self.assertEqual(list(jw.reg.entries(plan=alone['name'])), [])
+            jw.build('structure_0_0_1', 'feature', {(20, 14, 50): 'minecraft:stone'}, cell=(0, 0),
+                     meta={'kind': 'structure'})
+            plan, doc = S.build(alone, jw.reg, stepped())
+        self.assertEqual(doc['complexes'][0]['members'][0]['level']['top'], 14)
+        self.assertTrue(plan.cells)
+
+    def test_build_alone_builds_to_the_recorded_level_not_its_own(self):
+        _rest, alone = S.split_member(two_road_bridges(), 'structure-2', 2, stepped())
+        alone['build_alone'] = 'neighbour will follow'
+        # the ground at the west end is lower, so the member would choose a lower deck on its own
+        flat_ground = ground(hill=lambda x: 10.0)
+        with JournalWorld() as jw:
+            _, doc = S.build(alone, jw.reg, flat_ground)
+        level = doc['complexes'][0]['members'][0]['level']
+        self.assertEqual(level['top'], 14)
+        self.assertTrue(any('raised' in f['what'] for f in doc['complexes'][0]['fallbacks']))
+
+    def test_a_recorded_level_that_clearance_would_exceed_is_refused(self):
+        ways = [way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+                way(2, [(40, 10), (40, 90)], railway='rail')]
+        spec = spec_of([{'structure': record(ways, 1)}], params={'max_span': 80},
+                       join_pins=[{'member': 'structure-1', 'with': 'structure-9', 'neighbour': 'structure_0_0_9',
+                                   'kind': 'route', 'at': [20, 50], 'level': 12, 'direction': 'east',
+                                   'cell': [0, 0]}], build_alone='test')
+        with JournalWorld() as jw:
+            with self.assertRaisesRegex(S.StructureRefused, 'cannot be lowered'):
+                S.build(spec, jw.reg, ground())
+
+    def test_splitting_needs_a_complex_with_more_than_one_member(self):
+        with self.assertRaisesRegex(ValueError, 'nothing to split out'):
+            S.split_member(footbridge_spec(), 'structure-1', 2, ground())
+        with self.assertRaisesRegex(ValueError, 'no member'):
+            S.split_member(two_road_bridges(), 'structure-9', 2, stepped())
+
+
+if __name__ == '__main__':
+    unittest.main()

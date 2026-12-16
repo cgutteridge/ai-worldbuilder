@@ -1221,3 +1221,38 @@ plan = structure_plan.plan_structures(structures, terrain, rail_ends=ends, param
 - **Split out.** A member given `split_out: True` keeps every block it would own (the other members drop
   the duplicates), lists the members it `requires`, and its `joins` record level and direction.
   `shared` lists the positions each non-split member dropped.
+
+## Structure features (bridge, footbridge, viaduct, culvert, tunnel) (#598)
+
+`lib/builds/structure_feature.py` journals a structure complex (follow-up C of
+`docs/plans/bridges-and-tunnels.md`; [ADR 009](../docs/adr/009-structure-features.md) and its
+structure-complex amendment). The spec is `site/builds/structure_<tx>_<tz>_<n>.json` (negative cells use
+the `m` prefix): `members` (each a `structure_evidence` record, optional `recipe`, `params`,
+`split_out`, and for a rail-carrying member exactly two `abutments` in the crossing form), shared
+`params`, and the `join_pins` and `build_alone` fields that splitting writes.
+
+```bash
+python3 scripts/structure_build.py --world WORLD site/builds/structure_0_0_1.json            # dry run
+python3 scripts/structure_build.py --world WORLD site/builds/structure_0_0_1.json --apply
+```
+
+- **One feature, many cells.** The whole complex is one named feature across every touched cell, applied
+  under the site lock with a tiled structure backup, read-back with retry, and one undo
+  (`site_kit.undo`) that restores the whole complex, including covered-cell markers. Persistent
+  read-back failure leaves the entry unlanded and reports the positions.
+- **Readiness.** A rail-carrying member refuses with nothing written (`NotReady`) until both abutting
+  line features have landed and their recorded gap ends match (rail Y, formation one below). A member
+  split out of a complex refuses until each neighbour feature has landed, unless the spec sets
+  `build_alone` with a reason. A member the planner cannot make usable refuses with its location.
+- **Split out.** `structure_feature.split_member(raw, member_id, n, ground)` returns the remaining spec
+  and a split-out spec. Both record `join_pins` (neighbour, kind, cell, direction as a facing word,
+  level for route joins). A route join builds at exactly the recorded level; a recorded level the
+  clearance would exceed refuses ("cannot be lowered").
+- **Ownership.** Solid blocks are owned in three dimensions by the journal. Clear air (headroom,
+  cuttings, bores) is written, and the air over a crossed route (`clear_under`) is protected but never
+  written, because the crossed route's blocks live there. Air writes never own positions in the journal,
+  so the entry's `protected_air` meta lists them and `layer_common.neighbour_owned_states` adds them
+  for ground, trees and decor. Ground stays under a bridge and over a tunnel; crowns outside the volume
+  are kept. Trees cleared from the volume are not restored by undo; re-run the trees pass.
+- **Registered everywhere builders are.** `structure_build` is a builder name (provenance and reapply),
+  and `registry_verify` validates `structure_*` specs.
