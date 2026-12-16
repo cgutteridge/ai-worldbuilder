@@ -114,6 +114,7 @@ class RecipeTests(unittest.TestCase):
         self.assertIn([25, 11, 50, 'minecraft:water'], m['blocks'])
         self.assertIn((25, 12, 50), positions(m, 'clear'))
         self.assertEqual(m['level']['cover'], 1)
+        self.assertEqual((m['level']['form'], m['level']['cover_source']), ('culvert', 'terrain'))
         self.assertEqual(blocks_at(m, x=25, y=13, z=50)[0][3], m['params']['lining_block'])
 
     def test_unknown_parameter_and_block_are_refused(self):
@@ -341,6 +342,7 @@ class TunnelTests(unittest.TestCase):
         self.assertEqual((m['recipe'], m['status']), ('tunnel', 'planned'))
         self.assertEqual((m['level']['floor_start'], m['level']['floor_end'], m['level']['cover']),
                          (10, 10, 2))
+        self.assertEqual((m['level']['form'], m['level']['cover_source']), ('cut-and-cover', 'terrain'))
         roofs = {x for x, y, z, b in m['blocks'] if y == 14 and z == 50}
         self.assertEqual(roofs, set(range(26, 55)))  # open cut at both portals
         self.assertEqual(blocks_at(m, x=40, y=10, z=50)[0][3], m['params']['deck_block'])
@@ -350,6 +352,53 @@ class TunnelTests(unittest.TestCase):
         self.assertTrue(all(y <= 14 for x, y, z in footprint))
         self.assertTrue(all(47 <= z <= 53 for x, y, z in footprint))  # bore plus one wall each side
         self.assertEqual(m['joins'][0]['direction'], 'east')
+
+    def test_classified_surface_cover_plans_a_ground_level_lined_passage(self):
+        for kind in (1, 2, 3, 4):  # roof, tree, tree over roof, structure
+            with self.subTest(kind=kind):
+                hm = lidar()
+                hm['h'][126:155, :] = 18
+                hm['kind'][126:155, :] = kind
+                m = only_member(sp.plan_structures(structures(self.way).values(), hm, params=self.P))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                self.assertEqual((m['level']['floor_start'], m['level']['floor_end']), (10, 10))
+                self.assertEqual((m['level']['form'], m['level']['cover_source']),
+                                 ('ground-level passage', 'lidar surface'))
+                self.assertTrue(any('inferred from classified lidar surface cover' in s for s in m['inferences']))
+                self.assertEqual(blocks_at(m, x=40, y=14, z=50)[0][3], m['params']['lining_block'])
+                self.assertEqual(blocks_at(m, x=26, y=11, z=47)[0][3], m['params']['lining_block'])
+                self.assertEqual({y for x, y, z in positions(m, 'clear') if (x, z) == (40, 50)},
+                                 {11, 12, 13})
+                self.assertTrue(all(y <= 14 for _x, y, _z in positions(m) | positions(m, 'clear')))
+
+    def test_open_sky_or_unclassified_surface_is_not_cover(self):
+        for surface in (10, 18):
+            with self.subTest(surface=surface):
+                hm = lidar()
+                hm['h'][:] = surface
+                m = only_member(sp.plan_structures(structures(self.way).values(), hm, params=self.P))
+                self.assertEqual((m['status'], m['blocks'], m['clear']), ('failed', [], []))
+                self.assertIn('terrain or classified lidar surface cover', m['failures'][0]['conflict'])
+
+    def test_surface_cannot_fill_a_missing_terrain_sample(self):
+        hm = lidar()
+        hm['h'][:] = 18
+        hm['kind'][:] = 1
+        hm['have'][140, 150] = False
+        m = only_member(sp.plan_structures(structures(self.way).values(), hm, params=self.P))
+        self.assertEqual(m['status'], 'failed')
+        self.assertIn('no terrain', m['failures'][0]['conflict'])
+
+    def test_zero_cover_never_uses_the_classified_covering_block_as_lining(self):
+        hm = lidar()
+        hm['h'][126:155, :] = 14
+        hm['kind'][126:155, :] = 1
+        m = only_member(sp.plan_structures(structures(self.way).values(), hm,
+                                           params={**self.P, 'cover_min': 0}))
+        self.assertEqual(m['status'], 'planned', m['failures'])
+        self.assertEqual(m['level']['form'], 'ground-level passage')
+        self.assertTrue(all(y < 14 for x, y, z in positions(m) | positions(m, 'clear')
+                            if 26 <= x <= 54))
 
     def test_cover_is_reduced_when_the_slope_cannot_reach_it(self):
         terrain = lambda x, z: 10 if x < 26 or x > 54 else 14  # noqa: E731

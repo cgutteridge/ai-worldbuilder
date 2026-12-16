@@ -1549,6 +1549,38 @@ class TestRoofOverhangGround(SyntheticGroundBox, unittest.TestCase):
         self.assertIn((x, 44, z), plan.cells)
         self.assertFalse(set(buried) & set(plan.cells))
 
+    def test_ground_after_surface_covered_passage_keeps_house_cover_and_bore(self):
+        import numpy as np
+        import structure_evidence as se
+        import structure_feature as S
+        from journal_testkit import JournalWorld
+
+        ways = [{'osm_id': '1', 'points': [(2, 3), (12, 3)],
+                 'tags': {'highway': 'footway', 'tunnel': 'yes', 'layer': '-1'}}]
+        structure = se.to_dict(se.build_structures(ways)[0])
+        spec = {'kind': 'structure', 'name': S.structure_name((0, 0), 1), 'cell': [0, 0], 'n': 1,
+                'members': [{'structure': structure, 'params': {'headroom': 2, 'portal_len': 1}}]}
+        terrain = np.full((24, 18), 40, dtype=np.int16)
+        hm = {'x0': -4, 'z0': -4, 'terrain': terrain, 'h': terrain.copy(),
+              'kind': np.zeros(terrain.shape, dtype=np.int16)}
+        hm['h'][7:16, :] = 54
+        hm['kind'][7:16, :] = 1
+        cover = {(x, 54, z): self.ROOF for x in range(3, 12) for z in range(2, 5)}
+        with JournalWorld() as jw:
+            jw.build('house_a', 'feature', cover, cell=(0, 0))
+            passage, doc = S.build(spec, jw.reg, hm)
+            jw.build(spec['name'], 'feature', passage.cells, cell=(0, 0), meta=S.metadata(spec, doc))
+            states = lc.neighbour_owned_states((0, 0))
+            world = self.world({**cover, **passage.cells})
+            mapped = self.Osm(tunnel={(x, 3) for x in range(2, 13)})
+            plan, *_ = self.run_plan(mapped, world, owned_states=states)
+        self.assertTrue(plan.cells)  # the surrounding ground still receives work
+        self.assertFalse(set(plan.cells) & (set(cover) | set(passage.cells)))
+        after = self.world({**cover, **passage.cells, **plan.cells})
+        self.assertEqual({p: after.block(*p) for p in cover}, cover)
+        self.assertEqual(after.block(7, 41, 3), 'minecraft:air')
+        self.assertEqual(after.block(7, 43, 3), 'minecraft:stone_bricks')
+
     def test_unowned_obstacle_between_roof_and_owned_air_stays_excluded(self):
         x, z = self.FRINGE
         for roof_levels in ((54,), (54, 50), (54, 46)):
