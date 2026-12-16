@@ -26,16 +26,7 @@
       "builderTask": true,
       "notes": "Two begun entries remain in site_recover status: cell 42,-20 plan ghost_42_m20_ground (owner claude-385, 2026-12-14T16:02:43Z, a frontier ghost started by cell_marker raise; read-back failed with 288,935 mismatches) and cell 50,-32 plan ghost_50_m32_ground (owner orch-susu-run, 2026-12-03T00:13:52Z, same all-mismatch shape). Block scans show both cells empty (bedrock only), so nothing landed; recover says unsure because no structure backup is recorded and refuses to guess. Likely cause of the failed writes (unconfirmed): target chunks not loaded. Deliver: when the live scan shows no planned block present and no backup exists, let recover close the entry as 'nothing landed' with a recorded reason (owner confirmation before it writes the journal), plus a cause check on why the frontier ghost read-back saw air. Do not touch either entry by hand. Code and docs only."
     },
-    {
-      "id": 594,
-      "title": "Railway position report: make unaccounted drops block apply, bound the regraded rule, soften the released wording",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Review nits from #593 (merged d90565b), hardening position_report in lib/builds/railway_feature.py. None blocks #574 (54,-34 reports 0 unaccounted). Code, tests and docs only.\n1. A non-zero `unaccounted` count should block apply (through the same --accept-shrink flag, or by folding it into `shrunk`); today it only prints a `!!!` line, and net-based `shrunk` lets added positions mask a gross loss under no neighbour and no rule. Fixture: a re-plan with unaccounted drops plus enough added positions to be net-positive must refuse apply without --accept-shrink.\n2. `released` is a reach check (dropped column within SLOPE_MAX of the re-plan's bed); it cannot tell ground already at the new surface from missing ground evidence or a column skipped as support, gap or deck. Soften the report and docs/plans/railway.md wording to \"within reach of the re-levelled bed; cause not verified per column\", mention the missing-ground case, or verify surface == ground per column. Say the undo-first requirement.\n3. `regraded` accepts any depth below the re-plan's lowest position in the column; the docs describe a one-block rise (foundation 3 under the lower of ground and surface). Bound it (for example 3 blocks or fewer) so a genuine loss cannot be absorbed.\n4. Minor: the released warning prints even when the earlier entry is already undone; point docs at the #590 bullet rather than \"decision 17\" generally; uneven wrapping of the 393-rails sentence.\n"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
+    
     {
       "id": 595,
       "title": "Crossing builder: derive furniture height from the ground under it and flag floating pieces in the dry run",
