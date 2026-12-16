@@ -299,6 +299,11 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   its street face: upper storeys and the other faces keep their windows, from rows or from the
   unevidenced storey grid. A storey-1 row on a street face is evidence and switches the
   shopfront off; rows on upper storeys or other faces add glazing around it (#466).
+  Frontage orientation uses the shared outside outline of each four-connected set of
+  plan-owned columns after excludes and passage protection (#591). Internal party edges
+  between attached shops are not outside edges. Detached pieces and foreign buildings
+  contribute no shared normals; foreign buildings still block street routes. Each label
+  keeps its address street, owned columns, doors, heights and shopfront settings.
   The old top-level table is refused.
 - optional `signs` — per-label shopfront / street-face sign options
   (`lib/builds/sign_options.py`, catalogue `config/sign-options.json`).

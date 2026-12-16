@@ -20,6 +20,7 @@ from cellmath import DIRS, N4, N8
 from feature_details import DetailPlanning
 from feature_doors import DoorPlanning
 from feature_facade import FacadePlanning
+from facade_plan import frontage_context
 from feature_roof_zones import (
     RoofZonePlanning,
     _bottom_slab_or_full,
@@ -34,7 +35,7 @@ from feature_roof_closed import closed_roof_gaps, closed_roof_lines, guard_close
 from run_guard import guard_run_split, split_runs as touching_run_splits
 from feature_spec import STOREY_H, load_spec
 from feature_volumes import VolumePlanning
-from roof_passage import carve_passages, passage_report
+from roof_passage import carve_passages, passage_columns, passage_report
 from roof_geometry import (
     ROOF_DELTA,
     ROOF_FACE_ORDER,
@@ -957,6 +958,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         self._fit_zoned_roofs()
         self.prepare_volumes()
         self.by_no_all_cells = set(self.owner) | self.foreign
+        self._frontage_context = frontage_context(set(self.owner) - passage_columns(self))
         self.shared = {(x + dx, z + dz) for (x, z) in self.foreign for dx, dz in N8} - self.foreign - set(self.owner)
         for g in self.groups:
             hs = [f for f in self.features if f.group is g and not getattr(f, 'zone_roof', None)]
