@@ -28,7 +28,8 @@ Decision, per in-flight entry touching the cell (conservative: when unsure it re
       published; an aborted mask undo also gets its bookkeeping finished (mask_undo.finish_undo).
       no planned block is present, every planned position reads from a loaded chunk (an unknown read
       proves nothing) and no structure backup was recorded (a begun ghost-ground entry whose writes never
-      landed; a plan holding air cells never qualifies, since air matches an empty world) -> 'nothing-landed': nothing to restore, so the entry is closed
+      landed; a planned air cell that reads as air counts as a match, so such a plan qualifies only if
+      every air cell reads as non-air) -> 'nothing-landed': nothing to restore, so the entry is closed
       'abandoned' with the recorded reason. This writes the journal, so it needs the owner's yes
       (OWNER_QUESTION; rerun with --confirm-nothing-landed). Partly landed and no backup stays 'unsure'.
       otherwise -> restore the structure saved for THIS apply (restore_structure_backup), entry
