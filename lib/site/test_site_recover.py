@@ -249,6 +249,76 @@ class Aborted(Base):
         return load
 
 
+class TestNothingLanded(Aborted):
+    """A begun ghost-ground entry with no structure backup (no real ground in the cell)."""
+
+    def begun_without_backup(self, landed=0):
+        """A begun ghost-ground entry (no structure backup) whose writes put ``landed`` of its blocks down."""
+        from cell_journal import Mismatch
+        gx = X0 + 40
+        cells = {(gx + i, 40, Z0): 'minecraft:stone' for i in range(4)}
+        build = Build('ghost_48_m44_ground', 'ghost-ground', cells, modifies=('ghost_48_m44_ground',),
+                      strict=True, cell=CELL)
+
+        def partial(writes):
+            for pos in list(writes.cells)[:landed]:
+                self.blocks.write(pos, 'minecraft:stone')
+            self.blocks.flush()
+        with self.assertRaises(Mismatch):
+            import cell_registry
+            cell_registry.open_registry(blocks=self.blocks, ghosts=None).change(build, partial)
+        e = self.entry('ghost_48_m44_ground')
+        self.assertEqual(e.status, 'begun')
+        self.assertFalse(e.meta.get('structure'))
+        return e
+
+    def test_nothing_landed_without_backup_asks_then_closes_on_confirmation(self):
+        self.begun_without_backup()
+        self.set_lock('alice', age_min=200)
+        dry = self.recover(apply=False, loader=lambda n, o: self.fail('must not load'))
+        self.assertEqual(dry['action'], 'would-nothing-landed')
+        self.assertIn('OWNER_QUESTION', ' '.join(dry['detail']))
+        self.assertIn('--confirm-nothing-landed', ' '.join(dry['detail']))
+        unconfirmed = self.recover(apply=True, loader=lambda n, o: self.fail('must not load'))
+        self.assertEqual(unconfirmed['action'], 'unsure')
+        self.assertEqual(self.entry('ghost_48_m44_ground').status, 'begun')
+        self.assertTrue(site_lock.LOCK.exists())
+        before = dict(self.blocks._blocks)
+        res = self.recover(apply=True, confirm_nothing_landed=True, loader=lambda n, o: self.fail('must not load'))
+        self.assertEqual(res['action'], 'nothing-landed')
+        e = self.entry('ghost_48_m44_ground')
+        self.assertEqual(e.status, 'abandoned')
+        last = json.loads((self.t / 'registry' / 'journal.jsonl').read_text().splitlines()[-1])
+        self.assertEqual((last['op'], last['status']), ('finish', 'abandoned'))
+        self.assertTrue(json.loads(last['reason'])['nothing_landed'])
+        self.assertEqual(dict(self.blocks._blocks), before)          # no block written or restored
+        self.assertFalse(site_lock.LOCK.exists())
+        self.assertEqual(sr.status()['in_flight'], [])
+        import cell_gaps as gaps
+        self.assertEqual(gaps.cell_gaps(CELL, features=False)['in_flight'], [])
+
+    def test_partly_landed_without_backup_stays_unsure_even_when_confirmed(self):
+        self.begun_without_backup(landed=1)
+        res = self.recover(apply=True, confirm_nothing_landed=True, loader=lambda n, o: self.fail('must not load'))
+        self.assertEqual(res['action'], 'unsure')
+        self.assertEqual(self.entry('ghost_48_m44_ground').status, 'begun')
+
+    def test_unloaded_chunks_do_not_show_nothing_landed(self):
+        self.begun_without_backup()
+        self.blocks.default = None                       # every unwritten position now reads as unknown
+        for kw in ({'apply': False}, {'apply': True, 'confirm_nothing_landed': True}):
+            res = sr.recover(CELL, flush=lambda: None, world_factory=lambda: self.blocks, **kw)   # raw store: None stays None
+            self.assertEqual(res['action'], 'unsure')
+            self.assertIn('not loaded', ' '.join(res['detail']))
+        self.assertEqual(self.entry('ghost_48_m44_ground').status, 'begun')
+
+    def test_nothing_landed_names_the_read_back_cause(self):
+        self.begun_without_backup()
+        res = self.recover(apply=False)
+        self.assertIn('loaded chunks', ' '.join(res['detail']))
+        self.assertIn('writes did not reach', ' '.join(res['detail']))
+
+
 class TestRecover(Aborted):
     def setUp(self):
         super().setUp()
