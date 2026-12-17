@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 615,
+  "nextTaskId": 616,
   "tasks": [
     {
       "id": 599,
@@ -79,6 +79,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A building's builder meets the levels its neighbours recorded for it. Today a station records the floor level its building must meet (task 605, station plan joins of kind floor, and split rows of kind building) but the feature builder never reads it, so the building can sit a block off its platform. The same gap applies to a footbridge landing at a building's door and to a building beside a joined row of shops: the neighbour records a join level and the building ignores it.\n\nSCOPE. (1) One join-pin contract for building features: a recorded join (who recorded it, the building, kind floor or door, level, the columns it applies at) that any feature can write, read by the building's spec and readiness the way structure join_pins are read today. (2) The feature builder's spec and validation take the pins: a design whose ground-floor level or door sill at a pinned column differs from the pin is refused with the difference, before any write. (3) The station feature's building joins and a structure's landing at a building become pins through this contract; existing row-plan join levels are checked for whether they fit it and moved over if they do. (4) Readiness: a building with a pin from a neighbour not yet landed waits, unless it is marked to build alone, as structures do.\n\nCHECKS. Fixtures only: a station building pinned to its platform level refuses a spec whose floor is one block lower; a building with no pins plans exactly as today; a pin from an undone feature no longer applies; a footbridge landing pin at a door column is honoured.\n\nNON-GOALS. No model judgement of whether the building looks right (a later builder trial, filed apart if wanted). No interiors. No live world.\n"
+    },
+    {
+      "id": 615,
+      "title": "Combined features claim their members in the cell registry; propose stations without double-listing their bridges",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A feature made of other features claims its members in the cell registry, so a claimed member is never proposed on its own as well. Stations (task 605) are not proposed by the registry yet, and adding them as one more special kind would list a station's footbridge network twice: once as its own structure complex (task 601) and once inside the station, open to being built twice.\n\nSCOPE. (1) One rule for combined features (a station, a combined row of non-house buildings, a structure complex): its proposal lists the member refs it claims; when proposals overlap, the larger combined feature keeps the members and the smaller proposal is withheld, with a line saying which feature claims it. (2) Station proposals through that rule (station_evidence.group_stations per cell, like structure_feature.proposal), recorded with plan_feature notes like structures, with registry check reporting a malformed station spec. (3) A member already landed in its own feature is not re-claimed silently: the combined proposal names it and leaves the regroup decision to the owner, as split_runs does for shop rows. (4) plan_refs, readiness and prepare learn the station kind through the same rule, not a new branch per kind.\n\nCHECKS. Fixtures only: a cell with a station and its footbridge proposes the station once and the complex not at all; a footbridge away from any station is still proposed alone; a station whose footbridge already landed alone is proposed with that member named and left alone; row-plan and structure proposals are unchanged where nothing overlaps.\n\nNON-GOALS. No automatic undo or rebuild of landed members. No live world.\n"
     }
   
     
