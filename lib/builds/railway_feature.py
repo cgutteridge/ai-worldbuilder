@@ -765,6 +765,9 @@ def main(argv=None) -> int:
     from structure_evidence import build_structures, by_osm_id
     rail_ways = [{'osm_id': w.osm_id, 'tags': dict(w.tags), 'points': list(w.points)} for w in ways]
     structures = by_osm_id(build_structures(roads + rail_ways, ground))
+    # A station plans its bridge decks itself; the rails under them follow those levels (#605).
+    from station_feature import recorded_decks
+    structures.update(recorded_decks(script_env.ROOT))
     spec = plan_feature(lines, ground, cell, reg=reg, crossing_roads=crossing_roads,
                         road_surfaces=surfaces, structures=structures)
     out = Path(script_env.ROOT) / 'site/builds' / (spec['name']+'.json')

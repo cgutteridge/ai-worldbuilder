@@ -7,7 +7,8 @@ indexed [x, z]: ``terrain`` (DTM block Y), ``h`` (surface block Y), optional
 ``solid`` (solid material below terrain; defaults true). ``deck_y`` may give
 an overhead deck's underside; otherwise h is the available height evidence.
 ``structures`` (optional, ``structure_evidence.by_osm_id``) is the deck
-evidence for the line's overhead spans: a measured underside replaces h as
+evidence for the line's overhead spans: a measured underside (or a ``planned``
+one, handed over by a combined station plan that plans the deck itself) replaces h as
 the clearance ceiling, and a span whose deck height is unknown (or inferred
 while :data:`INFERRED_DECK_USABLE` is false) becomes an ``overhead`` gap with
 end records for a human, never a failure. All arrays cover the same rectangle. Missing/NaN terrain is a reported failure.
@@ -284,7 +285,8 @@ def deck_evidence(line, structures, inferred_usable=None):
         else:
             height = record.height
             status, under, reason = height.status, height.underside, height.reason
-            usable = under is not None and (status == 'measured' or (status == 'inferred' and usable_inferred))
+            usable = under is not None and (status in ('measured', 'planned')
+                                            or (status == 'inferred' and usable_inferred))
             if status == 'inferred' and not usable:
                 reason = 'inferred height is not trusted (INFERRED_DECK_USABLE): ' + reason
         report.append({'osm_id': span.osm_id, 'status': status, 'underside': under,

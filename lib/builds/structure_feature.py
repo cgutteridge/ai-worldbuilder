@@ -589,14 +589,18 @@ def _pin(here: dict, there: dict, join: dict, neighbour: str) -> dict:
 # ---------------------------------------------------------------- reserved volume
 
 
+# Feature kinds whose entries record ``protected_air``: a station (#605) builds its bridge and platforms.
+PROTECTING_KINDS = (KIND, 'station')
+
+
 def active_structures(reg):
-    """Latest active, landed structure entries; an undone feature reserves nothing."""
+    """Latest active, landed structure (and station) entries; an undone feature reserves nothing."""
     seen = set()
     for entry in reversed(reg.entries()):
         if entry.plan in seen or entry.kind != 'build' or entry.pass_ != 'feature' or entry.undone:
             continue
         seen.add(entry.plan)
-        if entry.status == 'landed' and entry.meta.get('kind') == KIND:
+        if entry.status == 'landed' and entry.meta.get('kind') in PROTECTING_KINDS:
             yield entry
 
 

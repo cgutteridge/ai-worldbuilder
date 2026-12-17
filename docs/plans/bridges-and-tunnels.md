@@ -153,6 +153,48 @@ missing neighbours (zero writes), readback miss/retry and persistent failure, no
 out-of-footprint changes, later-pass protection, whole-structure undo restoring
 exactly the previous blocks and ownership. No live world or AI build interpretation.
 
+## Follow-up E: station complex (#605, implemented)
+
+**builderTask: false.** Depends on #601 (network grouping) and #602 (steps, ramps, covered decks), both
+landed. Found by the first #599 trial: the St Denys footbridge, planned alone, left no rails under its
+span and ignored the platforms and station building.
+
+**What the railway planner did before.** It builds nothing at a platform (`railway=platform` ways are
+not through track). Under a road or path bridge it plans rails only when the deck's lidar height is
+`measured` (or `inferred` with `INFERRED_DECK_USABLE`); otherwise the span is an `overhead` gap with no
+rails, for a person to finish. The St Denys deck had no lidar deck columns, so its span was a gap. Also,
+`structure_evidence` read a `railway=platform` way as a crossed rail route, raising a deck over a
+platform by rail clearance; platforms, stations and similar place values are no longer routes
+(`NOT_RAIL_ROUTES`).
+
+**Evidence** (`lib/sources/station_evidence.py`). A station candidate groups the station node and
+building (`building=train_station`), the rail platforms near them (a platform with no track within 8
+blocks is skipped with that reason), the tracks beside the platforms, and any structure complex whose
+member crosses a station track near a platform or ends on a platform or the building. The complex stays
+whole. A station with no mapped node still groups from its platforms.
+
+**Planning** (`lib/builds/station_plan.py`). One combined plan in a fixed order, each stage over what the
+earlier stages fixed: tracks (owned by the railway feature), platforms (station), buildings (feature
+builder; only the floor level each must meet is recorded), bridge (station, unless split out). The
+bridge plans over a station surface: formation over the track footprint, platform tops over the
+platforms. A crossing clears the planned formation, and a stair or approach coming down onto a platform
+stops at its level. Stair and ramp ends are anchored at the platform top and at the level of the deck
+they join. The planned deck goes back to the railway planner as deck evidence with status `planned`, so
+the rails under the span are planned and checked against it. A track column under a planned deck with
+no rail is a failure. Platforms stand one block above the nearest formation (level with the rail).
+
+**Build control** (`lib/builds/station_feature.py`, `scripts/station_build.py`). One named feature,
+`station_<tx>_<tz>_<n>`, writes the platforms and the bridge. It refuses until the named railway features
+are landed with the planned rails under every span. The railway build reads saved station specs'
+`planned_decks` ahead of lidar deck evidence (`station_feature.recorded_decks`). The bridge can be split
+out into a structure spec, with every member pinned at its planned level. The station then plans its
+tracks against the recorded decks and builds only its platforms. A building split records its floor
+join. Platforms and tracks are never split. Station entries record `protected_air` like structures do,
+so later layers keep the headroom clear.
+
+**Not done here.** Cell registry proposals for stations, building the station building to its recorded
+floor level in the feature builder, and a real station trial (#599 rerun).
+
 ## Follow-up D: real structure build trial (#599, paused after the first trial)
 
 **builderTask: true.** Depends on C (#598, implemented). First trial 2026-12-16 (log in the world repo:

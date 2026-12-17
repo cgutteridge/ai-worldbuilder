@@ -1,0 +1,467 @@
+"""Stations as journalled combined features: spec, readiness, build, split-out (#605).
+
+A saved spec is ``site/builds/station_<tx>_<tz>_<n>.json``: one station candidate
+(:mod:`station_evidence`) with its tracks, platforms, station buildings and bridge complex members.
+The builder runs the pure planner (:mod:`station_plan`) over cached lidar ground and builds what
+the station owns, through the same apply path as a structure: one named feature across every
+touched cell, a tiled backup, read-back with retry, one undo.
+
+**What the station writes.** Platforms and the bridge complex. Not the rails: they belong to the
+railway feature(s) named in ``railway_features``, and the station refuses (:class:`NotReady`,
+nothing written) until each is landed *with the rails under the span*. Those rails are planned
+by the railway feature against the deck the station plans: :func:`write_candidate_spec` records
+``planned_decks`` (``{way id: {'top', 'underside'}}``) and the railway build reads them
+(:func:`recorded_decks`) ahead of lidar deck evidence. Not the station buildings either: they are
+designed by the feature builder, and the plan records the floor level each one must meet
+(``joins`` of kind ``floor``).
+
+Header:
+
+* ``kind`` ``station``, ``name``, ``cell`` ``[tx, tz]``, ``n`` (``name`` is
+  ``station_<tx>_<tz>_<n>``), optional ``label``
+* ``stations`` (map nodes), ``tracks``, ``platforms``, ``buildings`` (map ways in Minecraft x, z;
+  platforms and buildings carry an ``id``), ``structures`` (structure complex member rows, the
+  :mod:`structure_feature` member shape without abutments)
+* ``params`` (station params, :func:`station_plan.resolve_params`), ``structure_params`` (structure
+  params for every bridge member)
+* ``railway_features``: names of the railway features that own the station tracks
+* ``planned_decks``: the deck levels the railway features plan the rails under
+* ``split``: members built apart, written by :func:`split_member`. A ``structure`` row names the
+  structure feature that now builds the bridge, with the levels it was cut at (every member's deck
+  top and its platform landings); the station then plans its tracks against the recorded
+  ``planned_decks`` and builds only its platforms. A ``building`` row records the floor join the
+  building's builder must meet.
+* ``evidence``: free map tags and frame ids.
+
+Platforms and tracks are the core every other member meets: they cannot be split out.
+
+  python3 scripts/station_build.py --world WORLD PATH
+  python3 scripts/station_build.py --world WORLD PATH --apply
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import sys
+from pathlib import Path
+
+import cellmath
+import station_plan
+import structure_feature
+import structure_plan
+from crossing_feature import NotReady, feature_name
+from site_kit import Plan
+
+KIND = 'station'
+BUILDER = 'station_build'
+GROUND_MARGIN = 80
+
+
+class StationRefused(ValueError):
+    """The station plan has a failed member. Nothing is written."""
+
+
+def station_name(cell, n: int) -> str:
+    """Stable id for a station that starts in a cell: ``station_<tx>_<tz>_<n>``."""
+    return feature_name(KIND, cell, n)
+
+
+def feature_cell(name):
+    """Home cell of a canonical station feature name, or None for another name."""
+    import re
+    match = re.fullmatch(r'station_(m?\d+)_(m?\d+)_(\d+)', name or '')
+    if not match:
+        return None
+    tx, tz, n = match.groups()
+    cell = tuple(-int(v[1:]) if v[0] == 'm' else int(v) for v in (tx, tz))
+    return cell if station_name(cell, int(n)) == name else None
+
+
+# ---------------------------------------------------------------- spec
+
+
+def _ints(value, n: int, why: str) -> list:
+    if (not isinstance(value, (list, tuple)) or len(value) != n
+            or any(isinstance(v, bool) or not isinstance(v, int) for v in value)):
+        raise ValueError(why)
+    return [int(v) for v in value]
+
+
+def _check_way(row, what: str, *, ident=False) -> None:
+    if not isinstance(row, dict) or not isinstance(row.get('osm_id'), str) or not row['osm_id']:
+        raise ValueError(f'{what} needs a string osm_id')
+    if not isinstance(row.get('tags', {}), dict):
+        raise ValueError(f'{what} tags must be an object')
+    pts = row.get('points')
+    if not isinstance(pts, list) or len(pts) < 2 or any(
+            not isinstance(p, (list, tuple)) or len(p) != 2
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in p) for p in pts):
+        raise ValueError(f'{what} needs at least two x, z points')
+    if ident and (not isinstance(row.get('id'), str) or not row['id']):
+        raise ValueError(f'{what} needs an id')
+
+
+def _check_split(row, ids: set) -> None:
+    if not isinstance(row, dict) or row.get('kind') not in ('structure', 'building'):
+        raise ValueError('split row kind must be structure or building')
+    if row['kind'] == 'structure':
+        if row.get('member') != 'bridge' or structure_feature.feature_cell(row.get('neighbour')) is None:
+            raise ValueError('a split-out bridge names its structure feature')
+        if not isinstance(row.get('levels'), dict) or not row['levels']:
+            raise ValueError('a split-out bridge records its levels')
+    else:
+        if row.get('member') not in ids:
+            raise ValueError('split row names a building this spec does not hold')
+        level = row.get('level')
+        if isinstance(level, bool) or not isinstance(level, int):
+            raise ValueError('a split-out building records its floor level')
+
+
+def load_spec_dict(raw) -> dict:
+    """Validate a station spec. No journal and no world calls.
+
+    @raises ValueError: when the spec is malformed
+    """
+    if not isinstance(raw, dict) or raw.get('kind') != KIND:
+        raise ValueError('spec kind must be station')
+    spec = copy.deepcopy(raw)
+    _ints(spec.get('cell'), 2, 'cell must be two integers')
+    n = spec.get('n')
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ValueError('n must be an integer starting at 1')
+    if spec.get('name') != station_name(spec['cell'], n):
+        raise ValueError('name must match kind, cell and n')
+    for key in ('stations', 'tracks', 'platforms', 'buildings', 'structures'):
+        if not isinstance(spec.setdefault(key, []), list):
+            raise ValueError(f'{key} must be a list')
+    if not spec['tracks']:
+        raise ValueError('a station needs its tracks')
+    for row in spec['tracks']:
+        _check_way(row, 'track')
+    ids = set()
+    for key in ('platforms', 'buildings'):
+        for row in spec[key]:
+            _check_way(row, key[:-1], ident=True)
+            if row['id'] in ids:
+                raise ValueError(f"{row['id']} is listed twice")
+            ids.add(row['id'])
+    seen: set = set()
+    for member in spec['structures']:
+        structure_feature._check_member(member, seen)
+        if member.get('abutments'):
+            raise ValueError('a station bridge member takes no abutments')
+    station_plan.resolve_params(spec.get('params'))
+    if not isinstance(spec.get('structure_params', {}), dict):
+        raise ValueError('structure_params must be an object')
+    structure_plan.resolve_params(structure_plan.BEAM_BRIDGE, 'road', spec.get('structure_params', {}))
+    names = spec.setdefault('railway_features', [])
+    if not isinstance(names, list) or any(not isinstance(v, str) or not v for v in names):
+        raise ValueError('railway_features must be a list of feature names')
+    decks = spec.setdefault('planned_decks', {})
+    if not isinstance(decks, dict):
+        raise ValueError('planned_decks must be an object')
+    for key, row in decks.items():
+        if not isinstance(row, dict) or any(isinstance(row.get(k), bool) or not isinstance(row.get(k), int)
+                                            for k in ('top', 'underside')):
+            raise ValueError(f'planned deck {key} needs an integer top and underside')
+    split = spec.setdefault('split', [])
+    if not isinstance(split, list):
+        raise ValueError('split must be a list')
+    for row in split:
+        _check_split(row, ids)
+    if not isinstance(spec.get('evidence', {}), dict):
+        raise ValueError('evidence must be an object')
+    return spec
+
+
+def load_spec(path) -> dict:
+    """Read and validate a saved spec."""
+    from builder_provenance import resolve_builder_path
+    return load_spec_dict(json.loads(resolve_builder_path(path).read_text()))
+
+
+def bridge_split(spec) -> dict | None:
+    """The split row of a bridge built apart, or None."""
+    return next((r for r in spec.get('split', ()) if r['kind'] == 'structure'), None)
+
+
+# ---------------------------------------------------------------- plan
+
+
+def plan(spec, ground) -> dict:
+    """Run the combined planner for a validated spec (a split-out bridge is not planned here)."""
+    apart = bridge_split(spec)
+    return station_plan.plan_station(spec, ground, skip=('bridge',) if apart else (),
+                                     decks=spec.get('planned_decks') if apart else None)
+
+
+def refusal(doc) -> str:
+    """One line per failure: stage, member, conflict and location."""
+    return '; '.join(f"{f['stage']} {f['member']}: {f['conflict']}" + (f" at {f['location']}" if f.get('location') else '')
+                     for f in doc['failures'])
+
+
+def write_candidate_spec(candidate, root, ground, *, railway_features=()) -> Path:
+    """Plan a candidate and save its spec with the planned decks, idempotently.
+
+    @param candidate: a :func:`station_evidence.group_stations` candidate
+    @param root: destination world checkout
+    @param ground: lidar mosaic for planning the decks
+    @param railway_features: names of the railway features that own the station tracks
+    @raises StationRefused: when the plan has a failure (nothing is saved)
+    @raises ValueError: when a saved spec of that name differs
+    """
+    spec = {k: copy.deepcopy(candidate[k]) for k in ('kind', 'name', 'cell', 'n', 'stations', 'tracks',
+                                                     'platforms', 'buildings', 'structures')}
+    spec['label'] = candidate.get('label', '')
+    spec['railway_features'] = list(railway_features)
+    spec['evidence'] = {'refs': list(candidate.get('refs', ())), 'skipped': list(candidate.get('skipped', ()))}
+    spec = load_spec_dict(spec)
+    doc = station_plan.plan_station(spec, ground)
+    if doc['failures']:
+        raise StationRefused('refusing: ' + refusal(doc))
+    spec['planned_decks'] = {k: {'top': v['top'], 'underside': v['underside']}
+                             for k, v in doc['planned_decks'].items()}
+    target = Path(root) / 'site' / 'builds' / (spec['name'] + '.json')
+    if target.exists():
+        if load_spec(target) == spec:
+            return target
+        raise ValueError(f'saved station spec differs: {target}')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open('x', encoding='utf-8') as fh:
+        fh.write(json.dumps(spec, indent=2, sort_keys=True) + '\n')
+    return target
+
+
+def recorded_decks(root) -> dict:
+    """Deck evidence the saved station specs planned, for the railway build: ``{way id: record}``.
+
+    The railway planner reads it ahead of lidar deck evidence, so the rails under a station bridge
+    are planned against the deck the station builds.
+
+    @raises ValueError: when two station specs plan one deck at different levels
+    """
+    out: dict = {}
+    for path in sorted((Path(root) / 'site' / 'builds').glob('station_*.json')):
+        spec = load_spec(path)
+        for key, row in spec['planned_decks'].items():
+            rec = station_plan.deck_record(row['top'], row['underside'], f"planned by {spec['name']}")
+            old = out.get(key)
+            if old is not None and (old.height.top, old.height.underside) != (row['top'], row['underside']):
+                raise ValueError(f'station specs plan deck {key} at different levels')
+            out[key] = rec
+    return out
+
+
+# ---------------------------------------------------------------- readiness
+
+
+def require_ready(spec, reg, doc) -> None:
+    """Refuse until the railway features are landed with the rails under every span.
+
+    @raises NotReady: when a railway feature is missing, or landed without the planned rails
+    """
+    names = spec.get('railway_features') or []
+    if not names:
+        raise NotReady('not ready: name the railway feature(s) that own the station tracks (railway_features)')
+    if reg is None:
+        raise NotReady('not ready: no journal to read the railway features')
+    missing = [n for n in names if not structure_feature.landed(reg, n)]
+    if missing:
+        raise NotReady('not ready: railway features missing (' + ', '.join(missing) + '); build them first')
+    built = set()
+    for name in names:
+        built.update(tuple(p) for p in (reg.recorded(name) or {}))
+    for row in doc['tracks']['rails_under_span']:
+        absent = [tuple(r) for r in row['rails'] if tuple(r) not in built]
+        if absent:
+            raise NotReady(f"not ready: the railway features have no rail under {row['member']} at {list(absent[0])} "
+                           f'({len(absent)} missing); re-plan them, the railway build reads this spec\'s planned decks')
+
+
+# ---------------------------------------------------------------- build
+
+
+def _bridge_members(doc) -> list:
+    return [m for c in (doc.get('bridge') or {}).get('complexes', ()) for m in c['members']]
+
+
+def build(raw, reg, ground) -> tuple:
+    """Plan a station and turn what it owns into one site plan, or refuse.
+
+    @returns: ``(site plan, planner result)``
+    @raises StationRefused: when any stage has a failure
+    @raises NotReady: when the railway features are missing or lack the rails under a span
+    """
+    spec = load_spec_dict(raw)
+    doc = plan(spec, ground)
+    if doc['failures']:
+        raise StationRefused('refusing: ' + refusal(doc))
+    require_ready(spec, reg, doc)
+    site = Plan(spec['name'], input_cells=[spec['cell']])
+    bridge = doc.get('bridge') or {'complexes': []}
+    # clear air first, then platform solids, then bridge solids: a stair foot keeps its own block
+    for p in doc['platforms']:
+        for x, y, z in p['clear']:
+            site.set(x, y, z, 'minecraft:air')
+    for c in bridge['complexes']:
+        for x, y, z in c['clear']:
+            site.set(x, y, z, 'minecraft:air')
+    for p in doc['platforms']:
+        for x, y, z, block in p['blocks']:
+            site.set(x, y, z, block)
+    for m in _bridge_members(doc):
+        for x, y, z, block in m['blocks']:
+            site.set(x, y, z, block)
+    site.outside_footprint_ok = 'station platforms and bridge; evidence recorded in the station spec'
+    site.capture_inputs()
+    return site, doc
+
+
+def metadata(spec, doc) -> dict:
+    """Journal fields for one station feature."""
+    members = _bridge_members(doc)
+    clear = {tuple(p) for c in (doc.get('bridge') or {}).get('complexes', ()) for p in c['clear']}
+    clear |= {tuple(p) for m in members for p in m['clear_under']}
+    clear |= {tuple(p) for p in (q for plat in doc['platforms'] for q in plat['clear'])}
+    return {
+        'kind': KIND,
+        'tiled_backup': True,
+        'cell': list(spec['cell']),
+        'order': doc['order'],
+        'owners': doc['owners'],
+        'railway_features': list(spec['railway_features']),
+        'platforms': [{'id': p['id'], 'level': p['level']} for p in doc['platforms']],
+        'members': [{'id': m['id'], 'osm_id': m['osm_id'], 'recipe': m['recipe'], 'level': m['level']}
+                    for m in members],
+        'joins': doc['joins'],
+        'planned_decks': doc['planned_decks'],
+        'split': spec.get('split', []),
+        'protected_air': structure_feature._runs(clear),
+    }
+
+
+def report(doc) -> str:
+    """Human summary: the order, platforms, landings, building floors and rails under the spans."""
+    lines = ['order: ' + ' > '.join(f"{s} ({doc['owners'][s]})" for s in doc['order'])]
+    for p in doc['platforms']:
+        lines.append(f"{p['id']}: level {p['level']['min']}" + (
+            f"-{p['level']['max']}" if p['level']['max'] != p['level']['min'] else '')
+                     + f", {len(p['columns'])} columns, faces track {p['track']}")
+    for row in doc['tracks']['rails_under_span']:
+        lines.append(f"rails under {row['member']}: {len(row['rails'])} of {row['columns']} track columns")
+    for j in doc['joins']:
+        lines.append(f"{j['kind']} {j['member']} at level {j['level']} meets {j['meets']}")
+    lines.extend(f'note: {n}' for n in doc['inferences'])
+    return '\n'.join(lines)
+
+
+# ---------------------------------------------------------------- split out
+
+
+def split_member(raw, member_id: str, ground, *, n: int = 1) -> tuple:
+    """Record a member as built apart, with the levels it was cut at.
+
+    ``bridge`` hands the whole complex to a structure spec whose every member is pinned at its
+    planned level (``start_level`` / ``end_level``), so it builds to those levels alone; the station
+    keeps planning its tracks against the recorded decks. A building id records its floor join for
+    the feature builder.
+
+    @param raw: the station spec
+    @param member_id: ``bridge`` or a building id
+    @param ground: lidar arrays used to plan the levels
+    @param n: ``n`` of the new structure spec, unique among structure specs of its cell
+    @returns: ``(station spec, split-out spec or floor join row)``
+    @raises ValueError: when the member is unknown, cannot be split or the plan fails
+    """
+    spec = load_spec_dict(raw)
+    if member_id in {p['id'] for p in spec['platforms']} or member_id == 'tracks':
+        raise ValueError('platforms and tracks are the core every other member meets: they are not split out')
+    if any(r['member'] == member_id for r in spec['split']):
+        raise ValueError(f'{member_id} is already split out')
+    doc = plan(spec, ground)
+    if doc['failures']:
+        raise ValueError('cannot split a plan with failures: ' + refusal(doc))
+    out = copy.deepcopy(spec)
+    if member_id == 'bridge':
+        if not spec['structures']:
+            raise ValueError('this station has no bridge to split out')
+        planned = {m['id']: m for m in _bridge_members(doc)}
+        members = []
+        for row in doc['anchored']:
+            m = copy.deepcopy(row)
+            pm = planned[m['structure']['id']]
+            ends = [j['level'] for j in pm['joins']] or [pm['level']['top']] * 2
+            m['params'] = {**m.get('params', {}), 'start_level': ends[0], 'end_level': ends[-1]}
+            members.append(m)
+        st = members[0]['structure']
+        home = list(cellmath.cell_of(int(st['start'][0]), int(st['start'][1])))
+        apart = {'kind': 'structure', 'name': structure_feature.structure_name(home, n), 'cell': home, 'n': n,
+                 'members': members, 'params': copy.deepcopy(spec.get('structure_params', {})),
+                 'evidence': {'station': spec['name']}}
+        apart = structure_feature.load_spec_dict(apart)
+        out['planned_decks'] = {k: {'top': v['top'], 'underside': v['underside']}
+                                for k, v in doc['planned_decks'].items()}
+        out['split'].append({'member': 'bridge', 'kind': 'structure', 'neighbour': apart['name'],
+                             'levels': {m['id']: m['level']['top'] for m in planned.values()},
+                             'landings': [j for j in doc['joins'] if j['kind'] == 'landing']})
+        return load_spec_dict(out), apart
+    row = next((b['join'] for b in doc['buildings'] if b['id'] == member_id), None)
+    if row is None:
+        raise ValueError(f'no member {member_id}')
+    out['split'].append({**row, 'kind': 'building', 'builder': 'feature_build'})
+    return load_spec_dict(out), copy.deepcopy(row)
+
+
+# ---------------------------------------------------------------- run
+
+
+def ground_box(spec) -> tuple:
+    """Bounds of every member's points plus a margin for approaches."""
+    pts = [p for key in ('tracks', 'platforms', 'buildings') for row in spec[key] for p in row['points']]
+    pts += [p for m in spec['structures'] for p in m['structure']['points']]
+    xs, zs = [p[0] for p in pts], [p[1] for p in pts]
+    return (int(min(xs)) - GROUND_MARGIN, int(min(zs)) - GROUND_MARGIN,
+            int(max(xs)) + GROUND_MARGIN, int(max(zs)) + GROUND_MARGIN)
+
+
+def ground_for_spec(spec) -> dict:
+    """Cached lidar ground over the station plus a margin; never reads the game."""
+    from railway_feature import ground_for_box
+    return ground_for_box(ground_box(spec))
+
+
+def run(path, *, do_apply=False, reg=None, ground=None) -> Plan:
+    """Build one saved station spec. Apply journals it with a tiled backup and read-back."""
+    spec = load_spec(path)
+    if reg is None:
+        from cell_registry import view_registry
+        reg = view_registry()
+    if ground is None:
+        ground = ground_for_spec(spec)
+    site, doc = build(spec, reg, ground)
+    print(report(doc))
+    from builder_provenance import builder_record, provenance
+    from site_kit import apply
+    apply(site, dry=not do_apply, stage='feature-' + spec['name'], cell=spec['cell'],
+          modifies=tuple(spec.get('modifies', ())), strict=True, readback_retries=2,
+          meta={**metadata(spec, doc), 'builder': builder_record('spec', path), **provenance(BUILDER, path)})
+    return site
+
+
+def main(argv=None) -> int:
+    """Dry-run or apply a saved station spec."""
+    import script_env
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    script_env.add_world_arg(ap)
+    ap.add_argument('spec')
+    ap.add_argument('--apply', action='store_true')
+    args = ap.parse_args(argv)
+    script_env.activate_world_from_args(args)
+    try:
+        run(args.spec, do_apply=args.apply)
+    except (NotReady, StationRefused) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
