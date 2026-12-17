@@ -82,6 +82,7 @@ def plan_ref_sources(root, plan_ids, *, registry=None, cells=None) -> dict[str, 
     @param cells: optional cells whose preparation notes apply
     @returns: plan ids mapped to refs and ``spec``, ``note``, ``name`` or ``none``
     """
+    from feature_kinds import FEATURE_KINDS, feature_identity
     plan_ids = set(plan_ids)
     refs_by_plan = {pid: plan_refs(root, pid) for pid in plan_ids}
     if registry is not None:
@@ -103,6 +104,13 @@ def plan_ref_sources(root, plan_ids, *, registry=None, cells=None) -> dict[str, 
             for note in latest.values():
                 pid = note['ref']
                 if pid not in plan_ids:
+                    continue
+                identity = feature_identity(pid)
+                if (refs_by_plan[pid][1] == SPEC_REFS and identity is not None
+                        and FEATURE_KINDS[identity[0]]['combined']):
+                    # Typed saved membership includes explicit split decisions. The
+                    # earlier proposal note remains fallback only; it cannot reclaim
+                    # members that the saved spec has delegated to another feature.
                     continue
                 build = builds.get(pid)
                 if build is not None and build.finish_seq >= note['seq']:

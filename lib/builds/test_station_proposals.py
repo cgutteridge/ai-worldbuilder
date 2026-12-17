@@ -105,16 +105,33 @@ class StationProposalTest(unittest.TestCase):
         path.write_text(json.dumps(spec))
         self.assertEqual(plan_refs.spec_refs(self.world.root, spec['id']), {'w11', 'w12'})
 
-    def test_saved_split_bridge_is_proposed_alone_and_never_claimed_again(self):
-        spec = copy.deepcopy(self.station)
-        spec['split'] = [{'member': 'bridge'}]
-        path = self.world.root / 'site/builds' / (spec['id'] + '.json')
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps(spec))
-        self.world.reg.change(Note(self.cell, 'plan_feature', 'Fixture Halt', spec['id']))
+    def test_recorded_station_saved_split_releases_bridge_despite_original_note(self):
+        registry.record_feature_candidates(self.world.reg, '0,0', [self.station])
+        hm = ground()
+        path = station_feature.write_candidate_spec(self.station, self.world.root, hm,
+                                                    railway_features=['railway_0_0'])
+        remainder, _bridge = station_feature.split_member(station_feature.load_spec(path), 'bridge', hm, n=2)
+        path.write_text(json.dumps(station_feature.load_spec_dict(remainder)))
+        before = self.world.reg.journal_path.read_bytes()
+        expected = {'w11', 'w12', 'w21'}
+        sources = plan_refs.plan_ref_sources(self.world.root, [self.station['id']], registry=self.world.reg)
+        self.assertEqual(sources[self.station['id']], (expected, plan_refs.SPEC_REFS))
         groups = self.groups(self.bridges + [self.station])
         self.assertEqual(groups['eligible'], self.bridges)
         self.assertEqual(groups.get('claimed', []), [])
+        self.assertEqual(groups['deferred'], [])
+        self.assertEqual(self.world.reg.journal_path.read_bytes(), before)
+
+    def test_missing_or_malformed_station_spec_keeps_proposal_note_fallback(self):
+        registry.record_feature_candidates(self.world.reg, '0,0', [self.station])
+        path = self.world.root / 'site/builds' / (self.station['id'] + '.json')
+        path.parent.mkdir(parents=True)
+        for raw in (None, '{', json.dumps({'kind': 'station'})):
+            with self.subTest(spec=raw):
+                if raw is not None:
+                    path.write_text(raw)
+                sources = plan_refs.plan_ref_sources(self.world.root, [self.station['id']], registry=self.world.reg)
+                self.assertEqual(sources[self.station['id']], (set(self.station['claims']), plan_refs.NOTE_REFS))
 
     def test_cli_names_claimant_and_records_only_station(self):
         output = io.StringIO()
