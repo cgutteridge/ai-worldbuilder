@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 612,
+  "nextTaskId": 613,
   "tasks": [
     {
       "id": 599,
@@ -49,7 +49,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner request 2026-12-17: map cell hover lists every feature on the cell plan with its current status, plus decor, trees, labels and ground. Apply to OpenStreetMap and offline grid. Read existing registry and journal state, do not change readiness or regenerate layers. Display an explicit dirty status without folding it into applied; #610 remains pending and owns producing dirty state and its eventual data-source integration. Missing label completion data must say not recorded, not imply completion or absence. Preserve cell navigation, marker and colours; escape untrusted names/statuses. Synthetic fixtures cover source mapping, empty plans, missing labels, dirty display, both renderers and injection safety. Worktree required by owner; use normal session settings, no model/effort increase."
-    , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-611-map-hover", "claimedChatId": "01a2853f-d470-7c82-b148-cd81b4386a4f"}
+    , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-611-map-hover", "claimedChatId": "01a2853f-d470-7c82-b148-cd81b4386a4f"},
+    {
+      "id": 612,
+      "title": "Every planned bridge over a railway hands its deck to the railway planner, so rails run under the span",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Every planned bridge over a railway hands its deck level to the railway planner, so the rails run under the span instead of stopping at an overhead gap. Today only a saved station spec does this (task 605, station_feature.recorded_decks); a footbridge or road bridge over a railway away from any station still leaves the gap whenever its lidar deck height is unknown or untrusted, which is what trial 599 found at St Denys.\n\nSCOPE. (1) A saved structure spec whose member crosses a railway records its planned deck (top and underside per crossing member, in the 'planned' deck status task 605 added to structure_evidence and railway_plan.deck_evidence), when the spec is saved or re-planned. (2) The railway build reads planned decks from every saved structure and station spec ahead of lidar deck evidence, through one reader that replaces station_feature.recorded_decks; two specs planning one deck at different levels refuse with both names. (3) The structure feature's readiness for a deck over rails checks the landed railway has rails under the span at the recorded level (as the station feature does), and refuses otherwise. (4) A deck that re-plans away from its recorded level refuses until the spec is re-saved and the railway re-planned.\n\nCHECKS. Fixtures only: a lone footbridge over two tracks with no lidar deck plans rails under the span once its spec is saved; without the spec the old overhead gap stays (regression baseline); a road bridge over rails behaves the same; conflicting decks from two specs refuse; a station spec and a structure spec still agree through the one reader; a structure built over a railway landed without the rails is not ready.\n\nNON-GOALS. No change to deck recipes or clearance values. No live world. Rail-carrying bridges keep their abutment joins (unchanged).\n"
+    }
   
     
   
