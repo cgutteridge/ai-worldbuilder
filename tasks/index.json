@@ -32,13 +32,13 @@
     {
       "id": 606,
       "title": "Entrance covers: report skipped cells, build canopy ways, allow cover height and width",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Make entrance covers (facade_plan awning_like) honest and expressive so a designer can give a real porch or canopy, and the SUSU rebuild (world issue I-021) can proceed. Found 2026-12-17 while redesigning the SUSU entrances (world southampton-build, spec site/builds/susu_w33830305.json).\n\nTHREE GAPS (code: lib/builds/feature_doors.py around the cover placement near line 346; lib/builds/facade_plan.py AWNING_LIKE_KINDS).\n1. Silent no-op report. When every cover cell is skipped (foreign-owned or wall cells) the dry run still prints \"door 42-A cover covered_area depth 2\", as if the cover were placed. Report skipped and placed counts per cover, and warn when a requested cover places 0 blocks.\n2. Canopy ways. SUSU 42-A's real cover is a separate mapped way, w391790374 (building=roof, layer 1, about 6 wide by 5 deep), notched into the SUSU outline in front of the door. Nothing plans or builds such a way (not in the journal, not proposed by cell_registry propose-features), so all 8 cover cells are skipped. Decide and implement the default: either propose a building=roof way that abuts an entrance as its own feature, or let the owning feature list it in ways, and say which. Owner question: what should the default tool do?\n3. Fixed size. The cover height is door floor + 3 and the width door width + 1 each side, so a one-storey soffit or a full-width concourse cover cannot be expressed, and a cover beside a skipped wall cell comes out lopsided (SUSU 42-D builds 3 slabs). Add optional height and width to awning_like, validated in facade_plan, with defaults unchanged.\n\nACCEPTANCE. Synthetic-fixture tests for each gap (no live world). Existing facade_plan and door tests stay green. The SUSU dry run reports 42-A and 42-D covers with placed counts.\n\nNOT IN SCOPE. Rebuilding SUSU or undoing any layer: world work, needs the owner's decision on undoing 204 cells of trees, decor and ground in 48,-44 and 48,-43 first. The spec already sets 42-D to covered_area depth 2 (designer redesign 2026-12-17, unapplied).\n\nBUILDER FLAG. false: tool engineering that can be completed with synthetic fixtures; no model interprets place evidence.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/task-606-entrance-covers/ai-worldbuilder", "claimedChatId": "01a28507-4923-7800-a67d-f792f00f335e"},
     {
       "id": 607,
       "title": "Street-level boundaries: tie frames to plot edges, read every frontage, report unchecked ones",
