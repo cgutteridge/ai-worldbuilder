@@ -12,6 +12,8 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 import cellmath
 import cell_registry as registry
 import plan_refs
@@ -99,6 +101,42 @@ class StructureProposalTests(unittest.TestCase):
         self.assertEqual(len(evidence.connected_complexes([a, b])), 1)
         b = replace(b, height=replace(b.height, status='unknown', top=None))
         self.assertEqual(len(evidence.connected_complexes([a, b])), 1)
+
+    def test_parallel_measured_deck_volume_contact_forms_one_proposal(self):
+        ways = [way(1, (20, 30), (60, 30)), way(2, (20, 32), (60, 32))]
+        ground = {'x0': 0, 'z0': 0, 'terrain': np.full((100, 100), 8),
+                  'h': np.full((100, 100), 12), 'kind': np.full((100, 100), 4)}
+        structures = evidence.build_structures(ways, ground)
+        self.assertTrue(structures[0].deck & structures[1].deck)
+        self.assertTrue(all(s.height.status == 'measured' for s in structures))
+        proposal = feature.proposals_from_evidence(ways, ground)
+        self.assertEqual(len(proposal), 1)
+        self.assertEqual(proposal[0]['member_ids'], ['structure-1', 'structure-2'])
+        self.assertEqual(proposal, feature.proposals_from_evidence(list(reversed(ways)), ground))
+
+    def test_volume_contact_requires_known_touching_heights_and_compatible_routes(self):
+        a, b = evidence.build_structures([way(1, (20, 30), (60, 30)),
+                                          way(2, (20, 32), (60, 32))])
+        self.assertEqual(len(evidence.connected_complexes([a, b])), 2)
+        a = replace(a, height=evidence.DeckHeight('measured', 12, 12, 0, 80, 'fixture'))
+        for status, top, underside in [('unknown', None, None), ('inferred', 12, 12),
+                                       ('measured', 14, 14)]:
+            with self.subTest(status=status, top=top):
+                other = replace(b, height=evidence.DeckHeight(status, top, underside, 0, 80, 'fixture'))
+                self.assertEqual(len(evidence.connected_complexes([a, other])), 2)
+        b = replace(b, height=evidence.DeckHeight('measured', 12, 12, 0, 80, 'fixture'))
+        for other in [replace(b, layer=2), replace(b, carrier='rail'), replace(b, kind='tunnel'),
+                      replace(b, deck=frozenset((x, z + 20) for x, z in b.deck))]:
+            self.assertEqual(len(evidence.connected_complexes([a, other])), 2)
+
+    def test_measured_deck_adjacency_uses_planner_tolerance_transitively(self):
+        structures = evidence.build_structures([way(1, (20, 30), (60, 30)),
+                                                 way(2, (20, 34), (60, 34)),
+                                                 way(3, (20, 38), (60, 38))])
+        structures = [replace(s, height=evidence.DeckHeight('measured', 12, 12, 0, 80, 'fixture'))
+                      for s in structures]
+        self.assertFalse(structures[0].deck & structures[1].deck)
+        self.assertEqual(len(evidence.connected_complexes(structures)), 1)
 
     def test_spec_writer_retains_all_members_and_evidence_and_is_idempotent(self):
         candidate = feature.proposals_from_evidence(station_ways(), frames=['frame-1'])[0]
