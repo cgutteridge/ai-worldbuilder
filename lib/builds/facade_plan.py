@@ -25,7 +25,8 @@ Shape (per way label)::
           "block"?: "<*_door>",               # required when placed
           "at"?: [x, z],
           "awning_like"?: {"kind": "none"|"awning"|"covered_area"|"porch_roof",
-                           "depth"?: int},
+                           "depth"?: int, "height"?: int >= 3, "width"?: int >= 1,
+                           "way"?: "<numeric building=roof way ID in spec ways>"},
           "steps"?: int >= 0,
           "floor_offset"?: int,               # blocks vs outside ground (0 = level)
           "cell"?: [tx, tz],                  # for cell-view unresolved listing
@@ -37,8 +38,13 @@ Shape (per way label)::
   }
 
 ``awning_like`` is any roof or cover over an entrance (awning, porch roof,
-covered area) — not a tree canopy. Kind ``porch_roof`` is a solid projecting
-entrance roof (formerly the kind value ``canopy``). The legacy entrance field
+covered area) — not a tree canopy. Height is blocks above the highest door
+floor (default 3); width is the total lateral span centered on the leaves
+(default leaf count + 2; an odd extra block goes to the lower x/z side).
+An optional ``way`` references a mapped entrance roof listed under the owning
+building label in the feature spec. Its polygon replaces depth and width; it
+uses kind ``awning`` or ``covered_area`` and the same height default.
+Kind ``porch_roof`` is a solid projecting entrance roof (formerly the kind value ``canopy``). The legacy entrance field
 ``canopy`` is refused (no silent alias).
 
 Relation to neighbouring work:
@@ -299,7 +305,7 @@ def validate_glazing_rows(
 def _validate_awning_like(awning_like: Any, path: str) -> None:
     """Validate an entrance ``awning_like`` object (cover over the door).
 
-    @param awning_like: object with ``kind`` and optional ``depth``, or ``None``
+    @param awning_like: object with ``kind`` and optional ``depth``, ``height``, ``width``, or ``None``
     @param path: error prefix (entrance path)
     @raises FacadePlanError: on invalid shape or kind
     """
@@ -321,6 +327,20 @@ def _validate_awning_like(awning_like: Any, path: str) -> None:
         depth = awning_like['depth']
         if not isinstance(depth, int) or isinstance(depth, bool) or depth < 0:
             raise FacadePlanError(f'{path} awning_like.depth must be int >= 0')
+
+    if 'way' in awning_like:
+        way = awning_like['way']
+        if not isinstance(way, str) or not way.isdecimal():
+            raise FacadePlanError(f'{path} awning_like.way must be a numeric way-id string')
+        if kind not in ('awning', 'covered_area'):
+            raise FacadePlanError(f'{path} awning_like.way needs kind awning or covered_area')
+        if 'width' in awning_like or 'depth' in awning_like:
+            raise FacadePlanError(f'{path} awning_like.way uses the mapped footprint; omit width/depth')
+    for key, minimum in (('height', 3), ('width', 1)):
+        if key in awning_like:
+            value = awning_like[key]
+            if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
+                raise FacadePlanError(f'{path} awning_like.{key} must be int >= {minimum}')
 
 
 def _validate_provenance(raw: Any, path: str) -> dict[str, Any]:

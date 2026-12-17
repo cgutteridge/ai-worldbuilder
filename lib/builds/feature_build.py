@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections import Counter
 import argparse
 import json
+import math
 
 from block_store import state_props
 from cellmath import DIRS, N4, N8
@@ -158,16 +159,47 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         self.live = world if world is not None else fresh_planning_world()
         self.zone_data = zone_data or {}
         self.aerial_rgb = aerial_rgb
+        self.cover_ways = {}
         by_no = {k: set(v) for k, v in (footprints or {}).items()}
         if footprints is None:
             idx = osm_footprints.OSMIndex(root=osm_root) if osm_root is not None else osm_footprints.OSMIndex()
-            for (x, z), i in idx.cells().items():
-                bp = idx.buildings[i][1]
-                n = self.spec['ways'].get(str(bp.get('osm_way_id') or bp.get('osm_id')))
-                if n:
-                    by_no.setdefault(n, set()).add((x, z))
+            from coverage import scan_polygon
+            indexed = idx.cells()
+            for (x, z), i in indexed.items():
+                props = idx.buildings[i][1]
+                way = str(props.get('osm_way_id') or props.get('osm_id'))
+                label = self.spec['ways'].get(way)
+                if label is not None and osm_footprints.osm_tags(props).get('building') != 'roof':
+                    by_no.setdefault(label, set()).add((x, z))
+            for rings, props in idx.buildings:
+                way = str(props.get('osm_way_id') or props.get('osm_id'))
+                label = self.spec['ways'].get(way)
+                if label is None or osm_footprints.osm_tags(props).get('building') != 'roof':
+                    continue
+                xs, zs = zip(*rings[0])
+                columns = set(scan_polygon(rings, (math.floor(min(xs)), math.floor(min(zs)),
+                                                   math.ceil(max(xs)), math.ceil(max(zs)))))
+                if way not in self.cover_ways:
+                    self.cover_ways[way] = (label, set())
+                self.cover_ways[way][1].update(columns)
+            # Keep a roof way from masking the wall footprint below it in the
+            # index's single-owner column map. Normal builds keep their old path.
+            if self.cover_ways:
+                roof_mask = {c for c, i in indexed.items() if str(
+                    idx.buildings[i][1].get('osm_way_id') or idx.buildings[i][1].get('osm_id'))
+                    in self.cover_ways}
+                for rings, props in idx.buildings:
+                    way = str(props.get('osm_way_id') or props.get('osm_id'))
+                    label = self.spec['ways'].get(way)
+                    if label is None or way in self.cover_ways:
+                        continue
+                    xs, zs = zip(*rings[0])
+                    by_no.setdefault(label, set()).update(roof_mask & set(scan_polygon(
+                        rings, (math.floor(min(xs)), math.floor(min(zs)),
+                                math.ceil(max(xs)), math.ceil(max(zs))))))
             self.idx = idx
-            self.gap_lines, self.gap_columns = fill_party_gaps(by_no, idx.buildings, self.spec['ways'], idx.cells())
+            mass_ways = {way: label for way, label in self.spec['ways'].items() if way not in self.cover_ways}
+            self.gap_lines, self.gap_columns = fill_party_gaps(by_no, idx.buildings, mass_ways, idx.cells())
         else:
             self.idx = None
             self.gap_lines, self.gap_columns = [], set()
@@ -179,6 +211,8 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
                 if label is None:
                     continue
                 tags = osm_footprints.osm_tags(props)
+                if tags.get('building') == 'roof':
+                    continue
                 self.building_tags.setdefault(label, tags)
                 if getattr(self.idx, 'areas', None):
                     from coverage import building_land_use
@@ -198,6 +232,25 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
                         if not any(b[0] <= c[0] <= b[2] and b[1] <= c[1] <= b[3] for b in boxes)}
                 self.excluded |= by_no[lab] - kept
                 by_no[lab] = kept
+        referenced_covers = set()
+        for label, body in (spec.get('facade_plan') or {}).items():
+            for row in body.get('entrances', []):
+                way = (row.get('awning_like') or {}).get('way')
+                if way is not None:
+                    if way not in self.cover_ways or self.cover_ways[way][0] != label:
+                        raise SystemExit(f'{self.name}: entrance cover way {way} must be a listed '
+                                         f'building=roof way under label {label}')
+                    referenced_covers.add(way)
+        unused = set(self.cover_ways) - referenced_covers
+        if unused:
+            raise SystemExit(f'{self.name}: roof ways {sorted(unused)} need an entrance '
+                             'awning_like.way reference; roof ways do not become building masses')
+        for way, (label, columns) in self.cover_ways.items():
+            boxes = (spec.get('exclude') or {}).get(label, [])
+            columns.difference_update({c for c in columns if any(
+                box[0] <= c[0] <= box[2] and box[1] <= c[1] <= box[3] for box in boxes)})
+            if not columns:
+                raise SystemExit(f'{self.name}: cover way {way} has no footprint cells after excludes')
         missing = [lab for lab in spec['ways'].values() if lab not in by_no or not by_no[lab]]
         if missing:
             raise SystemExit(f'{self.name}: no footprint cells for {missing}')
@@ -211,7 +264,21 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
                 self.owner[c] = k
         self.by_no_all = by_no
         # every original way column, before excludes: home-cell identity for explicit parts
-        self.way_columns = {c for lab in spec['ways'].values() for c in by_no.get(lab, ())} | self.excluded
+        self.cover_columns = {c for _label, columns in self.cover_ways.values() for c in columns}
+        self.cover_foreign = set()
+        if self.cover_columns:
+            xs, zs = zip(*self.cover_columns)
+            bounds = (min(xs), min(zs), max(xs), max(zs))
+            for rings, props in self.idx.buildings:
+                way = str(props.get('osm_way_id') or props.get('osm_id'))
+                if way in self.spec['ways']:
+                    continue
+                rx, rz = zip(*rings[0])
+                if (max(rx) < bounds[0] or min(rx) > bounds[2]
+                        or max(rz) < bounds[1] or min(rz) > bounds[3]):
+                    continue
+                self.cover_foreign.update(set(scan_polygon(rings, bounds)) & self.cover_columns)
+        self.way_columns = self.cover_columns | {c for lab in spec['ways'].values() for c in by_no.get(lab, ())} | self.excluded
         self._zone_pad_lines: list[str] = []
         self._roof_warnings: list[str] = []
         self._roof_levels: dict[tuple[int, int], int] = {}
@@ -225,7 +292,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         # Stamp against every cell the footprint covers so neighbour prepares elsewhere
         # do not invalidate this plan, while cross-cell geometry still counts (task 232).
         import cellmath
-        self.p.capture_inputs({cellmath.cell_of(x, z) for cols in by_no.values() for x, z in cols})
+        self.p.capture_inputs({cellmath.cell_of(x, z) for x, z in set(self.owner) | self.cover_columns})
 
     def set(self, x, y, z, s):
         self.p.set(x, y, z, s)
@@ -1023,6 +1090,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
                 self.p.cells, self.live.block, getattr(self.live, 'prefetch', None)).items():
             if self.p.cells.get((x, y, z)) != state:
                 self.set(x, y, z, state)
+        self.entrance_cover_report()
         self._passage_lines = passage_report(self)  # final plan, after shop fronts and details
         carpet_lines = self._check_carpet_support()
         sign_lines = self._check_sign_support()

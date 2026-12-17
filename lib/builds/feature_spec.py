@@ -168,6 +168,11 @@ def _validate_facade_plan(path, spec: dict, labels: set) -> None:
         )
     except facade_plan_mod.FacadePlanError as exc:
         raise SystemExit(str(exc)) from exc
+    for label, body in (spec.get('facade_plan') or {}).items():
+        for row in body.get('entrances', []):
+            way = (row.get('awning_like') or {}).get('way')
+            if way is not None and spec['ways'].get(way) != label:
+                raise SystemExit(f'{path}: entrance cover way {way} must be listed in ways under {label}')
 
 
 def _validate_flat_tol(path, lab: str, roof: dict) -> None:

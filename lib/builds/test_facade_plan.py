@@ -104,6 +104,41 @@ class FacadePlanValidateTest(unittest.TestCase):
                     storeys={'A': 1},
                 )
 
+    def test_cover_dimensions_validate(self):
+        for key, good, bad in (
+            ('height', 6, (None, True, 2, -1, 3.5, '6')),
+            ('width', 8, (None, False, 0, -1, 2.5, '8')),
+        ):
+            for value in (good, *bad):
+                with self.subTest(key=key, value=value):
+                    plan = {'A': {'entrances': [_entrance(
+                        awning_like={'kind': 'porch_roof', key: value},
+                    )]}}
+                    if value == good:
+                        FP.validate_facade_plan(plan, labels={'A'}, storeys={'A': 2})
+                    else:
+                        with self.assertRaisesRegex(FP.FacadePlanError, 'awning_like.' + key):
+                            FP.validate_facade_plan(plan, labels={'A'}, storeys={'A': 2})
+
+    def test_mapped_cover_way_validation(self):
+        for cover, valid in (
+            ({'kind': 'covered_area', 'way': '100', 'height': 6}, True),
+            ({'kind': 'covered_area', 'way': 100}, False),
+            ({'kind': 'covered_area', 'way': None}, False),
+            ({'kind': 'covered_area', 'way': 'w100'}, False),
+            ({'kind': 'none', 'way': '100'}, False),
+            ({'kind': 'porch_roof', 'way': '100'}, False),
+            ({'kind': 'covered_area', 'way': '100', 'width': 6}, False),
+            ({'kind': 'covered_area', 'way': '100', 'depth': 5}, False),
+        ):
+            with self.subTest(cover=cover):
+                plan = {'A': {'entrances': [_entrance(awning_like=cover)]}}
+                if valid:
+                    FP.validate_facade_plan(plan, labels={'A'}, storeys={'A': 2})
+                else:
+                    with self.assertRaisesRegex(FP.FacadePlanError, 'awning_like.way'):
+                        FP.validate_facade_plan(plan, labels={'A'}, storeys={'A': 2})
+
     def test_old_awning_like_kind_canopy_refused_naming_porch_roof(self):
         with self.assertRaises(FP.FacadePlanError) as ctx:
             FP.validate_facade_plan(

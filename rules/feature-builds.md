@@ -271,7 +271,29 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   wall-material posts at the two outer front corners, from step-out ground
   to the slab underside. Building-mass columns are skipped; the door approach
   stays walkable. Kind `none` and unresolved/unplaced entrances add no cover.
-  Dry run prints `door <id> cover <kind> depth <n>` for each placed cover.
+  Mapped entrance roofs belong to the building's feature, rather than separate
+  proposed features. Add the `building=roof` way to `ways` under the owning
+  building label and reference its numeric ID string in `awning_like.way`,
+  for example `ways: {"99": "A", "100": "A"}` and an entrance on `A` with
+  `awning_like: {"kind": "covered_area", "way": "100", "height": 6}`.
+  The mapped polygon (including holes) supplies the cover footprint; omit
+  `depth` and `width` for this form. Kind must be `awning` or `covered_area`;
+  mapped roofs do not infer posts. Roof ways add no shell, floor or foundation,
+  and do not hide the main building's entrance wall. Building-mass and foreign
+  building columns remain protected, and normal journal ownership filtering
+  still applies. A listed roof way without an entrance reference is refused
+  with an authoring instruction; unlisted roof ways remain foreign footprints.
+  Optional `height` is an integer >= 3 above the highest placed door floor
+  (default 3). Optional `width` is an integer >= 1 giving the total lateral
+  span (default placed leaf count + 2), centered over the leaves; an odd extra
+  block goes to the lower x/z side. Width is set before clipping against walls,
+  so blocked cells do not shift the remaining cover. Narrow porch roofs omit
+  any corner post within the door-leaf span to keep the approach walkable.
+  Dry run prints `door <id> cover <kind> depth <n> width <n> y <n>: placed <n>,
+  skipped <n> roof blocks`, with building-cell and later-filtered skip counts.
+  Counts describe roof blocks retained in the finished plan after ownership
+  filtering, excluding porch posts. A requested cover retaining zero blocks
+  emits a warning.
 - Windows use `facade_plan[label].faces[face].glazing` only. Give a row list
   for every exposed face, and a row per evidenced storey: `{storey, glazed_h,
   pier, wall?, rhythm?}` (`rhythm` uses `W/B/_`). Copy an evidenced face only
