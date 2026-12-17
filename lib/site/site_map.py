@@ -63,6 +63,78 @@ LEGEND_TEXT = {
     'Not started': 'Not started (within the ring around home)',
 }
 
+GUIDE_SECTIONS = (
+    ('Feature states', (
+        ('planned', 'On the cell plan, but no completed build is recorded.'),
+        ('in-progress', 'A build has started but has not finished successfully; it may need recovery.'),
+        ('built', 'The build finished successfully in the saved progress record.'),
+    )),
+    ('Layer states', (
+        ('current', 'Built and still matches the current inputs.'),
+        ('generated', 'Finished ground has been placed.'),
+        ('dirty', 'Content is kept as done but flagged for inspection after other work. The owner chooses whether to redo it.'),
+        ('invalidated', 'An earlier apply exists, but later work cleared its completion state.'),
+        ('stale inputs', 'Applied against older inputs, or missing a record of those inputs; no longer current.'),
+        ('stale', 'Ground is older than a later feature build; a redo is offered for owner review.'),
+        ('applied / verified', 'Recorded as placed / checked. This alone does not establish that its inputs are current.'),
+        ('applied (inputs not checked)', 'Content is recorded, but its current input check was unavailable.'),
+        ('applying', 'An apply has started and has not finished.'),
+        ('applied-with-mismatches', 'Checking the placed blocks found differences from the plan.'),
+        ('undone / rolled-back', 'Removed or restored to an earlier state; not a completed layer.'),
+        ('none / not generated', 'No generated layer is recorded.'),
+        ('ghost', 'Temporary placeholder ground, not finished terrain.'),
+        ('not recorded', 'No saved status is available. In particular, labels may exist without a progress record.'),
+    )),
+    ('Map colours', (
+        ('Completed', 'The last completion check found no remaining work.'),
+        ('Built, items remaining', 'Layers were applied, but completion checks still list work.'),
+        ('Layers incomplete', 'Layer or completion checks still show missing or unfinished work.'),
+        ('In progress', 'The marker, a world lock or an unfinished apply identifies this cell as active.'),
+        ('Not started', 'No cell work is recorded in this nearby square.'),
+    )),
+    ('Terms', (
+        ('Cell', 'One grid square of the build area. Click it to open its detailed page.'),
+        ('Coordinates (x,z)', 'The cell address: x increases eastward and z increases southward.'),
+        ('Ring / home', 'The home point is the centre of the area. Higher ring numbers mean cells farther from home.'),
+        ('Feature', 'A planned item such as a building, road or bridge. It can cross several cells.'),
+        ('Plan', 'A recorded intention to build something; it does not mean it has been placed.'),
+        ('Layer', 'Cell-wide ground, trees or decor. Labels are optional floating road names.'),
+        ('Inputs / readiness', 'The evidence and plans used for a build, and checks that they still match.'),
+        ('Registry / journal', 'The saved progress record used by this page.'),
+        ('Marker', 'The black outline shows the cell where work is focused.'),
+        ('Lock', 'A command has reserved the world while it works.'),
+        ('Stage / in flight', 'One apply step; in flight means it began without a final recorded result.'),
+        ('Apply / read-back', 'Place the planned blocks, then read them back to check that they match.'),
+        ('Recovery', 'Finish or roll back an interrupted or mismatched apply.'),
+        ('Redo', 'Regenerate a layer using its current inputs.'),
+    )),
+)
+
+
+def map_guide() -> str:
+    """Keyboard-accessible top-bar glossary shared by the geographic map and offline grid."""
+    sections = ''.join(f'<h2>{html.escape(title)}</h2><dl>' + ''.join(
+        f'<dt>{html.escape(term)}</dt><dd>{html.escape(meaning)}</dd>' for term, meaning in entries) + '</dl>'
+        for title, entries in GUIDE_SECTIONS)
+    return ('<details class="map-help"><summary>Help &amp; states</summary><div class="map-guide">'
+            '<p>Hover a cell for its planned features and layer states. Click a cell for details.</p>'
+            '<p>Colours can use saved completion checks. Hover details are read when the page is generated. '
+            'The page is a snapshot; regenerate it to refresh after work.</p>'
+            f'{sections}</div></details>')
+
+
+GUIDE_CSS = (
+    '.map-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}'
+    '.map-help{position:relative;z-index:1100;flex:none;font-size:14px}'
+    '.map-help summary{cursor:pointer;border:1px solid #aaa;border-radius:5px;padding:5px 10px;background:#fff}'
+    '.map-help summary:focus-visible{outline:3px solid #1976d2;outline-offset:2px}'
+    '.map-guide{position:absolute;right:0;top:calc(100% + 8px);width:min(580px,calc(100vw - 32px));'
+    'box-sizing:border-box;max-height:70vh;overflow:auto;padding:12px 16px;border:1px solid #bbb;'
+    'border-radius:6px;background:#fff;color:#222;box-shadow:0 3px 12px #0003;line-height:1.45}'
+    '.map-guide h2{font-size:16px;margin:16px 0 8px}.map-guide p{margin:0 0 10px}'
+    '.map-guide dl{margin:0}.map-guide dt{font-weight:600;margin-top:8px}.map-guide dd{margin:2px 0 8px}'
+)
+
 
 def classify_cells(stages: dict, gaps_by_key: dict | None, here, lock_task: str) -> dict:
     """Return {cell: status} for every registry cell; ``gaps_by_key`` is keyed "tx,tz" or None for not checked."""
@@ -166,8 +238,9 @@ def map_html(statuses: dict, not_started: list, here, title: str = 'Cell map', d
         '<style>body{font-family:system-ui,sans-serif;margin:24px;color:#222}'
         'ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px}'
         '.sw{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px}'
-        'p.muted{color:#666;font-size:13px}rect:hover{opacity:.75}</style></head><body>'
-        f'<h1>{html.escape(title)}</h1>'
+        'p.muted{color:#666;font-size:13px}rect:hover{opacity:.75}'
+        f'{GUIDE_CSS}</style></head><body>'
+        f'<div class="map-heading"><h1>{html.escape(title)}</h1>{map_guide()}</div>'
         '<p class="muted">North is up (z grows southward), east is right. Click a square for its cell page. '
         f'<a href="index.html">Cell index</a></p><ul>{legend}</ul>{"".join(parts)}</body></html>')
 
@@ -205,8 +278,10 @@ def osm_html(statuses: dict, not_started: list, here, corners, title: str = 'Cel
         '#map{height:calc(100vh - 86px)}'
         '.cell-tooltip{width:min(440px,calc(100vw - 32px));box-sizing:border-box}'
         '.cell-tooltip>div{white-space:pre-wrap;max-height:65vh;overflow:auto;'
-        'overflow-wrap:anywhere}</style></head><body>'
-        f'<header><h1>{html.escape(title)}</h1><ul>{legend}</ul></header><div id="map"></div>'
+        'overflow-wrap:anywhere}'
+        f'{GUIDE_CSS}</style></head><body>'
+        f'<header><div class="map-heading"><h1>{html.escape(title)}</h1>{map_guide()}</div>'
+        f'<ul>{legend}</ul></header><div id="map"></div>'
         f'<script id="d" type="application/json">{payload}</script>'
         '<script>const D=JSON.parse(document.getElementById("d").textContent);'
         'const map=L.map("map");'
@@ -216,7 +291,7 @@ def osm_html(statuses: dict, not_started: list, here, corners, title: str = 'Cel
         'const p=L.polygon(c.poly,{color:c.here?"#000":col,weight:c.here?3:1,fillColor:col,'
         'fillOpacity:c.status==="Not started"?0.15:0.5}).addTo(map);'
         'const tip=document.createElement("div");tip.textContent=c.tooltip;'
-        'p.bindTooltip(tip,{sticky:true,className:"cell-tooltip"});'
+        'p.bindTooltip(tip,{sticky:true,direction:"top",className:"cell-tooltip"});'
         'if(c.href)p.on("click",()=>{location.href=c.href});all.push(p)});'
         'if(all.length)map.fitBounds(L.featureGroup(all).getBounds());else map.setView([0,0],2);'
         '</script></body></html>')
