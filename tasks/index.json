@@ -89,7 +89,7 @@
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "Follow-up to #611: owner reports rich map hover displays super narrow. Reproduce rendered tooltip width, give Leaflet tooltip an explicit readable viewport-bounded width, retain wrapping and safe text rendering. Verify desktop and narrow viewport layout with a browser; no readiness or world build changes. Isolated worktree, normal session model/effort. Labels and pending #610 semantics unchanged."
+      "notes": "Follow-up to #611. Owner reports rich map hover displays super narrow; reproduce rendered width and fix with a readable viewport-bounded width, preserving wrapping and safe text rendering. Owner also requested a tool in the top bar explaining all jargon on the page, notably every feature state. Add an accessible Help & states disclosure covering map colours, all planned feature states (planned, in-progress, built), layer states including dirty, unknown labels, and cell/feature/layer/marker/ghost/readiness terminology. Verify desktop and narrow viewport layout and help interaction with a browser. No readiness or world build changes; non-builder remains false, synthetic fixtures/browser UI only. Isolated worktree, normal session settings. Owner said continue and ship; use ship-branch review/test/local merge. #610 remains pending and owns dirty production."
     , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-616-map-hover-width", "claimedChatId": "01a2853f-d470-7c82-b148-cd81b4386a4f"},
     {
       "id": 617,
