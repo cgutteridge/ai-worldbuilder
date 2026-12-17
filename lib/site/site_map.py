@@ -3,11 +3,12 @@
 
 Default: site/pages/map.html, the cells drawn as translucent squares over OpenStreetMap (Leaflet; the browser loads
 Leaflet from unpkg and tiles from tile.openstreetmap.org when the page is opened, so it needs a network). Cell corners
-come from the world frame (scripts/world_frame.py maths), so the squares sit where the cells really are.
---grid instead writes site/pages/map-grid.html: a plain offline north-up grid (cell z grows southward, x grows eastward), one square per registry cell,
-coloured by the same status buckets as the cell index (In progress, Completed, Built items remaining, Layers incomplete)
-plus a faint square for not-started cells near home. Each square links to its cell page and has a hover tooltip.
-The marker cell (where work is) is outlined. Nothing is rendered in the game; nothing is downloaded.
+come from the world frame (lib/geo/world_frame.py), so the squares sit where the cells really are.
+--grid instead writes site/pages/map-grid.html: a plain offline north-up grid (z grows southward, x eastward).
+Both pages show one square per registry cell, coloured by the same status buckets as the cell index (In progress,
+Completed, Built items remaining, Layers incomplete), plus a faint square for not-started cells near home. Each
+square links to its cell page and has a hover tooltip. The marker cell (where work is) is outlined.
+Nothing is rendered in the game; nothing is downloaded by this tool.
 
   python3 scripts/site_map.py --world <name>            # reuse gaps from the last full site_pages run (fast)
   python3 scripts/site_map.py --world <name> --fresh    # recompute cell_gaps for every cell (about 20 s)
@@ -112,7 +113,7 @@ def cell_corners(cell: tuple[int, int]) -> list[list[float]]:
     """Four [lat, lon] corners (NW, NE, SE, SW) of a cell, from the active world frame."""
     x0, z0, x1, z1 = cellmath.bounds(cell)
     pts = [(x0, z0), (x1 + 1, z0), (x1 + 1, z1 + 1), (x0, z1 + 1)]
-    return [list(wf.mc_to_wgs84(x, z)) for x, z in pts]
+    return [list(p) for p in wf.mc_batch_to_wgs84(pts)]
 
 
 def osm_html(statuses: dict, not_started: list, here, corners, title: str = 'Cell map') -> str:
@@ -125,7 +126,7 @@ def osm_html(statuses: dict, not_started: list, here, corners, title: str = 'Cel
     legend = ''.join(
         f'<li><span class="sw" style="background:{COLOURS[s]}"></span>{html.escape(LEGEND_TEXT[s])}: {counts[s]}</li>'
         for s in COLOURS)
-    payload = json.dumps({'cells': data, 'colours': COLOURS}).replace('</', '<\\/')
+    payload = json.dumps({'cells': data, 'colours': COLOURS}).replace('</', '<\\/').replace('<!--', '<\\!--')
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         f'<title>{html.escape(title)}</title>'
