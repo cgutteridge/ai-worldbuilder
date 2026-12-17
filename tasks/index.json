@@ -39,17 +39,7 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "GOAL. Street-level boundaries (fences, walls, gates) are found and built from evidence for every residential frontage in a cell, not only for streets someone wrote a file for. Found 2026-12-17 in world review of cell 53,-41 (I-070, I-071, I-088): the owner's Street View shows a rough stone wall then a close-boarded timber fence along the Welbeck Avenue corner house; the build had neither on that frontage, and the fence that was built sat in the wrong place.\n\nWHY IT WAS MISSED (lib/sources/garden_sources.py evidence order).\n1. Map barrier tags: almost none in this cell.\n2. site/gardens/<street>.json: a hand-written convention after a one-off Street View look. Only 4 street files exist in the world (Brickfield, Grosvenor, Kitchener, Sirdar). Welbeck Avenue, Somerset Road and Upper Grosvenor Road had none, so every edge read as none (14 Welbeck front edges).\n3. Aerial: z19 colour reads only a continuous dark-green strip (hedge). Fences and walls are invisible to it.\n4. Street View is a manual step, not a pipeline source. In this session the 100-frame sample for 53,-41 was read for Grosvenor Road only. Frames snap to the nearest panorama, so nothing ties a frame to a plot edge, and house-to-frame matching was by position and by hand (the house 1 fence landed 13 columns west of the wall, behind the photo's camera).\n5. Nothing reports a frontage with no street file or no frame read, so none looks the same as checked-and-open.\n\nSCOPE.\n- Tie each sampled frame to the plot edges it faces from its position and heading (pano position and yaw against plot edge geometry); a frame that faces no edge is reported.\n- For each street frontage in a cell, a model reads the frames for that edge into role, type, material and height with provenance (frame ids, confidence), writing the street file or per-house override. The existing convention schema is kept.\n- Coverage report in garden_sources and the decor dry run: every frontage lists its source (map, convention, aerial, none) and whether a frame was read; none without a frame read is flagged unchecked.\n- Check after build: the decor readback compares built boundary kind and height against the frame it came from where one exists.\n\nACCEPTANCE. Synthetic-fixture tests for frame-to-edge matching and the coverage report. One representative dry run on 53,-41 reports Welbeck Avenue, Somerset Road and Upper Grosvenor Road frontages as read or unchecked, and the corner house wall-then-fence is proposed from the Street View frames (dry run only; no world apply, no undo).\n\nNOT IN SCOPE. Rebuilding cell 53,-41 or undoing any layer (world work, owner decisions pending; world issues I-070, I-071, I-088 stay with sherlock). Hedges from aerial stay as they are.\n\nBUILDER FLAG. true: a model interprets Street View frames into boundary specs, and the acceptance dry run judges that result.\n"
-    },
-    {
-      "id": 608,
-      "title": "Cell map over OpenStreetMap (site_map.py)",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Reusable tool: scripts/site_map.py writes site/pages/map.html, the registry cells as status-coloured squares over OpenStreetMap (Leaflet; cell corners from the world frame), plus --grid for an offline plain grid. Status buckets reuse site_pages.classify; gaps come from the last site_pages cache or --fresh. Not a builder task: pure tool code with unit tests."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
+    }
   
     
   
