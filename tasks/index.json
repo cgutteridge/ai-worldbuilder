@@ -52,13 +52,13 @@
     {
       "id": 608,
       "title": "Cell map over OpenStreetMap (site_map.py)",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Reusable tool: scripts/site_map.py writes site/pages/map.html, the registry cells as status-coloured squares over OpenStreetMap (Leaflet; cell corners from the world frame), plus --grid for an offline plain grid. Status buckets reuse site_pages.classify; gaps come from the last site_pages cache or --fresh. Not a builder task: pure tool code with unit tests."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
   
     
   
