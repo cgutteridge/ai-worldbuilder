@@ -139,13 +139,26 @@ class StructureProposalTests(unittest.TestCase):
         self.assertEqual(len(evidence.connected_complexes(structures)), 1)
 
     def test_spec_writer_retains_all_members_and_evidence_and_is_idempotent(self):
-        candidate = feature.proposals_from_evidence(station_ways(), frames=['frame-1'])[0]
+        ways = station_ways()
+        ways[1]['tags'].update(covered='yes', material='steel')
+        ways[2]['tags'].update(step_count='12', covered='yes', material='wood')
+        candidate = feature.proposals_from_evidence(ways, frames=['frame-1'])[0]
         with tempfile.TemporaryDirectory() as tmp:
             path = feature.write_candidate_spec(candidate, tmp)
             before = path.stat().st_mtime_ns
             spec = feature.load_spec(path)
             self.assertEqual(spec['members'], candidate['members'])
             self.assertEqual(spec['evidence'], candidate['evidence'])
+            members = {m['structure']['osm_id']: m['structure'] for m in spec['members']}
+            for osm_id, expected in {
+                    '47799811': {'highway': 'footway', 'ramp': 'yes',
+                                 'covered': 'yes', 'material': 'steel'},
+                    '997542161': {'highway': 'steps', 'step_count': '12',
+                                  'covered': 'yes', 'material': 'wood'}}.items():
+                self.assertEqual(members[osm_id]['tags'], expected)
+                for key, value in expected.items():
+                    self.assertEqual(spec['evidence']['osm'][osm_id][key], value)
+            self.assertEqual(spec['evidence']['frames'], ['frame-1'])
             self.assertEqual(feature.write_candidate_spec(candidate, tmp), path)
             self.assertEqual(path.stat().st_mtime_ns, before)
             self.assertEqual(plan_refs.spec_refs(tmp, candidate['id']), set(candidate['refs']))
