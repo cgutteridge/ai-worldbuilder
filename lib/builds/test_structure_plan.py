@@ -190,6 +190,24 @@ class HeightTests(unittest.TestCase):
         self.assertTrue(all(64 < j['approach'] <= m['params']['approach_max'] for j in m['joins']))
         self.assertEqual(sp.plan_member(st, flat()), m)
 
+    def test_viaduct_retry_preserves_material_hints_and_parameter_precedence(self):
+        span = structures([way(1, [(0, 50), (90, 50)], highway='primary', bridge='yes'),
+                           way(2, [(45, 10), (45, 90)], railway='rail')])['1']
+        approach = se.to_dict(structures(ROAD_OVER_RAIL)['1'])
+        approach['height'] = {'status': se.MEASURED, 'top': 32}
+        hint = {'deck_block': 'minecraft:green_concrete', 'parapet_block': 'minecraft:iron_bars'}
+        for reason, st in (('unsupported span', span), ('approach', approach)):
+            with self.subTest(reason=reason):
+                m = only_member(sp.plan_structures(
+                    [{'structure': st, 'material_hint': hint}], flat(),
+                    params={'parapet_block': 'minecraft:stone_brick_wall'}))
+                self.assertEqual((m['recipe'], m['status']), ('viaduct', 'planned'))
+                self.assertIn(reason, m['fallbacks'][0]['reason'])
+                self.assertEqual(m['params']['deck_block'], hint['deck_block'])
+                self.assertEqual(m['params']['parapet_block'], 'minecraft:stone_brick_wall')
+                self.assertEqual(m['material_hint'], hint)
+                self.assertTrue(any(b[3] == hint['deck_block'] for b in m['blocks']))
+
     def test_thickened_beam_with_a_long_approach_also_retries(self):
         ways = [way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
                 way(2, [(40, 10), (40, 90)], railway='rail')]

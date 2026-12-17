@@ -1136,7 +1136,8 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
             reason = (f"approach exceeds {p['approach_max']} columns" if d.approach_exhausted else
                       f"unsupported span of {longest} columns exceeds {SPAN_LIMIT} x max_span ({p['max_span']})")
             result = plan_member(st, terr, recipe=VIADUCT, params=params, rail_ends=rail_ends,
-                                 levels=levels, floor=floor, closed=closed, ceiling=ceiling)
+                                 levels=levels, floor=floor, closed=closed, ceiling=ceiling,
+                                 material_hint=hint)
             result['fallbacks'].insert(0, {'what': 'beam_bridge to viaduct', 'reason': reason})
             return result
     return _finish(d)
