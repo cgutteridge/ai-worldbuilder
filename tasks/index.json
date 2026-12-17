@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 614,
+  "nextTaskId": 615,
   "tasks": [
     {
       "id": 599,
@@ -69,6 +69,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Structure planners stand on what is already built, not on lidar: where a landed feature has built a column, the planner reads the top of what it built there (from the journal) and falls back to lidar terrain elsewhere. Found in review of task 605: a station's bridge planned piers and stair feet against the nearest rail's formation height on columns the railway built as embankment slope or cutting, and a bridge beside a raised road or a landed platform has the same problem outside stations.\n\nSCOPE. (1) One built-surface reader: for given columns, the top solid block each landed feature owns there (journal recorded positions; air clears and protected air do not count as ground), with the owning feature named; lidar terrain where nothing is built. (2) structure_feature plans every complex over that surface (crossing levels, abutment and approach ground, fill, piers, stair feet). (3) The station planner (task 605) uses it for landed rails, railway columns and landed platforms instead of its private track footprint and nearest-rail heights; the structure spec 'surface' field that a split-out bridge records stays only for levels that are planned but not yet built, and is dropped where the built surface covers it. (4) Plans record which columns stood on built ground and whose.\n\nCHECKS. Fixtures only: a footbridge pier on a landed railway embankment slope stands on the slope's top block, not the formation or lidar; a stair foot on a landed platform lands on the platform top; undoing the platform feature moves the plan back to lidar; a column cleared to air by another feature is not ground; the station fixture from task 605 plans the same blocks on flat ground.\n\nNON-GOALS. No change to how features own positions. Not trees, decor or the ground layer. No live world.\n"
+    },
+    {
+      "id": 614,
+      "title": "Building builders meet the join levels their neighbours record (floor and door pins)",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A building's builder meets the levels its neighbours recorded for it. Today a station records the floor level its building must meet (task 605, station plan joins of kind floor, and split rows of kind building) but the feature builder never reads it, so the building can sit a block off its platform. The same gap applies to a footbridge landing at a building's door and to a building beside a joined row of shops: the neighbour records a join level and the building ignores it.\n\nSCOPE. (1) One join-pin contract for building features: a recorded join (who recorded it, the building, kind floor or door, level, the columns it applies at) that any feature can write, read by the building's spec and readiness the way structure join_pins are read today. (2) The feature builder's spec and validation take the pins: a design whose ground-floor level or door sill at a pinned column differs from the pin is refused with the difference, before any write. (3) The station feature's building joins and a structure's landing at a building become pins through this contract; existing row-plan join levels are checked for whether they fit it and moved over if they do. (4) Readiness: a building with a pin from a neighbour not yet landed waits, unless it is marked to build alone, as structures do.\n\nCHECKS. Fixtures only: a station building pinned to its platform level refuses a spec whose floor is one block lower; a building with no pins plans exactly as today; a pin from an undone feature no longer applies; a footbridge landing pin at a door column is honoured.\n\nNON-GOALS. No model judgement of whether the building looks right (a later builder trial, filed apart if wanted). No interiors. No live world.\n"
     }
   
     
