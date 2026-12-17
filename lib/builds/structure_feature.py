@@ -15,6 +15,7 @@ Header:
   under), ``n`` (starts at 1; ``name`` is ``structure_<tx>_<tz>_<n>``)
 * ``members``: one row per structure: ``structure`` (a :func:`structure_evidence.to_dict`
   record), optional ``recipe`` and ``params`` (see :func:`structure_plan.resolve_params`),
+  optional ``material_hint`` (block parameters read from the evidence frames, under ``params``),
   optional ``split_out``. A rail-carrying member also needs ``abutments``, exactly two, in the
   crossing form (``feature``, ``line_id``, ``source``, ``ends``): the landed railway features
   whose recorded gap ends the structure must fit.
@@ -122,6 +123,10 @@ def _check_structure(st) -> None:
         _point(p, 'member structure points must be x, z numbers')
     if not isinstance(st['height'], dict) or st['height'].get('status') not in _STATUS:
         raise ValueError('member structure height needs a status of measured, inferred or unknown')
+    tags = st.get('tags', {})
+    if not isinstance(tags, dict) or any(not isinstance(k, str) or not isinstance(v, str)
+                                         for k, v in tags.items()):
+        raise ValueError('member structure tags must map names to text')
     if not isinstance(st['crosses'], list):
         raise ValueError('member structure crosses must be a list')
     for c in st['crosses']:
@@ -147,7 +152,9 @@ def _check_member(raw, seen: set) -> dict:
     params = raw.get('params', {})
     if not isinstance(params, dict):
         raise ValueError('member params must be an object')
-    structure_plan.resolve_params(structure_plan.recipe_name(st, recipe), st['carrier'], params)
+    hint = structure_plan.split_material_hint(raw.get('material_hint'))
+    structure_plan.resolve_params(structure_plan.recipe_name(st, recipe), st['carrier'],
+                                  {**hint, **params})
     if not isinstance(raw.get('split_out', False), bool):
         raise ValueError('split_out must be true or false')
     abutments = raw.get('abutments') or []
@@ -312,6 +319,7 @@ def plan_complex(spec, ground) -> dict:
     @returns: the :func:`structure_plan.plan_structures` result
     """
     members = [{'structure': m['structure'], 'recipe': m.get('recipe'), 'params': m.get('params', {}),
+                'material_hint': m.get('material_hint'),
                 'split_out': m.get('split_out', False)} for m in spec['members']]
     return structure_plan.plan_structures(
         members, structure_plan.Terrain(ground), rail_ends=rail_ends(spec),

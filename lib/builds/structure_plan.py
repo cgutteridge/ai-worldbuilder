@@ -24,6 +24,27 @@ bore with portals) and ``culvert`` (small tunnel, water-filled for a waterway).
 The recipe follows the evidence form unless the member names one. A beam bridge
 whose span or approach exceeds its limits retries as a viaduct, with a reported reason.
 
+**Stairs, ramps, covers and materials (#602).** A footbridge member whose evidence tags say
+``highway=steps`` builds a stair flight: ``step_count`` (else the ground difference between its ends)
+sets the rise, one block per column, with a landing at each end; a flight longer than the way is
+shortened and reported. ``ramp=yes`` builds a graded ramp along its whole polyline, switchbacks included:
+one block of rise per ``ramp_run`` columns, a level landing of ``landing_len`` columns after every
+``landing_every`` blocks of rise. Both stand on the ground at the low end (``incline`` or the lower ground
+says which end) and climb from there; a member joined to a higher deck is raised whole, keeping its rise,
+and its join records the level at each end. Columns within a deck width of a sharp turn (over 60 degrees)
+are flat landings, never a stair or a rise. The ``start_level`` and ``end_level`` params anchor the walking
+level at an end of the way: both set the rise and the low end (a ``step_count`` that disagrees, or a ramp too
+short to climb that far at its grade, is refused); one fixes that end and the rise builds the other.
+A ramp or untagged stair joined at both ends to other members, one of them firm (measured, recorded or
+pinned), is fitted to the neighbours' end levels, so its rise is the difference and the firm deck is not
+raised; one too short to reach them keeps its own rise and says so (``ramp not fitted``). A flight whose
+ground climbs the full rise follows the ground, a riser where it steps up. An ``incline`` that is not up,
+down or a grade is ignored and labelled.
+``covered=yes`` or ``roof_form`` adds side walls and a flat
+roof over the headroom, which stays clear air. Each tag or default used is listed in ``inferences``. A
+member's ``material_hint`` (block parameters read from the evidence frames) sits between the defaults and
+every explicit ``params`` (global and member); it is recorded in the plan only when given.
+
 **Levels.** Deck height comes from the evidence record: ``measured`` and
 ``inferred`` heights are used (inferred ones are labelled), ``unknown`` heights
 are set from the ground at the abutments and the clearance needed over each
@@ -100,7 +121,13 @@ _RECIPE = {
     CULVERT: {'inner_half_width': 0, 'headroom': 2, 'cover_min': 1, 'portal_len': 1,
               'run_per_rise': 2},
 }
-KNOWN_PARAMS = frozenset({'half_width', 'headroom', 'deck_block'}) | set(_BLOCKS) | set(_GENERAL)
+# Parameters read only by sloping or covered footbridge members (#602). They are left out of a plan's
+# ``params`` unless set, so a member without the tags plans and records exactly as before.
+_OPTIONAL = {'landing_every': 4, 'landing_len': 2, 'roof_form': None, 'start_level': None, 'end_level': None,
+             'roof_block': 'minecraft:stone_bricks', 'wall_block': 'minecraft:stone_bricks'}
+ROOF_FORMS = (None, 'flat')
+KNOWN_PARAMS = (frozenset({'half_width', 'headroom', 'deck_block'}) | set(_BLOCKS) | set(_GENERAL)
+                | set(_OPTIONAL))
 
 
 class Terrain:
@@ -155,7 +182,40 @@ def resolve_params(recipe: str, carrier: str, overrides=None) -> dict:
             raise ValueError(f'{key}: unknown block id {p[key]!r}')
     if p['approach'] not in ('stairs', 'ramp', 'none'):
         raise ValueError(f"approach must be stairs, ramp or none, not {p['approach']!r}")
+    if p.get('roof_form') not in ROOF_FORMS:
+        raise ValueError(f"roof_form must be one of {ROOF_FORMS}, not {p['roof_form']!r}")
+    for key in ('landing_every', 'landing_len'):
+        if key in p and (isinstance(p[key], bool) or not isinstance(p[key], int) or p[key] < 1):
+            raise ValueError(f'{key} must be an integer of at least 1')
+    for key in ('start_level', 'end_level'):
+        if p.get(key) is not None and (isinstance(p[key], bool) or not isinstance(p[key], int)):
+            raise ValueError(f'{key} must be an integer deck level')
     return p
+
+
+def _opt(p: dict, key: str):
+    """A parameter of :data:`_OPTIONAL`: the member's own value or the default."""
+    return p[key] if key in p else _OPTIONAL[key]
+
+
+def split_material_hint(hint) -> dict:
+    """Validate a member ``material_hint``: block parameters only, each a known block id.
+
+    @param hint: ``{param name: block id}`` read from the evidence frames, or None
+    @returns: the hint as a dict (empty when None)
+    @raises ValueError: for a non-block parameter or an unknown block id
+    """
+    if not hint:
+        return {}
+    if not isinstance(hint, dict):
+        raise ValueError('material_hint must be an object')
+    bad = sorted(k for k in hint if not (k.endswith('_block') and k in KNOWN_PARAMS))
+    if bad:
+        raise ValueError(f'material_hint takes block parameters only, not {bad}')
+    for key in sorted(hint):
+        if not block_reference.known_block(hint[key]):
+            raise ValueError(f'material_hint {key}: unknown block id {hint[key]!r}')
+    return dict(hint)
 
 
 # ---------------------------------------------------------------- geometry
@@ -247,6 +307,7 @@ class _Draft:
         self.joins: list = []
         self.approach_exhausted = False
         self.level: dict = {}
+        self.hint: dict = {}
 
     @property
     def failed(self) -> bool:
@@ -317,6 +378,271 @@ def _clearance(p: dict, crossed: dict) -> int:
         return p['under_clearance']
     return UNDER_CLEARANCE.get(crossed['carrier'], 3)
 
+# ---------------------------------------------------------------- sloping members (#602)
+
+
+def _slope_mode(d: '_Draft'):
+    """``steps`` for a stair way, ``ramp`` for a graded ramp way, else None (a level deck)."""
+    if d.recipe != FOOTBRIDGE or d.st['carrier'] != 'path':
+        return None
+    tags = d.st.get('tags') or {}
+    if tags.get('highway') == 'steps':
+        return 'steps'
+    if tags.get('ramp') == 'yes':
+        return 'ramp'
+    return None
+
+
+def _incline_number(value):
+    """Signed grade as a fraction (rise over run) from a numeric ``incline`` tag, else None.
+
+    ``5%`` and a bare ``5`` are percent; ``5°`` is degrees.
+    """
+    text = str(value or '').strip().lower()
+    try:
+        number = float(text.rstrip('%°').strip())
+    except ValueError:
+        return None
+    return math.tan(math.radians(number)) if text.endswith('°') else number / 100.0
+
+
+def _incline_up(value):
+    """True when the way climbs in its drawn direction, False when it descends, None when unsaid."""
+    text = str(value or '').strip().lower()
+    if text == 'up':
+        return True
+    if text == 'down':
+        return False
+    grade = _incline_number(text)
+    return None if not grade else grade > 0
+
+
+def _steps_profile(n: int, rise: int, flat=frozenset()) -> tuple:
+    """Climb per column from the low end: a landing, ``rise`` single risers, a landing.
+
+    Positions in ``flat`` (counted from the low end) stay level, so a turn is never a stair. The flight
+    is shortened when the way has too few columns; the second value is the rise built.
+    """
+    allowed = [q for q in range(1, n) if q not in flat]
+    if len(allowed) > rise:
+        allowed = allowed[:-1]        # the last column of the way is the top landing
+    rise = max(1, min(rise, len(allowed)))
+    risers = set(allowed[-rise:])
+    climb, c = [0], 0
+    for q in range(1, n):
+        c += q in risers
+        climb.append(c)
+    return climb, rise
+
+
+def _steps_follow(ground, rise: int, flat=frozenset()) -> tuple:
+    """Climb per column that follows ground doing the climbing: a riser where the ground steps up.
+
+    ``ground`` is the terrain along the way from the low end. Never more than one block per column,
+    capped at ``rise``, and level at positions in ``flat``.
+    """
+    climb, best = [0], 0
+    for q in range(1, len(ground)):
+        best = max(best, ground[q] - ground[0])
+        climb.append(climb[-1] if q in flat else min(rise, best, climb[-1] + 1))
+    return climb, climb[-1]
+
+
+def _ramp_profile(n: int, run: int, every: int, landing: int, flat=frozenset()) -> tuple:
+    """Climb per column from the low end: one block of rise per ``run`` columns, never steeper.
+
+    After every ``every`` blocks of rise the ramp runs level for ``landing`` columns. Positions in
+    ``flat`` (counted from the low end) never rise: they are the turn landings.
+    """
+    climb, c, since, rises, rest = [0], 0, 0, 0, 0
+    for q in range(1, n):
+        if q in flat:
+            since = min(since + 1, run - 1)
+        elif rest:
+            rest -= 1
+        elif since + 1 >= run:
+            c += 1
+            since = 0
+            rises += 1
+            if rises % every == 0:
+                rest = landing
+        else:
+            since += 1
+        climb.append(c)
+    return climb, c
+
+
+def _vertex_columns(points) -> list:
+    """Spine index of every drawn vertex of a way, as :func:`_centre` lays the columns."""
+    pts = [(_floor(x), _floor(z)) for x, z in points]
+    out, at = [0], 0
+    for a, b in zip(pts, pts[1:]):
+        at += len(_line(a, b)) - 1
+        out.append(at)
+    return out
+
+
+def turn_columns(points, half_width: int) -> set:
+    """Spine indices that lie within a deck width of a sharp turn (over 60 degrees) of the way.
+
+    A turn landing is flat across the whole corner, so the deck keeps its width there.
+    """
+    at = _vertex_columns(points)
+    pts = [(_floor(x), _floor(z)) for x, z in points]
+    out: set = set()
+    for k in range(1, len(pts) - 1):
+        a = (pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])
+        b = (pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1])
+        norm = math.hypot(*a) * math.hypot(*b)
+        if norm and (a[0] * b[0] + a[1] * b[1]) / norm < 0.5:
+            out.update(range(at[k] - half_width - 1, at[k] + half_width + 2))
+    return out
+
+
+def _slope(d: '_Draft', terrain, spine, t_ends) -> dict | None:
+    """Plan the levels of a stair or graded-ramp member along its centre line.
+
+    The ``start_level`` and ``end_level`` params anchor the walking level at an end of the way. Both
+    set the rise and the low end; one fixes that end and the rise is built from there.
+
+    @returns: ``{'mode', 'drop', 'rise', 'low', 'climb', 'order', 'top'}`` where ``drop[i]`` is how far
+        spine column ``i`` sits below the member's high end and ``top`` is the high-end level the
+        params fix (else None); None when the member is a level deck, or cannot be planned (a failure
+        is recorded)
+    """
+    mode = _slope_mode(d)
+    if mode is None:
+        return None
+    st, p = d.st, d.p
+    tags = st.get('tags') or {}
+    n = len(spine)
+    anchors = {end: p[key] for end, key in ((0, 'start_level'), (1, 'end_level')) if p.get(key) is not None}
+    up = _incline_up(tags.get('incline'))
+    raw_incline = tags.get('incline')
+    if raw_incline is not None and str(raw_incline).strip().lower() not in ('up', 'down') \
+            and _incline_number(raw_incline) is None:
+        d.inferences.append(f'tag incline={raw_incline!r} is not up, down or a grade: ignored')
+    if len(anchors) == 2 and anchors[0] != anchors[1]:
+        low = 0 if anchors[0] < anchors[1] else 1
+        d.inferences.append(f"params start_level={anchors[0]} end_level={anchors[1]} put the low end at the "
+                            f"{'start' if low == 0 else 'end'} of the way")
+    elif up is not None:
+        low = 0 if up else 1
+        d.inferences.append(f"tag incline={tags['incline']} puts the low end at the "
+                            f"{'start' if low == 0 else 'end'} of the way")
+    else:
+        low = 1 if t_ends[1] < t_ends[0] else 0
+        d.inferences.append('no incline tag: the lower-ground end '
+                            f"({'start' if low == 0 else 'end'}) is the low end"
+                            + ('; ground is level, so the start is taken' if t_ends[0] == t_ends[1] else ''))
+    order = list(range(n)) if low == 0 else list(range(n - 1, -1, -1))
+    where = {i: q for q, i in enumerate(order)}
+    turns = turn_columns(st['points'], p['half_width'])
+    flat = frozenset(where[i] for i in turns if i in where)
+    if flat:
+        d.inferences.append(f'{len(turns & set(where))} columns at sharp turns are flat landings')
+    level_rise = abs(anchors[0] - anchors[1]) if len(anchors) == 2 else None
+    if mode == 'steps':
+        want = None
+        raw = tags.get('step_count')
+        if raw is not None:
+            try:
+                want = int(str(raw).strip())
+            except ValueError:
+                d.inferences.append(f'step_count {raw!r} is not a whole number: ignored')
+            else:
+                if want < 1:
+                    want = None
+                    d.inferences.append(f'step_count {raw!r} is not positive: ignored')
+        if level_rise is not None:
+            if want is not None and want != level_rise:
+                d.fail(st['start'], f'step_count {want} disagrees with start_level and end_level, '
+                                    f'which are {level_rise} apart')
+                return None
+            if level_rise == 0:
+                d.fail(st['start'], 'a stair needs different start_level and end_level')
+                return None
+            want = level_rise
+            d.inferences.append(f'params start_level and end_level set the rise to {want} risers')
+        elif want is not None:
+            d.inferences.append(f'tag step_count={want} sets the rise to {want} risers')
+        else:
+            diff = abs(t_ends[0] - t_ends[1])
+            want = diff if diff >= 1 else max(1, n - 2)
+            d.inferences.append('no step_count tag: the rise is ' + (
+                f'the ground difference between the ends ({diff})' if diff >= 1
+                else f'one riser per column of the way ({want}) because the ends are level'))
+        along = [terrain(*spine[i]) for i in order]
+        if None not in along and along[-1] - along[0] >= want:
+            climb, rise = _steps_follow(along, want, flat)
+            d.inferences.append('the ground climbs the full rise along the way: the flight follows the '
+                                'ground, a riser where it steps up')
+        else:
+            climb, rise = _steps_profile(n, want, flat)
+        if rise < want:
+            d.fallback('flight shortened', f'step_count {want} needs {want + 1} columns of way but it has '
+                                           f'{n}, less any turn landings; {rise} risers built')
+            if level_rise is not None:
+                d.fail(st['start'], f'start_level and end_level are {level_rise} apart but the way holds '
+                                    f'only {rise} risers')
+                return None
+    else:
+        run, every, rest = p['ramp_run'], _opt(p, 'landing_every'), _opt(p, 'landing_len')
+        grade = _incline_number(tags.get('incline'))
+        tagged = ''
+        if grade:
+            # the ramp is never steeper than its tagged incline: the longer run per block wins
+            tagged_run = math.ceil(1.0 / abs(grade) - 1e-9)
+            tagged = f"; tag incline={tags['incline']} allows one block per {tagged_run} columns"
+            run = max(run, tagged_run)
+        climb, rise = _ramp_profile(n, run, every, rest, flat)
+        if level_rise is not None:
+            if rise < level_rise:
+                d.fail(st['start'], f'start_level and end_level are {level_rise} apart but the ramp climbs '
+                                    f'only {rise} over {n} columns at one block per {run}')
+                return None
+            climb, rise = [min(c, level_rise) for c in climb], level_rise
+            tagged += f'; params fix the rise at {level_rise}'
+        d.inferences.append(f'ramp grade: one block of rise per {run} columns, a {rest}-column landing '
+                            f'every {every} blocks of rise{tagged} (defaults unless set); '
+                            f'rise {rise} over {n} columns')
+        if rise == 0:
+            d.fallback('ramp is level', f'the way is {n} columns long, shorter than one grade step of {run}')
+    drop = [0] * n
+    by_index = [0] * n
+    for position, i in enumerate(order):
+        by_index[i] = climb[position]
+        drop[i] = rise - climb[position]
+    top = None
+    if anchors:
+        top = max(anchors.values()) if len(anchors) == 2 else (
+            anchors[low] + rise if low in anchors else anchors[1 - low])
+    return {'mode': mode, 'drop': drop, 'rise': rise, 'low': low, 'climb': by_index, 'order': order,
+            'top': top}
+
+
+def _flat_anchor(d: '_Draft', st: dict):
+    """Deck top a level member takes from the ``start_level`` / ``end_level`` params, else None."""
+    levels = [d.p[k] for k in ('start_level', 'end_level') if d.p.get(k) is not None]
+    if not levels:
+        return None
+    if len(set(levels)) > 1:
+        d.fail(st['start'], f'start_level and end_level differ ({levels[0]} and {levels[1]}) but this '
+                            'member is a level deck: only steps and ramp ways climb')
+        return None
+    return levels[0]
+
+
+def _roof_form(d: '_Draft'):
+    """The roof form a footbridge member builds, from ``roof_form`` or a ``covered=yes`` tag."""
+    if d.recipe != FOOTBRIDGE:
+        return None
+    form = _opt(d.p, 'roof_form')
+    if form is None and (d.st.get('tags') or {}).get('covered') == 'yes':
+        d.inferences.append('tag covered=yes: a flat roof and side walls (default roof_form flat)')
+        return 'flat'
+    return form
+
 
 def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: int,
                  closed=(), ceiling=None) -> int:
@@ -346,6 +672,14 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         c = end_cols[t_ends.index(None)]
         d.fail(c, f'no terrain at the bridge end {list(c)}')
         return 0
+    slope = None if rail else _slope(d, terrain, spine, t_ends)
+    if d.failed:
+        return 0
+    drop = slope['drop'] if slope else [0] * n
+    at = {}
+    for i, row in enumerate(sections):
+        for col in row:
+            at.setdefault(col, i)
     corridors = []
     need = None
     for c in st['crosses']:
@@ -353,11 +687,13 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         if level is None:
             continue
         r = p['corridor_radius'] or CORRIDOR_RADIUS.get(c['carrier'], 3)
-        at = (c['at'][0], c['at'][1])
-        corridors.append((c, level, {col for col in deck
-                                     if (col[0] - at[0]) ** 2 + (col[1] - at[1]) ** 2 <= r * r}))
+        at_x, at_z = c['at'][0], c['at'][1]
+        cols = {col for col in deck if (col[0] - at_x) ** 2 + (col[1] - at_z) ** 2 <= r * r}
+        corridors.append((c, level, cols))
         clr = _clearance(p, c)
-        want = level + clr + thickness
+        # the clearance holds over every column of the corridor: the lowest deck there decides
+        under = [drop[i] for i, row in enumerate(sections) if cols.intersection(row)]
+        want = level + clr + thickness + (max(under) if slope and under else 0)
         need = want if need is None else max(need, want)
     # -- deck level
     h = st['height']
@@ -369,17 +705,34 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             d.inferences.append(f'lidar deck {ev} differs from the recorded rail join formation {pinned}; '
                                 'the join level is used')
     else:
-        ends_level = max(t for t in t_ends)
-        if ev is not None:
+        anchored = slope['top'] if slope else _flat_anchor(d, st)
+        if d.failed:
+            return 0
+        if slope:
+            # the low end stands on its ground; the rise carries the member up to its high end
+            ends_level = anchored if anchored is not None else t_ends[slope['low']] + slope['rise']
+            if ev is not None:
+                d.inferences.append(f'lidar deck height {ev} is one number for a {slope["mode"]} that climbs '
+                                    f'{slope["rise"]}: not used; levels come from the low-end ground and the rise')
+                ev = None
+        else:
+            ends_level = max(t for t in t_ends)
+        if anchored is not None and not slope:
+            ev = None
+        if anchored is not None:
+            top, source = anchored, 'level params'
+            d.inferences.append(f'deck level {anchored} is set by the start_level and end_level params')
+        elif ev is not None:
             top, source = ev, h['status']
             if h['status'] == se.INFERRED:
                 d.inferences.append(f"deck height {ev} is inferred ({h['reason']})")
         else:
             top, source = ends_level, 'ground at the ends'
-            d.inferences.append(f"deck height unknown ({h['reason']}); set from the abutment ground "
-                                f'({ends_level})' + (' and crossing clearance' if need else ''))
+            d.inferences.append(f"deck height unknown ({h['reason']}); set from the "
+                                + ('low-end ground and rise' if slope else 'abutment ground')
+                                + f' ({ends_level})' + (' and crossing clearance' if need else ''))
         if need is not None and top < need:
-            if source in (se.MEASURED, se.INFERRED):
+            if source in (se.MEASURED, se.INFERRED, 'level params'):
                 d.fallback('deck raised', f'{source} deck {top} leaves less than the required clearance '
                                           f'over a crossed route; raised to {need}')
             elif source == 'ground at the ends':
@@ -402,29 +755,70 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
     d.level = {'top': top, 'underside': underside, 'source': source, 'status': h['status']}
     if rail:
         d.level['rail'] = top + 1
+    if slope:
+        d.level.update(mode=slope['mode'], rise=slope['rise'], base=top - slope['rise'])
+
+    def lv(i: int) -> int:
+        """Deck top at spine column ``i``."""
+        return top - drop[i]
+
+    def lv_col(col) -> int:
+        return lv(at[col])
+
     corridor_cols = set().union(*[cols for _, _, cols in corridors]) if corridors else set()
     for c, level, cols in corridors:
         for col in cols:
-            for y in range(level + 1, underside):
+            for y in range(level + 1, lv_col(col) - thickness + 1):
                 d.under.add((col[0], y, col[1]))
     # -- deck, parapets, fill and piers
     deck_set = set(deck)
-    parapet = set()
-    if p['parapet']:
+    roof = _roof_form(d)
+    edge = set()
+    if p['parapet'] or roof:
         for row in sections:
             for col in {row[0], row[-1]}:
-                parapet.add(col)
+                edge.add(col)
+    stairs = set()
+    if slope:
+        for i in range(1, n):
+            if slope['climb'][i] != slope['climb'][i - 1]:
+                # the higher of the two neighbours along the climb is the stair column
+                stairs.add(i if slope['climb'][i] > slope['climb'][i - 1] else i - 1)
+    clash = [(col, at[col], i) for i, row in enumerate(sections) for col in row
+             if at[col] != i and abs(at[col] - i) > 4 and lv(at[col]) != lv(i)]
+    if clash:
+        # a deck column can hold one level: sharing it would cut a leg short of its full width
+        col, a, b = clash[0]
+        d.fail(col, f'{len(clash)} deck columns are claimed by two parts of the way at different levels '
+                    f'({lv(a)} and {lv(b)}, first at {list(col)}): the switchback legs are closer than '
+                    'the deck width')
+        return 0
     for x, z in deck:
-        for y in range(underside, top + 1):
+        y_top = lv_col((x, z))
+        for y in range(y_top - thickness + 1, y_top + 1):
             d.put(x, y, z, p['deck_block'])
-        for y in range(top + 1, top + headroom + 1):
+        for y in range(y_top + 1, y_top + headroom + 1):
             d.clear.add((x, y, z))
-    for x, z in sorted(parapet):
-        d.put(x, top + 1, z, p['parapet_block'])
-        d.clear.discard((x, top + 1, z))
+        if roof:
+            d.put(x, y_top + headroom + 1, z, _opt(p, 'roof_block'))
+    if slope:
+        for i in sorted(stairs):
+            facing = _climb_facing(spine, slope, i)
+            for col in sections[i]:
+                if at[col] == i:
+                    d.put(col[0], lv(i), col[1], f"{p['step_block']}[facing={facing},half=bottom]")
+    for x, z in sorted(edge):
+        y_top = lv_col((x, z))
+        if roof:
+            for y in range(y_top + 1, y_top + headroom + 1):
+                d.put(x, y, z, _opt(p, 'wall_block'))
+        else:
+            d.put(x, y_top + 1, z, p['parapet_block'])
+            d.clear.discard((x, y_top + 1, z))
     supported = [False] * n
     unknown_ground = 0
     for i, row in enumerate(sections):
+        under_i = lv(i) - thickness + 1
         for col in row:
             if col in corridor_cols:
                 continue
@@ -432,21 +826,21 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             if g is None:
                 unknown_ground += 1
                 continue
-            gap = underside - 1 - g
-            if g > top + headroom:
-                d.fail(col, f'deck is buried under {g - top} blocks of ground at {list(col)}')
+            gap = under_i - 1 - g
+            if g > lv(i) + headroom:
+                d.fail(col, f'deck is buried under {g - lv(i)} blocks of ground at {list(col)}')
                 return 0
-            for y in range(top + 1, g + 1):
+            for y in range(lv(i) + 1, g + 1):
                 d.clear.add((col[0], y, col[1]))
             if gap <= 0:
-                for y in range(g + 1, top + 1):
+                for y in range(g + 1, lv(i) + 1):
                     d.clear.discard((col[0], y, col[1]))
             elif gap <= p['fill_max']:
-                for y in range(g + 1, underside):
+                for y in range(g + 1, under_i):
                     d.put(col[0], y, col[1], p['fill_block'], override=False)
         centre = sections[i][len(sections[i]) // 2]
         g = terrain(*centre)
-        if i in (0, n - 1) or (g is not None and underside - 1 - g <= p['fill_max']):
+        if i in (0, n - 1) or (g is not None and under_i - 1 - g <= p['fill_max']):
             supported[i] = True
     if unknown_ground:
         d.inferences.append(f'no terrain at {unknown_ground} deck columns: fill and ground checks skipped there')
@@ -463,11 +857,12 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
                 d.fallback('pier omitted', f'no pier position near {list(spine[i])} clear of the crossed route')
         for j in sorted(set(placed)):
             ok = False
+            under_j = lv(j) - thickness + 1
             for col in sections[j]:
                 g = terrain(*col)
-                if g is None or underside - 1 <= g:
+                if g is None or under_j - 1 <= g:
                     continue
-                for y in range(g + 1, underside):
+                for y in range(g + 1, under_j):
                     d.put(col[0], y, col[1], p['pier_block'])
                 ok = True
             supported[j] = supported[j] or ok
@@ -494,14 +889,27 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         return longest
     for which, (col, nxt) in enumerate(((spine[0], spine[1]), (spine[-1], spine[-2]))):
         out = _axis(col[0] - nxt[0], col[1] - nxt[1])
-        join = {'at': list(col), 'level': top, 'ground_level': t_ends[which],
+        end_level = lv(0 if which == 0 else n - 1)
+        join = {'at': list(col), 'level': end_level, 'ground_level': t_ends[which],
                 'direction': FACING[OPPOSITE[out]], 'approach': 0, 'meets': list(col)}
         if which in closed:
             join['joined'] = True
-        elif top > t_ends[which]:
-            _approach(d, terrain, col, out, top, join)
+        elif slope and which != slope['low']:
+            # the high end of a stair or ramp meets a deck, a platform or a path: no approach beyond it
+            d.inferences.append(f"high end of the {slope['mode']} (level {end_level}) meets nothing in "
+                                'this complex: it ends at that level')
+        elif end_level > t_ends[which]:
+            _approach(d, terrain, col, out, end_level, join)
         d.joins.append(join)
     return longest
+
+
+def _climb_facing(spine, slope: dict, i: int) -> str:
+    """Facing word of the stair at spine column ``i``: the direction the climb continues."""
+    order = slope['order']
+    p = order.index(i)
+    a, b = spine[order[p - 1]], spine[i]
+    return FACING[_axis(b[0] - a[0], b[1] - a[1])]
 
 
 def _near(i, n, spacing):
@@ -684,7 +1092,7 @@ def recipe_name(st: dict, recipe=None) -> str:
 
 
 def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
-                levels=None, floor=None, closed=(), ceiling=None) -> dict:
+                levels=None, floor=None, closed=(), ceiling=None, material_hint=None) -> dict:
     """Plan one structure on its own (a complex of one member).
 
     @param structure: a :class:`structure_evidence.Structure` or its ``to_dict`` form
@@ -696,14 +1104,18 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
     @param floor: lowest acceptable deck top (used to match a joined member)
     @param closed: bridge end indices (0 start, 1 end) that meet a joined member: no approach
     @param ceiling: highest acceptable deck top (an exact recorded join level, with ``floor``)
+    @param material_hint: ``{block parameter: block id}`` read from the evidence frames; it sits
+        under ``params`` and above the defaults, and the plan records it
     @returns: the member plan (see the module docstring); its joins carry no ``cell``, which
         :func:`plan_structures` adds
     """
     st = se.to_dict(structure) if is_dataclass(structure) else structure
     terr = terrain if isinstance(terrain, Terrain) else Terrain(terrain)
     name = recipe_name(st, recipe)
-    p = resolve_params(name, st['carrier'], params)
+    hint = split_material_hint(material_hint)
+    p = resolve_params(name, st['carrier'], {**hint, **(params or {})})
     d = _Draft(st, name, p)
+    d.hint = hint
     if st['kind'] == 'tunnel':
         _plan_tunnel(d, terr, rail_ends)
     else:
@@ -716,6 +1128,7 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
         elif longest > p['max_span'] and not d.failed:
             thickness += 1
             d = _Draft(st, name, p)
+            d.hint = hint
             d.fallback('deck thickened', f"unsupported span of {longest} columns exceeds max_span "
                                          f"{p['max_span']}; deck is {thickness} blocks deep")
             _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed, ceiling)
@@ -723,7 +1136,8 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
             reason = (f"approach exceeds {p['approach_max']} columns" if d.approach_exhausted else
                       f"unsupported span of {longest} columns exceeds {SPAN_LIMIT} x max_span ({p['max_span']})")
             result = plan_member(st, terr, recipe=VIADUCT, params=params, rail_ends=rail_ends,
-                                 levels=levels, floor=floor, closed=closed, ceiling=ceiling)
+                                 levels=levels, floor=floor, closed=closed, ceiling=ceiling,
+                                 material_hint=hint)
             result['fallbacks'].insert(0, {'what': 'beam_bridge to viaduct', 'reason': reason})
             return result
     return _finish(d)
@@ -736,7 +1150,7 @@ def _finish(d: _Draft) -> dict:
         d.joins = []
     clear = d.clear - set(d.blocks)
     under = d.under - set(d.blocks)
-    return {
+    out = {
         'id': st['id'], 'osm_id': st['osm_id'], 'kind': st['kind'], 'form': st['form'],
         'carrier': st['carrier'], 'layer': st['layer'], 'recipe': d.recipe,
         'status': 'failed' if d.failed else 'planned', 'split_out': False,
@@ -747,6 +1161,9 @@ def _finish(d: _Draft) -> dict:
         'fallbacks': d.fallbacks, 'inferences': d.inferences, 'failures': d.failures,
         'params': {k: d.p[k] for k in sorted(d.p)},
     }
+    if d.hint:
+        out['material_hint'] = dict(sorted(d.hint.items()))
+    return out
 
 
 # ---------------------------------------------------------------- complexes
@@ -756,9 +1173,10 @@ def _member(item) -> dict:
     if isinstance(item, dict) and 'structure' in item:
         raw = item['structure']
         out = {'recipe': item.get('recipe'), 'params': item.get('params') or {},
-               'split_out': bool(item.get('split_out'))}
+               'split_out': bool(item.get('split_out')),
+               'material_hint': split_material_hint(item.get('material_hint'))}
     else:
-        raw, out = item, {'recipe': None, 'params': {}, 'split_out': False}
+        raw, out = item, {'recipe': None, 'params': {}, 'split_out': False, 'material_hint': {}}
     out['structure'] = se.to_dict(raw) if is_dataclass(raw) else raw
     return out
 
@@ -797,12 +1215,57 @@ def _route_join(pa, sa, pb, sb):
     return None
 
 
-def _plan_all(items, terrain, rail_ends, params, floors, closed, ceilings) -> dict:
+def _firm(plan: dict, pins) -> bool:
+    """Whether a member's level is evidence or fixed (measured, recorded, pinned) and so must not move."""
+    return (plan['id'] in pins or (not plan['level'].get('mode')
+                                   and plan['level'].get('source') in (se.MEASURED, se.INFERRED,
+                                                                      'rail join', 'level params')))
+
+
+def _fit_ramps(plans, structures, joins, items, fits, nofit, pins) -> bool:
+    """Fit a ramp or untagged stair joined at both ends to the levels of its neighbours.
+
+    A member whose two ends meet other members is anchored (``start_level`` / ``end_level``) at the
+    neighbours' end levels, when at least one neighbour is firm, so its rise is the difference rather
+    than a default that would push the firm neighbour off its measured level. Returns whether any
+    anchor changed.
+    """
+    ends = {}
+    for a, b, kind, met in joins:
+        if kind == 'route':
+            ends[(a, met[0])], ends[(b, met[1])] = (b, met[1]), (a, met[0])
+    by_id = {m['structure']['id']: m for m in items}
+    changed = False
+    for mid, plan in sorted(plans.items()):
+        mode = plan['level'].get('mode')
+        tags = structures[mid].get('tags') or {}
+        if (plan['status'] != 'planned' or mid in nofit or mode is None
+                or (mode == 'steps' and 'step_count' in tags)
+                or any(k in by_id[mid]['params'] for k in ('start_level', 'end_level'))
+                or (mid, 0) not in ends or (mid, 1) not in ends):
+            continue
+        near = [ends[(mid, 0)], ends[(mid, 1)]]
+        if any(plans[n]['status'] != 'planned' for n, _e in near):
+            continue
+        if not any(_firm(plans[n], pins) for n, _e in near):
+            continue
+        want = {'start_level': _end_level(plans[near[0][0]], near[0][1]),
+                'end_level': _end_level(plans[near[1][0]], near[1][1])}
+        if mode == 'steps' and want['start_level'] == want['end_level']:
+            continue
+        if fits.get(mid) != want:
+            fits[mid] = want
+            changed = True
+    return changed
+
+
+def _plan_all(items, terrain, rail_ends, params, floors, closed, ceilings, fits=None) -> dict:
     order = sorted(items, key=lambda m: (m['structure']['layer'], _id_key(m['structure']['osm_id'])))
     plans, levels = {}, {}
     for m in order:
         st = m['structure']
-        plan = plan_member(st, terrain, recipe=m['recipe'], params={**(params or {}), **m['params']},
+        plan = plan_member(st, terrain, recipe=m['recipe'], material_hint=m['material_hint'],
+                           params={**(fits or {}).get(st['id'], {}), **(params or {}), **m['params']},
                            rail_ends=(rail_ends or {}).get(st['id']), levels=levels,
                            floor=floors.get(st['id']), closed=closed.get(st['id'], ()),
                            ceiling=ceilings.get(st['id']))
@@ -867,13 +1330,24 @@ def _closed_ends(structures) -> dict:
     return {k: tuple(sorted(v)) for k, v in out.items()}
 
 
+def _end_level(plan: dict, end: int):
+    """Deck level where a member meets a join: its deck top, or the level at that end of a stair or ramp."""
+    if plan['level'].get('mode') and end < len(plan['joins']):
+        return plan['joins'][end]['level']
+    return plan['level'].get('top')
+
+
 def _equalise(plans, structures, joins, floors) -> tuple:
-    """Raise the lower end of each end-to-end route join; returns (changed, failures)."""
+    """Raise the lower end of each end-to-end route join; returns (changed, failures).
+
+    A level deck meets a join at its deck top. A stair or ramp meets it at the level of that end, and
+    raising it moves the whole member up, keeping its rise.
+    """
     changed, failures = False, []
     for a, b, kind, met in joins:
         if kind != 'route':
             continue
-        la, lb = plans[a]['level'].get('top'), plans[b]['level'].get('top')
+        la, lb = _end_level(plans[a], met[0]), _end_level(plans[b], met[1])
         if la is None or lb is None or la == lb:
             continue
         pa = plans[a]['level']['source'] == 'rail join'
@@ -887,8 +1361,9 @@ def _equalise(plans, structures, joins, floors) -> tuple:
                                              f'{lo} is pinned by its rail join, so it cannot be raised'})
             continue
         target = max(la, lb)
-        if floors.get(lo, -10 ** 9) < target:
-            floors[lo] = target
+        raised = plans[lo]['level']['top'] + target - min(la, lb)
+        if floors.get(lo, -10 ** 9) < raised:
+            floors[lo] = raised
             changed = True
     return changed, failures
 
@@ -945,14 +1420,35 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
     ceilings: dict = dict(pins)
     closed = _closed_ends(structures)
     level_failures: list = []
-    for _ in range(len(items) + 2):
-        plans = _plan_all(items, terr, rail_ends, params, floors, closed, ceilings)
+    fits: dict = {}
+    nofit: dict = {}
+    for _ in range(2 * len(items) + 4):
+        plans = _plan_all(items, terr, rail_ends, params, floors, closed, ceilings, fits)
+        # a ramp that cannot reach the joined levels at its grade goes back to its default rise
+        unfit = [m for m in fits if plans[m]['status'] == 'failed']
+        for mid in unfit:
+            nofit[mid] = '; '.join(f['conflict'] for f in plans[mid]['failures'])
+            del fits[mid]
         joins = _find_joins(plans, structures)
+        if unfit or _fit_ramps(plans, structures, joins, items, fits, nofit, pins):
+            continue
         changed, level_failures = _equalise(plans, structures, joins, floors)
         if not changed:
             break
     else:
-        raise RuntimeError('structure complexes did not settle on shared levels')
+        # stairs and ramps joined in a loop at levels that cannot all be met
+        level_failures = [
+            {'member': m, 'location': plans[m]['joins'][end]['at'] if end < len(plans[m]['joins']) else None,
+             'conflict': f'joined structures {a} and {b} cannot settle on one level: their stairs, ramps '
+                         'and decks form a loop at different heights'}
+            for a, b, kind, met in joins if kind == 'route'
+            and _end_level(plans[a], met[0]) != _end_level(plans[b], met[1])
+            for m, end in ((a, met[0]), (b, met[1]))]
+    for mid, why in sorted(nofit.items()):
+        if plans[mid]['status'] == 'planned':
+            plans[mid]['fallbacks'].append({'what': 'ramp not fitted', 'reason':
+                                            f'could not meet the levels of the members it joins ({why}); '
+                                            'built at its own rise and the joined levels moved to meet it'})
     for f in level_failures:
         _fail_member(plans[f['member']], f)
     failed = sorted(i for i, p in plans.items() if p['status'] == 'failed')
@@ -963,8 +1459,8 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
         mine = [plans[i] for i in ids]
         shared, notes = _dedupe([p for p in mine if p['status'] == 'planned'])
         cjoins = [{'a': a, 'b': b, 'kind': k} for a, b, k, _m in joins if a in ids and b in ids]
-        for join in cjoins:
-            _join_levels(join, plans)
+        for join, (_a, _b, _k, met) in zip(cjoins, [j for j in joins if j[0] in ids and j[1] in ids]):
+            _join_levels(join, plans, met)
         for p in mine:
             if p['split_out']:
                 p['requires'] = sorted({j['b'] if j['a'] == p['id'] else j['a']
@@ -992,6 +1488,9 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
             'failures': [f for c in complexes for f in c['failures']]}
 
 
-def _join_levels(join: dict, plans: dict) -> None:
-    la, lb = plans[join['a']]['level'], plans[join['b']]['level']
-    join['levels'] = {join['a']: la.get('top'), join['b']: lb.get('top')}
+def _join_levels(join: dict, plans: dict, met=None) -> None:
+    la, lb = plans[join['a']], plans[join['b']]
+    if met:
+        join['levels'] = {join['a']: _end_level(la, met[0]), join['b']: _end_level(lb, met[1])}
+    else:
+        join['levels'] = {join['a']: la['level'].get('top'), join['b']: lb['level'].get('top')}
