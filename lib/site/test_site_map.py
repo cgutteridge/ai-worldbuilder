@@ -9,10 +9,85 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
+from cell_journal import Note
+from journal_testkit import JournalWorld
 import site_map as sm
 
 
 class TestSiteMap(unittest.TestCase):
+    def test_details_use_cell_plan_and_readiness_without_writing(self):
+        with JournalWorld() as jw:
+            jw.seed((1, 1), ground=True, trees=True, decor=True, features=('hall',))
+            jw.reg.change(Note((1, 1), 'plan_feature', 'West gate', ref='gate'))
+            before = jw.reg.journal_path.read_bytes()
+            stages = sm.ss.load_stages()
+            policy = mock.Mock()
+            policy.check.return_value = {'trees_current': True, 'decor_current': False}
+            with mock.patch('readiness_evidence.policy_for', return_value=policy):
+                got = sm.load_details(stages)[(1, 1)]
+            self.assertEqual(got['features'], [{'id': 'gate', 'status': 'planned'},
+                                               {'id': 'hall', 'status': 'built'}])
+            self.assertEqual(dict((r['name'], r['status']) for r in got['layers']),
+                             {'decor': 'stale inputs', 'trees': 'current',
+                              'labels': 'not recorded', 'ground': 'generated'})
+            policy.check.assert_called_once_with((1, 1), inspect_candidates=False)
+            self.assertEqual(jw.reg.journal_path.read_bytes(), before)
+
+    def test_feature_rebuild_does_not_show_invalidated_layers_as_applied(self):
+        with JournalWorld() as jw:
+            jw.seed((1, 1), ground=True, trees=True, decor=True)
+            jw.build('new-hall', 'feature', {(132, 61, 132): 'minecraft:bricks'}, cell=(1, 1))
+            stages = sm.ss.load_stages()
+            self.assertEqual(stages[(1, 1)]['trees']['status'], 'applied')
+            policy = mock.Mock()
+            policy.check.return_value = {'ground_stale': ['feature new-hall built']}
+            with mock.patch('readiness_evidence.policy_for', return_value=policy):
+                got = sm.load_details(stages)[(1, 1)]
+            layers = {r['name']: r['status'] for r in got['layers']}
+            self.assertEqual(layers['trees'], 'invalidated')
+            self.assertEqual(layers['decor'], 'invalidated')
+            self.assertEqual(layers['ground'], 'stale')
+
+    def test_details_preserve_explicit_dirty_and_latest_label_status(self):
+        with JournalWorld() as jw:
+            jw.seed((1, 1), ghost_ground=True)
+            stages = {(1, 1): {'decor': {'status': 'dirty'},
+                               'trees': {'status': 'applying'},
+                               'labels-old': {'status': 'applied', 'started': '2026-12-16 12:00'},
+                               'labels-new': {'status': 'undone', 'started': '2026-12-17 12:00'}}}
+            with mock.patch('readiness_evidence.policy_for') as factory:
+                got = sm.load_details(stages)[(1, 1)]
+                factory.return_value.check.assert_not_called()
+            self.assertEqual({r['name']: r['status'] for r in got['layers']},
+                             {'decor': 'dirty', 'trees': 'applying', 'labels': 'undone', 'ground': 'ghost'})
+
+    def test_tooltips_show_all_features_four_layers_and_dirty_safely(self):
+        evil = '</script><script>alert("x")</script>'
+        details = {(1, 1): {'features': [{'id': evil, 'status': 'planned'},
+                                        {'id': 'hall', 'status': 'built'}],
+                             'layers': [{'name': 'decor', 'status': 'dirty'},
+                                        {'name': 'trees', 'status': 'current'},
+                                        {'name': 'ground', 'status': 'generated'}]}}
+        text = sm.tooltip_text((1, 1), 'Completed', (1, 1), details[(1, 1)])
+        for expected in (evil + ': planned', 'hall: built', 'decor: dirty', 'trees: current',
+                         'labels: not recorded', 'ground: generated', '(marker here)'):
+            self.assertIn(expected, text)
+        grid = sm.map_html({(1, 1): 'Completed'}, [], (1, 1), details=details)
+        self.assertNotIn(evil, grid)
+        self.assertIn('&lt;/script&gt;', grid)
+        self.assertIn('decor: dirty', grid)
+        osm = sm.osm_html({(1, 1): 'Completed'}, [], (1, 1), lambda c: [[0, 0]] * 4, details=details)
+        payload = osm.split('type="application/json">')[1].split('</script>')[0]
+        self.assertNotIn('<', payload)
+        self.assertEqual(json.loads(payload)['cells'][0]['tooltip'], text)
+        self.assertIn('tip.textContent=c.tooltip', osm)
+
+    def test_empty_plan_and_all_layers_are_reported_on_unstarted_cells(self):
+        text = sm.tooltip_text((3, 1), 'Not started', None)
+        self.assertIn('None recorded', text)
+        for layer in ('decor', 'trees', 'labels', 'ground'):
+            self.assertIn(layer + ': not recorded', text)
+
     def test_classify_cells_uses_cache_and_marker(self):
         done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor')}
         none = {'in_flight': [], 'unbuilt_footprint': [], 'footprint': {'built_area': 0}}
@@ -74,6 +149,8 @@ class TestSiteMap(unittest.TestCase):
                 pages.mkdir()
                 cache.write_text('{}')
             with mock.patch.object(sm.ss, 'load_stages', return_value=stages), \
+                    mock.patch.object(sm, 'load_details', return_value={
+                        (1, 1): {'features': [{'id': 'fixture-hall', 'status': 'planned'}]}}), \
                     mock.patch.object(sm.ss, 'marker_cell', return_value=None), \
                     mock.patch.object(sm.ss, 'LOCK', Path(d) / 'no-lock.json'), \
                     mock.patch.object(sm.ss, 'read_json', side_effect=lambda p: gaps_cache if p == cache else None), \
@@ -88,11 +165,13 @@ class TestSiteMap(unittest.TestCase):
         path, text, pages, _ = self._build()
         self.assertEqual(path, pages / 'map.html')
         self.assertIn('leaflet', text)
+        self.assertIn('fixture-hall: planned', text)
 
     def test_build_grid_and_out_paths(self):
         path, text, pages, _ = self._build(grid=True)
         self.assertEqual(path, pages / 'map-grid.html')
         self.assertIn('<svg', text)
+        self.assertIn('fixture-hall: planned', text)
         with tempfile.TemporaryDirectory() as d:
             _, text2, _, _ = self._build(grid=True, out=Path(d) / 'sub' / 'm.html')
             self.assertIn('<svg', text2)

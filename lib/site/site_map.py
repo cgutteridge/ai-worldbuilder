@@ -7,7 +7,8 @@ come from the world frame (lib/geo/world_frame.py), so the squares sit where the
 --grid instead writes site/pages/map-grid.html: a plain offline north-up grid (z grows southward, x eastward).
 Both pages show one square per registry cell, coloured by the same status buckets as the cell index (In progress,
 Completed, Built items remaining, Layers incomplete), plus a faint square for not-started cells near home. Each
-square links to its cell page and has a hover tooltip. The marker cell (where work is) is outlined.
+square links to its cell page and has a hover tooltip listing the cell-plan features and their statuses,
+plus decor, trees, labels and ground. The marker cell (where work is) is outlined.
 Nothing is rendered in the game; nothing is downloaded by this tool.
 
   python3 scripts/site_map.py --world <name>            # reuse gaps from the last full site_pages run (fast)
@@ -21,6 +22,9 @@ Nothing is rendered in the game; nothing is downloaded by this tool.
 re-running the tool without --serve to see new data; the page is a snapshot of when it was written.
 
 Without a gaps cache and without --fresh, built cells show as "not checked" rather than guessing.
+Hover details always read the current journal and local readiness inputs, independently of that cache.
+Labels with no journal record show "not recorded". Explicit dirty statuses are preserved; deciding when
+a layer becomes dirty belongs to the registry/readiness model, not the map.
 """
 from __future__ import annotations
 
@@ -30,6 +34,7 @@ import html
 import http.server
 import json
 import webbrowser
+from datetime import datetime
 from pathlib import Path
 
 import cellmath
@@ -68,7 +73,56 @@ def classify_cells(stages: dict, gaps_by_key: dict | None, here, lock_task: str)
     return out
 
 
-def map_html(statuses: dict, not_started: list, here, title: str = 'Cell map') -> str:
+def load_details(stages: dict) -> dict:
+    """Read cell-plan features and layer states without changing the journal or generating work."""
+    from cell_registry import view_registry
+    from readiness_evidence import policy_for
+    reg = view_registry()
+    policy = policy_for(reg)
+    details = {}
+    for cell, view in reg.view().items():
+        sts = stages.get(cell, {})
+        report = policy.check(cell, inspect_candidates=False) if view.ground == 'generated' else {}
+        layers = []
+        for layer in ('decor', 'trees', 'labels', 'ground'):
+            if layer == 'labels':
+                records = [v for k, v in sts.items()
+                           if k == 'labels' or (k.startswith('labels-') and k != 'labels-undo')]
+                latest = max(records, key=lambda v: ss.stage_time(v) or datetime.min, default={})
+                status = latest.get('status') or 'not recorded'
+            else:
+                status = ss.layer_status(sts, layer)
+                if status is None or status in ss.GOOD:
+                    if layer == 'ground':
+                        status = 'stale' if report.get('ground_stale') else view.ground
+                    elif not getattr(view, layer):
+                        status = 'invalidated' if status in ss.GOOD else 'not generated'
+                    elif f'{layer}_current' not in report:
+                        status = 'applied (inputs not checked)'
+                    else:
+                        status = 'current' if report[f'{layer}_current'] else 'stale inputs'
+            layers.append({'name': layer, 'status': status})
+        details[cell] = {'features': [{'id': f.id, 'status': f.status} for f in view.features],
+                         'layers': layers}
+    return details
+
+
+def tooltip_text(cell, status: str, here, detail: dict | None = None) -> str:
+    """Plain text shared by the SVG title and Leaflet tooltip; preserve explicit dirty states."""
+    lines = [f'{cell[0]},{cell[1]}: {status}' + (' (marker here)' if cell == here else ''), '',
+             'Planned features:']
+    features = (detail or {}).get('features', [])
+    lines.extend(f"  {f['id']}: {f['status']}" for f in features)
+    if not features:
+        lines.append('  None recorded')
+    lines += ['', 'Layers:']
+    layers = {r['name']: r['status'] for r in (detail or {}).get('layers', [])}
+    lines.extend(f"  {name}: {layers.get(name, 'not recorded')}"
+                 for name in ('decor', 'trees', 'labels', 'ground'))
+    return '\n'.join(lines)
+
+
+def map_html(statuses: dict, not_started: list, here, title: str = 'Cell map', details: dict | None = None) -> str:
     """Render the map page as one self-contained HTML string (inline SVG, no scripts)."""
     cells = list(statuses) + [c for c in not_started if c not in statuses]
     if not cells:
@@ -91,8 +145,9 @@ def map_html(statuses: dict, not_started: list, here, title: str = 'Cell map') -
         status = statuses.get(cell, 'Not started')
         px, py = MARGIN_L + (cell[0] - x0) * step, MARGIN_T + (cell[1] - z0) * step
         outline = ' stroke="#000" stroke-width="2.5"' if cell == here else ' stroke="#fff" stroke-width="0"'
+        tooltip = tooltip_text(cell, status, here, (details or {}).get(cell))
         rect = (f'<rect x="{px}" y="{py}" width="{SQ}" height="{SQ}" rx="3" fill="{COLOURS[status]}"{outline}>'
-                f'<title>{cell[0]},{cell[1]}: {html.escape(status)}{" (marker here)" if cell == here else ""}</title></rect>')
+                f'<title>{html.escape(tooltip)}</title></rect>')
         if cell in statuses:
             parts.append(f'<a href="cell-{cell[0]}_{cell[1]}.html">{rect}</a>')
         else:
@@ -124,12 +179,15 @@ def cell_corners(cell: tuple[int, int]) -> list[list[float]]:
     return [list(p) for p in wf.mc_batch_to_wgs84(pts)]
 
 
-def osm_html(statuses: dict, not_started: list, here, corners, title: str = 'Cell map') -> str:
+def osm_html(statuses: dict, not_started: list, here, corners, title: str = 'Cell map',
+             details: dict | None = None) -> str:
     """Render the OpenStreetMap overlay page. ``corners(cell)`` returns four [lat, lon] points."""
     cells = list(statuses) + [c for c in not_started if c not in statuses]
     data = [{'cell': f'{c[0]},{c[1]}', 'status': statuses.get(c, 'Not started'),
              'href': f'cell-{c[0]}_{c[1]}.html' if c in statuses else None,
-             'here': c == here, 'poly': corners(c)} for c in sorted(cells)]
+             'here': c == here, 'poly': corners(c),
+             'tooltip': tooltip_text(c, statuses.get(c, 'Not started'), here, (details or {}).get(c))}
+            for c in sorted(cells)]
     counts = {s: sum(1 for d in data if d['status'] == s) for s in COLOURS}
     legend = ''.join(
         f'<li><span class="sw" style="background:{COLOURS[s]}"></span>{html.escape(LEGEND_TEXT[s])}: {counts[s]}</li>'
@@ -144,7 +202,9 @@ def osm_html(statuses: dict, not_started: list, here, corners, title: str = 'Cel
         'header{padding:10px 16px}h1{font-size:18px;margin:0 0 4px}'
         'ul{list-style:none;padding:0;margin:4px 0 0;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px}'
         '.sw{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px}'
-        '#map{height:calc(100vh - 86px)}</style></head><body>'
+        '#map{height:calc(100vh - 86px)}'
+        '.cell-tooltip{white-space:pre-wrap;max-width:520px;max-height:65vh;overflow:auto;'
+        'overflow-wrap:anywhere}</style></head><body>'
         f'<header><h1>{html.escape(title)}</h1><ul>{legend}</ul></header><div id="map"></div>'
         f'<script id="d" type="application/json">{payload}</script>'
         '<script>const D=JSON.parse(document.getElementById("d").textContent);'
@@ -154,7 +214,8 @@ def osm_html(statuses: dict, not_started: list, here, corners, title: str = 'Cel
         'const all=[];D.cells.forEach(c=>{const col=D.colours[c.status];'
         'const p=L.polygon(c.poly,{color:c.here?"#000":col,weight:c.here?3:1,fillColor:col,'
         'fillOpacity:c.status==="Not started"?0.15:0.5}).addTo(map);'
-        'p.bindTooltip(c.cell+": "+c.status+(c.here?" (marker here)":""),{sticky:true});'
+        'const tip=document.createElement("div");tip.textContent=c.tooltip;'
+        'p.bindTooltip(tip,{sticky:true,className:"cell-tooltip"});'
         'if(c.href)p.on("click",()=>{location.href=c.href});all.push(p)});'
         'if(all.length)map.fitBounds(L.featureGroup(all).getBounds());else map.setView([0,0],2);'
         '</script></body></html>')
@@ -172,12 +233,13 @@ def build(fresh: bool = False, out: Path | None = None, grid: bool = False) -> P
     elif sp.GAPS_CACHE.exists():
         gaps = ss.read_json(sp.GAPS_CACHE) or None
     statuses = classify_cells(stages, gaps, here, lock_task)
+    details = load_details(stages)
     not_started = [c for c in sp.ring_cells() if c not in stages and ss.ring(c) <= sp.RING_LIMIT]
     path = out or (sp.PAGES / ('map-grid.html' if grid else 'map.html'))
     path.parent.mkdir(parents=True, exist_ok=True)
     title = f'{ROOT.name}: cell map'
-    path.write_text(map_html(statuses, not_started, here, title) if grid
-                    else osm_html(statuses, not_started, here, cell_corners, title))
+    path.write_text(map_html(statuses, not_started, here, title, details) if grid
+                    else osm_html(statuses, not_started, here, cell_corners, title, details))
     counts = {s: sum(1 for v in statuses.values() if v == s) for s in COLOURS if s != 'Not started'}
     print(f'wrote {path}; {len(statuses)} cells; {json.dumps(counts)}; not started {len(not_started)}'
           + ('' if gaps is not None else '; gaps not checked (no cache; use --fresh)'))
