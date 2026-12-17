@@ -33,16 +33,15 @@ class BuiltSurface(Terrain):
             return
         entries = [e for e in reg.entries() if e.kind == 'build' and e.pass_ == 'feature'
                    and e.status == 'landed' and not e.undone and e.plan not in exclude]
-        names = {e.plan for e in entries}
         if box is None:
             cells = {c for e in entries for c in e.cells}
         else:
             size = reg.cell_size if reg.cell_size is not None else cellmath.cell_size()
             cells = {(x, z) for x in range(box[0] // size, box[2] // size + 1)
                      for z in range(box[1] // size, box[3] // size + 1)}
-        for (x, y, z), (owner, state) in reg.owners(cells, exclude=exclude, real_only=True).items():
-            if owner not in names or (box is not None and not (
-                    box[0] <= x <= box[2] and box[1] <= z <= box[3])):
+        owners = reg.owners(cells, exclude=exclude, landed_features_only=True)
+        for (x, y, z), (owner, state) in owners.items():
+            if box is not None and not (box[0] <= x <= box[2] and box[1] <= z <= box[3]):
                 continue
             self.positions[(x, y, z)] = (owner, state)
             bid = block_id(state)

@@ -4,7 +4,7 @@ from __future__ import annotations
 import unittest
 
 from built_surface import BuiltSurface
-from cell_journal import Undo
+from cell_journal import Build, Undo
 from journal_testkit import JournalWorld
 import structure_feature as S
 from test_structure_feature import footbridge_spec, ground, record, spec_of, way
@@ -48,6 +48,54 @@ class ReaderTests(unittest.TestCase):
             surface = BuiltSurface({(1, 1): 10}, jw.reg)
             self.assertEqual(surface(1, 1), 10)
             self.assertEqual(surface.provenance(), [])
+
+    def test_mismatched_rebuild_does_not_inherit_the_landed_feature_name(self):
+        with JournalWorld() as jw:
+            low, high = (1, 12, 1), (1, 30, 1)
+            jw.build('platform_a', 'feature', {low: 'minecraft:stone'}, cell=(0, 0))
+            ticket = jw.reg.begin(Build('platform_a', 'feature', {high: 'minecraft:stone'}, cell=(0, 0)))
+            receipt = ticket.finish(jw.blocks.read_many(ticket.writes.cells))
+            self.assertEqual(receipt.status, 'mismatched')
+            self.assertEqual(jw.blocks.read(high), 'minecraft:air')
+            # Default ownership intentionally retains mismatched intended writes. The surface
+            # query must filter their exact owning entry without changing that policy.
+            self.assertEqual(jw.reg.owners([(0, 0)]), {
+                low: ('platform_a', 'minecraft:stone'), high: ('platform_a', 'minecraft:stone')})
+            self.assertEqual(jw.reg.owners([(0, 0)], landed_features_only=True), {
+                low: ('platform_a', 'minecraft:stone')})
+            self.assertEqual(BuiltSurface({(1, 1): 10}, jw.reg)(1, 1), 12)
+
+    def test_mismatched_same_name_replay_keeps_supersession_and_air_cancellation(self):
+        for state in ('minecraft:bricks', 'minecraft:air'):
+            with self.subTest(state=state), JournalWorld() as jw:
+                pos = (1, 12, 1)
+                jw.build('platform_a', 'feature', {pos: 'minecraft:stone'}, cell=(0, 0))
+                ticket = jw.reg.begin(Build('platform_a', 'feature', {pos: state}, cell=(0, 0)))
+                self.assertEqual(ticket.finish(jw.blocks.read_many(ticket.writes.cells)).status, 'mismatched')
+                default = jw.reg.owners([(0, 0)])
+                self.assertEqual(default, {} if state == 'minecraft:air' else {pos: ('platform_a', state)})
+                # Filtering the mismatched entry must never resurrect the earlier landed owner.
+                self.assertEqual(jw.reg.owners([(0, 0)], landed_features_only=True), {})
+                self.assertEqual(BuiltSurface({(1, 1): 10}, jw.reg)(1, 1), 10)
+
+    def test_begun_then_landed_same_name_rebuild_and_undo(self):
+        with JournalWorld() as jw:
+            jw.build('platform_a', 'feature', {(1, 12, 1): 'minecraft:stone'}, cell=(0, 0))
+            ticket = jw.reg.begin(Build('platform_a', 'feature', {(1, 30, 1): 'minecraft:stone'}, cell=(0, 0)))
+            self.assertEqual(BuiltSurface({(1, 1): 10}, jw.reg)(1, 1), 12)
+            ticket.abandon('unwritten fixture')
+            jw.build('platform_a', 'feature', {(1, 14, 1): 'minecraft:stone'}, cell=(0, 0))
+            self.assertEqual(BuiltSurface({(1, 1): 10}, jw.reg)(1, 1), 14)
+            jw.reg.change(Undo('platform_a'), jw.apply)
+            self.assertEqual(BuiltSurface({(1, 1): 10}, jw.reg)(1, 1), 10)
+
+    def test_same_name_non_feature_owner_does_not_become_feature_ground(self):
+        with JournalWorld() as jw:
+            pos = (1, 12, 1)
+            jw.build('platform_a', 'feature', {pos: 'minecraft:stone'}, cell=(0, 0))
+            jw.build('platform_a', 'other', {pos: 'minecraft:bricks'}, cell=(0, 0))
+            self.assertEqual(jw.reg.owners([(0, 0)]), {pos: ('platform_a', 'minecraft:bricks')})
+            self.assertEqual(BuiltSurface({(1, 1): 10}, jw.reg)(1, 1), 10)
 
     def test_bounds_and_owner_filter_do_not_resurrect_cleared_positions(self):
         with JournalWorld() as jw:

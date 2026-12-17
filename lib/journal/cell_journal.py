@@ -1146,12 +1146,15 @@ class CellRegistry:
         return {p: (o.plan, o.state) for p, o in got.items() if not (real_only and o.ghost)}
 
     def owners(self, cells: Iterable[Cell], exclude: Iterable[str] = (), *,
-               real_only: bool = False) -> dict[Pos, tuple[str, str]]:
+               real_only: bool = False, landed_features_only: bool = False) -> dict[Pos, tuple[str, str]]:
         """Every owned position inside whole cells (the old full ``built_cells()`` merge, per cell).
 
         @param cells: cells to scan
         @param exclude: plan names to ignore
         @param real_only: drop ghost owners
+        @param landed_features_only: keep only current owners whose exact build entry is a
+            landed feature. Applied after replay: clears and superseding entries still hide
+            earlier owners, even when their own entries do not pass this query filter.
         @returns: ``{pos: (plan, state)}``
         """
         self._sync()
@@ -1160,7 +1163,11 @@ class CellRegistry:
         for cell in {tuple(c) for c in cells}:
             states, seqs = self._cell_table(cell, exclude=ex)
             plan_of = {seq: self._entries[seq].plan for seq in set(seqs.values())}
-            if real_only:
+            if landed_features_only:
+                eligible = {seq for seq in plan_of if self._entries[seq].pass_ == 'feature'
+                            and self._entries[seq].status == 'landed'}
+                out.update({p: (plan_of[seqs[p]], s) for p, s in states.items() if seqs[p] in eligible})
+            elif real_only:
                 ghost = {seq for seq in plan_of if self._entries[seq].pass_ in GHOST_PASSES}
                 out.update({p: (plan_of[seqs[p]], s) for p, s in states.items() if seqs[p] not in ghost})
             else:
