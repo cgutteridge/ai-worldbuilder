@@ -188,6 +188,51 @@ class FeatureTests(unittest.TestCase):
             with self.assertRaisesRegex(NotReady, 'lack rails .*structure-41'):
                 F.build(self.spec, jw.reg, ground())
 
+    def test_built_surface_keeps_the_flat_fixture_blocks_and_records_owners(self):
+        planned = F.plan(self.spec, ground())
+        with JournalWorld() as jw:
+            land_railway(jw, self.spec)
+            _site, built = F.build(self.spec, jw.reg, ground())
+        for stage in ('platforms',):
+            self.assertEqual([r['blocks'] for r in built[stage]],
+                             [r['blocks'] for r in planned[stage]])
+        self.assertEqual([m['blocks'] for c in built['bridge']['complexes'] for m in c['members']],
+                         [m['blocks'] for c in planned['bridge']['complexes'] for m in c['members']])
+        self.assertTrue(built['built_surface'])
+        self.assertEqual({r['feature'] for r in built['built_surface']}, {'railway_0_0'})
+        self.assertEqual(F.metadata(self.spec, built)['built_surface'], built['built_surface'])
+
+    def test_split_surface_records_only_levels_that_have_not_been_built(self):
+        with JournalWorld() as jw:
+            land_railway(jw, self.spec)
+            _rest, apart = F.split_member(self.spec, 'bridge', ground(), reg=jw.reg)
+            from built_surface import BuiltSurface
+            built = BuiltSurface(ground(), jw.reg).columns
+        self.assertTrue(apart['surface'])  # platform levels are still planned
+        self.assertFalse({(x, z) for x, z, _y in apart['surface']} & set(built))
+
+    def test_bridge_support_uses_landed_slope_beside_the_station_track(self):
+        with JournalWorld() as jw:
+            cells = land_railway(jw, self.spec)
+            cells[(79, GROUND_Y + 2, 8)] = 'minecraft:stone'
+            jw.build('railway_0_0', 'feature', cells, cell=(0, 0))
+            _site, doc = F.build(self.spec, jw.reg, ground())
+        member = next(m for c in doc['bridge']['complexes'] for m in c['members']
+                      if m['id'] == 'structure-41')
+        support = [y for x, y, z, b in member['blocks'] if (x, z) == (79, 8)
+                   and b == member['params']['pier_block'] and y < member['level']['underside']]
+        self.assertEqual(min(support), GROUND_Y + 3)
+        self.assertIn({'at': [79, 8], 'level': GROUND_Y + 2, 'feature': 'railway_0_0'},
+                      doc['built_surface'])
+
+    def test_a_later_air_clear_removes_a_landed_rail_from_readiness(self):
+        with JournalWorld() as jw:
+            land_railway(jw, self.spec)
+            jw.build('later_cut', 'feature', {(80, GROUND_Y + 1, 0): 'minecraft:air'},
+                     cell=(0, 0), modifies=('railway_0_0',))
+            with self.assertRaisesRegex(NotReady, 'lack rails'):
+                F.build(self.spec, jw.reg, ground())
+
     def test_tracks_first_then_platforms_and_bridge_without_touching_a_rail(self):
         with JournalWorld() as jw:
             rail_cells = land_railway(jw, self.spec)

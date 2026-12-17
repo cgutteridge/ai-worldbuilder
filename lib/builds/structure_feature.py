@@ -4,7 +4,7 @@ Follow-up C of ``docs/plans/bridges-and-tunnels.md``. A saved spec is
 ``site/builds/structure_<tx>_<tz>_<n>.json`` (negative cell coordinates use the usual
 ``m`` prefix). It holds one structure complex: its members' evidence records, recipe
 parameters, and, for a rail-carrying member, the line features it abuts. The builder runs the
-pure planner (:mod:`structure_plan`) over cached lidar ground at apply time, turns the plan
+pure planner (:mod:`structure_plan`) over journal-owned built ground with cached lidar fallback at apply time, turns the plan
 into a :class:`site_kit.Plan`, and applies it through the same path as a crossing: one named
 feature across every touched cell, a tiled structure backup, read-back with retry, and one
 undo. Nothing here replaces the writers in :mod:`site_kit`.
@@ -28,7 +28,7 @@ Header:
   neighbour exists (it still builds to the recorded level).
 * ``surface``: optional ``[[x, z, y], ...]`` ground levels that replace lidar terrain at those
   columns. A bridge split out of a station (#605) records the station's platform tops and track
-  formation here, so it plans over the levels the station planned it on.
+  formation here. Current journal-owned built levels take precedence over these planned levels.
 
 **Readiness.** A rail-carrying member refuses (:class:`NotReady`, nothing written) until both
 abutting line features are landed and their recorded ends match. A member with ``join_pins``
@@ -416,28 +416,24 @@ def pins(spec) -> dict:
     return out
 
 
-def terrain_for(spec, ground):
-    """Lidar terrain, with the spec's recorded ``surface`` levels in place where it has them."""
-    base = structure_plan.Terrain(ground)
-    levels = {(x, z): y for x, z, y in spec.get('surface', ())}
-    if not levels:
-        return base
-    return structure_plan.Terrain(lambda x, z: levels[(x, z)] if (x, z) in levels else base(x, z))
+def terrain_for(spec, ground, reg=None):
+    """Built feature ground, then unbuilt recorded surface levels, then lidar terrain."""
+    from built_surface import BuiltSurface
+    return BuiltSurface(ground, reg, box=ground_box(spec), exclude=(spec['name'],),
+                        planned=spec.get('surface', ()))
 
 
-def plan_complex(spec, ground) -> dict:
-    """Run the planner for a spec's members over ``ground``.
-
-    @param spec: validated spec
-    @param ground: lidar arrays (``x0``, ``z0``, ``terrain``)
-    @returns: the :func:`structure_plan.plan_structures` result
-    """
+def plan_complex(spec, ground, reg=None) -> dict:
+    """Run the planner over current built ground, with lidar fallback and owner provenance."""
     members = [{'structure': m['structure'], 'recipe': m.get('recipe'), 'params': m.get('params', {}),
                 'material_hint': m.get('material_hint'),
                 'split_out': m.get('split_out', False)} for m in spec['members']]
-    return structure_plan.plan_structures(
-        members, terrain_for(spec, ground), rail_ends=rail_ends(spec),
+    terrain = terrain_for(spec, ground, reg)
+    doc = structure_plan.plan_structures(
+        members, terrain, rail_ends=rail_ends(spec),
         params=spec.get('params'), pins=pins(spec))
+    doc['built_surface'] = terrain.provenance()
+    return doc
 
 
 def refusal(plan_doc) -> str:
@@ -476,7 +472,7 @@ def build(raw, reg, ground) -> tuple:
     """
     spec = load_spec_dict(raw)
     require_ready(spec, reg)
-    doc = plan_complex(spec, ground)
+    doc = plan_complex(spec, ground, reg)
     if doc['failures']:
         raise StructureRefused('refusing: ' + refusal(doc))
     # An air clear cancels a journal owner, so the normal solid-write clash check is insufficient.
@@ -519,6 +515,7 @@ def metadata(spec, doc) -> dict:
                     for m in members],
         'complexes': [{'id': c['id'], 'members': [m['id'] for m in c['members']], 'joins': c['joins'],
                        'cells': c['cells']} for c in doc['complexes']],
+        'built_surface': doc.get('built_surface', []),
         'line_features': line_features(spec),
         'join_pins': spec.get('join_pins', []),
         'build_alone': spec.get('build_alone'),
