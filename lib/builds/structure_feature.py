@@ -48,8 +48,10 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import os
 import sys
+from pathlib import Path
 
 import cellmath
 import structure_plan
@@ -86,6 +88,101 @@ def feature_cell(name):
 def structure_name(cell, n: int) -> str:
     """Stable id for the complex that starts in a cell: ``structure_<tx>_<tz>_<n>``."""
     return feature_name(KIND, cell, n)
+
+
+def proposals_from_evidence(ways, ground=None, *, frames=(), cell_size=None) -> list:
+    """Propose complete connected complexes from explicit map and lidar evidence.
+
+    Home is the cell with most distinct deck columns (cell order breaks ties).
+    Number complexes per home in numeric member-id order before filtering by cell.
+    Source tags and frame ids travel with the candidate into its saved spec.
+    """
+    from collections import Counter
+    from structure_evidence import build_structures, connected_complexes, to_dict
+    mapped = {str(w['osm_id']): copy.deepcopy(w.get('tags') or {}) for w in ways}
+    counts, out = {}, []
+    for members in connected_complexes(build_structures(ways, ground, cell_size=cell_size)):
+        columns = set().union(*(s.deck for s in members))
+        coverage = Counter(cellmath.cell_of(x, z, size=cell_size) for x, z in columns)
+        home = min(coverage, key=lambda c: (-coverage[c], c))
+        n = counts.get(home, 0) + 1
+        counts[home] = n
+        name = structure_name(home, n)
+        refs = [s.osm_id for s in members]
+        evidence_ids = set(refs) | {c.osm_id for s in members for c in s.crosses}
+        out.append({'id': name, 'kind': KIND, 'name': name, 'cell': list(home),
+                    'home': list(home), 'n': n, 'cells': [list(c) for c in sorted(coverage)],
+                    'member_ids': [s.id for s in members], 'refs': ['w' + r for r in refs],
+                    'label': f'{members[0].form.replace("_", " ")} ({len(members)} members)',
+                    'bbox': [min(x for x, z in columns), min(z for x, z in columns),
+                             max(x for x, z in columns), max(z for x, z in columns)],
+                    'area': len(columns),
+                    'members': [{'structure': to_dict(s)} for s in members],
+                    'evidence': {'osm': {r: mapped[r] for r in sorted(evidence_ids) if r in mapped},
+                                 'frames': sorted(set(frames))}})
+    return out
+
+
+def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> list:
+    """Read cached map lines and return complexes touching ``cell``; no live calls.
+
+    Combine full ways across clips before grouping so cell boundaries do not cut
+    a connected complex into independent proposals. Duplicate ways use the longest
+    geometry, with deterministic content tie breaks. Explicit source/frame inputs
+    provide the fixture seam. Missing clips yield no proposals.
+    """
+    from structure_evidence import read_map_ways
+    from world_frame import load_frame
+    if source is None:
+        from vector_map_clips import vector_map_clip_root
+        try:
+            sources = sorted(vector_map_clip_root(reg.root).glob('*/*.geojson'))
+        except FileNotFoundError:
+            return []
+    else:
+        sources = [Path(source)]
+    if not sources:
+        return []
+    frame = frame or load_frame(Path(reg.root) / 'config/world-frame.json')
+    ways = {}
+    def rank(way):
+        length = sum(math.dist(a, b) for a, b in zip(way['points'], way['points'][1:]))
+        return length, len(way['points']), json.dumps(way, sort_keys=True)
+    for path in sources:
+        for way in read_map_ways(path, frame):
+            key = str(way['osm_id'])
+            old = ways.get(key)
+            if old is None or rank(way) > rank(old):
+                ways[key] = way
+    return [p for p in proposals_from_evidence(list(ways.values()), ground, frames=frames)
+            if list(cell) in p['cells']]
+
+
+def write_candidate_spec(candidate, root, *, abutments=None) -> Path:
+    """Validate and save a candidate's complete evidence-derived spec, idempotently.
+
+    ``root`` is the destination world checkout. Rail members require explicit
+    abutments keyed by member id; missing joins refuse before creating a file.
+    Existing differing specs are preserved and refused rather than overwritten.
+    """
+    if candidate.get('kind') != KIND:
+        raise ValueError('candidate kind must be structure')
+    spec = {k: copy.deepcopy(candidate[k]) for k in
+            ('kind', 'name', 'cell', 'n', 'members', 'evidence')}
+    for member in spec['members']:
+        joins = (abutments or {}).get(member['structure']['id'])
+        if joins is not None:
+            member['abutments'] = copy.deepcopy(joins)
+    spec = load_spec_dict(spec)
+    target = Path(root) / 'site' / 'builds' / (spec['name'] + '.json')
+    if target.exists():
+        if load_spec(target) == spec:
+            return target
+        raise ValueError(f'saved structure spec differs: {target}')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open('x', encoding='utf-8') as fh:
+        fh.write(json.dumps(spec, indent=2, sort_keys=True) + '\n')
+    return target
 
 
 # ---------------------------------------------------------------- spec

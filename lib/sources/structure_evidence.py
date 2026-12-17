@@ -42,6 +42,7 @@ columns, because lidar there shows the upper deck.
 from __future__ import annotations
 
 import json
+import math
 import statistics
 from dataclasses import dataclass
 from pathlib import Path
@@ -234,6 +235,58 @@ def build_structures(
 def by_osm_id(structures) -> dict[str, Structure]:
     """Index structure records by their way id (the key railway overhead spans carry)."""
     return {s.osm_id: s for s in structures}
+
+
+def _measured_decks_touch(a: Structure, b: Structure) -> bool:
+    """Whether measured deck volumes touch, using the planner's 3D tolerance."""
+    if (a.height.status != MEASURED or b.height.status != MEASURED
+            or a.height.top is None or b.height.top is None
+            or a.height.underside is None or b.height.underside is None):
+        return False
+    if max(a.height.underside, b.height.underside) > min(a.height.top, b.height.top) + 1:
+        return False
+    return any((x + dx, z + dz) in b.deck
+               for x, z in a.deck for dx in (-1, 0, 1) for dz in (-1, 0, 1))
+
+
+def connected_complexes(structures) -> tuple[tuple[Structure, ...], ...]:
+    """Group connected structures of one kind, layer and carrier.
+
+    Uses the planner's route-join rule: floored endpoint columns may differ by
+    at most one in either axis. Path carriers include footways, steps and ramps.
+    Measured decks also join where their volumes touch in three dimensions.
+    Measured deck intervals that clearly differ vertically cannot join by route.
+    Unknown heights establish no volume contact; mapped endpoint connections still count.
+    Members and complexes are ordered by numeric OSM id, independent of input order.
+    """
+    ordered = sorted(structures, key=lambda s: _id_key(s.osm_id))
+    groups = []
+    remaining = set(range(len(ordered)))
+    while remaining:
+        first = min(remaining)
+        remaining.remove(first)
+        component, pending = [first], [first]
+        while pending:
+            a = ordered[pending.pop()]
+            for i in sorted(remaining):
+                b = ordered[i]
+                if (a.kind, a.layer, a.carrier) != (b.kind, b.layer, b.carrier):
+                    continue
+                volume_contact = _measured_decks_touch(a, b)
+                if (a.height.status == b.height.status == MEASURED
+                        and a.height.top is not None and b.height.top is not None
+                        and abs(a.height.top - b.height.top)
+                        > (a.height.uncertainty or 0) + (b.height.uncertainty or 0) + 1
+                        and not volume_contact):
+                    continue
+                if volume_contact or any(max(abs(math.floor(p[0]) - math.floor(q[0])),
+                                             abs(math.floor(p[1]) - math.floor(q[1]))) <= 1
+                                         for p in (a.start, a.end) for q in (b.start, b.end)):
+                    remaining.remove(i)
+                    pending.append(i)
+                    component.append(i)
+        groups.append(tuple(ordered[i] for i in sorted(component)))
+    return tuple(groups)
 
 
 def to_dict(structure: Structure) -> dict:
