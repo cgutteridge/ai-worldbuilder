@@ -206,3 +206,13 @@ and test remain /tmp/602-footbridge-detail-preserved.patch and
 landed main and test the combined behavior. They cannot mutate tracker or merge
 main. Remaining wave: ship601 then603, archive, remove merged worktrees/branches,
 run bounded close inventory and release existing coordinator lock.
+
+## #601 landed
+
+Final reviewed tip149be751053f0500ead67ea3763079e4f01635c7: APPROVE by
+/root/review_601_fixed. Rebase added only the missing pathlib.Path import plus
+synthetic nested-tag/evidence/frame round-trip coverage. All174 focused tests,
+normal full hook and post-merge full suite passed. Merge
+1cc0fefbae0fda73c94fda460b75af139c7fb1a4, archivecb9d709. Branch/worktree
+removed by ship-branch. #603 prior33b4278 rebase changed onlydoc context and
+passed mappedfocus+10adaptedcases; final update onto landed601 now running.
