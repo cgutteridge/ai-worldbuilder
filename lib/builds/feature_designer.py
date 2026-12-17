@@ -21,6 +21,13 @@ def prepare_brief(brief: dict, prepared_frames: dict | None = None, *, source_in
     (or None). Its comparison to the supplied storeys is advisory only.
     """
     result = deepcopy(brief)
+    if brief.get('join_pins'):
+        from building_joins import validate
+        result['join_pins'] = validate(brief['join_pins'], buildings=set(brief['ways']))
+        result['join_instructions'] = (
+            'Meet each recorded building floor or door pin at its columns. '
+            'The level is the Y of the supporting floor/sill block. '
+            'A mismatched design is refused before apply.')
     if height_measurements is not None:
         _height_brief(result, height_measurements)
     if source_inputs is not None:
@@ -94,6 +101,9 @@ def complete_spec(spec: dict, brief: dict, street_frame_reads: dict | None = Non
     spec notes. No prepared brief means legacy evidence fields stay untouched.
     """
     result = deepcopy(spec)
+    if 'join_pins' in brief:
+        from building_joins import validate
+        result['join_pins'] = validate(brief['join_pins'], buildings=set(result['ways']))
     from lidar_notes import validate_notes
     validate_notes(result, 'feature designer handback')
     if 'street_frames' not in brief:
@@ -136,8 +146,10 @@ def design(brief: dict, *, designer, prepared_frames: dict | None = None, source
     ``designer`` is the agent integration/test boundary, not an imagery reader.
     """
     if prepared_frames is None:
-        return designer(prepare_brief(brief, source_inputs=source_inputs,
-                                      height_measurements=height_measurements))
+        enriched = prepare_brief(brief, source_inputs=source_inputs,
+                                  height_measurements=height_measurements)
+        result = designer(enriched)
+        return complete_spec(result, enriched) if 'join_pins' in enriched else result
     enriched = prepare_brief(brief, prepared_frames, source_inputs=source_inputs,
                              height_measurements=height_measurements)
     handback = designer(enriched)
@@ -169,6 +181,13 @@ def main(argv=None):
         index = OSMIndex(read_only=True)
         result = prepare_brief(brief, frames, source_inputs=load_inputs(brief['ways'], index=index),
                                height_measurements=measure_ways(brief['ways'], index))
+        from building_joins import recorded
+        from cell_registry import view_registry
+        registry = view_registry()
+        pins = recorded(brief, registry.root, registry)
+        if pins or 'join_pins' in brief:
+            result['join_pins'] = pins
+            result = prepare_brief(result)
     else:
         if not args.spec or args.frames:
             parser.error('complete requires --spec and optional --reads')

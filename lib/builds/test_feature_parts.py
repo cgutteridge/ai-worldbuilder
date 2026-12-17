@@ -305,7 +305,7 @@ class LegacyTest(Fixture):
         import builder_provenance as BP
         plan = mock.Mock(part_reports=[{'name': 'rear', 'status': 'refused'}], roof_gaps=[], run_split=[])
         plan.summary.return_value = {}
-        spec = {'name': 'x', 'modifies': [], 'parts': [{}]}
+        spec = {'name': 'x', 'ways': {'99': 'A'}, 'modifies': [], 'parts': [{}]}
         with mock.patch.object(BP, 'resolve_builder_path', return_value='p'), \
                 mock.patch.object(BP, 'builder_record', return_value={}), \
                 mock.patch.object(BP, 'provenance', return_value={}), \

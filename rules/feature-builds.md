@@ -27,6 +27,51 @@ remaining undone/partial state and recovery route.
 
 Dry run unless `--apply`; `--apply` refuses a plan that already has a landed build (`element_undo.py` it first, or `--overwrite`).
 
+### Building floor and door join pins
+
+Any neighbouring feature can publish `building_join_pins` in its saved spec and
+landed journal metadata. Each row uses the shared `building_joins` contract:
+
+```json
+{"neighbour": "station_0_0_1", "building": "21", "kind": "floor",
+ "level": 31, "columns": [[101, -10], [102, -10]]}
+```
+
+`neighbour` is the recording feature; `building` is a map way ID from the
+receiving feature spec's `ways`. `kind` is `floor` or `door`; `level` is the
+integer Y of the supporting floor/sill block, with the walking air/door's lower
+leaf one block above it. `columns` is a nonempty list of building x,z columns.
+Incoming pins can also be saved directly as the building spec's `join_pins`.
+
+`feature_build` reads neighbouring saved specs and current journal metadata
+before planning. It waits for an unlanded pinned neighbour, unless the spec
+sets `build_alone` to a nonempty reason. That reason only waives ordering:
+floors and final door leaves must still meet the recorded levels. A mismatch
+reports the neighbour, column, planned level, required level and difference,
+before apply. Floor checks follow group floor equalisation; door checks follow
+shop facades, so a moved or omitted door cannot silently satisfy a pin.
+Conflicting pins report both neighbours. No pins preserves the existing plan.
+
+The latest active landed neighbour's metadata supersedes its saved pin set.
+An undone neighbour's pins no longer apply, including copies on the building
+spec. A later build can establish new pins. Prepared feature designer briefs
+include current pins and preserve them through the designer handback.
+
+Stations publish floor pins over the actual building footprint when a candidate
+is saved, a building is split out, and station metadata is landed. Older station
+split rows and landed floor joins adapt through the saved station's building
+geometry. Structure specs can declare
+`building_landings: [{"member": "structure-1", "end": 1, "building": "21", "columns": [[101, -10]]}]`;
+the declared endpoint (0=start, 1=end) supplies the door sill level. Saving such
+a structure candidate requires `ground` so its endpoint pins are recorded
+before the building is designed; landed metadata records those same pins.
+
+Existing row code has no separate recorded neighbour floor/door join rows to
+migrate: feature `groups[].mode="group"` equalises floors within one build,
+and terrace floor maps record each house's own lidar floor. Those retain their
+current meanings. A row built separately can publish `building_join_pins`
+through the same contract as a station or structure.
+
 Both builders print one `<plan> / <label> evidence: ...` handback line per building
 in dry runs and applies. Copy these lines into the builder handback. They report
 street photos read, guessed/missing door leaves, whole and partly dropped window

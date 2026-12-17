@@ -150,6 +150,9 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         @param streets: optional ``(highway, points, tags)`` rows (synthetic fixtures)
         """
         self.spec = spec
+        if 'join_pins' in spec:
+            from building_joins import validate as validate_building_pins
+            validate_building_pins(spec['join_pins'], buildings=set(spec['ways']))
         self.name = spec['name']
         self.groups = list(spec['groups'])   # volumes append their own groups; the spec stays as loaded
         self.wall = spec['wall']
@@ -1033,6 +1036,8 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
                 bb = min(f.b for f in hs)
                 for f in hs:
                     f.b = bb
+        from building_joins import check_plan as check_building_joins
+        check_building_joins(self)
         self.clear()
         for k, f in enumerate(self.features):
             if getattr(f, 'zone_roof', None):
@@ -1084,6 +1089,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         self.p.keep = set(self.keep)
         self._preserve_real_owners()
         self.stage_parts()
+        check_building_joins(self, doors=True)
         # Last word on stair shapes: later steps (pv rows, entrance covers, the street face, the
         # real-owner prune) may have added or removed stairs, so shape them all once more (#415).
         for (x, y, z), state in align_stair_shapes(
@@ -1254,6 +1260,13 @@ def run(
     from builder_provenance import FEATURE_BUILDER, resolve_builder_path, builder_record, provenance
     spec_path = resolve_builder_path(spec_path)
     spec = load_spec(spec_path)
+    from building_joins import recorded as recorded_building_pins, require_ready as require_join_ready
+    from cell_registry import view_registry
+    join_registry = view_registry()
+    incoming = recorded_building_pins(spec, join_registry.root, join_registry)
+    if incoming or 'join_pins' in spec:
+        spec['join_pins'] = incoming
+    require_join_ready(spec, join_registry)
     if do_apply and not overwrite:
         seqs = landed_build_seqs(spec['name'])
         if seqs:
@@ -1283,6 +1296,7 @@ def run(
     apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']),
           meta={'builder': builder_record('spec', spec_path), **provenance(FEATURE_BUILDER, spec_path),
                 'evidence_summary': getattr(plan, 'evidence_summary', []),
+                **({k: spec[k] for k in ('join_pins', 'building_join_pins', 'build_alone') if k in spec}),
                 **({'house_parts': plan.part_reports} if spec.get('parts') else {})})      # ghost owners yield in the journal
     return plan
 

@@ -81,6 +81,19 @@ def load_spec(path) -> dict:
             f'(lib/builds/facade_plan.py)'
         )
     labels = set(spec['ways'].values())
+    from building_joins import validate as validate_building_pins
+    try:
+        if 'join_pins' in spec:
+            spec['join_pins'] = validate_building_pins(
+                spec['join_pins'], buildings=set(spec['ways']), conflicts=False)
+        if 'building_join_pins' in spec:
+            spec['building_join_pins'] = validate_building_pins(
+                spec['building_join_pins'], neighbour=spec['name'])
+        alone = spec.get('build_alone')
+        if alone is not None and (not isinstance(alone, str) or not alone.strip()):
+            raise ValueError('build_alone needs a reason')
+    except ValueError as exc:
+        raise SystemExit(f'{path}: {exc}') from exc
     if 'parts' in spec and (not isinstance(spec['parts'], list)
                             or any(not isinstance(p, dict) for p in spec['parts'])):
         raise SystemExit(f'{path}: parts must be a list of named rear-extension objects')
