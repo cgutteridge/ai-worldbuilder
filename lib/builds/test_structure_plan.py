@@ -743,6 +743,30 @@ class SlopingMemberTests(unittest.TestCase):
         self.assertTrue(any("incline='unknown' is not up, down or a grade: ignored" in i
                             for i in m['inferences']))
 
+    def test_a_ramp_over_a_road_clears_it_at_the_lowest_deck_in_the_corridor(self):
+        ways = [footpath(1, [(0, 50), (60, 50)], highway='footway', ramp='yes', incline='up'),
+                way(2, [(32, 10), (32, 90)], highway='primary')]
+        out, m = plan_one(ways)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        # road surface at 10 (flat terrain 10); five blocks of air above it before any deck underside
+        for x in range(29, 36):
+            for z in (49, 50, 51):
+                y = deck_y(m, (x, z))
+                self.assertGreaterEqual(y - 1 + 1, 10 + 5 + 1, (x, z, y))
+        self.assertIn((32, 15, 50), positions(m, 'clear_under'))
+
+    def test_material_hint_sits_under_global_params_as_well_as_member_params(self):
+        s = se.to_dict(structures([footpath(1, [(20, 50), (40, 50)], highway='footway')])['1'])
+        hint = {'deck_block': 'minecraft:iron_block'}
+        out = sp.plan_structures([{'structure': s, 'material_hint': hint}], flat(),
+                                 params={'deck_block': 'minecraft:gold_block'})
+        m = only_member(out)
+        self.assertEqual(m['params']['deck_block'], 'minecraft:gold_block')
+        self.assertEqual({b[3] for b in blocks_at(m, x=30, y=m['level']['top'])}, {'minecraft:gold_block'})
+        # with no global override the hint still beats the default
+        m = only_member(sp.plan_structures([{'structure': s, 'material_hint': hint}], flat()))
+        self.assertEqual(m['params']['deck_block'], 'minecraft:iron_block')
+
     def test_ramp_landings_are_level_and_set_by_parameters(self):
         out = sp.plan_structures(
             [{'structure': se.to_dict(structures([footpath(1, [(20, 50), (50, 50)], highway='footway',

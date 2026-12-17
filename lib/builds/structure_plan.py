@@ -43,7 +43,7 @@ down or a grade is ignored and labelled.
 ``covered=yes`` or ``roof_form`` adds side walls and a flat
 roof over the headroom, which stays clear air. Each tag or default used is listed in ``inferences``. A
 member's ``material_hint`` (block parameters read from the evidence frames) sits between the defaults and
-``params``; it is recorded in the plan only when given.
+every explicit ``params`` (global and member); it is recorded in the plan only when given.
 
 **Levels.** Deck height comes from the evidence record: ``measured`` and
 ``inferred`` heights are used (inferred ones are labelled), ``unknown`` heights
@@ -688,12 +688,12 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             continue
         r = p['corridor_radius'] or CORRIDOR_RADIUS.get(c['carrier'], 3)
         at_x, at_z = c['at'][0], c['at'][1]
-        corridors.append((c, level, {col for col in deck
-                                     if (col[0] - at_x) ** 2 + (col[1] - at_z) ** 2 <= r * r}))
+        cols = {col for col in deck if (col[0] - at_x) ** 2 + (col[1] - at_z) ** 2 <= r * r}
+        corridors.append((c, level, cols))
         clr = _clearance(p, c)
-        here = min(range(n), key=lambda i: (spine[i][0] - at_x) ** 2 + (spine[i][1] - at_z) ** 2) \
-            if slope else 0
-        want = level + clr + thickness + drop[here]
+        # the clearance holds over every column of the corridor: the lowest deck there decides
+        under = [drop[i] for i, row in enumerate(sections) if cols.intersection(row)]
+        want = level + clr + thickness + (max(under) if slope and under else 0)
         need = want if need is None else max(need, want)
     # -- deck level
     h = st['height']
@@ -1264,9 +1264,7 @@ def _plan_all(items, terrain, rail_ends, params, floors, closed, ceilings, fits=
     for m in order:
         st = m['structure']
         plan = plan_member(st, terrain, recipe=m['recipe'], material_hint=m['material_hint'],
-                           params={**(params or {}), **(fits or {}).get(st['id'], {}),
-                                   **{k: v for k, v in m['material_hint'].items()
-                                      if k not in m['params']}, **m['params']},
+                           params={**(fits or {}).get(st['id'], {}), **(params or {}), **m['params']},
                            rail_ends=(rail_ends or {}).get(st['id']), levels=levels,
                            floor=floors.get(st['id']), closed=closed.get(st['id'], ()),
                            ceiling=ceilings.get(st['id']))
