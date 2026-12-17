@@ -9,7 +9,8 @@ touched cell, a tiled backup, read-back with retry, one undo.
 **What the station writes.** Platforms and the bridge complex. Not the rails: they belong to the
 railway feature(s) named in ``railway_features``, and the station refuses (:class:`NotReady`,
 nothing written) until each is landed *with the rails under the span*. At build time the platforms,
-the bridge's surface and the rail checks use the landed rails (:func:`landed_rails`), not a re-plan;
+the rail checks use the landed rails (:func:`landed_rails`), and the bridge stands on journal-owned
+built ground (including embankment slopes and landed platforms), with lidar fallback;
 a bridge deck that no longer plans at the recorded ``planned_decks`` over them is refused. Those rails are planned
 by the railway feature against the deck the station plans: :func:`write_candidate_spec` records
 ``planned_decks`` (``{way id: {'top', 'underside'}}``) and the railway build reads them
@@ -31,7 +32,8 @@ Header:
 * ``split``: members built apart, written by :func:`split_member`. A ``structure`` row names the
   structure feature that now builds the bridge, with the levels it was cut at (every member's deck
   top and the level at each end, so a stair foot that would miss a re-planned platform is refused). The structure spec records the station surface (``surface``) so it
-  plans the same blocks. The station then plans its tracks against the recorded ``planned_decks``,
+  plans the same blocks before those levels are built. Journal-owned ground takes precedence;
+  splitting with a journal omits already built columns from ``surface``. The station then plans its tracks against the recorded ``planned_decks``,
   still plans the bridge to reserve its positions, and builds only its platforms, around them. A ``building`` row records the floor join the
   building's builder must meet.
 * ``evidence``: free map tags and frame ids.
@@ -192,7 +194,7 @@ def bridge_split(spec) -> dict | None:
 # ---------------------------------------------------------------- plan
 
 
-def plan(spec, ground, landed=None, landed_columns=()) -> dict:
+def plan(spec, ground, landed=None, landed_columns=(), *, surface=None) -> dict:
     """Run the combined planner for a validated spec.
 
     A split-out bridge is planned only to reserve its positions; ``landed`` is the landed railway's
@@ -201,7 +203,7 @@ def plan(spec, ground, landed=None, landed_columns=()) -> dict:
     apart = bridge_split(spec)
     return station_plan.plan_station(spec, ground, skip=('bridge',) if apart else (),
                                      decks=spec.get('planned_decks') if apart else None, landed=landed,
-                                     landed_columns=landed_columns,
+                                     landed_columns=landed_columns, built_surface=surface,
                                      apart_levels=apart['levels'] if apart else None)
 
 
@@ -274,20 +276,22 @@ def _is_rail(state: str) -> bool:
 
 
 def landed_rails(reg, names, box=None) -> tuple:
-    """Rails and columns the named railway features recorded, inside ``box`` when given.
+    """Currently owned rails and solid columns of named railway features, inside ``box`` when given.
 
     @param box: inclusive ``(x0, z0, x1, z1)``, normally :func:`ground_box`
-    @returns: ``({(x, z): rail Y}, {(x, z) of every recorded position}``)
+    @returns: ``({(x, z): rail Y}, {(x, z) of solid railway columns})``
     """
-    rails: dict = {}
-    cols: set = set()
-    for name in names:
-        for (x, y, z), state in (reg.recorded(name) or {}).items():
-            if box is not None and not (box[0] <= x <= box[2] and box[1] <= z <= box[3]):
-                continue
+    from built_surface import BuiltSurface
+    surface = BuiltSurface({}, reg, box=box)
+    rails = {}
+    cols = set()
+    for (x, y, z), (owner, state) in surface.positions.items():
+        if owner not in names:
+            continue
+        if (x, z) in surface.columns:
             cols.add((x, z))
-            if _is_rail(state):
-                rails[(x, z)] = max(y, rails.get((x, z), y))
+        if _is_rail(state):
+            rails[(x, z)] = max(y, rails.get((x, z), y))
     return rails, cols
 
 
@@ -325,7 +329,11 @@ def build(raw, reg, ground) -> tuple:
     """
     spec = load_spec_dict(raw)
     landed, columns = require_ready(spec, reg)
-    doc = plan(spec, ground, landed, columns)
+    from built_surface import BuiltSurface
+    apart = bridge_split(spec)
+    exclude = (spec['name'],) + ((apart['neighbour'],) if apart else ())
+    surface = BuiltSurface(ground, reg, box=ground_box(spec), exclude=exclude)
+    doc = plan(spec, ground, landed, columns, surface=surface)
     waiting = [f for f in doc['failures'] if f.get('ready') is False]
     if waiting:
         raise NotReady('not ready: the landed railway features lack rails the station needs: ' + refusal(
@@ -370,6 +378,7 @@ def metadata(spec, doc) -> dict:
         'cell': list(spec['cell']),
         'order': doc['order'],
         'owners': doc['owners'],
+        'built_surface': doc.get('built_surface', []),
         'railway_features': list(spec['railway_features']),
         'platforms': [{'id': p['id'], 'level': p['level']} for p in doc['platforms']],
         'members': [{'id': m['id'], 'osm_id': m['osm_id'], 'recipe': m['recipe'], 'level': m['level']}
@@ -399,7 +408,7 @@ def report(doc) -> str:
 # ---------------------------------------------------------------- split out
 
 
-def split_member(raw, member_id: str, ground, *, n: int = 1) -> tuple:
+def split_member(raw, member_id: str, ground, *, n: int = 1, reg=None) -> tuple:
     """Record a member as built apart, with the levels it was cut at.
 
     ``bridge`` hands the whole complex to a structure spec whose every member is pinned at its
@@ -411,6 +420,7 @@ def split_member(raw, member_id: str, ground, *, n: int = 1) -> tuple:
     @param member_id: ``bridge`` or a building id
     @param ground: lidar arrays used to plan the levels
     @param n: ``n`` of the new structure spec, unique among structure specs of its cell
+    @param reg: optional journal; landed ground replaces planned levels when splitting after a build
     @returns: ``(station spec, split-out spec or floor join row)``
     @raises ValueError: when the member is unknown, cannot be split or the plan fails
     """
@@ -419,7 +429,13 @@ def split_member(raw, member_id: str, ground, *, n: int = 1) -> tuple:
         raise ValueError('platforms and tracks are the core every other member meets: they are not split out')
     if any(r['member'] == member_id for r in spec['split']):
         raise ValueError(f'{member_id} is already split out')
-    doc = plan(spec, ground)
+    if reg is None:
+        doc = plan(spec, ground)
+    else:
+        from built_surface import BuiltSurface
+        landed, columns = require_ready(spec, reg)
+        surface = BuiltSurface(ground, reg, box=ground_box(spec), exclude=(spec['name'],))
+        doc = plan(spec, ground, landed, columns, surface=surface)
     if doc['failures']:
         raise ValueError('cannot split a plan with failures: ' + refusal(doc))
     if member_id == 'bridge' and bridge_split(spec):
@@ -441,6 +457,11 @@ def split_member(raw, member_id: str, ground, *, n: int = 1) -> tuple:
         apart = {'kind': 'structure', 'name': structure_feature.structure_name(home, n), 'cell': home, 'n': n,
                  'members': members, 'params': copy.deepcopy(spec.get('structure_params', {})),
                  'surface': copy.deepcopy(doc['bridge_surface']), 'evidence': {'station': spec['name']}}
+        if reg is not None:
+            # The current station's platforms may already be landed. Its old bridge must not
+            # set the re-plan's terrain, but every already built column can leave the fallback.
+            built = BuiltSurface(ground, reg, box=ground_box(spec)).columns
+            apart['surface'] = [row for row in apart['surface'] if tuple(row[:2]) not in built]
         apart = structure_feature.load_spec_dict(apart)
         out['planned_decks'] = {k: {'top': v['top'], 'underside': v['underside']}
                                 for k, v in doc['planned_decks'].items()}

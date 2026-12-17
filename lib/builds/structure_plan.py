@@ -156,6 +156,10 @@ class Terrain:
         value = s.get((x, z))
         return None if value is None else int(value)
 
+    def for_tunnel(self):
+        """Portal ground and cover used to infer a tunnel bore."""
+        return self
+
     def cover_at(self, x: int, z: int):
         """Cover height: terrain, or classified roof/tree/structure lidar surface above it.
 
@@ -1152,7 +1156,7 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
     d = _Draft(st, name, p)
     d.hint = hint
     if st['kind'] == 'tunnel':
-        _plan_tunnel(d, terr, rail_ends)
+        _plan_tunnel(d, terr.for_tunnel(), rail_ends)
     else:
         thickness = p['deck_thickness']
         longest = _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed, ceiling)
