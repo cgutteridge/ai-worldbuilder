@@ -25,6 +25,10 @@ never read as one. Each record carries a :class:`DeckHeight` whose ``status`` is
   that only repeats a higher deck, or a tunnel, whose bore lidar cannot see).
   ``top`` and ``underside`` are None.
 
+A fourth status, ``planned``, is never read from lidar: a combined plan (a station, task 605) that
+plans a deck's level itself hands that level to the railway planner as a :class:`DeckHeight` with
+this status, so the rails under the span are planned against the deck that will be built.
+
 ``underside`` is the Y of the lowest deck block, the lowest structure column
 less :data:`DECK_THICKNESS` blocks plus one. Lidar sees tops, so the thickness
 is an assumption and the record says so.
@@ -55,6 +59,8 @@ from railway_evidence import _deck_columns, _geom_lines, _polyline_hits, _seg_in
 MEASURED = 'measured'
 INFERRED = 'inferred'
 UNKNOWN = 'unknown'
+# Set by a combined plan that plans the deck itself, not read from lidar (see the module docstring).
+PLANNED = 'planned'
 
 # A lidar structure column must stand this far above the DTM to be a deck.
 MIN_DECK_RISE = 2
@@ -73,6 +79,9 @@ DEFAULT_TUNNEL_LAYER = -1
 # Map tags that say what a bridge or tunnel way is made of; copied to the record only when tagged.
 TRAIT_TAGS = ('highway', 'ramp', 'incline', 'step_count', 'covered', 'surface', 'material',
               'handrail', 'handrail:material', 'railing', 'railing:material')
+# ``railway`` values on ways that are places, not routes: a deck over a platform does not clear rail over it.
+NOT_RAIL_ROUTES = ('platform', 'platform_edge', 'station', 'halt', 'stop', 'turntable', 'traverser',
+                   'wash', 'roundhouse', 'signal_box', 'buffer_stop')
 FOOT_HIGHWAYS = ('footway', 'path', 'cycleway', 'pedestrian', 'steps', 'bridleway', 'corridor')
 
 
@@ -326,7 +335,7 @@ def _carrier(tags: dict) -> tuple[str, str] | None:
     """What a way carries, as (class, tag value), or None for an unrelated way."""
     if tags.get('highway'):
         return ('path' if tags['highway'] in FOOT_HIGHWAYS else 'road'), str(tags['highway'])
-    if tags.get('railway'):
+    if tags.get('railway') and str(tags['railway']) not in NOT_RAIL_ROUTES:
         return 'rail', str(tags['railway'])
     if tags.get('waterway'):
         return 'water', str(tags['waterway'])

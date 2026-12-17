@@ -26,6 +26,9 @@ Header:
   ``cell``. A route join with a ``level`` builds exactly at that level.
 * ``build_alone``: a nonempty reason that lets a member with ``join_pins`` build before its
   neighbour exists (it still builds to the recorded level).
+* ``surface``: optional ``[[x, z, y], ...]`` ground levels that replace lidar terrain at those
+  columns. A bridge split out of a station (#605) records the station's platform tops and track
+  formation here, so it plans over the levels the station planned it on.
 
 **Readiness.** A rail-carrying member refuses (:class:`NotReady`, nothing written) until both
 abutting line features are landed and their recorded ends match. A member with ``join_pins``
@@ -310,6 +313,11 @@ def load_spec_dict(raw) -> dict:
     structure_plan.resolve_params(structure_plan.BEAM_BRIDGE, 'road', spec.get('params', {}))
     for row in spec.get('join_pins', []):
         _check_pin(row, seen)
+    surface = spec.get('surface', [])
+    if not isinstance(surface, list):
+        raise ValueError('surface must be a list of x, z, y rows')
+    for row in surface:
+        _ints(row, 3, 'surface rows must be three integers x, z, y')
     alone = spec.get('build_alone')
     if alone is not None and (not isinstance(alone, str) or not alone.strip()):
         raise ValueError('build_alone needs a reason')
@@ -408,6 +416,15 @@ def pins(spec) -> dict:
     return out
 
 
+def terrain_for(spec, ground):
+    """Lidar terrain, with the spec's recorded ``surface`` levels in place where it has them."""
+    base = structure_plan.Terrain(ground)
+    levels = {(x, z): y for x, z, y in spec.get('surface', ())}
+    if not levels:
+        return base
+    return structure_plan.Terrain(lambda x, z: levels[(x, z)] if (x, z) in levels else base(x, z))
+
+
 def plan_complex(spec, ground) -> dict:
     """Run the planner for a spec's members over ``ground``.
 
@@ -419,7 +436,7 @@ def plan_complex(spec, ground) -> dict:
                 'material_hint': m.get('material_hint'),
                 'split_out': m.get('split_out', False)} for m in spec['members']]
     return structure_plan.plan_structures(
-        members, structure_plan.Terrain(ground), rail_ends=rail_ends(spec),
+        members, terrain_for(spec, ground), rail_ends=rail_ends(spec),
         params=spec.get('params'), pins=pins(spec))
 
 
@@ -589,14 +606,18 @@ def _pin(here: dict, there: dict, join: dict, neighbour: str) -> dict:
 # ---------------------------------------------------------------- reserved volume
 
 
+# Feature kinds whose entries record ``protected_air``: a station (#605) builds its bridge and platforms.
+PROTECTING_KINDS = (KIND, 'station')
+
+
 def active_structures(reg):
-    """Latest active, landed structure entries; an undone feature reserves nothing."""
+    """Latest active, landed structure (and station) entries; an undone feature reserves nothing."""
     seen = set()
     for entry in reversed(reg.entries()):
         if entry.plan in seen or entry.kind != 'build' or entry.pass_ != 'feature' or entry.undone:
             continue
         seen.add(entry.plan)
-        if entry.status == 'landed' and entry.meta.get('kind') == KIND:
+        if entry.status == 'landed' and entry.meta.get('kind') in PROTECTING_KINDS:
             yield entry
 
 

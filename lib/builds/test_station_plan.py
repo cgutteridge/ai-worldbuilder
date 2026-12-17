@@ -1,0 +1,386 @@
+"""Station complexes (#605): combined planning and build control. Fixtures only, no world.
+
+The fixture (:mod:`station_fixtures`): two tracks, a platform each side, a station building, and a
+footbridge deck over the tracks with a stair down onto each platform.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import railway_plan
+import station_feature as F
+import station_plan as P
+import structure_evidence as se
+import structure_feature
+from crossing_feature import NotReady
+from journal_testkit import JournalWorld
+from station_fixtures import GROUND_Y, candidate, ground
+
+
+class PlanTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cand = candidate()
+        cls.doc = P.plan_station(cls.cand, ground())
+
+    def test_plans_without_failures_in_order(self):
+        self.assertEqual(self.doc['failures'], [])
+        self.assertEqual(self.doc['order'], ['tracks', 'platforms', 'buildings', 'bridge'])
+        self.assertEqual(self.doc['owners']['buildings'], 'feature_build')
+
+    def test_rails_under_the_span_are_in_the_combined_plan(self):
+        rows = self.doc['tracks']['rails_under_span']
+        self.assertEqual({r['osm_id'] for r in rows}, {'41'})
+        (row,) = rows
+        self.assertGreater(row['columns'], 0)
+        self.assertEqual(len(row['rails']), row['columns'])
+        rails = {(r[0], r[2]) for p in self.doc['tracks']['plans'] for r in p['rails']}
+        self.assertTrue({(80, 0), (80, 4)} <= rails)
+        self.assertEqual([g for p in self.doc['tracks']['plans'] for g in p['gaps']], [])
+        self.assertEqual(self.doc['planned_decks']['41']['underside'], GROUND_Y + railway_plan.RAIL_CLEARANCE + 1)
+
+    def test_the_same_footbridge_alone_leaves_no_rails_under_it(self):
+        """What trial 599 saw: unknown deck height, an overhead gap, no rails under the span."""
+        import railway_feature
+        lines = P.lines_for(self.cand['tracks'], self.cand['structures'])
+        spec = railway_feature.plan_feature(lines, ground(), (0, 0), structures={})
+        rails = {(r[0], r[2]) for p in spec['plans'] for r in p['rails']}
+        self.assertNotIn((80, 0), rails)
+        self.assertEqual({g['kind'] for p in spec['plans'] for g in p['gaps']}, {'overhead'})
+
+    def test_platforms_stand_level_with_the_rail_beside_the_track(self):
+        rails = {(r[0], r[2]): r[1] for p in self.doc['tracks']['plans'] for r in p['rails']}
+        rail_y = set(rails.values())
+        for plat in self.doc['platforms']:
+            self.assertEqual((plat['level']['min'], plat['level']['max']), (min(rail_y), max(rail_y)))
+            cols = {(x, z) for x, z, _y in plat['columns']}
+            self.assertFalse({(x, z) for x, z in cols} & set(rails))
+            self.assertTrue(all(abs(z - 0) > P.TRACK_CLEAR and abs(z - 4) > P.TRACK_CLEAR for _x, z in cols))
+
+    def test_stairs_land_on_platform_height(self):
+        landings = [j for j in self.doc['joins'] if j['kind'] == 'landing']
+        self.assertEqual({(j['member'], j['meets']) for j in landings},
+                         {('structure-42', 'platform-11'), ('structure-43', 'platform-12')})
+        for j in landings:
+            self.assertEqual(j['level'], j['platform_level'])
+        members = {m['id']: m for c in self.doc['bridge']['complexes'] for m in c['members']}
+        deck = members['structure-41']['level']['top']
+        self.assertEqual(deck, GROUND_Y + railway_plan.RAIL_CLEARANCE + 1)
+        for sid in ('structure-42', 'structure-43'):
+            self.assertEqual(members[sid]['level']['top'], deck)
+            self.assertEqual(members[sid]['level']['base'], GROUND_Y + 1)
+
+    def test_the_building_floor_meets_its_platform(self):
+        (b,) = self.doc['buildings']
+        self.assertEqual(b['join'], {'member': 'building-21', 'kind': 'floor', 'level': GROUND_Y + 1,
+                                     'meets': 'platform-11', 'at': b['join']['at']})
+
+    def test_no_bridge_block_lands_on_a_rail_or_its_formation(self):
+        taken = set()
+        for p in self.doc['tracks']['plans']:
+            for x, y, z, _s, _b in p['rails']:
+                taken |= {(x, y, z), (x, y - 1, z)}
+        blocks = {(x, y, z) for c in self.doc['bridge']['complexes'] for m in c['members']
+                  for x, y, z, _b in m['blocks']}
+        self.assertFalse(blocks & taken)
+
+    def test_the_plan_is_deterministic_and_json(self):
+        again = P.plan_station(json.loads(json.dumps(self.cand)), ground())
+        self.assertEqual(json.dumps(again, sort_keys=True), json.dumps(self.doc, sort_keys=True))
+
+    def test_a_station_with_no_bridge_still_plans_platforms_and_building(self):
+        doc = P.plan_station(candidate(bridge=False), ground())
+        self.assertEqual(doc['failures'], [])
+        self.assertIsNone(doc['bridge'])
+        self.assertEqual(len(doc['platforms']), 2)
+        self.assertEqual(doc['buildings'][0]['join']['meets'], 'platform-11')
+
+    def test_a_stair_too_short_for_the_rise_fails_and_says_so(self):
+        cand = copy.deepcopy(self.cand)
+        for m in cand['structures']:
+            if m['structure']['osm_id'] == '42':
+                m['structure']['points'] = [[80, -5], [77, -5]]
+                m['structure']['end'] = [77, -5]
+        doc = P.plan_station(cand, ground())
+        self.assertTrue(any(f['stage'] == 'bridge' and f['member'] == 'structure-42' for f in doc['failures']))
+
+    def test_unknown_station_params_are_refused(self):
+        with self.assertRaisesRegex(ValueError, 'unknown station param'):
+            P.resolve_params({'platform_colour': 'red'})
+        with self.assertRaisesRegex(ValueError, 'at least 2'):
+            P.resolve_params({'platform_headroom': 1})
+
+
+class DeckEvidenceTests(unittest.TestCase):
+    def test_a_planned_deck_is_usable_evidence(self):
+        from types import SimpleNamespace
+        line = SimpleNamespace(overhead=[SimpleNamespace(osm_id='b', deck=frozenset({(1, 1)}))])
+        under, report = railway_plan.deck_evidence(line, {'b': P.deck_record(40, 40, 'planned')})
+        self.assertEqual(under, {(1, 1): 40})
+        self.assertEqual((report[0]['status'], report[0]['usable']), (se.PLANNED, True))
+
+
+# ---------------------------------------------------------------- feature: spec, readiness, build, split
+
+
+def saved_spec(railway=('railway_0_0',), bridge=True):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = F.write_candidate_spec(candidate(bridge), tmp, ground(), railway_features=railway)
+        return json.loads(Path(path).read_text())
+
+
+def land_railway(jw, spec, *, under=True):
+    """Land the railway feature the way its build would, with or without the rails under the span."""
+    import railway_feature
+    decks = {k: P.deck_record(v['top'], v['underside'], 'test') for k, v in spec['planned_decks'].items()}
+    if not under:
+        decks = {}
+    lines = P.lines_for(spec['tracks'], spec['structures'])
+    rspec = railway_feature.plan_feature(lines, ground(), tuple(spec['cell']), structures=decks)
+    cells = railway_feature.build(rspec).cells
+    jw.build(spec['railway_features'][0], 'feature', cells, cell=tuple(spec['cell']),
+             meta=railway_feature.metadata(rspec))
+    return cells
+
+
+class FeatureTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = saved_spec()
+
+    def test_saved_spec_records_the_planned_deck_and_round_trips(self):
+        self.assertEqual(self.spec['planned_decks'], {'41': {'top': 36, 'underside': 36}})
+        self.assertEqual(F.load_spec_dict(json.loads(json.dumps(self.spec))), self.spec)
+        self.assertEqual(F.feature_cell(self.spec['name']), (0, 0))
+
+    def test_malformed_specs_are_refused(self):
+        def bad(change, text):
+            spec = copy.deepcopy(self.spec)
+            change(spec)
+            with self.assertRaisesRegex(ValueError, text):
+                F.load_spec_dict(spec)
+        bad(lambda s: s.update(name='station_0_0_2'), 'name must match')
+        bad(lambda s: s.update(tracks=[]), 'needs its tracks')
+        bad(lambda s: s['platforms'][0].pop('id'), 'needs an id')
+        bad(lambda s: s.update(params={'platform_rise': -1}), 'at least 0')
+        bad(lambda s: s.update(planned_decks={'41': {'top': 36}}), 'integer top and underside')
+        bad(lambda s: s['structures'][0].update(recipe='castle'), 'unknown recipe')
+
+    def test_no_railway_feature_named_is_not_ready(self):
+        spec = saved_spec(railway=())
+        with JournalWorld() as jw, self.assertRaisesRegex(NotReady, 'railway_features'):
+            F.build(spec, jw.reg, ground())
+
+    def test_missing_railway_feature_writes_nothing(self):
+        with JournalWorld() as jw:
+            with self.assertRaisesRegex(NotReady, 'railway_0_0'):
+                F.build(self.spec, jw.reg, ground())
+            self.assertEqual(list(jw.reg.entries(plan=self.spec['name'])), [])
+
+    def test_a_railway_landed_without_rails_under_the_span_is_not_ready(self):
+        with JournalWorld() as jw:
+            land_railway(jw, self.spec, under=False)
+            with self.assertRaisesRegex(NotReady, 'lack rails .*structure-41'):
+                F.build(self.spec, jw.reg, ground())
+
+    def test_tracks_first_then_platforms_and_bridge_without_touching_a_rail(self):
+        with JournalWorld() as jw:
+            rail_cells = land_railway(jw, self.spec)
+            site, doc = F.build(self.spec, jw.reg, ground())
+        self.assertIn((80, 31, 0), rail_cells)
+        self.assertFalse(set(site.cells) & {p for p, b in rail_cells.items() if b != 'minecraft:air'})
+        self.assertEqual(site.cells[(100, 31, -5)], 'minecraft:smooth_stone')
+        deck = {p for p, b in site.cells.items() if p[1] == 36 and p[0] == 80 and b != 'minecraft:air'}
+        self.assertTrue({(80, 36, 0), (80, 36, 4)} <= deck)
+        meta = F.metadata(self.spec, doc)
+        self.assertEqual((meta['kind'], meta['railway_features']), ('station', ['railway_0_0']))
+        self.assertTrue(meta['protected_air'])
+
+    def test_recorded_decks_feed_the_railway_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            F.write_candidate_spec(candidate(), tmp, ground(), railway_features=['railway_0_0'])
+            decks = F.recorded_decks(tmp)
+        self.assertEqual(list(decks), ['41'])
+        self.assertEqual((decks['41'].height.status, decks['41'].height.underside), (se.PLANNED, 36))
+
+    def test_saving_is_idempotent_and_refuses_a_different_spec(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = F.write_candidate_spec(candidate(), tmp, ground(), railway_features=['railway_0_0'])
+            b = F.write_candidate_spec(candidate(), tmp, ground(), railway_features=['railway_0_0'])
+            self.assertEqual(a, b)
+            with self.assertRaisesRegex(ValueError, 'differs'):
+                F.write_candidate_spec(candidate(), tmp, ground(), railway_features=['railway_9_9'])
+
+    def test_splitting_the_bridge_out_records_its_levels_and_it_builds_to_them_alone(self):
+        rest, apart = F.split_member(self.spec, 'bridge', ground())
+        (row,) = rest['split']
+        self.assertEqual((row['kind'], row['neighbour']), ('structure', apart['name']))
+        self.assertEqual(row['levels'], {'structure-41': [36, 36, 36], 'structure-42': [36, 36, 31],
+                                         'structure-43': [36, 36, 31]})
+        self.assertEqual({(j['member'], j['level']) for j in row['landings']},
+                         {('structure-42', 31), ('structure-43', 31)})
+        alone = structure_feature.plan_complex(apart, ground())
+        self.assertEqual(alone['failures'], [])
+        levels = {m['id']: (m['level']['top'], m['level'].get('base')) for c in alone['complexes']
+                  for m in c['members']}
+        self.assertEqual(levels, {'structure-41': (36, None), 'structure-42': (36, 31),
+                                  'structure-43': (36, 31)})
+        # the station still plans the rails under the recorded deck, and builds only its platforms
+        doc = F.plan(rest, ground())
+        self.assertEqual(doc['failures'], [])
+        self.assertIsNone(doc['bridge'])
+        self.assertEqual(doc['order'], ['tracks', 'platforms', 'buildings'])
+        (under,) = doc['tracks']['rails_under_span']
+        self.assertEqual(len(under['rails']), under['columns'])
+
+    def test_a_split_bridge_with_no_recorded_deck_is_refused(self):
+        rest, _apart = F.split_member(self.spec, 'bridge', ground())
+        rest['planned_decks'] = {}
+        doc = F.plan(rest, ground())
+        self.assertIn('no deck level is recorded', doc['failures'][0]['conflict'])
+
+    def test_splitting_a_building_records_its_floor_level(self):
+        rest, row = F.split_member(self.spec, 'building-21', ground())
+        self.assertEqual((row['level'], row['meets']), (GROUND_Y + 1, 'platform-11'))
+        self.assertEqual(rest['split'][-1]['builder'], 'feature_build')
+        with self.assertRaisesRegex(ValueError, 'already split out'):
+            F.split_member(rest, 'building-21', ground())
+
+    def test_platforms_are_never_split_out(self):
+        with self.assertRaisesRegex(ValueError, 'not split out'):
+            F.split_member(self.spec, 'platform-11', ground())
+
+    def test_station_entries_protect_their_air_from_later_layers(self):
+        with JournalWorld() as jw:
+            land_railway(jw, self.spec)
+            site, doc = F.build(self.spec, jw.reg, ground())
+            jw.build(self.spec['name'], 'feature', site.cells, cell=(0, 0), meta=F.metadata(self.spec, doc))
+            protected = structure_feature.protected_states(jw.reg, [(0, 0)])
+        self.assertIn((80, 37, 0), protected)
+
+
+def shifted(cells, dy):
+    """Railway cells with every rail and the column under it moved ``dy`` blocks (a railway landed off the re-plan)."""
+    out = {}
+    for (x, y, z), b in cells.items():
+        out[(x, y + dy, z)] = b
+    return out
+
+
+class ReviewFixTests(unittest.TestCase):
+    """Split-out coexistence, landed rails over the re-plan, settling and sloping ground."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = saved_spec()
+
+    def test_a_split_out_bridge_and_the_station_platforms_write_disjoint_positions(self):
+        rest, apart = F.split_member(self.spec, 'bridge', ground())
+        whole = F.plan(self.spec, ground())
+        with JournalWorld() as jw:
+            land_railway(jw, rest)
+            site, doc = F.build(rest, jw.reg, ground())
+            jw.build(rest['name'], 'feature', site.cells, cell=(0, 0), meta=F.metadata(rest, doc))
+            bridge_site, bridge_doc = structure_feature.build(apart, jw.reg, ground())
+        self.assertEqual(bridge_doc['failures'], [])
+        self.assertFalse(set(site.cells) & set(bridge_site.cells))
+        # the split bridge builds exactly the blocks the station planned for it, stair feet on the platforms
+        planned = {(x, y, z): b for c in whole['bridge']['complexes'] for m in c['members']
+                   for x, y, z, b in m['blocks']}
+        alone = {p: b for p, b in bridge_site.cells.items() if b != 'minecraft:air'}
+        self.assertEqual(alone, planned)
+        self.assertEqual(alone[(68, GROUND_Y + 1, -5)], 'minecraft:stone_bricks')  # the stair foot, on the platform
+        self.assertTrue(any('stairs' in b for (x, _y, z), b in alone.items() if z == -5 and x < 80))
+        self.assertEqual(site.cells[(100, GROUND_Y + 1, -5)], 'minecraft:smooth_stone')
+
+    def test_platforms_follow_the_landed_rails_not_the_re_plan(self):
+        import railway_feature
+        lines = P.lines_for(self.spec['tracks'], self.spec['structures'])
+        decks = {k: P.deck_record(v['top'], v['underside'], 'test') for k, v in self.spec['planned_decks'].items()}
+        rspec = railway_feature.plan_feature(lines, ground(), (0, 0), structures=decks)
+        landed = {(r[0], r[2]): r[1] + 1 for p in rspec['plans'] for r in p['rails']}
+        doc = F.plan(self.spec, ground(), landed)
+        self.assertEqual({(p['level']['min'], p['level']['max']) for p in doc['platforms']},
+                         {(GROUND_Y + 2, GROUND_Y + 2)})
+        self.assertEqual(doc['tracks']['source'], 'landed')
+
+    def test_a_railway_landed_off_the_planned_level_is_refused_before_any_write(self):
+        with JournalWorld() as jw:
+            import railway_feature
+            lines = P.lines_for(self.spec['tracks'], self.spec['structures'])
+            decks = {k: P.deck_record(v['top'], v['underside'], 'test')
+                     for k, v in self.spec['planned_decks'].items()}
+            rspec = railway_feature.plan_feature(lines, ground(), (0, 0), structures=decks)
+            jw.build('railway_0_0', 'feature', shifted(railway_feature.build(rspec).cells, 1), cell=(0, 0),
+                     meta=railway_feature.metadata(rspec))
+            with self.assertRaisesRegex(F.StationRefused, 'railway was planned under'):
+                F.build(self.spec, jw.reg, ground())
+            self.assertEqual(list(jw.reg.entries(plan=self.spec['name'])), [])
+
+    def test_levels_that_do_not_settle_are_a_failure(self):
+        with mock.patch.object(P, 'ROUNDS', 1):
+            doc = P.plan_station(candidate(), ground())
+        self.assertTrue(any('did not settle' in f['conflict'] for f in doc['failures']))
+
+    def test_sloping_ground_keeps_stairs_on_platform_height_and_platforms_by_their_rail(self):
+        hill = ground(hill=lambda x: GROUND_Y + max(0, min(3, (x - 40) // 30)))
+        doc = P.plan_station(candidate(), hill)
+        self.assertEqual(doc['failures'], [])
+        landings = [j for j in doc['joins'] if j['kind'] == 'landing']
+        self.assertEqual(len(landings), 2)
+        for j in landings:
+            self.assertEqual(j['level'], j['platform_level'])
+        rails = {(r[0], r[2]): r[1] for p in doc['tracks']['plans'] for r in p['rails']}
+        for plat in doc['platforms']:
+            for x, z, y in plat['columns']:
+                (_q, rail_y) = P._nearest((x, z), rails)
+                self.assertEqual(y, rail_y)
+        (row,) = doc['tracks']['rails_under_span']
+        self.assertEqual(len(row['rails']), row['columns'])
+
+    def private_rails(self):
+        import railway_feature
+        lines = P.lines_for(self.spec['tracks'], self.spec['structures'])
+        decks = {k: P.deck_record(v['top'], v['underside'], 'test') for k, v in self.spec['planned_decks'].items()}
+        rspec = railway_feature.plan_feature(lines, ground(), (0, 0), structures=decks)
+        return {(r[0], r[2]): r[1] for p in rspec['plans'] for r in p['rails']}
+
+    def test_rails_landed_higher_beside_the_platforms_refuse_a_split_bridge(self):
+        """Same deck top over the span, but the stair feet would miss the raised platforms."""
+        rest, _apart = F.split_member(self.spec, 'bridge', ground())
+        landed = {q: y + (0 if 77 <= q[0] <= 83 else 1) for q, y in self.private_rails().items()}
+        doc = F.plan(rest, ground(), landed)
+        self.assertTrue(any('split it out again' in f['conflict'] for f in doc['failures']), doc['failures'])
+        self.assertEqual(F.plan(rest, ground(), self.private_rails())['failures'], [])
+
+    def test_platforms_leave_the_landed_railway_columns_beside_the_track(self):
+        rails = self.private_rails()
+        before = {(x, z) for plat in F.plan(self.spec, ground(), rails)['platforms'] for x, z, _y in plat['columns']}
+        wide = {(x, -4) for x in range(60, 141)}
+        self.assertTrue(before & wide)
+        doc = F.plan(self.spec, ground(), rails, wide)
+        cols = {(x, z) for plat in doc['platforms'] for x, z, _y in plat['columns']}
+        self.assertFalse(cols & wide)
+        self.assertTrue(any(z == -5 for _x, z in cols))
+
+    def test_a_split_bridge_cannot_be_split_again(self):
+        rest, _apart = F.split_member(self.spec, 'bridge', ground())
+        with self.assertRaisesRegex(ValueError, 'already split out'):
+            F.split_member(rest, 'bridge', ground())
+
+    def test_a_malformed_station_spec_names_itself_to_the_railway_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'site' / 'builds'
+            folder.mkdir(parents=True)
+            (folder / 'station_0_0_1.json').write_text('{"kind": "station"}')
+            with self.assertRaisesRegex(ValueError, 'station_0_0_1.json: not a valid station spec'):
+                F.recorded_decks(tmp)
+
+
+if __name__ == '__main__':
+    unittest.main()

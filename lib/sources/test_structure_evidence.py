@@ -91,6 +91,14 @@ class HeightTests(unittest.TestCase):
         self.assertEqual(s.cells, ((0, 0), (1, 0)))
         self.assertEqual((s.start, s.end), ((100, 100), (160, 100)))
 
+    def test_a_platform_under_a_footbridge_is_not_a_crossed_rail(self):
+        """A platform is a place, not a route: no rail clearance is wanted over it (#605)."""
+        ways = [way(7, [(100, 90), (100, 110)], highway='footway', bridge='yes', layer='1'),
+                way(8, [(90, 95), (110, 95), (110, 98), (90, 98), (90, 95)], railway='platform'),
+                way(9, [(90, 102), (110, 102)], railway='rail')]
+        s = only(se.build_structures(ways), 7)
+        self.assertEqual([(c.carrier, c.osm_id) for c in s.crosses], [('rail', '9')])
+
     def test_culvert_and_tunnel_have_unknown_bore_height(self):
         ways = [way(1, [(10, 10), (40, 10)], waterway='stream', tunnel='culvert'),
                 way(2, [(10, 50), (90, 50)], railway='rail', tunnel='yes', layer='-2'),
