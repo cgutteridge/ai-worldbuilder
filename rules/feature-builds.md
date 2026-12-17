@@ -184,7 +184,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
 - `groups` — `[{nos, mode: each|group, front: N|S|E|W}]`
 - `modifies` — earlier builds this plan may overwrite (explicit list;
   `site_kit.apply` refuses cells owned by builds not listed here)
-- `allow_run_split` — optional reason string (#567). `feature_build` (dry run and apply, so also `reapply_feature`
+- `allow_run_split` — optional reason string. `feature_build` (dry run and apply, so also `reapply_feature`
   before it undoes anything) refuses a plan whose buildings touch ordinary non-house neighbours across building tags that the plan does
   not cover, when that run fits under the 20-building cap (`lib/builds/run_guard.py`; houses, outbuildings and
   slivers are ignored; a longer run is split on purpose and passes). Plan the whole run as one feature, or give a
@@ -192,14 +192,14 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   (the flag is passed to a `feature_build` builder only, and wins over the spec key), or this key. The reason is
   printed on every run. The check needs the vector-map
   index, so a build given explicit footprints (tests) skips it.
-- Party-wall gaps (#567, I-084): when two buildings of one plan sit across a gap of at most 1.8 m, the columns in
+- Party-wall gaps: when two buildings of one plan sit across a gap of at most 1.8 m, the columns in
   that gap are given to the nearer building, so the pair share a continuous party wall instead of a staircase
   slit along a diagonal wall (`lib/builds/party_gaps.py`). The dry run prints `party-wall gaps closed: N columns
   between a and b`. Wider passages, a gap beside a building outside the plan, and the corner where two shops meet
   the street stay open. It applies on reapply too, so a rebuilt plan gains the closed gaps; there is no spec key.
   A mapped passage under 1.8 m between two shops of one plan is closed as well; clip it back with `exclude`.
   A gap column an earlier build owns is dropped without counting toward the small-fringe limit.
-- One building or several (#567, evidence only): `python3 scripts/wall_levels.py --world W --ways <ids>` (or `--spec`)
+- One building or several (evidence only): `python3 scripts/wall_levels.py --world W --ways <ids>` (or `--spec`)
   prints the lidar roof level either side of each shared wall, matched column to column across it
   (`lib/builds/wall_levels.py`). A step of 1.5 m or more is strong evidence of separate buildings (a stepped extension inside one building also
   steps); 0.6 m or less means one roof
@@ -258,7 +258,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   (`provenance.unresolved_reason` non-empty). Provenance is shared
   (`lib/site/provenance.py`). No register → still add photo-read entrances.
   Build places doors from placed entrances only (unresolved are listed, not
-  built); door floor y follows outside ground + `floor_offset` for the transition, capped below the roof so both leaves and lintel fit. Missing outside ground falls back to lidar floor. A rule-built shopfront (glass, door, fascia) stands on the outside ground when that is above the column floor and the band still fits, so a footprint whose median ground sits under the pavement no longer sinks its door (#436). The live rim never sets shell height. The old
+  built); door floor y follows outside ground + `floor_offset` for the transition, capped below the roof so both leaves and lintel fit. Missing outside ground falls back to lidar floor. A rule-built shopfront (glass, door, fascia) stands on the outside ground when that is above the column floor and the band still fits, so a footprint whose median ground sits under the pavement no longer sinks its door. The live rim never sets shell height. The old
   per-portal `doors` map is refused. Face slots `roof_edge` / `detail` are
   reserved; real roof edge and greeblies stay on `roofs.edge` / `details`.
   Window frames are checked against completed openings at build time.
@@ -280,7 +280,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   and omissions by reason (corner pier, incomplete frame, protected entrance, missing
   outside ground or below-ground sill). Doors/glazing cannot terminate an opening.
   Panes remain on coherent straight planes and need a frame (jamb, sill, lintel).
-  A zoned wall above a lower part of the same building (a zone step, #473) is a window
+  A zoned wall above a lower part of the same building (a zone step) is a window
   face too, for the rows above the lower roof (carpet included); it follows the same
   rhythm and corner rules, and doors and the glazing-share report still see outside faces only.
   Full glass blocks need no frame: windows on a stepped face and potential extra pane
@@ -294,13 +294,13 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   and below-sill or unknown outside ground are still refused.
   On a stair-stepped face, consecutive treads of one or two columns form one flight and the
   row's pier rhythm runs along the flight (its two ends stay piers), so a rotated front gets
-  windows from rows too (#466). A row with an explicit `rhythm` keeps it per run.
+  windows from rows too. A row with an explicit `rhythm` keeps it per run.
   A rule-built shopfront (land-use class `street_face` shop) owns only the ground storey of
   its street face: upper storeys and the other faces keep their windows, from rows or from the
   unevidenced storey grid. A storey-1 row on a street face is evidence and switches the
-  shopfront off; rows on upper storeys or other faces add glazing around it (#466).
+  shopfront off; rows on upper storeys or other faces add glazing around it.
   Frontage orientation uses the shared outside outline of each four-connected set of
-  plan-owned columns after excludes and passage protection (#591). Internal party edges
+  plan-owned columns after excludes and passage protection. Internal party edges
   between attached shops are not outside edges. Detached pieces and foreign buildings
   contribute no shared normals; foreign buildings still block street routes. Each label
   keeps its address street, owned columns, doors, heights and shopfront settings.
@@ -318,7 +318,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   "text_colour": "white"}}`. `wood` is a wall-sign / hanging-sign family
   (default `oak`). `fascia_colour` overrides the hashed concrete band
   (default unchanged; any catalogue dye including black, gray and cyan).
-  `door` (#471) is the shop door block (`*_door`, in the target version's
+  `door` is the shop door block (`*_door`, in the target version's
   block list, e.g. `oxidized_copper_door` for the green copper door); omit it
   to use the land-use class default, `street_face.shop.door` in
   `config/land-use-classes.json` (now `oxidized_copper_door`, validated by
@@ -327,18 +327,18 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   `text_colour` is a dye judged against the **board** map colour, not the
   fascia; omit it to pick the better of black and white. A low-contrast
   wood/text pair is refused at load (same catalogue gate style as roof
-  materials). Class recipes and world data supply palette values (#431);
+  materials). Class recipes and world data supply palette values;
   this key only accepts them. The big-box name sign path honours all of
   these keys. The shop frontage is glass and the door only, in place of the
-  wall (#471): no brick jamb beside the door, no wall block behind the glass
+  wall: no brick jamb beside the door, no wall block behind the glass
   (side-wall corners at a run end are exempt; a recessed notch is opened behind it, a stepped row glazes its risers), and
   the fascia runs unbroken over the door; only the building's own corner keeps
   wall behind its end column. On a diagonal shell a door may carry an off-footprint glass cell and
   fascia beside it where a brick jamb used to be. A shop front (shop recipe) places no wall sign and no trapdoor
-  awning (#470, owner decision: signs fixed to buildings look bad): its rows
+  awning (owner decision: signs fixed to buildings look bad): its rows
   above the glass are plain fascia in `fascia_colour` (two rows unless the
   building's own read says otherwise), so only that key, `door` and the row
-  keys below matter there. The row keys (#512) are per building, from its own
+  keys below matter there. The row keys are per building, from its own
   street-level frames, and each is optional (the class recipe, two glass and two
   fascia rows with no wall base, stands where it is absent): `base_rows` 0..2 is a
   wall-material base under the glass (never in the door's column), `glass_rows`
@@ -351,7 +351,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   Saved specs without `fascia_rows` keep the class recipe. An authored override supplied to the builder
   can set positive `fascia_rows` and any supported colour, including lime. `fascia_colour` alone changes
   colour, not an explicit zero-row presence decision. No historical authorship is inferred from colours.
-  Brick piers between shop units (#583): `pier_every` 2..12 (glass columns between piers) and
+  Brick piers between shop units: `pier_every` 2..12 (glass columns between piers) and
   optional `pier_width` 1..2 (pier columns, default 1; needs `pier_every`) break the glass run with
   building-wall columns over the full glass height. The fascia runs unbroken over a pier. Columns are
   counted along each face over unbroken stretches of dressed columns, so a stair-stepped front keeps an
@@ -360,8 +360,8 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   position key: spacing is regular, and an irregular row of units is approximated by the nearest
   even `pier_every`. Absent, the glass runs unbroken (saved specs are unchanged). Upper windows over a
   shop front are the `facade_plan` glazing rows for storey 2 and up (the shop band owns only the
-  ground storey, #466); a `rhythm` there can line windows up with the piers. A window in a dormer
-  or in the roof plane is not a facade row: use a `dormer` detail row (#580).
+  ground storey); a `rhythm` there can line windows up with the piers. A window in a dormer
+  or in the roof plane is not a facade row: use a `dormer` detail row.
   `door`, the rows and `fascia_colour` are written by
   the default `typology_spec.py` street-front read (one designer ask per shop over
   cropped street-level frames; door blocks come from the `doors` catalogue in
@@ -379,7 +379,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   ```
 
   Every wall sign in the plan must stand on a full solid block that the finished plan
-  keeps (checked last, #435): a sign over air, glass, a trapdoor, a slab or any other
+  keeps (checked last): a sign over air, glass, a trapdoor, a slab or any other
   non-full face is refused and named in the dry run (`wall sign "..." at (x, y, z)
   refused: back block ...`), with a `wall signs: N planned on solid support, M refused`
   count. Attachables are written after the solid blocks, so support lands first. A `sign` detail
@@ -394,7 +394,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   `wood` on `sign` (wall-sign block; the label's `signs.wood` when the
   row omits it) and `fascia_colour` on `fascia_band` (concrete instead of
   terracotta; the label's `signs.fascia_colour` when the row omits it).
-  A `fascia_band` can read as a brick course instead (#582; code
+  A `fascia_band` can read as a brick course instead (code
   `lib/builds/fascia_band.py`): `material` is a brick-family block id
   (any `*brick*` id, e.g. `bricks`, `polished_blackstone_bricks`,
   `deepslate_bricks`; exclusive with `fascia_colour`); `path` is a list of
@@ -407,7 +407,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   `course_side` `bottom` (default) or `top`. A `half` or `thin` row needs
   `material` and `size[1]` 1. Rows with none of these keys behave as before.
   The band overwrites any window glass at its columns.
-  A `dormer` (#580; code `lib/builds/feature_dormer.py`) is a fitted gable on a
+  A `dormer` (code `lib/builds/feature_dormer.py`) is a fitted gable on a
   sloped roof: a front wall with a window, two cheek walls and a stair gable
   whose horizontal ridge runs back until the main roof climbs up to it, so the
   join is the true valley and nothing hovers. `face` (N/S/E/W) is the way the
@@ -438,7 +438,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   `at[1]`. Omit `path` for the existing straight run from `at` and `size`;
   omit `material` for the roof material's bottom-half slab/full block, and
   `depth` for one block. Material is the exact block, so wool never invents slabs.
-  These explicit photo-based details do not add automatic shop awnings (#470).
+  These explicit photo-based details do not add automatic shop awnings.
   `vent` fills its specified box with gray concrete and caps it with iron
   trapdoors. Only drainpipes use iron bars. `skylight.at` is roof-top Y:
   glass replaces one roof layer and nothing is placed above it. Its entire
@@ -476,7 +476,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   not treated as another building's footprint. Dry run still prints the
   footprint counts, so check `cover` after clipping. It cuts the full height, roof included; for a passage
   under a roof use `passages`.
-- optional `passages` — per-label through-passages cut **under** the roof (`lib/builds/roof_passage.py`, #581).
+- optional `passages` — per-label through-passages cut **under** the roof (`lib/builds/roof_passage.py`).
   `exclude` removes whole columns including the roof; `passages` cuts only the walls, storey slabs and windows
   from the floor up and keeps the roof (or a ceiling slab) above. Off by default: a spec without it plans
   exactly as before.
@@ -590,7 +590,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   the default differ by two columns of 105); lower it only for a fitted plane or gable that rises less than
   1.5 m, which otherwise builds flat.
 
-  The default heightfield stair rule is `roofs[label].stairs: "slope"` (#462); an explicit `"fit"`
+  The default heightfield stair rule is `roofs[label].stairs: "slope"`; an explicit `"fit"`
   still selects the volume fit below. For pitched roofs with `zones[label]`, stairs stay on the rim
   (a side neighbour is outside the roof) or where a fitted surface slopes uphill in the stair's facing.
   Interior flat layers and steps into flat or unfitted volumes become level blocks (a full block, or a
@@ -605,9 +605,9 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   `<label> roof stairs slope: kept <n> stair(s) (rim .., slope ..); <m> made level blocks
   (flat layer .., step between volumes .., no fitted slope ..)`.
 
-  Optional `roofs[label].stairs: "fit"` (pitched roofs, with or without `zones[label]`; #472): design the
-  roof as a half-block-cell volume and fit blocks to it, the octant fit house roofs use (`roof_fit: "octant"`,
-  #415). Each block is matched to air, a full block, a bottom slab or a bottom stair (with the corner shape
+  Optional `roofs[label].stairs: "fit"` (pitched roofs, with or without `zones[label]`): design the
+  roof as a half-block-cell volume and fit blocks to it, the octant fit house roofs use (`roof_fit: "octant"`).
+  Each block is matched to air, a full block, a bottom slab or a bottom stair (with the corner shape
   its stair neighbours give it) by the half-block cells it gets wrong, so stairs come only where the surface
   climbs across a block (a slope, or a layer's edge) and level blocks fill flat layers and one-block steps.
   The surface: a fitted plane or gable (`zones[label].surface: "fit"`) where there is one, in block units,
@@ -628,7 +628,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   every generated pitched feature roof (existing builds and `house_build` roofs are unchanged). Dry run prints `<label> roof stairs fit: <surface>; top blocks: <n> stair(s), <m> bottom
   slab(s), <k> full; <c> of <t> half-block cells missed (<p>%)`.
 
-  Optional `roofs[label].frame: "plot"` (pitched roofs without `zones[label]` only; #463): build the hip in the
+  Optional `roofs[label].frame: "plot"` (pitched roofs without `zones[label]` only): build the hip in the
   plot's own frame, for a footprint drawn at an angle to the grid. The default hip raises each column by its
   Chebyshev distance from the outline and faces each stair at whichever neighbour is higher, so a diagonal
   face alternates east and north stairs (outer then inner corners) with wall showing through their open
@@ -650,7 +650,7 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   `<label> roof frame plot: rectangle at <deg> degrees (fill ..); <n> stair(s), every face one facing`, or
   `<label> roof frame plot: footprint is not close to a rectangle; using the default hip`.
 
-  Optional `roofs[label].finish` (#455): a carpet finish on flat roofs only, so a flat roof shows a
+  Optional `roofs[label].finish`: a carpet finish on flat roofs only, so a flat roof shows a
   material different from the walls without gaining height. `"carpet"` takes each column's roof material's
   `carpet` colour from `config/roof-materials.json` (every family has one; grey tile `stone_brick` is
   `gray`); `"<dye>_carpet"` (one of the sixteen dyes) names the carpet outright. A material outside the
@@ -719,12 +719,12 @@ live blocks or downloading evidence. Save the world separately when the saved re
 The normal build keeps its ridge-jog guard; this lint path defers that guard so it can report the jogs.
 It prints the same ridge-jog and stair-shape diagnostics as recorded-plan lint, plus
 `<name>: <n> gap column(s) where stairs meet` and
-`<name>: <n> gap quarter occurrence(s) (#472 metric)`. Exit status is 1 for any finding, 0 when clean.
+`<name>: <n> gap quarter occurrence(s) (gap-quarter metric)`. Exit status is 1 for any finding, 0 when clean.
 
 The column count is the fitter's `feature_roof_fit.grooves` metric: roof columns containing a slot
 one or two half-block cells wide, lower than both sides along a row or column. It uses the highest
 block per column in the built features' roof families, including accepted volumes, zone/material-region
-overrides and any details in those same materials. The quarter count reproduces the #472 harness:
+overrides and any details in those same materials. The quarter count reproduces the roof-gap harness:
 each low half-block-grid position is counted for each affected axis, including both positions of a
 two-quarter slot. Several occurrences can belong to one column. Both counts use the fitter's shared
 detector. They are geometric slot counts, not proof of a sealed roof. Shape checks use
@@ -766,7 +766,7 @@ aerial crop), and record the sheet path in the build review
 If something looks wrong, fix the **spec** (or `feature_build.py` if the bug
 is shared) and re-apply the same build name. Never stack `_b`/`_c` patch builds.
 
-## Read step: roof volumes for one way (#459)
+## Read step: roof volumes for one way
 
 `python3 scripts/roof_read.py --world <world> --way <map way id> --out <dir> [--ask | --answer <file>]`
 reads one building and writes four files under `--out` (refused under `site/builds`): the rotated aerial
@@ -797,7 +797,7 @@ way whose height rests on lidar).
   `roof:shape` its form family). Fallback order: lidar (height, form), the image (form, colour), the row, the
   land-use class default. A value resting on one source is flagged (`height rests on lidar alone`).
 
-## Row read: typology specs read each building on its own (#474, #566)
+## Row read: typology specs read each building on its own
 
 `python3 scripts/typology_spec.py --world <w> --ways ...` reads every building of a commercial (feature)
 row and each house roof by default. `lib/builds/row_read.py` loads that building's lidar and aerial, runs the
@@ -806,7 +806,7 @@ hard-coded model) and writes its own storeys, roof kind (`pitched` or `flat`), r
 pitched roof, `zones[label]` (`surface: "fit"`, regions) and `volumes[label]` into the spec. Nothing is
 copied from a neighbour or the district default where the read has an answer.
 
-- A touching run of shops is one spec whatever recipe each building takes (#567). A terrace-body shop (lidar
+- A touching run of shops is one spec whatever recipe each building takes. A terrace-body shop (lidar
   eave and ridge) and a plain feature shop that touch are joined by `typology_spec` into one `feature_build`
   spec named for the lowest map ref, the id cell prep gives the combined plan; each building keeps its own storeys
   and roof form. A run of body shops only, with no reader, stays one `house_build` body spec. A house row is
@@ -844,7 +844,7 @@ copied from a neighbour or the district default where the read has an answer.
 - The dry-run report gains `reads` (per building: status, fields with value, `rests_on`, flags and evidence,
   asks with model, effort, tokens, cost, elapsed seconds and `cached`, unsure, patch) and `read_summary`
   (one line per building and a total of tokens, dollars and seconds actually spent).
-- **Commercial roof material from measured aerial colour (#476)**: `row_read.roof_colour_step` (after the read, no
+- **Commercial roof material from measured aerial colour**: `row_read.roof_colour_step` (after the read, no
   extra ask) takes the mean aerial colour over the building's main-volume roof pixels and picks a family with
   `roof_material.pick_from_colour(rgb, slope)`. The pick overrides the type-derived `roof_material` (kept when it
   already is the pick, or the runner-up of a weak pick) and is written as `fields.roof_material` (value,
@@ -865,7 +865,7 @@ copied from a neighbour or the district default where the read has an answer.
 - `feature_build` dry run prints, per roof zone, `roof colour mean rgb=... suggest <family> (distance, weak
   runner-up); spec uses <material> (agrees|differs)` from the same palette. A hand-written spec is not rewritten:
   read the line and set `roofs[label].material` (or `zone_materials` per plateau level) yourself.
-- **Roof colour evidence (#572)**: a roof material is never recorded from an eyeballed read alone. Every roof
+- **Roof colour evidence**: a roof material is never recorded from an eyeballed read alone. Every roof
   material in a feature or house spec (`roofs[label]` main, `zone_materials`, `material_regions`) carries a colour
   block at `evidence_reads[label].roof_samples[<scope>]` (scope `main`, `zone <level>`, `region <i>`): median aerial
   rgb, samples of columns asked, the sample window, the aerial file (and date when known), candidate catalogue
@@ -880,7 +880,7 @@ copied from a neighbour or the district default where the read has an answer.
   line, a `WARNING: roof colour unsampled` line and the readiness survey (`warnings`, not blocking) say so. It warns
   and does not block because every spec written before this record would otherwise refuse to reapply; apply is never
   refused for it. Aerial patch colour is not species or material proof, and aerial dates differ.
-  **Cast, calibration and hue check (#578)**: the aerial reads hazy with a blue cast (B 20..50 above R over a clay roof),
+  **Cast, calibration and hue check**: the aerial reads hazy with a blue cast (B 20..50 above R over a clay roof),
   so distance alone ranked a slate or clay roof 10th to 24th. Three changes, all in `lib/builds/roof_colour_evidence.py`:
   (1) *Cast gain*: `config/roof-materials.json` `aerial_cast` is an optional `{aerial file: {gain: [r, g, b], basis}}`
   table (empty now: no neutral reference surface has been measured on any mosaic). When a sampled column's aerial file
@@ -898,7 +898,7 @@ copied from a neighbour or the district default where the read has an answer.
   <family> expects ...` next to the rank (red/clay is R-G >= 12, neutral or cool <= 6, expectation from the family's block
   colour). R-G does not move with a blue cast, so it separates clay from slate where distance cannot. A DISAGREES is a
   reason to look at the roof again; like the rank it never swaps the material.
-- **Runs built one plan at a time (`split_runs.py`, #567)**: cell prep combines only unbuilt touching shops (#555), so a
+- **Runs built one plan at a time (`split_runs.py`)**: cell prep combines only unbuilt touching shops, so a
   run built singly stays split. `python3 scripts/split_runs.py --world <w> [--cell tx,tz] [--json]` is read-only: it lists
   touching ordinary non-house runs across building tags whose members sit in different landed plans (`split`) or one plan beside unbuilt shops
   (`partial`), and proposes one combined feature per `split` run (cap 20, id the lowest ref). A proposal names the one-way
@@ -931,7 +931,7 @@ copied from a neighbour or the district default where the read has an answer.
   ask (cost recorded on the record); the step adds `record['fields'][name]` and label-keyed spec keys to
   `record['patch']` (a dict value merges over the generated one for that label). The generator needs no change.
 
-### Fascia colour read from street-level imagery (#475)
+### Fascia colour read from street-level imagery
 
 `fascia_read.fascia_step` (`lib/builds/fascia_read.py`) is a **default** generation step through
 `row_read.default_reader(fascia=True)`. Direct callers of `read_building` still choose their steps.
@@ -955,7 +955,7 @@ This does not fetch imagery during readiness checks or apply, and house roof rea
 
 When a shopfront bends or projects beyond its footprint and no fascia band is evidenced, its glass
 still gets one solid wall lintel row above it. This closes the top frame without adding a coloured sign
-band or a roof-carpet extension (I-086).
+band or a roof-carpet extension.
 
 - Frame sources, in order, are the configured `streetlevel` providers: first the one that lists positioned,
   headed photos (nearest frames on the shop's street side that face it, cropped to the shop with an assumed
@@ -1016,7 +1016,7 @@ The schema and public adapters live in `lib/builds/railway_feature.py`:
 `railway_plan.plan_line` results, optional earlier `exclude_boxes` and `modifies`. `exclude_boxes` cover exactly the columns that
 landed neighbours built (their recorded plan positions, via `railway_feature.built_boxes`), not their
 512 planner boxes: a feature that continued from an earlier join builds only part of its box, and the
-strip it left belongs to the feature before it, which must survive a re-plan (#575).
+strip it left belongs to the feature before it, which must survive a re-plan.
 Each plan records rails, torch supports, torches, corridor columns, surfaces,
 planting, continuous profiles, gaps and joins; `clear_to` retains the surface
 clearance evidence, capped below overhead decks. The registry verifies the
@@ -1049,7 +1049,7 @@ clearance ceiling. An unknown height, or an inferred one while
 `where` and `reason` for a human) and the rest of the corridor still plans. A usable
 height under 5 blocks of clearance still fails.
 
-**Join pin (#573).** At a `crossing`, `bridge` or `tunnel` gap the planner pins the join
+**Join pin.** At a `crossing`, `bridge` or `tunnel` gap the planner pins the join
 formation to the lidar terrain: the level at each abutting rail equals the terrain block there
 (deviation 0, so the deck is flush with the approach ground), and the formation stays flat at that
 level for `railway_plan.RAIL_JOIN_PIN_RUN` (16) rail cells away from each abutting rail, so no unit
@@ -1061,30 +1061,30 @@ above ground for that stretch; that is the cost of a flush deck. `overhead` and 
 not pinned. Each pinnable gap record carries `join_pinned`. It is false, and the line is left free
 there, when the abutting banks differ in height (the formation is constant across a gap), the pin
 conflicts with another gap's or an incoming join's level, or no profile can hold the pins and the
-step spacing; the crossing builder's `DeckStep` guard still applies. Lines planned before #573 keep
+step spacing; the crossing builder's `DeckStep` guard still applies. Lines planned before the join pin existed keep
 their recorded levels until re-landed. When no straight cell exists for the unit step at all (a pure diagonal
 staircase), the planner regroups one six-move window of the staircase so three equal moves run together and the
-step sits there (#589; the gap carries `join_stagger`, the track `stagger`, and the dry run says how many cells
+step sits there (the gap carries `join_stagger`, the track `stagger`, and the dry run says how many cells
 moved and how far from the mapped line, at most 2 blocks). Only when no such window exists does the gap stay
 `join_pinned: false` with reason `unreachable`.
 
-An unpinned gap also carries `join_unpinned` (#575): `reason` (`banks_differ`, `incoming_join_level`,
+An unpinned gap also carries `join_unpinned`: `reason` (`banks_differ`, `incoming_join_level`,
 `other_pin` or `unreachable`), a `detail` sentence, and `banks` and `deck`, the terrain and formation
 levels at the abutting rails, so the dry run shows how far off flush the deck is. `unreachable` is the
 diagonal case: an incoming join fixes the formation at a level other than the pin, and the unit step can
 only sit on a straight cell (four collinear cells on one axis; a rail cannot ascend along a diagonal
 staircase). Before giving up, the planner shortens the flat run (`RAIL_JOIN_PIN_FALLBACK_RUNS`: 8, 4, then 2
-cells, longest that solves; #585) so the step can sit on the nearest straight cell before the abutment, and the
+cells, longest that solves) so the step can sit on the nearest straight cell before the abutment, and the
 gap is then pinned and carries `join_pin_run`; the dry run line says the flat run was cut. Only when no straight
-cell lies before even the 2-cell pin and no staircase window can be regrouped (#589, above; for instance the crossing sits
+cell lies before even the 2-cell pin and no staircase window can be regrouped (above; for instance the crossing sits
 on the staircase itself) is the gap `unreachable`: it is
-planned free and the crossing builder or a person finishes it. A feature planned before #585 keeps its recorded
+planned free and the crossing builder or a person finishes it. A feature planned before gap levels were solved keeps its recorded
 levels (a deck a block under the banks) until re-planned and re-landed. `railway_build.py` prints one line per
 pinnable gap (pinned, or why not) and the planned position count against the earlier landed entry of
 the same feature name; a re-plan with fewer positions prints `SHRUNK RE-PLAN`, and `--apply` refuses it
 unless `--accept-shrink` is given.
 
-**Junctions (#452).** Where line plans in one feature share rail columns, the planner
+**Junctions.** Where line plans in one feature share rail columns, the planner
 (`railway_feature.plan_feature`, using `railway_plan.junction_gaps`) keeps the main
 line's rails: main is the plan with more tracks, then more rail columns, then the
 lowest `line_id`. Every other claimant of a column loses it, including a column that
@@ -1102,7 +1102,7 @@ refusing hand-made specs whose plans still share a rail column or write a shared
 differently. Metadata lists each junction gap under `junctions` (side line, main line,
 `where`, `last`, ends) so a person can find and finish it.
 
-**Box edges (#464).** A join is live until its next column lies inside a landed box; only live
+**Box edges.** A join is live until its next column lies inside a landed box; only live
 joins lead a feature, two live joins of one track in one box (a hole between built features) and
 a track that meets an earlier box with no recorded join are refused (a hole shorter than the box cannot be fixed by another start cell: it is for a person), as is a track that leaves the box and re-enters it (choose a start cell whose box holds the whole bend). A structure gap wholly inside
 the box is recorded as above; one wholly outside is the neighbour's; one that starts at the cut
@@ -1182,11 +1182,11 @@ builder reads the lidar ground beside the road columns, prints the deck level,
 rail level and step per edge in the dry run, and refuses (`DeckStep`) when the
 deck is not flush. Never hand-edit a crossing to hide a step. A step means the
 abutting line was laid off the terrain at the gap (join formation below or above
-ground); lines planned since #573 pin the join to the terrain (see Join pin), so
+ground); lines planned since the join pin existed pin the join to the terrain (see Join pin), so
 re-land an older line to fix it at that gap, or record the owner's decision with
 `road.accept_step` set to the measured step.
 
-## Structure plans (bridge, footbridge, viaduct, culvert, tunnel) (#597)
+## Structure plans (bridge, footbridge, viaduct, culvert, tunnel)
 
 `lib/builds/structure_plan.py` is the pure recipe planner behind the bridge and tunnel feature
 (draft follow-up B in `docs/plans/bridges-and-tunnels.md`; [ADR 009](../docs/adr/009-structure-features.md)
@@ -1222,7 +1222,7 @@ plan = structure_plan.plan_structures(structures, terrain, rail_ends=ends, param
   the duplicates), lists the members it `requires`, and its `joins` record level and direction.
   `shared` lists the positions each non-split member dropped.
 
-## Structure features (bridge, footbridge, viaduct, culvert, tunnel) (#598)
+## Structure features (bridge, footbridge, viaduct, culvert, tunnel)
 
 `lib/builds/structure_feature.py` journals a structure complex (follow-up C of
 `docs/plans/bridges-and-tunnels.md`; [ADR 009](../docs/adr/009-structure-features.md) and its
@@ -1255,7 +1255,7 @@ python3 scripts/structure_build.py --world WORLD site/builds/structure_0_0_1.jso
   for ground, trees and decor. Ground stays under a bridge and over a tunnel; crowns outside the volume
   are kept. Trees cleared from the volume are not restored by undo; re-run the trees pass.
 - **Readiness and the cell plan.** A structure needs map and lidar evidence but not aerial coverage
-  (same rule as a railway feature, task 600): its planner reads mapped ways, lidar terrain and surface
+  (same rule as a railway feature): its planner reads mapped ways, lidar terrain and surface
   and the crossed routes' records. Put the saved complex on its home cell's plan first:
   `python3 scripts/cell_registry.py --world WORLD note TX,TZ --kind plan_feature --ref structure_TX_TZ_N --body "<label>"`
   (only a canonical structure name on its own home cell is accepted), then prepare each touched cell in

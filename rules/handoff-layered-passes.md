@@ -19,11 +19,11 @@ In-flight applies are `begun` journal entries; mess-in-a-cell → `cell_registry
  3. TREES — placed only on air. Writes a mask (§3).
  4. DECOR — hedges, street furniture and other minor things we are sure work.
     Placed only on air. Writes a mask (§3). Hedges live here, not in ground.
- 5. ROAD-NAME LABELS (optional, #341) — after decor. Floating `text_display` entities, not blocks.
+ 5. ROAD-NAME LABELS (optional) — after decor. Floating `text_display` entities, not blocks.
     No mask. Undo is `kill @e[tag=wb_label]` (add the cell tag to limit it to one cell).
     Spec: `docs/specs/road-name-labels.md`.
 
- DEFINITION OF DONE (I-057 / ADR 003 empty-world): a cell is done when evidence-backed feature
+ DEFINITION OF DONE (ADR 003 empty-world): a cell is done when evidence-backed feature
  builds cover mapped buildings, ground/trees/decor are applied, and the trees mask follows the
  overhang rule (§6; masks carry rule 'overhang-v1'). Not “no unrefined vendor lump left” — vendor
  lumps alone do not keep a cell open. Road-name labels are optional dressing and do not keep a
@@ -31,7 +31,7 @@ In-flight applies are `begun` journal entries; mess-in-a-cell → `cell_registry
  report missing feature builds, layer passes, and trees-mask currency; a finished cell with an
  old tree mask is reopened for a trees re-run.
 
-Cell approvals (#327): `cell_registry.py approve tx,tz --layers ghost,buildings,ground,trees,decor,dressing,labels`
+Cell approvals: `cell_registry.py approve tx,tz --layers ghost,buildings,ground,trees,decor,dressing,labels`
 records which layers the owner signed off (latest note replaces the earlier one; read with
 `CellRegistry.approved_layers`). An approval never stands in for a pass: ground-layer work
 (`Plan.ground_marking`) is refused on any cell without a landed ground pass.
@@ -119,7 +119,7 @@ Ground and decor still clip to the cell bounds (decor_layer, ground_layer); thei
 Ground step, cross-cell tree and decor after a feature, holds and masks are
 accepted in docs/adr/010-layered-pass-decisions.md. Pass order in §1 stands.
 
-LIDAR OBJECTS IN DECOR (#173)
+LIDAR OBJECTS IN DECOR
   - Ground uses bare terrain; decor reads composite DSM minus DTM and groups
     connected raised columns outside building footprints and tree canopy/kinds.
   - Lidar is a guide, never the trigger. A lump seen only in lidar adds nothing to
@@ -153,7 +153,7 @@ LIDAR OBJECTS IN DECOR (#173)
     `docs/specs/decor-furniture-footprints.md`) places its whole footprint centred
     on that column at the optional `rotation` (0, 90, 180 or 270 degrees clockwise
     from above; the label cell is the table's centre): every footprint column
-    must pass the guards and stand on one level (spread 0). If uneven, try the eight anchors within one block, then fill low columns at the original anchor with local surface material, never cutting and at most 2 blocks per column. Separate per-cell caps are ceil(30%) for 1-block fills and ceil(10%) for 2-block fills, each at least one, using final placed items as denominator and keeping smallest fills first. Report shifts, every fill, shares and refusals; hedges, fences and walls continue to follow terrain. See `docs/specs/decor-furniture-footprints.md` for the shared #444/#446 helper. The plan retains lidar_cells and lidar_height for
+    must pass the guards and stand on one level (spread 0). If uneven, try the eight anchors within one block, then fill low columns at the original anchor with local surface material, never cutting and at most 2 blocks per column. Separate per-cell caps are ceil(30%) for 1-block fills and ceil(10%) for 2-block fills, each at least one, using final placed items as denominator and keeping smallest fills first. Report shifts, every fill, shares and refusals; hedges, fences and walls continue to follow terrain. See `docs/specs/decor-furniture-footprints.md` for the shared helper. The plan retains lidar_cells and lidar_height for
     inspection, and map, designer and photo furniture standing on a lump carries
     the same two hints; DSM height does not raise the ground or become a vehicle mesh.
   - Sheds and garages use that same shift-and-fill helper, including a shed taken from a
@@ -166,7 +166,7 @@ LIDAR OBJECTS IN DECOR (#173)
     terrain (tree, roof and structure columns excluded): height_source 'lidar'.
     An explicit height (garden convention) always wins.
 
-## Residential frontage handoff (#240)
+## Residential frontage handoff
 Ground and decor read the shared frontage description from `garden_sources`
 (`rules/frontage-and-evidence.md`). Ground keeps private frontage lawn and joins the
 route at the feature approach's outer end. Decor keeps `reserved.openings` clear of

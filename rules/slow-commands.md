@@ -77,10 +77,10 @@ or `cell_registry.py --world <world> reconcile <cell>` for block drift.
 | --- | --- | --- |
 | Ghost baseline: `lidar_ghost apply --cell X,Z --ring 1 --include-focus` (9 cells; ground then features) | over 10 min; 5-9 min for the journalled ground passes alone, more with features and prep. Larger rings scale per cell | Measured: cell journal `begin`/`finish` timestamps, `worlds/bakeoff/registry/journal.jsonl`. Ground pass 25-55 s per cell (median ~38 s, 9-cell sittings 5-6 min), ghost-features 5-30 s per cell. Whole-command figure is as reported at the R-015 sitting (2026-10-26) |
 | Feature/house `--apply` (`feature_build.py <spec> --apply`) | about 2 min end to end | Approximate, reported at R-015. The journalled block write alone is 6-36 s (median ~13 s) per plan; the rest is prep, preview and readback |
-| Trees + decor layer `--apply` sequence (`trees_layer.py`, `decor_layer.py`) | about 16 min combined | Reported in the redo-session retro (#219); aggregate observation only, with no separate per-layer timings. Run either apply in the background from the start |
+| Trees + decor layer `--apply` sequence (`trees_layer.py`, `decor_layer.py`) | about 16 min combined | Reported in the redo-session retro; aggregate observation only, with no separate per-layer timings. Run either apply in the background from the start |
 | First vector-map footprint load (`osm_footprints`, first guard/frontage query in a dry run or apply) | 1-2 min | Approximate, reported at R-015; not re-timed (building the index object is lazy: 0.4 s) |
 | First lidar fetch for a new world (`lidar_extremes --fetch`; DTM + DSM tiles) | about 1 min per tile per product (45-73 MB each); 4 tiles x 2 products took about 7.5 min and 495 MB | Measured from file times in `worlds/ventnor-build/downloads/defra-lidar/` (Ventnor, 2026-10-28, 18:50:21 first catalogue lookup to 18:57:41 last tile). Sea-edge tiles are smaller (42-46 MB) and quicker. Ran before the progress output existed, so start is the first catalogue lookup, not an exact timer |
-| Bottom-half slabs kept in an apply (`McpWriter`, pitched-roof low steps) | one `block_set_state` per slab at about 1.1 s; 500 slabs about 9 min | Approximate, from the paced MCP interval (#209); not re-timed on a live apply |
+| Bottom-half slabs kept in an apply (`McpWriter`, pitched-roof low steps) | one `block_set_state` per slab at about 1.1 s; 500 slabs about 9 min | Approximate, from the paced MCP interval; not re-timed on a live apply |
 | `site_lock.py run` | adds nothing | Wraps any of the above; use it for live commands |
 
 Dry runs without live reads are seconds. Figures are for the bake-off world on the
@@ -88,7 +88,7 @@ author's machine; re-measure from the journal (`begin` to `finish` `ts`) rather 
 guessing if a pass matters.
 
 
-## Decor stage measurements (#229, 2026-11-11)
+## Decor stage measurements (2026-11-11)
 
 Two locked `redo_layer.py --world southampton-build --cell 53,-43 --layers decor --apply`
 runs on the already-built cell in `SouthamptonAI`, using the existing backup, undo,
@@ -125,7 +125,7 @@ world's `verification/timing-task-229-2026-11-11/` (world-owned, separate from t
 The separate decor-snapshot timer was added for run 2, so its 140.235-second measurement
 has n=1; total planning has n=2 (184.027 and 180.585 seconds, a 3.442-second range).
 
-I-044/S-076: the suspected 20-minute pre-write stall was **not reproduced**. The slowest
+The suspected 20-minute pre-write stall was **not reproduced**. The slowest
 measured stage was planning, specifically live surface probing in run 2. Journal-begin
 guard reads plus its fsynced write took 8.650/8.136 seconds; structure backup took
 0.323/0.350 seconds, and lock/open-registry checks each took about a millisecond or less.
@@ -134,13 +134,13 @@ lines identify it if it recurs. No CPU profile or per-request trace was collecte
 
 Ranked follow-ups (estimates are untested scenarios, not measured savings):
 
-1. **Reduce decor surface-probe cost** (#263). It consumed 140.235/180.585 seconds
+1. **Reduce decor surface-probe cost**. It consumed 140.235/180.585 seconds
    of planning in run 2. Test grouping nearby column scans under the existing volume
    and memory bounds, and measuring scan counts/parse time. A 25–50% reduction in this
    stage would save **35–70 seconds per apply**; the absolute ceiling is 140 seconds.
    Keep snapshots fresh, preserve unknown/unloaded handling and compare identical
    placements. The measurements identify the stage; the best grouping is unverified.
-2. **Avoid repeating source-only preparation in redo preview and apply** (#264).
+2. **Avoid repeating source-only preparation in redo preview and apply**.
    Preview cost 50.471 seconds, including only 0.974 seconds of disk surface probing;
    live planning outside surface probing cost 40.350 seconds. Reusing validated,
    immutable source/plot preparation could save **20–40 seconds per redo** if half to

@@ -38,7 +38,7 @@ and neighbouring cells. Check cell-edge structures against neighbouring registry
 state and place evidence.
 
 ------------------------------------------------------------------------
-Tree review (every cell redo: I-073 step 4, before the trees pass is called done)
+Tree review (every cell redo: step 4, before the trees pass is called done)
 ------------------------------------------------------------------------
 CAUTION (2026-10-16, checked by drawing lidar and live footprints over aerial): national lidar
 tree columns hold only about a third of the real crowns and sit ~3-4 blocks SOUTH of the crown seen in aerial; the live trees match aerial
@@ -57,10 +57,10 @@ Verdicts (crowns are matched by their tops, never by blob, because the live cano
   ROOF (purple)     lidar crown over a roof (kind 3): check aerial that it is a tree overhanging, not a mis-read roof.
 Decide each MISSING with aerial showing a real tree (check the distance column) and each INVENTED over lawn/paving/roof:
   - real tree missing: add it to reference/trees-extra-crowns.json ({"tx,tz": [{"x","z","r","evidence"}]}, evidence names
-    the aerial sheet + lidar height), re-run the trees pass for that cell (dry run first, I-043 diff). The lidar height
+    the aerial sheet + lidar height), re-run the trees pass for that cell (dry run first, then diff). The lidar height
     gives the crown size (height 13 = r 6+ plane tree; 7-10 = r 3.5-5; 3-5 = bush).
   - invented over non-tree ground: remove at the root (trees_layer detection), not by a one-off hand edit.
-  - lawn where lidar and aerial both show nothing: leave open (a formal lawn is not a missing tree, I-060).
+  - lawn where lidar and aerial both show nothing: leave open (a formal lawn is not a missing tree).
 Record counts and decisions as a journal note on the cell (e.g. "tree review: lidar 12 crowns, 2 missing added, 0 invented over
 non-tree"). Cells whose neighbours' crowns overhang the edge: review them together (--zone across the edge).
 

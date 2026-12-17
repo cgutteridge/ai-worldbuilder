@@ -18,11 +18,11 @@ the house only, built on every side:
   per-street convention `site/gardens/<street>.json`, then aerial hedge strip,
   then marked inference), read by `decor_layer.py`.
 
-Why whole houses: I-009, five façade builds put a brick shell on the pavement,
+Why whole houses: five façade builds put a brick shell on the pavement,
 about 6 blocks in front of the real houses. Readback, walk
 and patrol all passed. All five were reverted.
 
-## Land-use class (#253)
+## Land-use class
 Each building and open column has one land-use class from `lib/sources/land_use.py` and the table
 `config/land-use-classes.json`: residential, commercial, industrial, civic, park, rural, natural,
 water, transport, parking, unknown. Read it as follows.
@@ -32,7 +32,7 @@ water, transport, parking, unknown. Read it as follows.
   `building=house` stays residential.
 - Use polygons (what the land is for): smallest wins. Cover polygons (grass, flowerbed, natural
   cover) set the class only where no use polygon covers the column.
-- Exception for furniture (#322): a park-class use polygon (`leisure=park`, `garden`, `common`, ...)
+- Exception for furniture: a park-class use polygon (`leisure=park`, `garden`, `common`, ...)
   is an umbrella. Columns inside it that the smallest-polygon rule would give to a nested rural or
   natural polygon (`landuse=meadow`, `orchard`, `leisure=nature_reserve`) read as park for
   `decor_plan.land_class_columns`, so a path through them takes park furniture (bench density).
@@ -42,9 +42,9 @@ water, transport, parking, unknown. Read it as follows.
   `unmapped`, or `unlisted` (a tag value the table does not know). No neighbour inheritance.
 - The class never paints surfaces and never authorises a fence: every boundary default is null.
   Rural, natural, water and unknown allow no inference. Parcels carry it as `meta.land_use`.
-  Frontage, ground and decor read the table's frontage row (#254), see below.
+  Frontage, ground and decor read the table's frontage row, see below.
 
-## Frontage by class (#254)
+## Frontage by class
 `garden_sources.frontage(meta, ..., row)` is the one description for every class
 (`residential_frontage` is the old name, kept as a wrapper). Residential is the residential row of
 `config/land-use-classes.json`; other classes read their own row: `requires` (a non-house class
@@ -69,7 +69,7 @@ edges and `front` cells can shift by up to half a block.
   `forecourt` (andesite), another block. Seen lawn, gravel, brick and the aerial colour rules are
   unchanged. The front boundary and entrance opening are decor's, as before.
 
-## District profiles (#255)
+## District profiles
 
 `site/districts/<slug>.json` is area evidence in the world repository, reusable across cells.
 The key is a named area listing its cells, independent of any provider; never use vector-map `place`
@@ -145,7 +145,7 @@ Synthetic format example (not a real profile):
 - `furniture.lamp_spacing` maps vector-map highway class values to spacing in blocks (1–1000); null explicitly
   disables lamp inference for that highway. `garden_sources.lamp_spacing` consumes this through
   `land_use.resolve`, falling back to the table's optional `highways` map. It returns the winning
-  layer and inference provenance. Lamp placement remains #260; no lamp scatter is added by #255.
+  layer and inference provenance. Lamp placement is not part of this; no lamp scatter is added.
   `bench_per_100m` (0–100) may be stored for that task, with no placement consumer yet.
 - `palette` is a nonempty list of block ids; `roofs` is a nonempty list from flat, gable, hip,
   mansard, shed; `storeys` is `{min, max}` (ordered integers, 1–100). All are optional or null,
@@ -169,7 +169,7 @@ The existing panel helpers join steps and neighbouring fronts with cross shelves
 openings and ownership. `JOINABLE` covers older barrier kinds; panel joining is separate. Normal
 slatted/picket runs use fence blocks. This format does not change either builder path.
 
-Owner decisions for front boundaries (task #244, reviewed in world on 2026-11-12 and 2026-11-14):
+Owner decisions for front boundaries (reviewed in world on 2026-11-12 and 2026-11-14):
 
 - The default fence material is a close-boarded timber panel: `type: fence` with `oak_planks` at
   height 1 (about 1 m). A slatted or picket run uses the normal fence block. Use another tone from
@@ -228,7 +228,7 @@ headroom, walking access and judging street appearance remain world review after
 rebuild; the tool's synthetic tests do not confirm those observations.
 
 ## Garden outbuildings (decor)
-Sheds and garages in a garden are decor (`lib/layers/outbuildings.py`, #251); attached garages inside a
+Sheds and garages in a garden are decor (`lib/layers/outbuildings.py`); attached garages inside a
 house footprint stay with the feature pass. Evidence, in order: a mapped footprint tagged in
 `coverage.OUTBUILDINGS` (high), a raw lidar nDSM blob 1.6-4.5 m high off buildings, canopy and green aerial
 (medium), a designer trace in `reference/decor-furniture.json` with kind `shed`/`garage`, `cells` and an
@@ -249,7 +249,7 @@ plot counts as inside it). To get a shed where lidar finds none, trace it: a `sh
 
 ## 2. Placement
 - Walls sit on the footprint map within about 1-2 blocks after squaring. Never
-  at "the last solid block before the pavement" (I-009).
+  at "the last solid block before the pavement".
 - Doors face the street they are numbered on.
 - Lidar composite Y is the massing authority (ground, eaves, ridge) via
   `lidar_heightmap.py` and the active world's lidar provider in place-sources.

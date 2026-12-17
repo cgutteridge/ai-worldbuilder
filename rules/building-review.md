@@ -1,6 +1,6 @@
 # Building review
 
-Read when reviewing a built building (I-064 / I-069 items, or the user asks).
+Read when reviewing a built building (or the user asks).
 One building per review. Skip any building that already has an open feature issue (it is rebuilt there; user, 2026-10-16). Record the worked example in the world's `site/REVIEWS.txt`.
 
 ## Landmark street-level check (tier A)
@@ -20,7 +20,7 @@ Church, cathedral, chapel, cinema and shopping-centre candidates (`building=chur
    A review run of buildings uses all three: aerial sheet (greeblies, roof colour), a second configured aerial (footprint, roof form) and
    lidar (heights: plinth, plant and wing heights from national lidar composite DTM/DSM via `lidar_heightmap.py`, never guessed).
    Greeblies are the decor step of a feature (`rules/craftsmanship.md`): unusual blocks welcome, plants matched by colour and size.
-   **Name the roof parts first (#533).** Before choosing any spec vocabulary, read the street photos and the aerial and list every roof
+   **Name the roof parts first.** Before choosing any spec vocabulary, read the street photos and the aerial and list every roof
    part: main ridge (direction, height), cross gables, secondary roofs with their angle, flat decks, lantern or porch roofs. Write them as
    the spec's `roof_parts` table, one row per part: `part`, `sources` (street frame ids, `aerial`, `lidar`; lidar alone is a measurement,
    not a read) and either `builds` (the spec entry that builds it, e.g. `roofs.w40 region 3`) or `gap` (why the spec vocabulary cannot

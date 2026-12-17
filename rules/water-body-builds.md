@@ -18,7 +18,7 @@ in the `water_body` module docstring):
 - `bank` — `{"material": "<block>", "width"?: 1}` shore ring
 - `edge` — optional `{"material": "<block>"}` shoreline rim on bank cells that
   touch water
-- `provenance` — shared schema from `lib/site/provenance.py` (#151):
+- `provenance` — shared schema from `lib/site/provenance.py`:
   `{source, confidence, evidence_ids, unresolved_reason}` (no private fields)
 - optional: `modifies`, `notes`
 - optional: `clip` — `{"cell": [tx, tz]}` for one cell's part of a body over cell lines (below)
@@ -27,10 +27,10 @@ in the `water_body` module docstring):
 candidates from connected vector-map water columns. Unresolved level/bank/edge
 go on the plan item via `water_body_plan_item` + provenance `unresolved_reason`.
 
-## Bodies over cell lines (#321)
+## Bodies over cell lines
 
 A river or pond that crosses a cell line is planned and built **per cell**, not
-whole in one home cell (buildings still follow #288). `propose-features --cell
+whole in one home cell (buildings still follow the cross-cell rule). `propose-features --cell
 <tx,tz> --record` in each cell the body touches records that cell's clip plan,
 id `<ref>_<tx>_<tz>` (`m` for a minus, e.g. `w4019512_63_m45`). The candidate
 carries `clip`, the in-cell `area`, and an `outline` of the in-cell water plus
@@ -45,19 +45,19 @@ the cell untouched, the spec is refused: dismiss that clip plan
 (`cell_registry.py dismiss-feature`).
 
 Copy `name` (the clip id), `outline` and `clip` into that cell's spec. A clip
-plan id as `name` **requires** `clip` (#353); omitting it builds the neighbour's
+plan id as `name` **requires** `clip`; omitting it builds the neighbour's
 water out to the reach and banks that artificial edge. The build writes only the
 clip cell; the bank ring is worked out on the whole outline, so real shorelines
 get bank and the cell edge gets none. A clipped apply never writes into a
 neighbour, so it never makes a finished neighbour's trees or decor stale (the
-#234 edge policy). Use the same `water_level`, `depth`, `bank` and `edge` in
+edge policy). Use the same `water_level`, `depth`, `bank` and `edge` in
 every clip of one body so the cells join without a step. `bank.width` must not
 exceed `CLIP_REACH`.
 
 ### Legacy whole-body plans
 
 A spec **without** `clip` still builds the entire `outline` in one apply (the
-pre-#321 whole-pond path, and the offline “join the clips” check). Keep that for
+older whole-pond path, and the offline “join the clips” check). Keep that for
 legacy plans and fixtures. Do not reuse a clip plan id (`<ref>_<tx>_<tz>`) as
 `name` on a whole-body spec: load refuses it so a copied clip outline cannot
 silently bank an artificial edge.

@@ -50,7 +50,7 @@ docstring):
   rotated outline are fitted freely. It needs `roof_pitch` above 0.5 and `mode: each`. A
   footprint that is not close to a rectangle, or a fitted ridge that would jog, falls back
   to `columns` with a printed note. The dry run prints how many half-block cells it missed.
-  Column roofs also use the slope stair rule by default (#462): on rectangular hips an interior
+  Column roofs also use the slope stair rule by default: on rectangular hips an interior
   stair must face uphill on the designed continuous surface, before half-height snapping. This removes
   terrace stairs that face across a level or downhill plane. Rim stairs stay; irregular footprints
   without a rectangular fit retain their heightfield stairs. Flatish roofs at pitch 0.5 or below stay

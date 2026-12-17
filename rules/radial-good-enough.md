@@ -21,6 +21,6 @@ Read before choosing, planning or reviewing build work.
 - Use registry DONE for completion. Where an area already has builds,
   keep them unless a snag reopens work.
 - Revisits: file a snag (or redo) for the layer/feature;
-  dry-run before re-apply (I-043). Code/tooling fixes beat new cells.
+  dry-run before re-apply. Code/tooling fixes beat new cells.
 - Distinctive local features → `snag` skill / `scripts/issues.py` (PROCESS §2e).
 - Focus moves with `cell_marker.py --clear` / `--raise`; leave no ring holes behind.

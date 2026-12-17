@@ -12,7 +12,7 @@ over time); use coarse_dirt. Reading dirt as ground when scanning is fine.
 Sources distilled for this project (do not re-fetch every session):
   - Minecraft Wiki: Tutorial:Roof construction guidelines
   - MineSpecs: How to Build a Roof That Actually Looks Right (2026)
-  - Project fails: I-009 (pavement façades); lattice/carpet roofs (legacy generator);
+  - Project fails: pavement façades; lattice/carpet roofs (legacy generator);
     Q-014/Q-016/Q-017 stair roofs on shallow pitches (fixed Q-017b: 1:2
     slabs + envelope carpet clear)
 
@@ -22,7 +22,7 @@ rule-file copy.
 ------------------------------------------------------------------------
 1. FOOTPRINT — GUIDE, NOT PRISON
 ------------------------------------------------------------------------
- Keep the house on the surveyed plot. Never on pavement/kerb (I-009).
+ Keep the house on the surveyed plot. Never on pavement/kerb.
 
  Footprint-map polygons are ragged at 1 m. At house scale, a 1:1 stair-step wall on
  every diagonal reads as noise. Prefer what a human would place:
@@ -31,7 +31,7 @@ rule-file copy.
     A steeper row keeps its stepped front (the Portswood Road parade sits
     about 37° to 45° off axis). On that front the door sits on each wall step,
     one block outward along that step's face, so it still touches the wall
-    (shop fronts carry no awning or wall sign, #470).
+    (shop fronts carry no awning or wall sign).
   - Nudge/straighten ±1–2 blocks when street photo + aerial still agree.
   - Match party walls with the neighbour so semis meet cleanly.
   - Skip one-block map dents that make holes or knife-edge zigzags.
@@ -172,15 +172,15 @@ rule-file copy.
     journal refuse it (Refused, nothing written, no journal entry) unless EVERY cell the plan
     writes into has a landed ground pass. Ghost ground and a cell approval do not count; an
     approval (`cell_registry.py approve <cell> --layers ...`) only records which layers the owner
-    signed off. Consumers: car-park bay lines (#449), kerb/crossing paint, tarmac surfaces. The
-    ground pass itself and ghost passes are exempt (#327).
-  - Surface car parks (#338): `amenity=parking` polygons (not `parking=multi-storey`, `underground` or
-    `rooftop`) paint tarmac at `PRI['parking']`. This is the one narrow exception to the #158 rule that land
+    signed off. Consumers: car-park bay lines, kerb/crossing paint, tarmac surfaces. The
+    ground pass itself and ghost passes are exempt.
+  - Surface car parks: `amenity=parking` polygons (not `parking=multi-storey`, `underground` or
+    `rooftop`) paint tarmac at `PRI['parking']`. This is the one narrow exception to the rule that land
     use never paints surfaces (so it never paints under houses): every other land-use class stays unread.
     The blurry mosaic never turns the car park to grass (sun-bleached tarmac reads khaki, parked cars and
     trees read orange or dark); only a sharp registered aerial that reads lawn does, as in a plaza. A mapped
     aisle inside it stays tarmac.
-  - Car-park bay lines (#449, lib/layers/bay_lines.py) are drawn by the ground pass itself as `mark`
+  - Car-park bay lines (lib/layers/bay_lines.py) are drawn by the ground pass itself as `mark`
     (white_concrete) columns, so they are exempt from that gate and do not use `Plan.ground_marking`.
     Copy only the long thin pale streaks the aerial shows inside a mapped surface car park, and only
     on columns the ground pass has already called tarmac whose mapped priority is still the car park
@@ -192,12 +192,12 @@ rule-file copy.
     re-solidify the bed down to the lowest cell any superseded streetscape
     pass wrote (their trims left air: gravel falls, readback sees "structure").
   - Never write cells owned by house builds; put old streetscape passes and
-    the reverted I-009 façades (+ facade_revert) in modifies.
+    the reverted pavement façades (+ facade_revert) in modifies.
 
 ------------------------------------------------------------------------
 4. ANTI-PATTERNS (REJECT IN PREVIEW / REVIEW)
 ------------------------------------------------------------------------
-  ✗ Walls on pavement or at "last solid before road" (I-009)
+  ✗ Walls on pavement or at "last solid before road"
   ✗ Jagged 1:1 footprint wall trace with missing corner teeth
   ✗ Lattice / carpet / striped full-block roof left in place
   ✗ Any leftover generator block on (or straddling) a processed plot
@@ -247,7 +247,7 @@ DOORS ARE FRAMED (user, 2026-10-16)
  the old ones (142 of 700 doors on 2026-10-16): see the matching issue / next-task item.
 
 
-ENTRANCES (optional entrance_register catalogue role → facade_plan, #145–#146)
+ENTRANCES (optional entrance_register catalogue role → facade_plan)
  When configured, the entrance register supplies positions (the door, not the photo), names and available photos.
  Use `python3 shims/portals.py --world <world> cell tx,tz | building N | near x,z`.
  cell_features.py prints registered entrances on each footprint; without the role it returns no register entries.

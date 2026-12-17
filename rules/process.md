@@ -33,7 +33,7 @@ BUILT plan in place to “fix” the world.
                      photo/footprint comparison shows they match THE REAL PLACE.
  Stop rule          a new build that needs a fix build for its own geometry
                      (blocked doors, wall in road) → revert + re-survey; never
-                     stack _b/_c patches (I-009).
+                     stack _b/_c patches.
  Every session start GLITCH PATROL when refining built cells:
                      scripts/site_patrol.py sweep (+ views N when useful).
                      Log in REVIEWS.txt; file snags via scripts/issues.py.
@@ -105,10 +105,10 @@ BUILT plan in place to “fix” the world.
  One ACTIVE CELL at a time (registry marker up), on the lowest incomplete
  ring. Cell done = registry DONE (rules/radial-good-enough.md), not perfection on every shed.
  Pass order and undo: rules/handoff-layered-passes.md (features, ground, trees, decor).
- Do not stack extra passes over the same ground (I-035).
- Build order (#286): `next` builds a cell's planned features first (by id) on the lidar ghost ground, then the ground once, fitted around them (ground surfaces a feature's air-only margin below that air), then trees and decor; a cell with no planned features gets its ground first.
- Cross-cell features (#288): a feature is one build whatever cell lines it crosses (water bodies are the exception, built per cell: see rules/water-body-builds.md, #321); it is proposed and planned once, whole, in its home cell (most columns; a tie goes to the lowest tx,tz), and the other cells it touches count it as accounted for when that plan or dismissal is in the home cell. A plan or dismissal in a different cell does not account for it: propose and record in the home cell again, which dismisses a stray plan left elsewhere (#433). Its apply needs only each touched neighbour's evidence current (#292): `prepare --cell <neighbour> --apply --evidence-only` records that check and writes no feature plans; the neighbour's own feature groups wait for its own full `prepare --cell <neighbour> --apply` when that cell is started.
- Stale ground (#285): a feature landed after the cell's last ground makes the ground stale; `next` offers `ground-redo` with the cause and `clear:` command (redo_layer), never runs it, and the cell is not DONE until it lands.
+ Do not stack extra passes over the same ground.
+ Build order: `next` builds a cell's planned features first (by id) on the lidar ghost ground, then the ground once, fitted around them (ground surfaces a feature's air-only margin below that air), then trees and decor; a cell with no planned features gets its ground first.
+ Cross-cell features: a feature is one build whatever cell lines it crosses (water bodies are the exception, built per cell: see rules/water-body-builds.md); it is proposed and planned once, whole, in its home cell (most columns; a tie goes to the lowest tx,tz), and the other cells it touches count it as accounted for when that plan or dismissal is in the home cell. A plan or dismissal in a different cell does not account for it: propose and record in the home cell again, which dismisses a stray plan left elsewhere. Its apply needs only each touched neighbour's evidence current: `prepare --cell <neighbour> --apply --evidence-only` records that check and writes no feature plans; the neighbour's own feature groups wait for its own full `prepare --cell <neighbour> --apply` when that cell is started.
+ Stale ground: a feature landed after the cell's last ground makes the ground stale; `next` offers `ground-redo` with the cause and `clear:` command (redo_layer), never runs it, and the cell is not DONE until it lands.
  Next work: `python3 scripts/cell_registry.py --world <world> next` (snags never steer next).
 
  Lidar ghosts: docs/specs/lidar-ghost-v2-and-dryrun-reset.md. After
@@ -177,7 +177,7 @@ BUILT plan in place to “fix” the world.
  polishing one property forever.
 
 ------------------------------------------------------------------------
-2d-i. NEWER THAN MAP / LIDAR (user rule, 2026-10-15, I-047)
+2d-i. NEWER THAN MAP / LIDAR (user rule, 2026-10-15)
 ------------------------------------------------------------------------
  Vector map, lidar, aerial and street-level photos come from different years and can disagree. If ANY
  photo source (aerial, look-only streetlevel, shared photo archives) shows a building that is absent
@@ -259,7 +259,7 @@ Outcome: each finding → a snag on an issue (`scripts/issues.py` / `snag` skill
    `recover <tx,tz> --apply` (land if world matches plan, else roll back to the
    structure backup). Never with a fresh lock held by someone else.
  - Mess in a cell: `python3 scripts/cell_registry.py reconcile [tx,tz] [--fix]`.
- - Preflight blockers (#284): every `needs-prep` blocker prints `[clear: <command>]`
+ - Preflight blockers: every `needs-prep` blocker prints `[clear: <command>]`
    (`check --cell` prints `clear:` lines). Run that command; never hand-edit blocks
    or the journal. Mismatched apply: `reconcile <cell> --fix` first. If it says still
    mismatched, re-apply the plan (`reapply_feature.py <plan> --apply`, or `redo_layer.py`
