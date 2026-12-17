@@ -220,7 +220,8 @@ class FeatureTests(unittest.TestCase):
         rest, apart = F.split_member(self.spec, 'bridge', ground())
         (row,) = rest['split']
         self.assertEqual((row['kind'], row['neighbour']), ('structure', apart['name']))
-        self.assertEqual(row['levels'], {'structure-41': 36, 'structure-42': 36, 'structure-43': 36})
+        self.assertEqual(row['levels'], {'structure-41': [36, 36, 36], 'structure-42': [36, 36, 31],
+                                         'structure-43': [36, 36, 31]})
         self.assertEqual({(j['member'], j['level']) for j in row['landings']},
                          {('structure-42', 31), ('structure-43', 31)})
         alone = structure_feature.plan_complex(apart, ground())
@@ -341,6 +342,31 @@ class ReviewFixTests(unittest.TestCase):
                 self.assertEqual(y, rail_y)
         (row,) = doc['tracks']['rails_under_span']
         self.assertEqual(len(row['rails']), row['columns'])
+
+    def private_rails(self):
+        import railway_feature
+        lines = P.lines_for(self.spec['tracks'], self.spec['structures'])
+        decks = {k: P.deck_record(v['top'], v['underside'], 'test') for k, v in self.spec['planned_decks'].items()}
+        rspec = railway_feature.plan_feature(lines, ground(), (0, 0), structures=decks)
+        return {(r[0], r[2]): r[1] for p in rspec['plans'] for r in p['rails']}
+
+    def test_rails_landed_higher_beside_the_platforms_refuse_a_split_bridge(self):
+        """Same deck top over the span, but the stair feet would miss the raised platforms."""
+        rest, _apart = F.split_member(self.spec, 'bridge', ground())
+        landed = {q: y + (0 if 77 <= q[0] <= 83 else 1) for q, y in self.private_rails().items()}
+        doc = F.plan(rest, ground(), landed)
+        self.assertTrue(any('split it out again' in f['conflict'] for f in doc['failures']), doc['failures'])
+        self.assertEqual(F.plan(rest, ground(), self.private_rails())['failures'], [])
+
+    def test_platforms_leave_the_landed_railway_columns_beside_the_track(self):
+        rails = self.private_rails()
+        before = {(x, z) for plat in F.plan(self.spec, ground(), rails)['platforms'] for x, z, _y in plat['columns']}
+        wide = {(x, -4) for x in range(60, 141)}
+        self.assertTrue(before & wide)
+        doc = F.plan(self.spec, ground(), rails, wide)
+        cols = {(x, z) for plat in doc['platforms'] for x, z, _y in plat['columns']}
+        self.assertFalse(cols & wide)
+        self.assertTrue(any(z == -5 for _x, z in cols))
 
     def test_a_split_bridge_cannot_be_split_again(self):
         rest, _apart = F.split_member(self.spec, 'bridge', ground())

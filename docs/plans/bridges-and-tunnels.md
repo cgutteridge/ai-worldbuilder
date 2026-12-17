@@ -191,7 +191,9 @@ longer plans at the recorded level over them is refused. The railway build reads
 `planned_decks` ahead of lidar deck evidence (`station_feature.recorded_decks`). The bridge can be split
 out into a structure spec, with every member pinned at its planned level and the station surface
 recorded (`surface`), so it plans the same blocks alone. The station then plans its tracks against the
-recorded decks, still plans the bridge to reserve its positions, and builds only its platforms around it. A building split records its floor
+recorded decks, still plans the bridge to reserve its positions, and builds only its platforms around it. If the
+landed rails move a platform so that a recorded stair foot or deck level no longer meets it, the station
+refuses and the bridge is split out again. A building split records its floor
 join. Platforms and tracks are never split. Station entries record `protected_air` like structures do,
 so later layers keep the headroom clear.
 
