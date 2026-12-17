@@ -101,6 +101,30 @@ Adapted runner `/tmp/adapt_footbridge_cases.py`; final output
 `/tmp/task602-adapted-cases-c3dd7ab.log`; scratch file path is in that log.
 No tracked test edits, canonical code changes, merge or duplicate cleanup.
 
+## Canonical #602 e3c9e68 review checkpoint (2026-12-17)
+
+Owner supplied e3c9e6881621e1d07561a2160677ad195cc2934b with the four
+behavior corrections. All ten adapted cases now PASS after adopting the owner
+decision: unreadable incline is ignored with an explicit inference. Ramp joins
+are [16,20], measured deck stays20, descending stairs join [10,4], material
+tags survive. Log `/tmp/task602-adapted-cases-e3c9e68.log`. Coordinator focused
+planner/evidence/feature suites PASS `/tmp/wave602-tip-e3c9e68.log`.
+Claim transferred to canonical worktree in 03463ea; owner authorized duplicate
+deletion only after a successful canonical merge, which has not occurred.
+
+Fresh reviewer `/root/review_602_final` returned CHANGES at e3c9e68:
+
+- P1 structure_plan.py:692: sloped crossing clearance uses nearest spine
+  column instead of lowest corridor deck. Ground0, ascending (0,0)-(60,0)
+  ramp, road crossing x32: corridor x29-31 underside5 leaves4 air, needs5.
+- P2 structure_plan.py:1256: material_hint iron deck overrides explicit global
+  params gold deck. Hints must precede global/member explicit overrides.
+
+Merge/archive/duplicate deletion held on independent review failure. #601
+worker prepared its measured-volume grouping fix uncommitted (only
+structure_evidence.py and test_structure_proposals.py); focused suites pass
+`/tmp/task601-volume-focused.log`. Hold base integration until #602 lands.
+
 ## Measurements and close
 
 Ledger: `/tmp/worldbuilder-nonbuilder-20261216.jsonl`, explicitly passed to
