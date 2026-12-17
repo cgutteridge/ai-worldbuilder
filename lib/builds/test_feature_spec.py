@@ -62,6 +62,23 @@ class LoadSpecTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     FS.load_spec(self.write(bad))
 
+    def test_mapped_cover_way_must_use_the_entrances_building_label(self):
+        from feature_build_fixtures import _entrance_row
+        spec = self.good()
+        spec['ways']['100'] = 'A'
+        spec['facade_plan'] = {'A': {'entrances': [_entrance_row(
+            awning_like={'kind': 'covered_area', 'way': '100'},
+        )]}}
+        self.assertEqual(FS.load_spec(self.write(spec))['ways']['100'], 'A')
+        for label in (None, 'B'):
+            with self.subTest(label=label):
+                if label is None:
+                    spec['ways'].pop('100', None)
+                else:
+                    spec['ways']['100'] = label
+                with self.assertRaisesRegex(SystemExit, 'must be listed in ways under A'):
+                    FS.load_spec(self.write(spec))
+
     def test_legacy_glazing_key_is_refused_with_migration_pointer(self):
         with self.assertRaisesRegex(SystemExit, 'facade_plan'):
             FS.load_spec(self.write({**self.good(), 'facades': {}}))

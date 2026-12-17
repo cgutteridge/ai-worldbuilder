@@ -130,8 +130,9 @@ class FacadePlanEntranceBuildTest(unittest.TestCase):
         pos = (13, 52, 26)
         with JournalWorld() as journal:
             journal.build('ground_owner', 'ground', {pos: 'minecraft:light_gray_concrete'}, cell=(0, 0))
-            plan, _ = self.build_plan([_entrance_row(awning_like={'kind': 'covered_area', 'depth': 3})])
+            plan, out = self.build_plan([_entrance_row(awning_like={'kind': 'covered_area', 'depth': 3})])
         self.assertFalse(pos in plan.cells)
+        self.assertIn('placed 8, skipped 1 roof blocks (building cells 0, filtered 1)', out)
 
     def test_entrance_awning_survives_roof_and_keeps_door_walkable(self):
         plan, out = self.build_plan([
@@ -229,6 +230,138 @@ class FacadePlanEntranceBuildTest(unittest.TestCase):
             self.assertEqual(covered.cells.get((12, 52, z)), plain.cells.get((12, 52, z)))
         self.assertEqual(covered.cells.get((13, 52, 26)),
                          'minecraft:smooth_stone_slab[type=bottom]')
+
+    def test_cover_reports_partial_building_cell_skips(self):
+        cells = self.cells | {(12, 25), (12, 26)}
+        _, out = self.build_plan([
+            _entrance_row(awning_like={'kind': 'covered_area', 'depth': 2}),
+        ], cells=cells)
+        self.assertIn('placed 4, skipped 2 roof blocks (building cells 2, filtered 0)', out)
+
+    def test_cover_warns_when_all_requested_cells_are_foreign(self):
+        foreign = {(x, z) for x in range(12, 15) for z in (25, 26)}
+        with mock.patch.object(F.Build, '_foreign_cells', return_value=foreign):
+            plan, out = self.build_plan([
+                _entrance_row(awning_like={'kind': 'covered_area', 'depth': 2}),
+            ])
+        self.assertIn('placed 0, skipped 6 roof blocks', out)
+        self.assertIn('WARNING: door T-A requested cover places 0 blocks', out)
+        self.assertFalse(any('slab' in plan.cells.get((x, 52, z), '') for x, z in foreign))
+
+    def test_cover_reports_zero_after_final_ownership_filter(self):
+        from journal_testkit import JournalWorld
+        covers = {(x, 55, 25): 'minecraft:light_gray_concrete' for x in (12, 13, 14)}
+        with JournalWorld() as journal:
+            journal.build('roof_owner', 'feature', covers, cell=(0, 0))
+            plan, out = self.build_plan([_entrance_row(awning_like={'kind': 'awning', 'height': 6})])
+        self.assertTrue(covers.keys().isdisjoint(plan.cells))
+        self.assertIn('placed 0, skipped 3 roof blocks (building cells 0, filtered 3)', out)
+        self.assertIn('WARNING: door T-A requested cover places 0 blocks', out)
+
+    def test_cover_explicit_dimensions_and_rotated_porch_posts(self):
+        for face, at, expected in (
+            ('S', [13, 24], {(x, 55, z) for x in range(10, 16) for z in (25, 26)}),
+            ('E', [16, 22], {(x, 55, z) for x in (17, 18) for z in range(19, 25)}),
+        ):
+            with self.subTest(face=face):
+                plan, out = self.build_plan([_entrance_row(
+                    face=face, at=at,
+                    awning_like={'kind': 'porch_roof', 'height': 6, 'width': 6, 'depth': 2},
+                )])
+                self.assertTrue(all(plan.cells.get(q) == 'minecraft:smooth_stone_slab[type=bottom]'
+                                    for q in expected))
+                self.assertIn('placed 12, skipped 0 roof blocks', out)
+                corners = ((10, 26), (15, 26)) if face == 'S' else ((18, 19), (18, 24))
+                for x, z in corners:
+                    self.assertEqual(plan.cells.get((x, 54, z)), 'minecraft:bricks')
+
+    def test_narrow_porch_does_not_put_posts_in_door_approach(self):
+        plan, _ = self.build_plan([_entrance_row(
+            awning_like={'kind': 'porch_roof', 'width': 1, 'depth': 2},
+        )])
+        self.assertEqual(plan.cells.get((13, 52, 26)), 'minecraft:smooth_stone_slab[type=bottom]')
+        for y in (50, 51):
+            self.assertNotEqual(plan.cells.get((13, y, 26)), 'minecraft:bricks')
+
+    def mapped_cover_builder(self, *, listed=True, neighbour=False, cover=None):
+        from coverage import scan_polygon
+        class Index:
+            buildings = [
+                ([[(10, 20), (17, 20), (17, 25), (10, 25)]],
+                 {'osm_way_id': '99', 'building': 'university'}),
+            ]
+            streets, street_props = [], []
+
+            def cells(self):
+                return {c: i for i, (rings, _) in enumerate(self.buildings)
+                        for c in scan_polygon(rings, (9, 19, 20, 31))}
+
+        index = Index()
+        # The roof overlaps the main wall, then projects five blocks beyond it;
+        # a cutout prevents treating its polygon as an ordinary rectangle.
+        roof = [(11, 24), (16, 24), (16, 30), (14, 30), (14, 28), (11, 28)]
+        if neighbour:
+            index.buildings.append((
+                [[(15, 27), (16, 27), (16, 29), (15, 29)]],
+                {'osm_way_id': '101', 'building': 'yes'},
+            ))
+        hole = [(12, 26), (13, 26), (13, 27), (12, 27)]
+        index.buildings.append(([roof, hole], {'osm_way_id': '100', 'building': 'roof', 'layer': '1'}))
+        row = _entrance_row(awning_like=cover or {'kind': 'covered_area', 'way': '100', 'height': 6})
+        spec = self.spec([row])
+        if listed:
+            spec['ways']['100'] = 'A'
+        with mock.patch.object(F.osm_footprints, 'OSMIndex', return_value=index):
+            return F.Build(spec, world=_StoneWorld()), index
+
+    def test_listed_roof_way_is_a_cover_polygon_without_walls_or_floors(self):
+        from coverage import scan_polygon
+        builder, index = self.mapped_cover_builder()
+        roof = set(scan_polygon(index.buildings[-1][0], (10, 20, 17, 30))) - self.cells
+        buf = io.StringIO()
+        with mock.patch.object(F.osm_footprints, 'guard', return_value={'outside': {}, 'blind': []}), \
+                redirect_stdout(buf):
+            plan = builder.build()
+        self.assertEqual(builder.features[0].cells, self.cells)
+        self.assertTrue(all(plan.cells.get((x, 55, z)) == 'minecraft:smooth_stone_slab[type=bottom]'
+                            for x, z in roof))
+        self.assertFalse(any(plan.cells.get((x, y, z)) == 'minecraft:bricks'
+                             for x, z in roof for y in range(50, 55)))
+        self.assertNotIn('slab', plan.cells.get((12, 55, 26), ''))  # polygon hole
+        self.assertNotIn((12, 55, 29), plan.cells)  # polygon notch
+        self.assertIn(f'placed {len(roof)}, skipped 5 roof blocks', buf.getvalue())
+
+    def test_cover_way_preserves_foreign_footprint_even_when_roof_is_last_in_index(self):
+        builder, _index = self.mapped_cover_builder(neighbour=True)
+        with mock.patch.object(F.osm_footprints, 'guard', return_value={'outside': {}, 'blind': []}), \
+                redirect_stdout(io.StringIO()):
+            plan = builder.build()
+        for z in (27, 28):
+            self.assertNotIn('slab', plan.cells.get((15, 55, z), ''))
+        self.assertIn('slab', plan.cells[(14, 55, 28)])
+
+    def test_mapped_cover_respects_final_journal_ownership(self):
+        from journal_testkit import JournalWorld
+        builder, _ = self.mapped_cover_builder()
+        pos = (15, 55, 29)
+        buf = io.StringIO()
+        with JournalWorld() as journal:
+            journal.build('other_roof', 'feature', {pos: 'minecraft:bricks'}, cell=(0, 0))
+            with mock.patch.object(F.osm_footprints, 'guard', return_value={'outside': {}, 'blind': []}), \
+                    redirect_stdout(buf):
+                plan = builder.build()
+        self.assertNotIn(pos, plan.cells)
+        self.assertIn('filtered 1)', buf.getvalue())
+
+    def test_cover_way_must_be_listed_and_tagged_as_a_roof(self):
+        with self.assertRaisesRegex(SystemExit, 'must be a listed building=roof'):
+            self.mapped_cover_builder(listed=False)
+        with self.assertRaisesRegex(SystemExit, 'must be a listed building=roof'):
+            self.mapped_cover_builder(cover={'kind': 'covered_area', 'way': '99'})
+
+    def test_listed_roof_way_requires_entrance_reference(self):
+        with self.assertRaisesRegex(SystemExit, 'need an entrance awning_like.way reference'):
+            self.mapped_cover_builder(cover={'kind': 'covered_area'})
 
     def test_none_cover_leaves_plan_unchanged(self):
         plain, _ = self.build_plan([_entrance_row()])

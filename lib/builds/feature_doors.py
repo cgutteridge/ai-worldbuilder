@@ -334,7 +334,6 @@ class DoorPlanning:
                 print(f'door {eid}: refused ({exc})')
                 continue
             b = floors[0]
-            cover_y = max(floors) + 3
             hinges = ('left',) if leaves == 1 else ('left', 'right')
             for cell, hinge, leaf_b in zip(cells, hinges, floors):
                 self._set_door_leaf(cell, face, block, hinge, leaf_b)
@@ -344,7 +343,9 @@ class DoorPlanning:
                 f.entrance_placements.setdefault(index, set()).add(cell)
             cover = row.get('awning_like') or {}
             if cover.get('kind') in ('awning', 'covered_area', 'porch_roof'):
-                self._entrance_covers.append((f, eid, cover, face, cells, cover_y))
+                self._entrance_covers.append((
+                    f, eid, cover, face, cells, max(floors) + cover.get('height', 3),
+                ))
             dx, dz = DIRS[face]
             self.step_out((cells[0][0] + dx, cells[0][1] + dz), face, b)
             if f.door is None:
@@ -357,20 +358,27 @@ class DoorPlanning:
     def entrance_covers(self) -> None:
         """Place covers queued by ``plan_doors`` after roof and detail passes.
 
-        Slab roofs extend one block beyond each leaf edge. Porch posts stand
-        at the two outer front corners, leaving the door approach walkable.
+        Slab roofs default to one block beyond each leaf edge; explicit width
+        is centered on the leaves, with an odd extra block on the lower x/z side.
+        Porch posts stand at the two outer front corners outside the leaf span,
+        leaving the door approach walkable.
         A catalogue material with no slab (terracotta, concrete) places its
         full block instead and records a warning. It does not raise.
 
         @returns: None
         """
+        self._entrance_cover_reports = []
         for f, eid, cover, face, cells, roof_y in self._entrance_covers:
             depth = cover.get('depth') or 1
             kind = cover['kind']
             dx, dz = DIRS[face]
             lx, lz = (1, 0) if face in 'NS' else (0, 1)
             start = cells[0]
-            width = len(cells)
+            width = cover.get('width', len(cells) + 2)
+            lateral_start = (len(cells) - width) // 2
+            lateral_end = lateral_start + width - 1
+            requested = {}
+            blocked = 0
             raw = f.roof.get('material') or 'smooth_stone'
             material = family_variants(raw)
             if 'slab' in material:
@@ -380,16 +388,47 @@ class DoorPlanning:
                 self._roof_warnings.append(
                     f"roof material {raw!r} has no slab; using full block {material['full']}"
                 )
-            for lateral in range(-1, width + 1):
-                for outward in range(1, depth + 1):
-                    x = start[0] + lx * lateral + dx * outward
-                    z = start[1] + lz * lateral + dz * outward
-                    if (x, z) in self.by_no_all_cells:
-                        continue
-                    self.set(x, roof_y, z, cover_state)
-                    if kind == 'porch_roof' and outward == depth and lateral in (-1, width):
-                        ground_y = self.top_solid(x, z, roof_y)
-                        if ground_y is not None:
-                            for y in range(ground_y + 1, roof_y):
-                                self.set(x, y, z, self.wall)
-            print(f'door {eid} cover {kind} depth {depth}')
+            way = cover.get('way')
+            if way is not None:
+                columns = self.cover_ways[way][1]
+                targets = [(x, z, False) for x, z in sorted(columns)]
+                width = max(x * lx + z * lz for x, z in columns) - min(
+                    x * lx + z * lz for x, z in columns) + 1
+                depth = max(x * dx + z * dz for x, z in columns) - min(
+                    x * dx + z * dz for x, z in columns) + 1
+            else:
+                targets = [
+                    (start[0] + lx * lateral + dx * outward,
+                     start[1] + lz * lateral + dz * outward,
+                     kind == 'porch_roof' and outward == depth
+                     and lateral in (lateral_start, lateral_end)
+                     and not 0 <= lateral < len(cells))
+                    for lateral in range(lateral_start, lateral_end + 1)
+                    for outward in range(1, depth + 1)
+                ]
+            for x, z, post in targets:
+                # A mapped roof way is owned by this entrance, but its building's
+                # walls and other masses remain protected even where polygons overlap.
+                if (x, z) in self.by_no_all_cells and (way is None or (x, z) in self.owner
+                                                     or (x, z) in self.cover_foreign):
+                    blocked += 1
+                    continue
+                self.set(x, roof_y, z, cover_state)
+                requested[(x, roof_y, z)] = self.p.cells[(x, roof_y, z)]
+                if post:
+                    ground_y = self.top_solid(x, z, roof_y)
+                    if ground_y is not None:
+                        for y in range(ground_y + 1, roof_y):
+                            self.set(x, y, z, self.wall)
+            self._entrance_cover_reports.append((eid, kind, depth, width, roof_y, blocked, requested))
+
+    def entrance_cover_report(self) -> None:
+        """Report roof-block counts from the final plan, after ownership filtering."""
+        for eid, kind, depth, width, roof_y, blocked, requested in self._entrance_cover_reports:
+            placed = sum(self.p.cells.get(q) == state for q, state in requested.items())
+            filtered = len(requested) - placed
+            print(f'door {eid} cover {kind} depth {depth} width {width} y {roof_y}: '
+                  f'placed {placed}, skipped {blocked + filtered} roof blocks '
+                  f'(building cells {blocked}, filtered {filtered})')
+            if placed == 0:
+                print(f'WARNING: door {eid} requested cover places 0 blocks')
