@@ -8,7 +8,9 @@ touched cell, a tiled backup, read-back with retry, one undo.
 
 **What the station writes.** Platforms and the bridge complex. Not the rails: they belong to the
 railway feature(s) named in ``railway_features``, and the station refuses (:class:`NotReady`,
-nothing written) until each is landed *with the rails under the span*. Those rails are planned
+nothing written) until each is landed *with the rails under the span*. At build time the platforms,
+the bridge's surface and the rail checks use the landed rails (:func:`landed_rails`), not a re-plan;
+a bridge deck that no longer plans at the recorded ``planned_decks`` over them is refused. Those rails are planned
 by the railway feature against the deck the station plans: :func:`write_candidate_spec` records
 ``planned_decks`` (``{way id: {'top', 'underside'}}``) and the railway build reads them
 (:func:`recorded_decks`) ahead of lidar deck evidence. Not the station buildings either: they are
@@ -28,8 +30,9 @@ Header:
 * ``planned_decks``: the deck levels the railway features plan the rails under
 * ``split``: members built apart, written by :func:`split_member`. A ``structure`` row names the
   structure feature that now builds the bridge, with the levels it was cut at (every member's deck
-  top and its platform landings); the station then plans its tracks against the recorded
-  ``planned_decks`` and builds only its platforms. A ``building`` row records the floor join the
+  top and its platform landings). The structure spec records the station surface (``surface``) so it
+  plans the same blocks. The station then plans its tracks against the recorded ``planned_decks``,
+  still plans the bridge to reserve its positions, and builds only its platforms, around them. A ``building`` row records the floor join the
   building's builder must meet.
 * ``evidence``: free map tags and frame ids.
 
@@ -189,11 +192,16 @@ def bridge_split(spec) -> dict | None:
 # ---------------------------------------------------------------- plan
 
 
-def plan(spec, ground) -> dict:
-    """Run the combined planner for a validated spec (a split-out bridge is not planned here)."""
+def plan(spec, ground, landed=None) -> dict:
+    """Run the combined planner for a validated spec.
+
+    A split-out bridge is planned only to reserve its positions; ``landed`` is the landed railway's
+    ``{(x, z): rail Y}`` (see :func:`landed_rails`), None while nothing is built.
+    """
     apart = bridge_split(spec)
     return station_plan.plan_station(spec, ground, skip=('bridge',) if apart else (),
-                                     decks=spec.get('planned_decks') if apart else None)
+                                     decks=spec.get('planned_decks') if apart else None, landed=landed,
+                                     apart_levels=apart['levels'] if apart else None)
 
 
 def refusal(doc) -> str:
@@ -244,7 +252,10 @@ def recorded_decks(root) -> dict:
     """
     out: dict = {}
     for path in sorted((Path(root) / 'site' / 'builds').glob('station_*.json')):
-        spec = load_spec(path)
+        try:
+            spec = load_spec(path)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f'{path}: not a valid station spec, so its planned decks cannot be read: {exc}') from exc
         for key, row in spec['planned_decks'].items():
             rec = station_plan.deck_record(row['top'], row['underside'], f"planned by {spec['name']}")
             old = out.get(key)
@@ -257,10 +268,26 @@ def recorded_decks(root) -> dict:
 # ---------------------------------------------------------------- readiness
 
 
-def require_ready(spec, reg, doc) -> None:
-    """Refuse until the railway features are landed with the rails under every span.
+def _is_rail(state: str) -> bool:
+    return state.split('[', 1)[0].endswith('rail')
 
-    @raises NotReady: when a railway feature is missing, or landed without the planned rails
+
+def landed_rails(reg, names) -> dict:
+    """``{(x, z): rail Y}`` of the rails the named railway features recorded."""
+    out: dict = {}
+    for name in names:
+        for (x, y, z), state in (reg.recorded(name) or {}).items():
+            if _is_rail(state):
+                out[(x, z)] = max(y, out.get((x, z), y))
+    return out
+
+
+def require_ready(spec, reg) -> dict:
+    """Refuse until the railway features that own the station tracks are landed.
+
+    @returns: their landed rails (:func:`landed_rails`), which the station plans its platforms,
+        bridge surface and checks against
+    @raises NotReady: when no railway feature is named, or one is not landed
     """
     names = spec.get('railway_features') or []
     if not names:
@@ -270,14 +297,7 @@ def require_ready(spec, reg, doc) -> None:
     missing = [n for n in names if not structure_feature.landed(reg, n)]
     if missing:
         raise NotReady('not ready: railway features missing (' + ', '.join(missing) + '); build them first')
-    built = set()
-    for name in names:
-        built.update(tuple(p) for p in (reg.recorded(name) or {}))
-    for row in doc['tracks']['rails_under_span']:
-        absent = [tuple(r) for r in row['rails'] if tuple(r) not in built]
-        if absent:
-            raise NotReady(f"not ready: the railway features have no rail under {row['member']} at {list(absent[0])} "
-                           f'({len(absent)} missing); re-plan them, the railway build reads this spec\'s planned decks')
+    return landed_rails(reg, names)
 
 
 # ---------------------------------------------------------------- build
@@ -295,10 +315,20 @@ def build(raw, reg, ground) -> tuple:
     @raises NotReady: when the railway features are missing or lack the rails under a span
     """
     spec = load_spec_dict(raw)
-    doc = plan(spec, ground)
+    landed = require_ready(spec, reg)
+    doc = plan(spec, ground, landed)
+    waiting = [f for f in doc['failures'] if f.get('ready') is False]
+    if waiting:
+        raise NotReady('not ready: the landed railway features lack rails the station needs: ' + refusal(
+            {'failures': waiting}) + "; re-plan them (the railway build reads this spec's planned decks)")
     if doc['failures']:
         raise StationRefused('refusing: ' + refusal(doc))
-    require_ready(spec, reg, doc)
+    if not bridge_split(spec):
+        want = {k: (v['top'], v['underside']) for k, v in spec['planned_decks'].items()}
+        got = {k: (v['top'], v['underside']) for k, v in doc['planned_decks'].items()}
+        if got != want:
+            raise StationRefused(f'refusing: over the landed rails the bridge decks plan at {got}, but the railway '
+                                 f'was planned under {want}; re-save the station spec and re-plan the railway')
     site = Plan(spec['name'], input_cells=[spec['cell']])
     bridge = doc.get('bridge') or {'complexes': []}
     # clear air first, then platform solids, then bridge solids: a stair foot keeps its own block
@@ -383,6 +413,8 @@ def split_member(raw, member_id: str, ground, *, n: int = 1) -> tuple:
     doc = plan(spec, ground)
     if doc['failures']:
         raise ValueError('cannot split a plan with failures: ' + refusal(doc))
+    if member_id == 'bridge' and bridge_split(spec):
+        raise ValueError('bridge is already split out')
     out = copy.deepcopy(spec)
     if member_id == 'bridge':
         if not spec['structures']:
@@ -399,7 +431,7 @@ def split_member(raw, member_id: str, ground, *, n: int = 1) -> tuple:
         home = list(cellmath.cell_of(int(st['start'][0]), int(st['start'][1])))
         apart = {'kind': 'structure', 'name': structure_feature.structure_name(home, n), 'cell': home, 'n': n,
                  'members': members, 'params': copy.deepcopy(spec.get('structure_params', {})),
-                 'evidence': {'station': spec['name']}}
+                 'surface': copy.deepcopy(doc['bridge_surface']), 'evidence': {'station': spec['name']}}
         apart = structure_feature.load_spec_dict(apart)
         out['planned_decks'] = {k: {'top': v['top'], 'underside': v['underside']}
                                 for k, v in doc['planned_decks'].items()}

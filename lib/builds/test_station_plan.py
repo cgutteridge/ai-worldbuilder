@@ -1,103 +1,25 @@
-"""Station complexes (#605): grouping, combined planning and build control. Fixtures only, no world.
+"""Station complexes (#605): combined planning and build control. Fixtures only, no world.
 
-The station fixture: two through tracks along z=0 and z=4 on flat ground at Y 30, a platform each
-side, a station building behind the north platform, the station node inside it, and a footbridge
-network over the tracks: a level deck at x=80 from the north platform to the south one, and a stair
-down from each deck end along its platform.
+The fixture (:mod:`station_fixtures`): two tracks, a platform each side, a station building, and a
+footbridge deck over the tracks with a stair down onto each platform.
 """
 from __future__ import annotations
 
 import copy
 import json
+import tempfile
 import unittest
-
-import numpy as np
+from pathlib import Path
+from unittest import mock
 
 import railway_plan
-import station_evidence as ev
+import station_feature as F
 import station_plan as P
 import structure_evidence as se
-
-GROUND_Y = 30
-
-
-def way(osm_id, points, **tags):
-    return {'osm_id': str(osm_id), 'tags': tags, 'points': [tuple(p) for p in points]}
-
-
-def ring(x0, z0, x1, z1):
-    return [(x0, z0), (x1, z0), (x1, z1), (x0, z1), (x0, z0)]
-
-
-def ground(x0=-150, z0=-120, width=600, depth=240, y=GROUND_Y):
-    terrain = np.full((width, depth), y, dtype=np.int16)
-    return {'x0': x0, 'z0': z0, 'terrain': terrain, 'h': terrain.copy(),
-            'kind': np.zeros((width, depth), dtype=np.int16), 'have': np.ones((width, depth), dtype=bool)}
-
-
-TRACKS = [way(1, [(0, 0), (200, 0)], railway='rail'), way(2, [(0, 4), (200, 4)], railway='rail')]
-PLATFORMS = [way(11, ring(60, -6, 140, -3), railway='platform', public_transport='platform'),
-             way(12, ring(60, 7, 140, 11), railway='platform', public_transport='platform')]
-BUILDING = way(21, ring(100, -16, 115, -6), building='train_station', name='Fixture Halt')
-STATION_NODE = {'osm_id': '31', 'tags': {'railway': 'station', 'name': 'Fixture Halt'}, 'at': (107, -12)}
-BRIDGE = [way(41, [(80, -5), (80, 9)], highway='footway', bridge='yes', layer='1'),
-          way(42, [(80, -5), (68, -5)], highway='steps', bridge='yes', layer='1'),
-          way(43, [(80, 9), (92, 9)], highway='steps', bridge='yes', layer='1')]
-ROAD_AWAY = way(51, [(300, -40), (300, 40)], highway='primary')
-
-
-def station_ways(bridge=True):
-    return TRACKS + PLATFORMS + [BUILDING, ROAD_AWAY] + (BRIDGE if bridge else [])
-
-
-def candidate(bridge=True):
-    (cand,) = ev.group_stations(station_ways(bridge), [STATION_NODE], cell_size=128)
-    return cand
-
-
-class GroupingTests(unittest.TestCase):
-    def test_station_fixture_groups_into_one_candidate(self):
-        cand = candidate()
-        self.assertEqual(cand['name'], 'station_0_0_1')
-        self.assertEqual([p['osm_id'] for p in cand['platforms']], ['11', '12'])
-        self.assertEqual([p['track'] for p in cand['platforms']], ['1', '2'])
-        self.assertEqual([t['osm_id'] for t in cand['tracks']], ['1', '2'])
-        self.assertEqual([b['osm_id'] for b in cand['buildings']], ['21'])
-        self.assertEqual([s['osm_id'] for s in cand['stations']], ['31'])
-        self.assertEqual(sorted(m['structure']['osm_id'] for m in cand['structures']), ['41', '42', '43'])
-        self.assertTrue(cand['label'].startswith('Fixture Halt'))
-        self.assertNotIn('osm:way/51', cand['refs'])
-
-    def test_grouping_ignores_input_order(self):
-        a = ev.group_stations(station_ways(), [STATION_NODE], cell_size=128)
-        b = ev.group_stations(list(reversed(station_ways())), [STATION_NODE], cell_size=128)
-        self.assertEqual(json.dumps(a, sort_keys=True), json.dumps(b, sort_keys=True))
-
-    def test_a_platform_without_a_track_is_skipped_with_its_reason(self):
-        bus = way(13, ring(60, -40, 80, -37), public_transport='platform')
-        (cand,) = ev.group_stations(station_ways() + [bus], [STATION_NODE], cell_size=128)
-        self.assertEqual([p['osm_id'] for p in cand['platforms']], ['11', '12'])
-        self.assertEqual([(s['osm_id'], 'not a rail platform' in s['why']) for s in cand['skipped']],
-                         [('13', True)])
-
-    def test_bus_platforms_are_not_platforms(self):
-        self.assertFalse(ev.is_platform({'public_transport': 'platform', 'bus': 'yes'}))
-        self.assertFalse(ev.is_platform({'public_transport': 'platform', 'highway': 'bus_stop'}))
-        self.assertTrue(ev.is_platform({'railway': 'platform'}))
-
-    def test_a_station_with_no_bridge_still_groups(self):
-        cand = candidate(bridge=False)
-        self.assertEqual(cand['structures'], [])
-        self.assertEqual(len(cand['platforms']), 2)
-
-    def test_a_bridge_far_from_the_platforms_is_not_a_member(self):
-        far = way(61, [(180, -8), (180, 12)], highway='footway', bridge='yes', layer='1')
-        (cand,) = ev.group_stations(station_ways() + [far], [STATION_NODE], cell_size=128)
-        self.assertNotIn('61', [m['structure']['osm_id'] for m in cand['structures']])
-
-    def test_platforms_with_no_station_node_still_make_a_station(self):
-        (cand,) = ev.group_stations(TRACKS + PLATFORMS, cell_size=128)
-        self.assertEqual((cand['stations'], cand['buildings'], len(cand['platforms'])), ([], [], 2))
+import structure_feature
+from crossing_feature import NotReady
+from journal_testkit import JournalWorld
+from station_fixtures import GROUND_Y, candidate, ground
 
 
 class PlanTests(unittest.TestCase):
@@ -203,19 +125,7 @@ class DeckEvidenceTests(unittest.TestCase):
         self.assertEqual((report[0]['status'], report[0]['usable']), (se.PLANNED, True))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 # ---------------------------------------------------------------- feature: spec, readiness, build, split
-
-import tempfile  # noqa: E402
-from pathlib import Path  # noqa: E402
-
-import station_feature as F  # noqa: E402
-import structure_feature  # noqa: E402
-from crossing_feature import NotReady  # noqa: E402
-from journal_testkit import JournalWorld  # noqa: E402
 
 
 def saved_spec(railway=('railway_0_0',), bridge=True):
@@ -275,7 +185,7 @@ class FeatureTests(unittest.TestCase):
     def test_a_railway_landed_without_rails_under_the_span_is_not_ready(self):
         with JournalWorld() as jw:
             land_railway(jw, self.spec, under=False)
-            with self.assertRaisesRegex(NotReady, 'no rail under structure-41'):
+            with self.assertRaisesRegex(NotReady, 'lack rails .*structure-41'):
                 F.build(self.spec, jw.reg, ground())
 
     def test_tracks_first_then_platforms_and_bridge_without_touching_a_rail(self):
@@ -285,7 +195,7 @@ class FeatureTests(unittest.TestCase):
         self.assertIn((80, 31, 0), rail_cells)
         self.assertFalse(set(site.cells) & {p for p, b in rail_cells.items() if b != 'minecraft:air'})
         self.assertEqual(site.cells[(100, 31, -5)], 'minecraft:smooth_stone')
-        deck = {p for p, b in site.cells.items() if p[1] == 36 and p[0] == 80 and 'air' not in b}
+        deck = {p for p, b in site.cells.items() if p[1] == 36 and p[0] == 80 and b != 'minecraft:air'}
         self.assertTrue({(80, 36, 0), (80, 36, 4)} <= deck)
         meta = F.metadata(self.spec, doc)
         self.assertEqual((meta['kind'], meta['railway_features']), ('station', ['railway_0_0']))
@@ -351,3 +261,100 @@ class FeatureTests(unittest.TestCase):
             jw.build(self.spec['name'], 'feature', site.cells, cell=(0, 0), meta=F.metadata(self.spec, doc))
             protected = structure_feature.protected_states(jw.reg, [(0, 0)])
         self.assertIn((80, 37, 0), protected)
+
+
+def shifted(cells, dy):
+    """Railway cells with every rail and the column under it moved ``dy`` blocks (a railway landed off the re-plan)."""
+    out = {}
+    for (x, y, z), b in cells.items():
+        out[(x, y + dy, z)] = b
+    return out
+
+
+class ReviewFixTests(unittest.TestCase):
+    """Split-out coexistence, landed rails over the re-plan, settling and sloping ground."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = saved_spec()
+
+    def test_a_split_out_bridge_and_the_station_platforms_write_disjoint_positions(self):
+        rest, apart = F.split_member(self.spec, 'bridge', ground())
+        whole = F.plan(self.spec, ground())
+        with JournalWorld() as jw:
+            land_railway(jw, rest)
+            site, doc = F.build(rest, jw.reg, ground())
+            jw.build(rest['name'], 'feature', site.cells, cell=(0, 0), meta=F.metadata(rest, doc))
+            bridge_site, bridge_doc = structure_feature.build(apart, jw.reg, ground())
+        self.assertEqual(bridge_doc['failures'], [])
+        self.assertFalse(set(site.cells) & set(bridge_site.cells))
+        # the split bridge builds exactly the blocks the station planned for it, stair feet on the platforms
+        planned = {(x, y, z): b for c in whole['bridge']['complexes'] for m in c['members']
+                   for x, y, z, b in m['blocks']}
+        alone = {p: b for p, b in bridge_site.cells.items() if b != 'minecraft:air'}
+        self.assertEqual(alone, planned)
+        self.assertEqual(alone[(68, GROUND_Y + 1, -5)], 'minecraft:stone_bricks')  # the stair foot, on the platform
+        self.assertTrue(any('stairs' in b for (x, _y, z), b in alone.items() if z == -5 and x < 80))
+        self.assertEqual(site.cells[(100, GROUND_Y + 1, -5)], 'minecraft:smooth_stone')
+
+    def test_platforms_follow_the_landed_rails_not_the_re_plan(self):
+        import railway_feature
+        lines = P.lines_for(self.spec['tracks'], self.spec['structures'])
+        decks = {k: P.deck_record(v['top'], v['underside'], 'test') for k, v in self.spec['planned_decks'].items()}
+        rspec = railway_feature.plan_feature(lines, ground(), (0, 0), structures=decks)
+        landed = {(r[0], r[2]): r[1] + 1 for p in rspec['plans'] for r in p['rails']}
+        doc = F.plan(self.spec, ground(), landed)
+        self.assertEqual({(p['level']['min'], p['level']['max']) for p in doc['platforms']},
+                         {(GROUND_Y + 2, GROUND_Y + 2)})
+        self.assertEqual(doc['tracks']['source'], 'landed')
+
+    def test_a_railway_landed_off_the_planned_level_is_refused_before_any_write(self):
+        with JournalWorld() as jw:
+            import railway_feature
+            lines = P.lines_for(self.spec['tracks'], self.spec['structures'])
+            decks = {k: P.deck_record(v['top'], v['underside'], 'test')
+                     for k, v in self.spec['planned_decks'].items()}
+            rspec = railway_feature.plan_feature(lines, ground(), (0, 0), structures=decks)
+            jw.build('railway_0_0', 'feature', shifted(railway_feature.build(rspec).cells, 1), cell=(0, 0),
+                     meta=railway_feature.metadata(rspec))
+            with self.assertRaisesRegex(F.StationRefused, 'railway was planned under'):
+                F.build(self.spec, jw.reg, ground())
+            self.assertEqual(list(jw.reg.entries(plan=self.spec['name'])), [])
+
+    def test_levels_that_do_not_settle_are_a_failure(self):
+        with mock.patch.object(P, 'ROUNDS', 1):
+            doc = P.plan_station(candidate(), ground())
+        self.assertTrue(any('did not settle' in f['conflict'] for f in doc['failures']))
+
+    def test_sloping_ground_keeps_stairs_on_platform_height_and_platforms_by_their_rail(self):
+        hill = ground(hill=lambda x: GROUND_Y + max(0, min(3, (x - 40) // 30)))
+        doc = P.plan_station(candidate(), hill)
+        self.assertEqual(doc['failures'], [])
+        landings = [j for j in doc['joins'] if j['kind'] == 'landing']
+        self.assertEqual(len(landings), 2)
+        for j in landings:
+            self.assertEqual(j['level'], j['platform_level'])
+        rails = {(r[0], r[2]): r[1] for p in doc['tracks']['plans'] for r in p['rails']}
+        for plat in doc['platforms']:
+            for x, z, y in plat['columns']:
+                (_q, rail_y) = P._nearest((x, z), rails)
+                self.assertEqual(y, rail_y)
+        (row,) = doc['tracks']['rails_under_span']
+        self.assertEqual(len(row['rails']), row['columns'])
+
+    def test_a_split_bridge_cannot_be_split_again(self):
+        rest, _apart = F.split_member(self.spec, 'bridge', ground())
+        with self.assertRaisesRegex(ValueError, 'already split out'):
+            F.split_member(rest, 'bridge', ground())
+
+    def test_a_malformed_station_spec_names_itself_to_the_railway_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'site' / 'builds'
+            folder.mkdir(parents=True)
+            (folder / 'station_0_0_1.json').write_text('{"kind": "station"}')
+            with self.assertRaisesRegex(ValueError, 'station_0_0_1.json: not a valid station spec'):
+                F.recorded_decks(tmp)
+
+
+if __name__ == '__main__':
+    unittest.main()

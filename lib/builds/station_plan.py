@@ -328,12 +328,15 @@ def plan_bridge(members, surface: _Surface, params=None) -> tuple:
     return sp.plan_structures(anchored, surface, params=params), anchored, notes
 
 
-def rails_under(track_plans, lines, members: dict) -> tuple:
+def rails_under(track_plans, lines, members: dict, rails: dict) -> tuple:
     """Rails under every planned deck over the tracks; returns ``(rows, failures)``.
 
+    The track columns come from the plan's paths (their positions follow the way geometry, not the
+    terrain); the rails are the planned ones, or the landed railway's when the station builds.
+
     @param members: ``{span way id: member id}`` for the decks the station plans or recorded
+    @param rails: ``{(x, z): rail Y}``
     """
-    rails = {(r[0], r[2]): r[1] for p in track_plans for r in p['rails']}
     rows, failures = [], []
     for line in lines:
         paths = {tuple(q) for p in track_plans if p['line_id'] == line.id for t in p['tracks'] for q in t['path']}
@@ -347,7 +350,7 @@ def rails_under(track_plans, lines, members: dict) -> tuple:
                          'columns': len(under), 'rails': [[x, rails[(x, z)], z] for x, z in under if (x, z) in rails]})
             if missing:
                 gaps = [g for p in track_plans for g in p['gaps'] if g.get('source') == span.osm_id]
-                why = gaps[0]['reason'] if gaps and gaps[0].get('reason') else 'the railway plan left no rail there'
+                why = gaps[0]['reason'] if gaps and gaps[0].get('reason') else 'no rail there'
                 failures.append({'stage': 'tracks', 'member': member, 'location': list(missing[0]),
                                  'conflict': f'{len(missing)} track columns under the span have no rail: {why}'})
     return rows, failures
@@ -356,7 +359,7 @@ def rails_under(track_plans, lines, members: dict) -> tuple:
 # ---------------------------------------------------------------- station
 
 
-def plan_station(station, ground, *, params=None, skip=(), decks=None) -> dict:
+def plan_station(station, ground, *, params=None, skip=(), decks=None, landed=None, apart_levels=None) -> dict:
     """Plan a station as one combined feature.
 
     @param station: a candidate or saved spec: ``cell``, ``tracks``, ``platforms``, ``buildings``,
@@ -364,33 +367,41 @@ def plan_station(station, ground, *, params=None, skip=(), decks=None) -> dict:
         ``structure_params`` (structure params for every bridge member)
     @param ground: lidar mosaic (``x0``, ``z0``, ``terrain``, ``h``, optional ``have`` and ``kind``)
     @param params: station param overrides on top of the station's own
-    @param skip: stage names left out (a split-out bridge is planned by its own structure feature)
-    @param decks: ``{way id: {'top', 'underside'}}`` recorded for a bridge built apart; with ``bridge``
-        skipped the tracks are planned against these decks and the rails under them still checked
-    @returns: ``{'schema', 'order', 'tracks', 'platforms', 'buildings', 'bridge', 'joins',
-        'planned_decks', 'inferences', 'failures'}``
+    @param skip: stage names left out. With ``bridge`` skipped (split out to a structure feature) the
+        bridge is still planned over the same surface, so the platforms leave every position it owns,
+        but it is not part of this plan's order or blocks
+    @param decks: ``{way id: {'top', 'underside'}}`` recorded for a bridge built apart; the tracks are
+        planned against them and the rails under them still checked
+    @param landed: ``{(x, z): rail Y}`` of the landed railway features. When given, the platforms, the
+        bridge surface, the clash check and the rails under the spans use these rails, not a re-plan
+        (the re-plan then only says which columns are track); a missing rail under a span is then a
+        readiness failure (``ready`` false)
+    @param apart_levels: ``{member id: deck top}`` recorded when the bridge was split out; a re-plan
+        that differs is a failure
+    @returns: ``{'schema', 'order', 'owners', 'tracks', 'platforms', 'buildings', 'bridge', 'joins',
+        'planned_decks', 'bridge_surface', 'inferences', 'failures'}``
     """
     p = resolve_params({**(station.get('params') or {}), **(params or {})})
     terrain = sp.Terrain(ground)
     structures = [copy.deepcopy(m) for m in station.get('structures', ())]
-    members = [] if 'bridge' in skip else structures
+    split = 'bridge' in skip
     lines = lines_for(station.get('tracks', ()), structures)
     spans = {span.osm_id for ln in lines for span in ln.overhead}
     out = {'schema': SCHEMA, 'order': [s for s in ORDER if s not in skip],
            'owners': {s: OWNERS[s] for s in ORDER if s not in skip},
-           'tracks': {'plans': [], 'line_ids': [ln.id for ln in lines], 'rails_under_span': [], 'rounds': 0},
+           'tracks': {'plans': [], 'line_ids': [ln.id for ln in lines], 'rails_under_span': [], 'rounds': 0,
+                      'source': 'plan' if landed is None else 'landed'},
            'platforms': [], 'buildings': [], 'bridge': None, 'joins': [], 'planned_decks': {},
-           'inferences': [], 'failures': []}
+           'bridge_surface': [], 'inferences': [], 'failures': []}
     if not lines:
         out['failures'].append({'stage': 'tracks', 'member': 'tracks',
                                 'conflict': 'no through railway line among the station tracks'})
         return out
     building_cols = set().union(*[area_columns(b['points'], 0.5) for b in station.get('buildings', ())] or [set()])
-    fixed = {} if members else {k: deck_record(v['top'], v['underside'], 'recorded in the station spec; '
-                                               'the bridge is built apart') for k, v in (decks or {}).items()
-                                if k in spans}
-    decks = dict(fixed)
-    if not members:
+    fixed = {} if not split else {k: deck_record(v['top'], v['underside'], 'recorded in the station spec; '
+                                                 'the bridge is built apart') for k, v in (decks or {}).items()
+                                  if k in spans}
+    if split:
         crossing = {m['structure']['osm_id'] for m in structures} & spans
         for key in sorted(crossing - set(fixed)):
             out['failures'].append({'stage': 'tracks', 'member': 'structure-' + key,
@@ -398,6 +409,7 @@ def plan_station(station, ground, *, params=None, skip=(), decks=None) -> dict:
                                                 f'way {key}: the rails under it cannot be planned'})
         if out['failures']:
             return out
+    decks = dict(fixed)
     seen = None
     bridge = None
     anchored: list = []
@@ -410,18 +422,24 @@ def plan_station(station, ground, *, params=None, skip=(), decks=None) -> dict:
             out['failures'].extend(tracks['failures'])
             return out
         plans = tracks['plans']
-        rails = formation(plans)
-        track_cols = footprint(plans, rails)
-        rows, fails = plan_platforms(station.get('platforms', ()), rails, set(track_cols),
+        if landed is None:
+            form = formation(plans)
+            track_cols = footprint(plans, form)
+        else:
+            form = {k: y - 1 for k, y in landed.items()}
+            track_cols = footprint([], form)
+        rows, fails = plan_platforms(station.get('platforms', ()), form, set(track_cols),
                                      building_cols, terrain, p)
         platform_levels = {r['id']: {(x, z): y for x, z, y in r['columns']} for r in rows}
         surface = _Surface(terrain, track_cols, {c: y for cols in platform_levels.values()
                                                  for c, y in cols.items()})
-        if not members:
+        if not structures:
             break
-        bridge, anchored, notes = plan_bridge(members, surface, station.get('structure_params'))
+        bridge, anchored, notes = plan_bridge(structures, surface, station.get('structure_params'))
+        if split or landed is not None:
+            break  # the decks or the rails are fixed: nothing to settle
         new = planned_decks(bridge, spans)
-        under = {q: rails[q] for ln in lines for span in ln.overhead for q in span.deck if q in rails}
+        under = {q: form[q] for ln in lines for span in ln.overhead for q in span.deck if q in form}
         settled = new.keys() == decks.keys() and all(
             (new[k].height.top, new[k].height.underside) == (decks[k].height.top, decks[k].height.underside)
             for k in new)
@@ -433,38 +451,81 @@ def plan_station(station, ground, *, params=None, skip=(), decks=None) -> dict:
                                 'conflict': f'the formation under the span and the deck over it did not settle '
                                             f'in {ROUNDS} rounds'})
     out['tracks']['plans'] = plans
+    final = fixed if split else (planned_decks(bridge, spans) if bridge is not None else {})
     out['planned_decks'] = {k: {'top': v.height.top, 'underside': v.height.underside, 'reason': v.height.reason}
-                            for k, v in sorted(decks.items())}
-    out['platforms'] = rows
-    out['failures'].extend(fails)
+                            for k, v in sorted(final.items())}
     out['inferences'].extend(notes)
+    out['failures'].extend(fails)
     brows, bfails = plan_buildings(station.get('buildings', ()), platform_levels, terrain)
     out['buildings'] = brows
     out['failures'].extend(bfails)
     out['joins'].extend(b['join'] for b in brows)
-    if bridge is not None:
+    rails = dict(landed) if landed is not None else {(r[0], r[2]): r[1] for q in plans for r in q['rails']}
+    if bridge is not None and not split:
         by_way = {m['osm_id']: m['id'] for c in bridge['complexes'] for m in c['members'] if m['status'] == 'planned'}
     else:
         by_way = {k: 'structure-' + k for k in fixed}
-    rows_under, ufails = rails_under(plans, lines, by_way)
+    rows_under, ufails = rails_under(plans, lines, by_way, rails)
     out['tracks']['rails_under_span'] = rows_under
-    out['failures'].extend(ufails)
+    out['failures'].extend(dict(f, ready=False) if landed is not None else f for f in ufails)
     if bridge is not None:
-        out['bridge'] = bridge
-        out['anchored'] = anchored
         out['failures'].extend(dict(f, stage='bridge') for f in bridge['failures'])
-        out['failures'].extend(_clashes(plans, bridge))
+        out['failures'].extend(_clashes(rails, bridge))
         out['joins'].extend(_bridge_joins(bridge, anchored, surface, platform_levels))
+        out['bridge_surface'] = _bridge_surface(structures, station.get('structure_params'), surface)
+        if split:
+            _reserve(rows, bridge)
+            levels = {m['id']: m['level'].get('top') for c in bridge['complexes'] for m in c['members']}
+            if apart_levels is not None and levels != apart_levels:
+                out['failures'].append({'stage': 'bridge', 'member': 'bridge',
+                                        'conflict': f'the bridge re-plans at {levels} but was split out at '
+                                                    f'{apart_levels}: split it out again'})
+        else:
+            out['bridge'] = bridge
+            out['anchored'] = anchored
+    out['platforms'] = rows
     return out
 
 
-def _clashes(track_plans, bridge) -> list:
-    """A bridge block or cleared air on a rail or on the formation under it is a failure."""
+def _positions(bridge) -> set:
+    """Every position a bridge plan writes: blocks, clear air and the air it keeps over a crossed route."""
+    out = {tuple(q) for c in bridge['complexes'] for q in c['clear']}
+    for c in bridge['complexes']:
+        for m in c['members']:
+            out.update((x, y, z) for x, y, z, _b in m['blocks'])
+            out.update(tuple(q) for q in m['clear_under'])
+    return out
+
+
+def _reserve(rows, bridge) -> None:
+    """Leave a split-out bridge's positions to it: the platforms write none of them."""
+    taken = _positions(bridge)
+    for r in rows:
+        r['blocks'] = [b for b in r['blocks'] if tuple(b[:3]) not in taken]
+        r['clear'] = [q for q in r['clear'] if tuple(q) not in taken]
+
+
+def _bridge_surface(structures, structure_params, surface: '_Surface') -> list:
+    """``[[x, z, y], ...]``: the station surface (platform tops, formation) around the bridge.
+
+    A bridge split out to a structure spec plans over these levels instead of lidar terrain, so it
+    builds exactly the blocks the station planned for it.
+    """
+    import structure_feature
+    x0, z0, x1, z1 = structure_feature.ground_box({'members': structures, 'params': structure_params or {}})
+    levels = {**surface.track, **surface.platforms}
+    return [[x, z, y] for (x, z), y in sorted(levels.items()) if x0 <= x <= x1 and z0 <= z <= z1]
+
+
+def _clashes(rails: dict, bridge) -> list:
+    """A bridge block or cleared air on a rail or on the formation under it is a failure.
+
+    @param rails: ``{(x, z): rail Y}``
+    """
     taken = {}
-    for p in track_plans:
-        for x, y, z, _shape, _block in p['rails']:
-            taken[(x, y, z)] = 'rail'
-            taken[(x, y - 1, z)] = 'formation'
+    for (x, z), y in rails.items():
+        taken[(x, y, z)] = 'rail'
+        taken[(x, y - 1, z)] = 'formation'
     out = []
     for c in bridge['complexes']:
         for m in c['members']:

@@ -185,10 +185,13 @@ no rail is a failure. Platforms stand one block above the nearest formation (lev
 
 **Build control** (`lib/builds/station_feature.py`, `scripts/station_build.py`). One named feature,
 `station_<tx>_<tz>_<n>`, writes the platforms and the bridge. It refuses until the named railway features
-are landed with the planned rails under every span. The railway build reads saved station specs'
+are landed with the planned rails under every span. At build time the platforms, the bridge's
+surface and the rail checks use the landed railway's recorded rails, not a re-plan; a deck that no
+longer plans at the recorded level over them is refused. The railway build reads saved station specs'
 `planned_decks` ahead of lidar deck evidence (`station_feature.recorded_decks`). The bridge can be split
-out into a structure spec, with every member pinned at its planned level. The station then plans its
-tracks against the recorded decks and builds only its platforms. A building split records its floor
+out into a structure spec, with every member pinned at its planned level and the station surface
+recorded (`surface`), so it plans the same blocks alone. The station then plans its tracks against the
+recorded decks, still plans the bridge to reserve its positions, and builds only its platforms around it. A building split records its floor
 join. Platforms and tracks are never split. Station entries record `protected_air` like structures do,
 so later layers keep the headroom clear.
 

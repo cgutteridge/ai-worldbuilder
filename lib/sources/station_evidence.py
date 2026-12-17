@@ -27,7 +27,8 @@ for deck heights (optional).
 * *Bridges*: a structure complex (:func:`structure_evidence.connected_complexes`) joins when a member
   crosses a station track within :data:`BRIDGE_REACH` of a platform, or a member end lies within
   :data:`BRIDGE_REACH` of a platform or station building. The complex stays whole: the station
-  composes it, it does not cut it up (task 601 owns complexes).
+  composes it, it does not cut it up (task 601 owns complexes). A complex that carries rail is
+  never a station member: it needs its line's abutments, which a structure feature records.
 * *Buildings*: the station buildings among the seeds. Other buildings are not station members.
 
 Each candidate is named ``station_<tx>_<tz>_<n>``: home is the cell of the platforms' mean point
@@ -259,6 +260,8 @@ def _candidate(members, platforms, complexes, cell_size) -> dict:
     anchor_geoms = plat_geoms + [[tuple(q) for q in b['points']] for b in buildings]
     bridges = []
     for cx in complexes:
+        if any(st.carrier == 'rail' for st in cx):
+            continue  # a rail bridge needs its line's abutments: a structure feature builds it
         joins = False
         for st in cx:
             ends = [[tuple(st.start)], [tuple(st.end)]]
