@@ -1,0 +1,111 @@
+"""site_map: status colouring, north-up layout, links and marker outline (pure rendering, no world needed)."""
+import json
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import site_map as sm
+
+
+class TestSiteMap(unittest.TestCase):
+    def test_classify_cells_uses_cache_and_marker(self):
+        done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor')}
+        none = {'in_flight': [], 'unbuilt_footprint': [], 'footprint': {'built_area': 0}}
+        stages = {(1, 1): done, (2, 1): done, (3, 1): {}}
+        got = sm.classify_cells(stages, {'1,1': none}, (3, 1), '')
+        self.assertEqual(got[(1, 1)], 'Completed')
+        self.assertEqual(got[(3, 1)], 'In progress')
+
+    def test_map_html_layout_links_and_marker(self):
+        statuses = {(1, 1): 'Completed', (2, 2): 'Layers incomplete'}
+        out = sm.map_html(statuses, [(3, 1), (1, 1)], (2, 2))
+        self.assertIn('href="cell-1_1.html"', out)
+        self.assertIn('href="cell-2_2.html"', out)
+        self.assertNotIn('cell-3_1.html', out)          # not started: no page, no link
+        self.assertIn('(marker here)', out)
+        self.assertIn(sm.COLOURS['Not started'], out)
+        # north up: the smaller z cell is drawn above the larger z cell
+        y_top = out.index('1,1: Completed'); y_bot = out.index('2,2: Layers incomplete')
+        self.assertLess(y_top, y_bot)
+
+    def test_osm_html_polygons_and_links(self):
+        def corners(c):
+            return [[50.0 + c[1] * 0.001, -1.0 + c[0] * 0.001]] * 4
+        out = sm.osm_html({(1, 1): 'Completed'}, [(3, 1)], (1, 1), corners)
+        self.assertIn('"href": "cell-1_1.html"', out)
+        self.assertIn('"href": null', out)               # not started: no page to link
+        self.assertIn('"here": true', out)
+        self.assertIn('tile.openstreetmap.org', out)
+
+    def test_osm_html_payload_cannot_break_out_of_script(self):
+        evil = '</script><script>x</script><!--'
+        out = sm.osm_html({(1, 1): evil}, [], None, lambda c: [[0.0, 0.0]] * 4)
+        payload = out.split('type="application/json">')[1].split('</script>')[0]
+        self.assertNotIn('<', payload)                   # every < is a \\u003c escape
+        self.assertEqual(json.loads(payload)['cells'][0]['status'], evil)   # and it still parses back exactly
+        self.assertEqual(out.count('</script>'), 3)      # leaflet, payload, page script: no injected close
+
+    def test_cell_corners_order_and_far_edge(self):
+        seen = {}
+
+        def fake_batch(pts):
+            seen['pts'] = pts
+            return [(float(i), float(i) + .5) for i in range(len(pts))]
+        with mock.patch.object(sm.cellmath, 'bounds', return_value=(10, 20, 13, 23)), \
+                mock.patch.object(sm.wf, 'mc_batch_to_wgs84', side_effect=fake_batch):
+            got = sm.cell_corners((1, 2))
+        # inclusive bbox 10..13 x 20..23 -> block edges 10..14 x 20..24, ring NW, NE, SE, SW
+        self.assertEqual(seen['pts'], [(10, 20), (14, 20), (14, 24), (10, 24)])
+        self.assertEqual(got, [[0.0, 0.5], [1.0, 1.5], [2.0, 2.5], [3.0, 3.5]])
+
+    def _build(self, **kw):
+        stages = {(1, 1): {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor')}}
+        gaps_cache = {'1,1': {'in_flight': [], 'unbuilt_footprint': []}}
+        fake_gaps = types.SimpleNamespace(cell_gaps=mock.Mock(return_value={'in_flight': [], 'unbuilt_footprint': ['x']}))
+        with tempfile.TemporaryDirectory() as d:
+            pages = Path(d) / 'pages'
+            cache = pages / '.gaps-cache.json'
+            if kw.pop('with_cache', False):
+                pages.mkdir()
+                cache.write_text('{}')
+            with mock.patch.object(sm.ss, 'load_stages', return_value=stages), \
+                    mock.patch.object(sm.ss, 'marker_cell', return_value=None), \
+                    mock.patch.object(sm.ss, 'LOCK', Path(d) / 'no-lock.json'), \
+                    mock.patch.object(sm.ss, 'read_json', side_effect=lambda p: gaps_cache if p == cache else None), \
+                    mock.patch.object(sm.sp, 'PAGES', pages), mock.patch.object(sm.sp, 'GAPS_CACHE', cache), \
+                    mock.patch.object(sm.sp, 'ring_cells', return_value=[]), \
+                    mock.patch.object(sm, 'cell_corners', lambda c: [[0.0, 0.0]] * 4), \
+                    mock.patch.dict(sys.modules, {'cell_gaps': fake_gaps}):
+                path = sm.build(**kw)
+                return path, path.read_text(), pages, fake_gaps
+
+    def test_build_default_is_osm_page_in_pages(self):
+        path, text, pages, _ = self._build()
+        self.assertEqual(path, pages / 'map.html')
+        self.assertIn('leaflet', text)
+
+    def test_build_grid_and_out_paths(self):
+        path, text, pages, _ = self._build(grid=True)
+        self.assertEqual(path, pages / 'map-grid.html')
+        self.assertIn('<svg', text)
+        with tempfile.TemporaryDirectory() as d:
+            _, text2, _, _ = self._build(grid=True, out=Path(d) / 'sub' / 'm.html')
+            self.assertIn('<svg', text2)
+
+    def test_build_uses_cache_unless_fresh(self):
+        _, text, _, fake = self._build(with_cache=True, grid=True)
+        self.assertIn('1,1: Completed', text)            # cached gaps are empty -> Completed
+        fake.cell_gaps.assert_not_called()
+        _, text, _, fake = self._build(with_cache=True, fresh=True, grid=True)
+        fake.cell_gaps.assert_called_once()
+        self.assertIn('1,1: Built, items remaining', text)    # fresh gaps list an unbuilt footprint
+
+    def test_empty_registry(self):
+        self.assertIn('No cells', sm.map_html({}, [], None))
+
+
+if __name__ == '__main__':
+    unittest.main()

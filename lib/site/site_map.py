@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""One-page map of the active world's cells coloured by build status, built only from files that already exist.
+
+Default: site/pages/map.html, the cells drawn as translucent squares over OpenStreetMap (Leaflet; the browser loads
+Leaflet from unpkg and tiles from tile.openstreetmap.org when the page is opened, so it needs a network). Cell corners
+come from the world frame (lib/geo/world_frame.py), so the squares sit where the cells really are.
+--grid instead writes site/pages/map-grid.html: a plain offline north-up grid (z grows southward, x eastward).
+Both pages show one square per registry cell, coloured by the same status buckets as the cell index (In progress,
+Completed, Built items remaining, Layers incomplete), plus a faint square for not-started cells near home. Each
+square links to its cell page and has a hover tooltip. The marker cell (where work is) is outlined.
+Nothing is rendered in the game; nothing is downloaded by this tool.
+
+  python3 scripts/site_map.py --world <name>            # reuse gaps from the last full site_pages run (fast)
+  python3 scripts/site_map.py --world <name> --fresh    # recompute cell_gaps for every cell (about 20 s)
+  python3 scripts/site_map.py --world <name> --grid     # offline grid page instead of the OpenStreetMap overlay
+  python3 scripts/site_map.py --world <name> --out PATH # write somewhere other than the default path
+
+Without a gaps cache and without --fresh, built cells show as "not checked" rather than guessing.
+"""
+from __future__ import annotations
+
+import argparse
+import html
+import json
+from pathlib import Path
+
+import cellmath
+import world_frame as wf
+
+from script_env import ROOT  # noqa: E402
+import site_pages as sp  # noqa: E402
+import site_status as ss  # noqa: E402
+
+SQ = 24          # square size in px
+GAP = 2          # gap between squares
+MARGIN_L, MARGIN_T = 44, 30
+
+COLOURS = {
+    'Completed': '#2e7d32',
+    'Built, items remaining': '#64b5f6',
+    'Layers incomplete': '#ef6c00',
+    'In progress': '#fdd835',
+    'Not started': '#e0e0e0',
+}
+LEGEND_TEXT = {
+    'Completed': 'Completed',
+    'Built, items remaining': 'Built, items remaining',
+    'Layers incomplete': 'Layers incomplete',
+    'In progress': 'In progress (marker, lock or stage in flight)',
+    'Not started': 'Not started (within the ring around home)',
+}
+
+
+def classify_cells(stages: dict, gaps_by_key: dict | None, here, lock_task: str) -> dict:
+    """Return {cell: status} for every registry cell; ``gaps_by_key`` is keyed "tx,tz" or None for not checked."""
+    out = {}
+    for cell, sts in stages.items():
+        gaps = (gaps_by_key or {}).get(f'{cell[0]},{cell[1]}')
+        out[cell] = sp.classify(cell, sts, gaps, here, lock_task)
+    return out
+
+
+def map_html(statuses: dict, not_started: list, here, title: str = 'Cell map') -> str:
+    """Render the map page as one self-contained HTML string (inline SVG, no scripts)."""
+    cells = list(statuses) + [c for c in not_started if c not in statuses]
+    if not cells:
+        return (f'<!doctype html><meta charset="utf-8"><title>{html.escape(title)}</title>'
+                f'<h1>{html.escape(title)}</h1><p>No cells in the registry yet.</p>')
+    xs, zs = [c[0] for c in cells], [c[1] for c in cells]
+    x0, x1, z0, z1 = min(xs), max(xs), min(zs), max(zs)
+    step = SQ + GAP
+    width = MARGIN_L + (x1 - x0 + 1) * step + 8
+    height = MARGIN_T + (z1 - z0 + 1) * step + 8
+    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+             f'role="img" aria-label="Map of cells by build status">']
+    for x in range(x0, x1 + 1):
+        px = MARGIN_L + (x - x0) * step + SQ / 2
+        parts.append(f'<text x="{px}" y="{MARGIN_T - 8}" text-anchor="middle" font-size="9" fill="#555">{x}</text>')
+    for z in range(z0, z1 + 1):
+        py = MARGIN_T + (z - z0) * step + SQ / 2 + 3
+        parts.append(f'<text x="{MARGIN_L - 6}" y="{py}" text-anchor="end" font-size="9" fill="#555">{z}</text>')
+    for cell in sorted(cells, key=lambda c: (c[1], c[0])):
+        status = statuses.get(cell, 'Not started')
+        px, py = MARGIN_L + (cell[0] - x0) * step, MARGIN_T + (cell[1] - z0) * step
+        outline = ' stroke="#000" stroke-width="2.5"' if cell == here else ' stroke="#fff" stroke-width="0"'
+        rect = (f'<rect x="{px}" y="{py}" width="{SQ}" height="{SQ}" rx="3" fill="{COLOURS[status]}"{outline}>'
+                f'<title>{cell[0]},{cell[1]}: {html.escape(status)}{" (marker here)" if cell == here else ""}</title></rect>')
+        if cell in statuses:
+            parts.append(f'<a href="cell-{cell[0]}_{cell[1]}.html">{rect}</a>')
+        else:
+            parts.append(rect)
+    parts.append('</svg>')
+    counts = {s: sum(1 for v in statuses.values() if v == s) for s in COLOURS if s != 'Not started'}
+    counts['Not started'] = sum(1 for c in not_started if c not in statuses)
+    legend = ''.join(
+        f'<li><span class="sw" style="background:{COLOURS[s]}"></span>{html.escape(LEGEND_TEXT[s])}: {counts[s]}</li>'
+        for s in COLOURS)
+    if here is not None:
+        legend += '<li><span class="sw" style="background:#fff;border:2.5px solid #000"></span>Marker cell (where work is)</li>'
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        f'<title>{html.escape(title)}</title>'
+        '<style>body{font-family:system-ui,sans-serif;margin:24px;color:#222}'
+        'ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px}'
+        '.sw{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px}'
+        'p.muted{color:#666;font-size:13px}rect:hover{opacity:.75}</style></head><body>'
+        f'<h1>{html.escape(title)}</h1>'
+        '<p class="muted">North is up (z grows southward), east is right. Click a square for its cell page. '
+        f'<a href="index.html">Cell index</a></p><ul>{legend}</ul>{"".join(parts)}</body></html>')
+
+
+def cell_corners(cell: tuple[int, int]) -> list[list[float]]:
+    """Four [lat, lon] corners (NW, NE, SE, SW) of a cell, from the active world frame."""
+    x0, z0, x1, z1 = cellmath.bounds(cell)
+    pts = [(x0, z0), (x1 + 1, z0), (x1 + 1, z1 + 1), (x0, z1 + 1)]
+    return [list(p) for p in wf.mc_batch_to_wgs84(pts)]
+
+
+def osm_html(statuses: dict, not_started: list, here, corners, title: str = 'Cell map') -> str:
+    """Render the OpenStreetMap overlay page. ``corners(cell)`` returns four [lat, lon] points."""
+    cells = list(statuses) + [c for c in not_started if c not in statuses]
+    data = [{'cell': f'{c[0]},{c[1]}', 'status': statuses.get(c, 'Not started'),
+             'href': f'cell-{c[0]}_{c[1]}.html' if c in statuses else None,
+             'here': c == here, 'poly': corners(c)} for c in sorted(cells)]
+    counts = {s: sum(1 for d in data if d['status'] == s) for s in COLOURS}
+    legend = ''.join(
+        f'<li><span class="sw" style="background:{COLOURS[s]}"></span>{html.escape(LEGEND_TEXT[s])}: {counts[s]}</li>'
+        for s in COLOURS)
+    payload = json.dumps({'cells': data, 'colours': COLOURS}).replace('<', '\\u003c')
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        f'<title>{html.escape(title)}</title>'
+        '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">'
+        '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
+        '<style>body{font-family:system-ui,sans-serif;margin:0;color:#222}'
+        'header{padding:10px 16px}h1{font-size:18px;margin:0 0 4px}'
+        'ul{list-style:none;padding:0;margin:4px 0 0;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px}'
+        '.sw{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px}'
+        '#map{height:calc(100vh - 86px)}</style></head><body>'
+        f'<header><h1>{html.escape(title)}</h1><ul>{legend}</ul></header><div id="map"></div>'
+        f'<script id="d" type="application/json">{payload}</script>'
+        '<script>const D=JSON.parse(document.getElementById("d").textContent);'
+        'const map=L.map("map");'
+        'L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,'
+        'attribution:"&copy; OpenStreetMap contributors"}).addTo(map);'
+        'const all=[];D.cells.forEach(c=>{const col=D.colours[c.status];'
+        'const p=L.polygon(c.poly,{color:c.here?"#000":col,weight:c.here?3:1,fillColor:col,'
+        'fillOpacity:c.status==="Not started"?0.15:0.5}).addTo(map);'
+        'p.bindTooltip(c.cell+": "+c.status+(c.here?" (marker here)":""),{sticky:true});'
+        'if(c.href)p.on("click",()=>{location.href=c.href});all.push(p)});'
+        'if(all.length)map.fitBounds(L.featureGroup(all).getBounds());else map.setView([0,0],2);'
+        '</script></body></html>')
+
+
+def build(fresh: bool = False, out: Path | None = None, grid: bool = False) -> Path:
+    """Read the registry, classify cells, write the map, return its path."""
+    stages = ss.load_stages()
+    here = ss.marker_cell()
+    lock_task = (ss.read_json(ss.LOCK) or {}).get('task', '')
+    gaps = None
+    if fresh:
+        import cell_gaps
+        gaps = {f'{c[0]},{c[1]}': cell_gaps.cell_gaps(c) for c in stages}
+    elif sp.GAPS_CACHE.exists():
+        gaps = ss.read_json(sp.GAPS_CACHE) or None
+    statuses = classify_cells(stages, gaps, here, lock_task)
+    not_started = [c for c in sp.ring_cells() if c not in stages and ss.ring(c) <= sp.RING_LIMIT]
+    path = out or (sp.PAGES / ('map-grid.html' if grid else 'map.html'))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    title = f'{ROOT.name}: cell map'
+    path.write_text(map_html(statuses, not_started, here, title) if grid
+                    else osm_html(statuses, not_started, here, cell_corners, title))
+    counts = {s: sum(1 for v in statuses.values() if v == s) for s in COLOURS if s != 'Not started'}
+    print(f'wrote {path}; {len(statuses)} cells; {json.dumps(counts)}; not started {len(not_started)}'
+          + ('' if gaps is not None else '; gaps not checked (no cache; use --fresh)'))
+    return path
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--fresh', action='store_true', help='recompute cell_gaps instead of using the cache (slow)')
+    ap.add_argument('--grid', action='store_true', help='plain offline grid instead of the OpenStreetMap overlay')
+    ap.add_argument('--out', type=Path, help='output path (default site/pages/map.html, or map-grid.html with --grid)')
+    a = ap.parse_args(argv)
+    build(fresh=a.fresh, out=a.out, grid=a.grid)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
