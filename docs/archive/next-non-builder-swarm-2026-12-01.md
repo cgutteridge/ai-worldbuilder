@@ -63,7 +63,7 @@ implementation still requires its own tests and independent code review.
   imagery interpretation, representative build or live-world apply is included.
 
 Read the accepted [house design](../archive/house-mass-shapes.md) and
-[street-frame design](street-level-frames-for-designers.md). The latter's
+[street-frame design](../plans/street-level-frames-for-designers.md). The latter's
 SCHOOL geometry transcript is an example, not a fixture or universal rule.
 Its separate documentation-placement concern is recorded in the
 [predecessor handoff](non-builder-wave-2026-12-01.md); do not make that relocation

@@ -5,7 +5,7 @@ settled and owner-approved: `docs/plans/cost-audit-single-build-plan-2026-11-25.
 The tracker task is **Cost audit run: logged build of cell 48,-47, run B and designer comparison**
 (#490, builder task, no blockers now). Reference numbers for comparison:
 `docs/plans/cost-audit-reference-run-tokens-2026-11-25.md`. What went wrong in the earlier run (cell
-53,-41): `docs/plans/cell-53-41-swarm-run-review-2026-11-25.md`. Do not redo either.
+53,-41): `docs/archive/cell-53-41-swarm-run-review-2026-11-25.md`. Do not redo either.
 
 ## 1. What the audit is
 

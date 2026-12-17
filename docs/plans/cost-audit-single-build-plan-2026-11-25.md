@@ -3,8 +3,8 @@
 Draft for owner review, 2026-11-25. Nothing in this plan has been run against a world. Everything
 marked **measured** below came from read-only parsing of the reference run's transcripts and from
 read-only `cell_registry.py` calls on the finished cell 53,-41. Source brief:
-`docs/plans/cost-audit-single-build-handoff-2026-11-25.md`. Reference run:
-`docs/plans/cell-53-41-swarm-run-review-2026-11-25.md`.
+`docs/archive/cost-audit-single-build-handoff-2026-11-25.md`. Reference run:
+`docs/archive/cell-53-41-swarm-run-review-2026-11-25.md`.
 
 ## 1. What the reference run already tells us (measured)
 

@@ -18,7 +18,7 @@ The ticket predates three completed tasks. Use their landed behavior:
 `rules/build-roles.md` asks the designer to read street evidence before the
 handoff, while `rules/process.md` supplies a cell-level sources pass and manual
 contact-sheet route. Neither selects a frame for each building. The ten
-buildings in the [cell 53,-41 review](cell-53-41-swarm-run-review-2026-11-25.md)
+buildings in the [cell 53,-41 review](../archive/cell-53-41-swarm-run-review-2026-11-25.md)
 had no street photo read. Weak evidence remains acceptable when reported.
 
 ## Reuse and boundaries

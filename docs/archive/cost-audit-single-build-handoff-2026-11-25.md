@@ -3,7 +3,7 @@
 Written 2026-11-25 at the end of the cell 53,-41 swarm run, for a **new thread whose job is to
 plan the audit, not to run it**. The owner reviews the plan before anything is measured.
 
-Related: `docs/plans/cell-53-41-swarm-run-review-2026-11-25.md` (what went wrong in that run; task
+Related: `docs/archive/cell-53-41-swarm-run-review-2026-11-25.md` (what went wrong in that run; task
 #485 is the owner's grill session on it). Do not redo that review here; use it as the reference run.
 
 ## 1. The ask (owner's words, tidied)
