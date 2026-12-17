@@ -2,8 +2,10 @@
 import json
 import sys
 import tempfile
+import threading
 import types
 import unittest
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -105,6 +107,53 @@ class TestSiteMap(unittest.TestCase):
 
     def test_empty_registry(self):
         self.assertIn('No cells', sm.map_html({}, [], None))
+
+    def test_make_server_serves_folder_on_loopback_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'map.html').write_text('hello')
+            server = sm.make_server(Path(d), 0)
+            self.assertEqual(server.server_address[0], '127.0.0.1')
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = f'http://127.0.0.1:{server.server_address[1]}/map.html'
+                self.assertEqual(urllib.request.urlopen(url, timeout=5).read(), b'hello')
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(5)
+
+    def test_serve_opens_url_then_stops_on_ctrl_c(self):
+        opened = []
+        fake = mock.Mock()
+        fake.server_address = ('127.0.0.1', 8242)
+        fake.serve_forever.side_effect = KeyboardInterrupt
+        with mock.patch.object(sm, 'make_server', return_value=fake) as mk:
+            code = sm.serve(Path('/x/pages/map.html'), 8242, opener=opened.append)
+        mk.assert_called_once_with(Path('/x/pages'), 8242)
+        self.assertEqual((code, opened), (0, ['http://localhost:8242/map.html']))
+        fake.server_close.assert_called_once()
+
+    def test_serve_no_open_and_port_in_use(self):
+        opened = []
+        fake = mock.Mock(server_address=('127.0.0.1', 9))
+        fake.serve_forever.side_effect = KeyboardInterrupt
+        with mock.patch.object(sm, 'make_server', return_value=fake):
+            sm.serve(Path('/x/map.html'), 9, open_browser=False, opener=opened.append)
+        self.assertEqual(opened, [])
+        with mock.patch.object(sm, 'make_server', side_effect=OSError('in use')):
+            self.assertEqual(sm.serve(Path('/x/map.html'), 9, opener=opened.append), 1)
+        self.assertEqual(opened, [])
+
+    def test_main_serve_flags(self):
+        with mock.patch.object(sm, 'build', return_value=Path('/x/map.html')) as b, \
+                mock.patch.object(sm, 'serve', return_value=0) as sv:
+            self.assertEqual(sm.main(['--serve', '--port', '9000', '--no-open', '--grid']), 0)
+            b.assert_called_once_with(fresh=False, out=None, grid=True)
+            sv.assert_called_once_with(Path('/x/map.html'), 9000, open_browser=False)
+            sv.reset_mock()
+            sm.main([])
+            sv.assert_not_called()
 
 
 if __name__ == '__main__':

@@ -14,14 +14,22 @@ Nothing is rendered in the game; nothing is downloaded by this tool.
   python3 scripts/site_map.py --world <name> --fresh    # recompute cell_gaps for every cell (about 20 s)
   python3 scripts/site_map.py --world <name> --grid     # offline grid page instead of the OpenStreetMap overlay
   python3 scripts/site_map.py --world <name> --out PATH # write somewhere other than the default path
+  python3 scripts/site_map.py --world <name> --serve    # also serve it on http://localhost:8242 and open the browser
+
+--serve is for browsers that block OpenStreetMap tiles on file:// pages. It serves the folder holding the map on
+127.0.0.1 only (--port changes the port; --no-open skips opening the browser) until Ctrl-C. Reload the tab after
+re-running the tool without --serve to see new data; the page is a snapshot of when it was written.
 
 Without a gaps cache and without --fresh, built cells show as "not checked" rather than guessing.
 """
 from __future__ import annotations
 
 import argparse
+import functools
 import html
+import http.server
 import json
+import webbrowser
 from pathlib import Path
 
 import cellmath
@@ -176,13 +184,51 @@ def build(fresh: bool = False, out: Path | None = None, grid: bool = False) -> P
     return path
 
 
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    """Static file handler that does not log every request to the terminal."""
+
+    def log_message(self, format, *args):  # noqa: A002 - signature fixed by the base class
+        pass
+
+
+def make_server(directory: Path, port: int) -> http.server.ThreadingHTTPServer:
+    """A static file server for ``directory`` bound to 127.0.0.1 only (port 0 picks a free port)."""
+    handler = functools.partial(_QuietHandler, directory=str(directory))
+    return http.server.ThreadingHTTPServer(('127.0.0.1', port), handler)
+
+
+def serve(path: Path, port: int = 8242, open_browser: bool = True, opener=webbrowser.open) -> int:
+    """Serve the folder holding ``path`` until Ctrl-C, opening the page in the default browser. Returns an exit code."""
+    try:
+        server = make_server(path.parent, port)
+    except OSError as err:
+        print(f'cannot serve on port {port}: {err} (is it already in use? try --port)')
+        return 1
+    url = f'http://localhost:{server.server_address[1]}/{path.name}'
+    print(f'serving {path.parent} at {url} (Ctrl-C to stop)')
+    if open_browser:
+        opener(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--fresh', action='store_true', help='recompute cell_gaps instead of using the cache (slow)')
     ap.add_argument('--grid', action='store_true', help='plain offline grid instead of the OpenStreetMap overlay')
     ap.add_argument('--out', type=Path, help='output path (default site/pages/map.html, or map-grid.html with --grid)')
+    ap.add_argument('--serve', action='store_true', help='serve the page on http://localhost and open the browser')
+    ap.add_argument('--port', type=int, default=8242, help='port for --serve (default 8242)')
+    ap.add_argument('--no-open', action='store_true', help='with --serve, do not open the browser')
     a = ap.parse_args(argv)
-    build(fresh=a.fresh, out=a.out, grid=a.grid)
+    path = build(fresh=a.fresh, out=a.out, grid=a.grid)
+    if a.serve:
+        return serve(path, a.port, open_browser=not a.no_open)
     return 0
 
 
