@@ -43,13 +43,13 @@
     {
       "id": 609,
       "title": "site_map --serve: local server and open browser",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up to #608. Add --serve (and --port, default 8242, --no-open) to scripts/site_map.py: regenerate the map, serve the pages folder over http://127.0.0.1, open the URL in the default browser, stop on Ctrl-C. Needed because OpenStreetMap tiles are blocked for file:// pages in Firefox. Python only (no npm). Not a builder task."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
   
     
   
