@@ -6108,5 +6108,16 @@
       "builderTask": false,
       "notes": "Reusable tool: scripts/site_map.py writes site/pages/map.html, the registry cells as status-coloured squares over OpenStreetMap (Leaflet; cell corners from the world frame), plus --grid for an offline plain grid. Status buckets reuse site_pages.classify; gaps come from the last site_pages cache or --fresh. Not a builder task: pure tool code with unit tests.\n\nClosed at b67d72c6a6e499d01e9c3798d628216d8aff2bf1: Merged task/608-site-map (b67d72c, local, not pushed): scripts/site_map.py writes site/pages/map.html (cells over OpenStreetMap via Leaflet, corners from the world frame) and --grid for an offline grid. Three review rounds; last approved f8e3585.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
+  ,
+    {
+      "id": 609,
+      "title": "site_map --serve: local server and open browser",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up to #608. Add --serve (and --port, default 8242, --no-open) to scripts/site_map.py: regenerate the map, serve the pages folder over http://127.0.0.1, open the URL in the default browser, stop on Ctrl-C. Needed because OpenStreetMap tiles are blocked for file:// pages in Firefox. Python only (no npm). Not a builder task.\n\nClosed at 82b4f799ff66376fc9d24ac988614e2216602900: Merged task/609-site-map-serve (local, not pushed): site_map.py --serve/--port/--no-open serve the pages folder on 127.0.0.1 (default 8242) and open the default browser. One review round, approved a3394e5. Nits left: print 127.0.0.1 instead of localhost, port range check, warn when --out serves its parent folder.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
   ]
 }
