@@ -1,4 +1,5 @@
 """site_map: status colouring, north-up layout, links and marker outline (pure rendering, no world needed)."""
+import json
 import sys
 import tempfile
 import types
@@ -43,9 +44,8 @@ class TestSiteMap(unittest.TestCase):
         evil = '</script><script>x</script><!--'
         out = sm.osm_html({(1, 1): evil}, [], None, lambda c: [[0.0, 0.0]] * 4)
         payload = out.split('type="application/json">')[1].split('</script>')[0]
-        self.assertNotIn('</', payload)
-        self.assertNotIn('<!--', payload)
-        self.assertIn('<\\/script>', payload)
+        self.assertNotIn('<', payload)                   # every < is a \\u003c escape
+        self.assertEqual(json.loads(payload)['cells'][0]['status'], evil)   # and it still parses back exactly
         self.assertEqual(out.count('</script>'), 3)      # leaflet, payload, page script: no injected close
 
     def test_cell_corners_order_and_far_edge(self):
@@ -62,7 +62,7 @@ class TestSiteMap(unittest.TestCase):
         self.assertEqual(got, [[0.0, 0.5], [1.0, 1.5], [2.0, 2.5], [3.0, 3.5]])
 
     def _build(self, **kw):
-        stages = {(1, 1): {'ground-layer': {'status': 'applied'}}}
+        stages = {(1, 1): {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor')}}
         gaps_cache = {'1,1': {'in_flight': [], 'unbuilt_footprint': []}}
         fake_gaps = types.SimpleNamespace(cell_gaps=mock.Mock(return_value={'in_flight': [], 'unbuilt_footprint': ['x']}))
         with tempfile.TemporaryDirectory() as d:
@@ -96,12 +96,12 @@ class TestSiteMap(unittest.TestCase):
             self.assertIn('<svg', text2)
 
     def test_build_uses_cache_unless_fresh(self):
-        _, text, _, fake = self._build(with_cache=True)
-        self.assertIn('Completed', text)                 # cached gaps are empty -> Completed
+        _, text, _, fake = self._build(with_cache=True, grid=True)
+        self.assertIn('1,1: Completed', text)            # cached gaps are empty -> Completed
         fake.cell_gaps.assert_not_called()
-        _, text, _, fake = self._build(with_cache=True, fresh=True)
+        _, text, _, fake = self._build(with_cache=True, fresh=True, grid=True)
         fake.cell_gaps.assert_called_once()
-        self.assertIn('Built, items remaining', text)    # fresh gaps list an unbuilt footprint
+        self.assertIn('1,1: Built, items remaining', text)    # fresh gaps list an unbuilt footprint
 
     def test_empty_registry(self):
         self.assertIn('No cells', sm.map_html({}, [], None))

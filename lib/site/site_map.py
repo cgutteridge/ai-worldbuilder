@@ -126,7 +126,7 @@ def osm_html(statuses: dict, not_started: list, here, corners, title: str = 'Cel
     legend = ''.join(
         f'<li><span class="sw" style="background:{COLOURS[s]}"></span>{html.escape(LEGEND_TEXT[s])}: {counts[s]}</li>'
         for s in COLOURS)
-    payload = json.dumps({'cells': data, 'colours': COLOURS}).replace('</', '<\\/').replace('<!--', '<\\!--')
+    payload = json.dumps({'cells': data, 'colours': COLOURS}).replace('<', '\\u003c')
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         f'<title>{html.escape(title)}</title>'
