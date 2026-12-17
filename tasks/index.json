@@ -44,13 +44,13 @@
     {
       "id": 612,
       "title": "Every planned bridge over a railway hands its deck to the railway planner, so rails run under the span",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Every planned bridge over a railway hands its deck level to the railway planner, so the rails run under the span instead of stopping at an overhead gap. Today only a saved station spec does this (task 605, station_feature.recorded_decks); a footbridge or road bridge over a railway away from any station still leaves the gap whenever its lidar deck height is unknown or untrusted, which is what trial 599 found at St Denys.\n\nSCOPE. (1) A saved structure spec whose member crosses a railway records its planned deck (top and underside per crossing member, in the 'planned' deck status task 605 added to structure_evidence and railway_plan.deck_evidence), when the spec is saved or re-planned. (2) The railway build reads planned decks from every saved structure and station spec ahead of lidar deck evidence, through one reader that replaces station_feature.recorded_decks; two specs planning one deck at different levels refuse with both names. (3) The structure feature's readiness for a deck over rails checks the landed railway has rails under the span at the recorded level (as the station feature does), and refuses otherwise. (4) A deck that re-plans away from its recorded level refuses until the spec is re-saved and the railway re-planned.\n\nCHECKS. Fixtures only: a lone footbridge over two tracks with no lidar deck plans rails under the span once its spec is saved; without the spec the old overhead gap stays (regression baseline); a road bridge over rails behaves the same; conflicting decks from two specs refuse; a station spec and a structure spec still agree through the one reader; a structure built over a railway landed without the rails is not ready.\n\nNON-GOALS. No change to deck recipes or clearance values. No live world. Rail-carrying bridges keep their abutment joins (unchanged).\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-612-planned-decks", "claimedChatId": "01a28556-0c3f-78d1-a632-a28c52282595"},
     {
       "id": 613,
       "title": "Structure planners stand on what is already built (journal top block), not lidar, where a feature has built",
