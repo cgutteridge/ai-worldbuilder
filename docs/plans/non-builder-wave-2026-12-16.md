@@ -148,3 +148,43 @@ Host usage capture at close covers this chat and its indexed agent family;
 unavailable counters remain null. Record reviewed SHA, verdict, checks, landing
 SHA and task archive for each ticket here at landing. Reconcile tracker against
 current main before each mutation. Preserve unrelated work in the close inventory.
+
+## Approval-service block at tidy/resume (2026-12-17)
+
+Owner first requested tidy-up for low remaining budget, then said to continue.
+Automatic approval review rejected the first tracker closeout commit because
+the workspace is out of credits; action was not executed. Do not bypass the
+approval service. Main has a staged, uncommitted CLI cancellation of #601 to
+todo; #602/#603 claims were not changed. Preserve/reconcile that staged change
+against current main before any further tracker mutation. Patch saved at
+`/tmp/worldbuilder-closeout-staged-tracker.patch`. This handoff addition is
+uncommitted because Git writes require the unavailable approval service.
+
+#601 agent stopped; its already-running required commit/check command may
+finish independently (session32399, `/tmp/task601-volume-commit.log`). Read
+branch HEAD/log before resuming. No new checks/integration were started.
+Latest read-only check found #601 blocker fix committed as `b0031a9` and
+canonical #602 final blockers committed as `12846be`. Independent re-review
+remains required for both. Focused suites and all ten adapted cases pass (`/tmp/wave602-staged-fix-tip.log`,
+`/tmp/task602-adapted-staged-fixes.log`). The canonical commit resolved the earlier commit-ownership wait;
+canonical edits were preserved, not taken over. No merge/archive/deletion.
+Wave lock release did not execute after the rejected commit. Holder remains
+`codex-non-builder-20261216`; recover only after reconciling current state.
+
+## Resume after credit refill
+
+Owner explicitly requested finish reviewing/shipping #601–#603 and cleanup.
+Existing coordinator/lock retained. Interrupted #601 cancellation reconciled
+through the task CLI against current main; resumed claim committed in178bc13.
+Preserved other tracker changes, including new task606. Earlier uncommitted
+approval-service handoff is included in this resume checkpoint.
+
+Current code tips: #601 b0031a939c17634ee006a86a21785ba6b20ef3e6; canonical
+#602 12846beca2113dbcb21bbfac9463530497037a79; #603 9efe4cb50a24cdb17a62a863fa96d8ffa3243b6a.
+Fresh reviewer /root/review_601_fixed checks #601 volume-contact fix;
+/root/integrate_602 incorporates main before final review. Use normal rebase
+for worker base updates: git merge main inherits staged tracker files and the
+normal task-branch hook refuses that merge commit. Preserve all committed
+behaviors and run final focused/integration checks; never bypass hooks.
+No remote actions authorized; all shipping uses --no-push.
+Open save now identifies sheffield-build; engineering remains fixtures-only.
