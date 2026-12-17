@@ -125,6 +125,7 @@ def map_guide() -> str:
 
 GUIDE_CSS = (
     '.map-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}'
+    '.map-heading h1{min-width:0;overflow-wrap:anywhere}'
     '.map-help{position:relative;z-index:1100;flex:none;font-size:14px}'
     '.map-help summary{cursor:pointer;border:1px solid #aaa;border-radius:5px;padding:5px 10px;background:#fff}'
     '.map-help summary:focus-visible{outline:3px solid #1976d2;outline-offset:2px}'
