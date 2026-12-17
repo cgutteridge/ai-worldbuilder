@@ -125,6 +125,21 @@ worker prepared its measured-volume grouping fix uncommitted (only
 structure_evidence.py and test_structure_proposals.py); focused suites pass
 `/tmp/task601-volume-focused.log`. Hold base integration until #602 lands.
 
+## Canonical #602 12846be fix checkpoint (2026-12-17)
+
+Both e3c9e68 review blockers are fixed at 12846be on `task/602-footbridge-recipe`
+(canonical worktree `.worktrees/602-footbridge-recipe`), with a test each that fails
+on e3c9e68 and passes now. Focused structure suites and the hook's full suite pass;
+`git merge-tree` against main 09e8a5c is clean.
+
+- P1: sloped crossing clearance takes the lowest deck column in the crossing corridor.
+- P2: `material_hint` sits under global and member params.
+
+Not yet done: fresh re-review of 12846be, merge, task archive with the merge SHA,
+deleting the duplicate `602-footbridge-detail` worktree after the merge, and updating
+#601 from main. The Codex coordinator was offline when this was recorded. #599 stays
+paused until #601, #602 and #605 land.
+
 ## Measurements and close
 
 Ledger: `/tmp/worldbuilder-nonbuilder-20261216.jsonl`, explicitly passed to
