@@ -188,3 +188,21 @@ normal task-branch hook refuses that merge commit. Preserve all committed
 behaviors and run final focused/integration checks; never bypass hooks.
 No remote actions authorized; all shipping uses --no-push.
 Open save now identifies sheffield-build; engineering remains fixtures-only.
+
+## #602 landed
+
+Final reviewed tip5b21442f5f7b9910f2172ce3a5cf944624afd6a6: APPROVE by
+/root/review_602_final. Rebase preserved all604 behavior; integration fix
+forwards material_hint through both viaduct fallback triggers and tests params
+precedence. Focused suites, ten adapted cases, normal full hook and post-merge
+full suite passed. Mergeff0a5504345dfb953f6b120094e2efa66df10a05, archive712501d.
+Canonical branch/worktree removed by ship-branch. Duplicate worktree/branch
+also removed as explicitly authorized after landing. Original duplicate patch
+and test remain /tmp/602-footbridge-detail-preserved.patch and
+/tmp/task602-footbridge-detail-original.py. No unexpected duplicate files.
+
+#601 b0031a9 independently APPROVE by /root/review_601_fixed. Integrators
+/root/integrate_601 and /root/integrate_603 now update their own branches from
+landed main and test the combined behavior. They cannot mutate tracker or merge
+main. Remaining wave: ship601 then603, archive, remove merged worktrees/branches,
+run bounded close inventory and release existing coordinator lock.
