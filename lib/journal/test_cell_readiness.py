@@ -638,7 +638,8 @@ class ReadinessTest(unittest.TestCase):
         self.assertFalse(policy.check((0, 0))['complete'])
         self.world.reg.reconcile([(0, 0)], fix=True, apply=self.world.apply)
         self.assertTrue(self.world.reg.cell((0, 0)).trees)
-        self.assertFalse(self.world.reg.cell((0, 0)).decor)
+        self.assertTrue(self.world.reg.cell((0, 0)).decor)
+        self.assertIn('decor', policy.check((0, 0))['dirty_layers'])
 
     def test_candidates_see_the_whole_pond_and_each_cell_counts_its_clip(self):
         """#321: a pond over a cell line is one clip candidate per cell, banked on the whole pond."""

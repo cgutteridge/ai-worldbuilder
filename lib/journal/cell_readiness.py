@@ -438,13 +438,12 @@ class ReadinessPolicy:
         stale = stale_ground(self.reg, cell)
         if stale and operation in ('trees', 'decor') and stale['plan'] not in redoing:
             blockers += [f'ground stale: {cause}' for cause in stale['causes']]
-        current = {}
-        for layer in ('trees', 'decor'):
-            entries = [e for e in self.reg.entries(cells=[cell]) if e.kind == 'build'
-                       and e.pass_ == layer and e.cell == cell and e.status == 'landed' and not e.undone]
-            landed = max(entries, key=lambda e: e.finish_seq, default=None)
-            current[layer] = bool(getattr(v, layer) and landed
-                                  and landed.meta.get('readiness_revision') == revision)
+        states = {layer: self.layer_state(cell, layer, revision, parts) for layer in ('trees', 'decor')}
+        current = {layer: state['status'] == 'current' for layer, state in states.items()}
+        done = {layer: state['status'] in ('current', 'dirty') for layer, state in states.items()}
+        dirty = {layer: state for layer, state in states.items() if state['status'] == 'dirty'}
+        dirty_warnings = [dirty_layer_text(layer, state) for layer, state in dirty.items()]
+        warnings += dirty_warnings
         if neighbour:
             actions = ([] if evidence_validated else
                        [f'prepare --cell {cell[0]},{cell[1]} --apply --evidence-only'
@@ -479,11 +478,76 @@ class ReadinessPolicy:
                 'scope': 'evidence' if neighbour else 'full', 'operation': operation, 'ground': v.ground,
                 'candidates': candidates, 'deferred': deferred, 'next_actions': actions,
                 'trees_current': current['trees'], 'decor_current': current['decor'],
+                'trees_done': done['trees'], 'decor_done': done['decor'], 'dirty_layers': dirty,
+                'layer_states': states, 'dirty_warnings': dirty_warnings,
                 'blockers': blockers, 'clear_with': clear_with, 'warnings': warnings,
                 'ground_stale': stale['causes'] if stale else [], 'ground_redo': redo,
                 'ready': not blockers,
                 'complete': (validated and v.done and not blockers and not stale and not deferred
-                             and current['trees'] and current['decor'])}
+                             and done['trees'] and done['decor'])}
+
+    def layer_state(self, cell, layer, revision, parts):
+        """Fold landed input identity, hard support changes and owner inspection notes."""
+        entries = [e for e in self.reg.entries(cells=[cell]) if e.kind == 'build'
+                   and e.pass_ == layer and e.cell == cell and not e.undone and e.status != 'abandoned']
+        latest = max(entries, key=lambda e: e.seq, default=None)
+        invalid = {'status': 'invalid'}
+        if not latest or latest.status != 'landed' or not getattr(self.reg.cell(cell), layer):
+            return invalid
+        original = latest.meta.get('readiness_revision')
+        if not original:
+            return invalid  # No identity cannot be softened by later activity or inspection.
+        stamp = latest.meta.get('readiness_parts')
+        if stamp is None:
+            # Existing stamped journals need no migration: recover the matching validation.
+            for note in self.reg.notes(cell, kinds=('readiness',)):
+                body = json.loads(note['body'])
+                if note['seq'] < latest.seq and body.get('revision') == original:
+                    stamp = body.get('revision_parts')
+        since = latest.finish_seq
+        stamped_revision = original
+        for note in self.reg.notes(cell, kinds=('layer_inspected',)):
+            body = json.loads(note['body'])
+            if note['ref'] == layer and body.get('entry_seq') == latest.seq:
+                stamp, stamped_revision, since = body['revision_parts'], body['revision'], note['seq']
+        changes = self.reg.layer_changes(cell, latest.seq, since)
+        state = {'status': 'invalid', 'entry_seq': latest.seq, 'built_revision': original,
+                 'accepted_revision': stamped_revision, 'changes': changes}
+        if any(c['kind'] == 'ground' for c in changes):
+            return state
+        if stamp and (stamp.get('policy'), stamp.get('evidence')) != (parts['policy'], parts['evidence']):
+            return state
+        # Equal combined revisions are sufficient for existing journals with no recoverable parts.
+        # A revision mismatch needs a known unchanged evidence identity before softening.
+        if stamped_revision != revision and (not stamp or not changes):
+            return state
+        if changes:
+            if not stamp:
+                return state
+            state.update(status='dirty', causes=[c['cause'] for c in changes],
+                         redo=reapply_command(latest.plan, layer, cell, registry=self.reg))
+        else:
+            state['status'] = 'current'
+        return state
+
+    def clear_dirty(self, cell, layers):
+        """Record an explicit owner inspected-fine verdict; never accept hard-invalid layers."""
+        cell = tuple(cell)
+        layers = tuple(dict.fromkeys(layers))
+        if not layers or any(layer not in ('trees', 'decor') for layer in layers):
+            raise Refused('clear-dirty requires trees and/or decor')
+        report = self.check(cell)
+        if not report['ready']:
+            raise Refused('clear-dirty needs current preparation: ' + describe_blockers(report))
+        if any(layer not in report.get('dirty_layers', {}) for layer in layers):
+            raise Refused('clear-dirty accepts only dirty layers; regenerate hard-invalid layers')
+        for layer in layers:
+            state = report['dirty_layers'][layer]
+            self.reg.change(Note(cell, 'layer_inspected', json.dumps({
+                'entry_seq': state['entry_seq'], 'revision': report['revision'],
+                'revision_parts': report['revision_parts'], 'verdict': 'inspected, fine',
+                'causes': state['causes'], 'built_revision': state['built_revision']}), layer))
+        return self.check(cell)
 
     def plan_identity(self, cell):
         """Plan/dismissal inputs, deliberately excluding ground/tree/decor apply history."""
@@ -502,7 +566,8 @@ class ReadinessPolicy:
             self.reg.change(Note(tuple(cell), 'readiness', json.dumps({'revision': report['revision'],
                                                                      'revision_parts': report['revision_parts'],
                                                                      'policy': POLICY_VERSION,
-                                                                     'warnings': report['warnings'],
+                                                                     'warnings': [w for w in report['warnings']
+                                                                                  if w not in report.get('dirty_warnings', [])],
                                                                      'deferred': report['deferred']})))
         return self.check(cell, feature=feature)
 
@@ -661,7 +726,10 @@ class ReadinessPolicy:
                 confirm_deferred(build, deferred)
         revisions = {r['cell']: r['revision'] for r in reports}
         return {'readiness_revision': revisions[f'{primary[0]},{primary[1]}'],
-                'readiness_cells': revisions, **({'parent_feature': parent} if parent else {}),
+                'readiness_cells': revisions,
+                'readiness_parts': next(r['revision_parts'] for r in reports
+                                        if r['cell'] == f'{primary[0]},{primary[1]}'),
+                **({'parent_feature': parent} if parent else {}),
                 **({'deferred_groups': deferred} if deferred else {})}
 
     def survey_feature(self, build, touched):
@@ -911,6 +979,16 @@ def format_feature_dry_readiness(survey):
     if not survey['ready']:
         lines.append('  next: run each clear command above, then dry-run again before --apply')
     return '\n'.join(lines)
+
+
+def dirty_layer_text(layer, state):
+    """Owner-facing dirty cause, original revision, footprint overlap and explicit redo."""
+    overlaps = '; '.join(f"{c['plan']}: {c.get('overlap_columns', 0)} overlapping columns, "
+                         f"{c.get('overwritten_blocks', 0)} overwritten blocks; "
+                         f"columns {c.get('overlap_sample', [])}"
+                         for c in state['changes'] if 'plan' in c)
+    return (f"{layer} dirty (done): {'; '.join(state['causes'])}; built against "
+            f"{state['built_revision']}; {overlaps}; owner redo: {state['redo']}")
 
 
 def format_readiness(report):
