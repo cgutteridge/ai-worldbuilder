@@ -197,8 +197,11 @@ refuses and the bridge is split out again. A building split records its floor
 join. Platforms and tracks are never split. Station entries record `protected_air` like structures do,
 so later layers keep the headroom clear.
 
-**Not done here.** Cell registry proposals for stations, building the station building to its recorded
-floor level in the feature builder, and a real station trial (#599 rerun).
+**Not done here, filed as general rules rather than station cases.** #612: every planned bridge over a
+railway hands its deck to the railway planner (stations are one case). #613: structure planners stand on
+what is already built, from the journal, before lidar. #614: building builders meet join levels their
+neighbours record (a station building's floor is one case). #615: combined features claim their members
+in the cell registry, which is how stations get proposed. The real station trial is the #599 rerun.
 
 ## Follow-up D: real structure build trial (#599, paused after the first trial)
 
