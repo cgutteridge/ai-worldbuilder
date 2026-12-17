@@ -23,6 +23,8 @@ it can be built alone; its end records carry the join level and direction.
 bore with portals) and ``culvert`` (small tunnel, water-filled for a waterway).
 The recipe follows the evidence form unless the member names one. A beam bridge
 whose span or approach exceeds its limits retries as a viaduct, with a reported reason.
+Tunnel cover can be terrain or a classified roof, tree or structure lidar surface.
+Surface-covered passages keep their covering feature and report the inferred form.
 
 **Stairs, ramps, covers and materials (#602).** A footbridge member whose evidence tags say
 ``highway=steps`` builds a stair flight: ``step_count`` (else the ground difference between its ends)
@@ -71,6 +73,7 @@ from dataclasses import is_dataclass
 
 import block_reference
 import cellmath
+import lidar_heightmap
 import railway_plan
 import structure_evidence as se
 
@@ -152,6 +155,25 @@ class Terrain:
             return int(arr[i, j])
         value = s.get((x, z))
         return None if value is None else int(value)
+
+    def cover_at(self, x: int, z: int):
+        """Cover height: terrain, or classified roof/tree/structure lidar surface above it.
+
+        Surface cover describes an inferred passage, not permission to carve the covering feature.
+        Callable and height-only inputs keep their terrain-only behaviour.
+        """
+        ground = self(x, z)
+        s = self._source
+        if ground is None or callable(s) or 'h' not in s or 'kind' not in s:
+            return ground
+        i, j = x - s['x0'], z - s['z0']
+        kind = int(s['kind'][i, j])
+        if kind in (lidar_heightmap.ROOF, lidar_heightmap.TREE,
+                    lidar_heightmap.TREE_OVER_ROOF, lidar_heightmap.STRUCTURE):
+            surface = s['h'][i, j]
+            if math.isfinite(surface):
+                return max(ground, int(surface))
+        return ground
 
 
 def resolve_params(recipe: str, carrier: str, overrides=None) -> dict:
@@ -994,19 +1016,24 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
         d.fail(cols[i], f'no terrain over the bore at {list(cols[i])}')
         return
     cover = p['cover_min']
+    heights = t.copy()
+    for i in interior:
+        heights[i] = terrain.cover_at(*cols[i])
+    surface = {i for i in interior if heights[i] > t[i]}
     ceiling = lambda f: f + head + 1  # noqa: E731
     while True:
         if rail:
             f = floors
         else:
-            f = _profile(cols, t, interior, p, cover, ceiling)
-        bad = [i for i in interior if t[i] - ceiling(f[i]) < cover]
+            f = _profile(cols, heights, interior, p, cover, ceiling, surface)
+        # Even a reduced-cover passage must leave the classified covering block untouched.
+        bad = [i for i in interior if heights[i] - ceiling(f[i]) < max(cover, int(i in surface))]
         pinned_ok = rail or (f[0] == t[0] and f[-1] == t[-1])
         if not bad and pinned_ok:
             break
         if cover == 0:
             where = cols[bad[0]] if bad else cols[0]
-            d.fail(where, f"bore cannot be given usable cover under the ground at {list(where)} "
+            d.fail(where, f"bore cannot be given usable terrain or classified lidar surface cover at {list(where)} "
                           f"within a slope of 1 in {p['run_per_rise']}"
                    if not rail else f'recorded rail join level leaves no cover at {list(where)}')
             return
@@ -1014,6 +1041,13 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
         cover -= 1
     d.level = {'floor_start': f[0], 'floor_end': f[-1], 'source': source, 'cover': cover,
                'status': st['height']['status']}
+    passage = any(t[i] - ceiling(f[i]) < cover for i in interior)
+    d.level['form'] = ('ground-level passage' if passage else
+                       'culvert' if d.recipe == CULVERT else 'cut-and-cover')
+    d.level['cover_source'] = 'lidar surface' if passage else 'terrain'
+    if passage:
+        d.inferences.append('ground-level lined passage through a building, vegetation or embankment '
+                            'is inferred from classified lidar surface cover; covering blocks are retained')
     if rail:
         d.level['rail'] = f[0] + 1
     if not rail:
@@ -1021,7 +1055,8 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
     secs = _sections(cols, iw + 1)
     for i, row in enumerate(secs):
         fl, top_y = f[i], ceiling(f[i])
-        covered = t[i] is not None and t[i] >= top_y
+        height = terrain.cover_at(*cols[i])
+        covered = height is not None and height >= top_y
         inner = row[1:-1] if len(row) > 2 else row
         edges = (row[0], row[-1]) if len(row) > 2 else ()
         for x, z in inner:
@@ -1060,7 +1095,7 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
                             'approach': 0, 'meets': list(col)})
 
 
-def _profile(cols, t, interior, p, cover, ceiling) -> list:
+def _profile(cols, t, interior, p, cover, ceiling, surface=()) -> list:
     """Floor levels: straight between the portals, lowered to reach cover within the slope."""
     n = len(cols)
     f0, f1 = t[0], t[-1]
@@ -1068,7 +1103,7 @@ def _profile(cols, t, interior, p, cover, ceiling) -> list:
     rate = 1.0 / p['run_per_rise']
     f = [f0 + (f1 - f0) * i / (n - 1) for i in range(n)]
     for i in interior:
-        f[i] = min(f[i], t[i] - cover - head - 1)
+        f[i] = min(f[i], t[i] - max(cover, int(i in surface)) - head - 1)
     for i in range(1, n):
         f[i] = min(f[i], f[i - 1] + rate)
     for i in range(n - 2, -1, -1):

@@ -462,6 +462,16 @@ def build(raw, reg, ground) -> tuple:
     doc = plan_complex(spec, ground)
     if doc['failures']:
         raise StructureRefused('refusing: ' + refusal(doc))
+    # An air clear cancels a journal owner, so the normal solid-write clash check is insufficient.
+    # Refuse the whole passage before any writes rather than leave an obstructed, partial bore.
+    tunnel_positions = {tuple(p[:3]) for c in doc['complexes'] for m in c['members']
+                        if m['kind'] == 'tunnel' for key in ('blocks', 'clear') for p in m[key]}
+    owned = reg.owned(tunnel_positions, exclude=(spec['name'],), real_only=True) if tunnel_positions else {}
+    if owned:
+        pos = min(owned)
+        owner, _state = owned[pos]
+        raise StructureRefused(f'refusing: tunnel would write or clear owned position {list(pos)} '
+                               f'belonging to {owner}')
     plan = Plan(spec['name'], input_cells=[spec['cell']])
     for c in doc['complexes']:
         for x, y, z in c['clear']:

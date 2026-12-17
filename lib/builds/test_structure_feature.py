@@ -55,6 +55,18 @@ def footbridge_spec():
     return spec_of([{'structure': record(FOOT_OVER_RAIL, 1)}])
 
 
+def passage_fixture():
+    """A flat-ground road passage under a roof, with open portals."""
+    ways = [way(1, [(20, 50), (60, 50)], highway='residential', tunnel='yes', layer='-1')]
+    spec = spec_of([{'structure': record(ways, 1), 'params': {'headroom': 3, 'portal_len': 6}}])
+    hm = ground()
+    hm['kind'] = np.zeros(hm['terrain'].shape, dtype=np.int16)
+    for x in range(26, 55):
+        hm['h'][x - hm['x0'], :] = 18
+        hm['kind'][x - hm['x0'], :] = 1
+    return spec, hm
+
+
 END_A = {'track_index': 0, 'at': [20, 50], 'level': 19, 'direction': 'east'}
 END_B = {'track_index': 0, 'at': [30, 50], 'level': 19, 'direction': 'west'}
 RAIL_BRIDGE = [way(1, [(20, 50), (30, 50)], railway='rail', bridge='yes', layer='1'),
@@ -157,6 +169,42 @@ class SpecTests(unittest.TestCase):
 
 
 class ReadinessTests(unittest.TestCase):
+    def test_passage_refuses_owned_clears_and_writes_without_changing_the_journal(self):
+        spec, hm = passage_fixture()
+        for owner, pass_, pos in (('house_a', 'feature', (40, 11, 50)),  # bore clear
+                                  ('house_a', 'feature', (40, 14, 50)),  # lining write
+                                  ('ground_a', 'ground', (40, 10, 50))):  # floor write
+            with self.subTest(owner=owner, pos=pos), JournalWorld() as jw:
+                jw.build(owner, pass_, {pos: 'minecraft:bricks'}, cell=(0, 0))
+                before = list(jw.reg.entries())
+                with self.assertRaisesRegex(S.StructureRefused, 'owned position .*belonging to ' + owner):
+                    S.build(spec, jw.reg, hm)
+                self.assertEqual(list(jw.reg.entries()), before)
+                self.assertEqual(jw.blocks.read(pos), 'minecraft:bricks')
+
+    def test_passage_replan_excludes_its_own_positions_and_ghost_owners(self):
+        from cell_journal import ghost_name
+        spec, hm = passage_fixture()
+        with JournalWorld() as jw:
+            jw.build(ghost_name((0, 0), 'ground'), 'ghost-ground',
+                     {(40, 11, 50): 'minecraft:black_concrete'}, cell=(0, 0))
+            plan, doc = S.build(spec, jw.reg, hm)
+            jw.build(spec['name'], 'feature', plan.cells, cell=(0, 0), meta=S.metadata(spec, doc))
+            again, _ = S.build(spec, jw.reg, hm)
+            self.assertEqual(again.cells, plan.cells)
+
+    def test_cover_owned_by_another_feature_is_retained_above_the_passage(self):
+        spec, hm = passage_fixture()
+        cover = {(x, 18, z): 'minecraft:bricks' for x in range(26, 55) for z in range(47, 54)}
+        with JournalWorld() as jw:
+            jw.build('house_a', 'feature', cover, cell=(0, 0))
+            plan, doc = S.build(spec, jw.reg, hm)
+            self.assertEqual(doc['complexes'][0]['members'][0]['level']['form'], 'ground-level passage')
+            self.assertFalse(set(plan.cells) & set(cover))
+            jw.build(spec['name'], 'feature', plan.cells, cell=(0, 0), meta=S.metadata(spec, doc))
+            self.assertEqual({p: jw.blocks.read(p) for p in cover}, cover)
+            self.assertEqual(jw.reg.owned(cover), {p: ('house_a', b) for p, b in cover.items()})
+
     def test_missing_line_features_write_nothing(self):
         with JournalWorld() as jw:
             with self.assertRaisesRegex(NotReady, 'railway_a'):
