@@ -54,13 +54,13 @@
     {
       "id": 611,
       "title": "Map hover: planned features and four layer statuses",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner request 2026-12-17: map cell hover lists every feature on the cell plan with its current status, plus decor, trees, labels and ground. Apply to OpenStreetMap and offline grid. Read existing registry and journal state, do not change readiness or regenerate layers. Display an explicit dirty status without folding it into applied; #610 remains pending and owns producing dirty state and its eventual data-source integration. Missing label completion data must say not recorded, not imply completion or absence. Preserve cell navigation, marker and colours; escape untrusted names/statuses. Synthetic fixtures cover source mapping, empty plans, missing labels, dirty display, both renderers and injection safety. Worktree required by owner; use normal session settings, no model/effort increase."
-    }
+    , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-611-map-hover", "claimedChatId": "01a2853f-d470-7c82-b148-cd81b4386a4f"}
   
     
   
