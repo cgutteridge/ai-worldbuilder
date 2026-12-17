@@ -423,6 +423,72 @@ class LaterPassTests(LiveApplyCase):
 
 
 class SplitOutTests(unittest.TestCase):
+    def test_building_landings_and_saved_derived_pins_follow_their_split_member(self):
+        for split_id in ('structure-1', 'structure-2'):
+            for recorded in (False, True):
+                with self.subTest(split=split_id, recorded=recorded):
+                    spec = two_road_bridges()
+                    spec['building_landings'] = [
+                        {'member': 'structure-1', 'end': 0, 'building': '11', 'columns': [[20, 50]]},
+                        {'member': 'structure-2', 'end': 1, 'building': '22', 'columns': [[100, 50]]},
+                    ]
+                    if recorded:
+                        spec['building_join_pins'] = S.building_pins(spec, S.plan_complex(spec, stepped()))
+                    original = copy.deepcopy(spec)
+                    rest, alone = S.split_member(spec, split_id, 2, stepped())
+                    self.assertEqual(spec, original)
+                    for child in (rest, alone):
+                        held = child['members'][0]['structure']['id']
+                        self.assertEqual([r['member'] for r in child['building_landings']], [held])
+                        (pin,) = child['building_join_pins']
+                        self.assertEqual((pin['neighbour'], pin['level']), (child['name'], 14))
+                        expected_building = '11' if held == 'structure-1' else '22'
+                        self.assertEqual(pin['building'], expected_building)
+                        child['build_alone'] = 'split fixture'
+                        with JournalWorld() as jw:
+                            _, doc = S.build(child, jw.reg, stepped())
+                        self.assertEqual(S.metadata(child, doc)['building_join_pins'], [pin])
+
+    def test_explicit_building_pin_columns_partition_by_member_geometry_in_both_split_directions(self):
+        for split_id in ('structure-1', 'structure-2'):
+            for columns in ([[20, 50], [100, 50]], [[20, 60], [100, 60]]):
+                with self.subTest(split=split_id, columns=columns):
+                    spec = two_road_bridges()
+                    spec['building_join_pins'] = [{'neighbour': spec['name'], 'building': '11',
+                                                  'kind': 'door', 'level': 14, 'columns': columns}]
+                    rest, alone = S.split_member(spec, split_id, 2, stepped())
+                    for child in (rest, alone):
+                        (pin,) = child['building_join_pins']
+                        held = child['members'][0]['structure']['id']
+                        expected = columns[:1] if held == 'structure-1' else columns[1:]
+                        self.assertEqual((pin['neighbour'], pin['columns']), (child['name'], expected))
+                        child['build_alone'] = 'split fixture'
+                        with JournalWorld() as jw:
+                            _, doc = S.build(child, jw.reg, stepped())
+                        self.assertEqual(S.metadata(child, doc)['building_join_pins'], [pin])
+
+    def test_ambiguous_building_pin_split_needs_a_valid_member_hint(self):
+        spec = two_road_bridges()
+        spec['building_join_pins'] = [{'neighbour': spec['name'], 'building': '11', 'kind': 'door',
+                                      'level': 14, 'columns': [[60, 50]]}]
+        with self.assertRaisesRegex(ValueError, 'ambiguous split ownership.*member'):
+            S.split_member(spec, 'structure-2', 2, stepped())
+        for split_id in ('structure-1', 'structure-2'):
+            for member in ('structure-1', 'structure-2'):
+                with self.subTest(split=split_id, member=member):
+                    spec['building_join_pins'][0]['member'] = member
+                    children = S.split_member(spec, split_id, 2, stepped())
+                    for child in children:
+                        held = child['members'][0]['structure']['id']
+                        pins = child['building_join_pins']
+                        self.assertEqual(len(pins), int(held == member))
+                        if pins:
+                            self.assertEqual((pins[0]['member'], pins[0]['neighbour']), (member, child['name']))
+        for member in ('missing', [], None):
+            spec['building_join_pins'][0]['member'] = member
+            with self.subTest(member=member), self.assertRaisesRegex(ValueError, 'member this spec does not hold'):
+                S.load_spec_dict(spec)
+
     def test_end_to_end_bridges_share_a_level_and_split_into_two_pinned_specs(self):
         spec = two_road_bridges()
         with JournalWorld() as jw:

@@ -65,6 +65,14 @@ geometry. Structure specs can declare
 the declared endpoint (0=start, 1=end) supplies the door sill level. Saving such
 a structure candidate requires `ground` so its endpoint pins are recorded
 before the building is designed; landed metadata records those same pins.
+Splitting a structure keeps each landing declaration with its member and
+regenerates its pins with the resulting feature's name. Explicit pins can add
+`member` to identify their recording structure member. Without that hint,
+split assigns each pin column by exact planned member geometry first, then by
+the unique nearest geometry for adjacent building door columns. Ambiguity
+between the two resulting features refuses with a request for `member`;
+pins are never copied to both features. A row spanning two members can split
+into one column subset per resulting feature.
 
 Existing row code has no separate recorded neighbour floor/door join rows to
 migrate: feature `groups[].mode="group"` equalises floors within one build,

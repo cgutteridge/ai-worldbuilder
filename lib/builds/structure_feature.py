@@ -327,6 +327,9 @@ def load_spec_dict(raw) -> dict:
     if 'building_join_pins' in spec:
         spec['building_join_pins'] = validate_building_pins(
             spec['building_join_pins'], neighbour=spec['name'])
+        for row in spec['building_join_pins']:
+            if 'member' in row and (not isinstance(row['member'], str) or row['member'] not in seen):
+                raise ValueError('building join pin names a member this spec does not hold')
     landings = spec.get('building_landings', [])
     if not isinstance(landings, list):
         raise ValueError('building_landings must be a list')
@@ -627,7 +630,55 @@ def split_member(raw, member_id: str, n: int, ground) -> tuple:
                 spec_here['join_pins'].append(row)
     for s in (alone, rest):
         s['join_pins'] = sorted(s['join_pins'], key=lambda r: (r['member'], r['with']))
+    _split_building_pins(spec, doc, (rest, alone))
     return load_spec_dict(rest), load_spec_dict(alone)
+
+
+def _split_building_pins(spec, doc, outputs) -> None:
+    """Partition outgoing building joins and regenerate each child's recorder identity."""
+    if not any(key in spec for key in ('building_landings', 'building_join_pins')):
+        return
+    members = {m['id']: m for c in doc['complexes'] for m in c['members']}
+    owners = {m['structure']['id']: index for index, child in enumerate(outputs) for m in child['members']}
+    columns = {mid: {(x, z) for x, _y, z, _block in plan['blocks']}
+               | {tuple(j['at']) for j in plan['joins']} for mid, plan in members.items()}
+    derived = building_pins({**spec, 'building_join_pins': []}, doc)
+    derived_columns = {(row['building'], row['kind'], row['level'], tuple(col))
+                       for row in derived for col in row['columns']}
+    for child in outputs:
+        if 'building_landings' in spec:
+            held = {m['structure']['id'] for m in child['members']}
+            child['building_landings'] = [copy.deepcopy(row) for row in spec['building_landings']
+                                          if row['member'] in held]
+        child['building_join_pins'] = []
+    for row in spec.get('building_join_pins', ()):
+        parts = [[] for _ in outputs]
+        for col in row['columns']:
+            if ('member' not in row
+                    and (row['building'], row['kind'], row['level'], tuple(col)) in derived_columns):
+                continue
+            if 'member' in row:
+                owner = owners[row['member']]
+            else:
+                exact = {owners[mid] for mid, cols in columns.items() if tuple(col) in cols}
+                if exact:
+                    candidates = exact
+                else:
+                    distances = {mid: min((col[0] - x) ** 2 + (col[1] - z) ** 2 for x, z in cols)
+                                 for mid, cols in columns.items()}
+                    nearest = min(distances.values())
+                    candidates = {owners[mid] for mid, distance in distances.items() if distance == nearest}
+                if len(candidates) != 1:
+                    raise ValueError(f'building join pin at {col} has ambiguous split ownership; '
+                                     'set its member to identify the recording structure member')
+                owner = candidates.pop()
+            parts[owner].append(copy.deepcopy(col))
+        for child, cols in zip(outputs, parts):
+            if cols:
+                child['building_join_pins'].append({**copy.deepcopy(row), 'neighbour': child['name'],
+                                                    'columns': cols})
+    for child in outputs:
+        child['building_join_pins'] = building_pins(child, doc)
 
 
 def _pin(here: dict, there: dict, join: dict, neighbour: str) -> dict:
