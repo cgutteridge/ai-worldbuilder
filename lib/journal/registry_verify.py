@@ -244,7 +244,7 @@ def check_readiness(reg, *, policy=None):
             out.append(_issue(f'readiness:{cellmath.cell_id(cell)}:{len(out)}', SEVERITY_ERROR,
                               f'cell {cellmath.cell_id(cell)} needs-prep: {blocker}'))
         for layer in ('trees', 'decor'):
-            if getattr(view, layer) and not report.get(f'{layer}_current'):
+            if getattr(view, layer) and not report.get(f'{layer}_done', report.get(f'{layer}_current')):
                 out.append(_issue(f'layer-inputs:{cellmath.cell_id(cell)}:{layer}', SEVERITY_ERROR,
                                   f'cell {cellmath.cell_id(cell)}: {layer} inputs stale or legacy unvalidated'))
         for warning in report['warnings']:

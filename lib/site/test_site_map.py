@@ -33,19 +33,20 @@ class TestSiteMap(unittest.TestCase):
             policy.check.assert_called_once_with((1, 1), inspect_candidates=False)
             self.assertEqual(jw.reg.journal_path.read_bytes(), before)
 
-    def test_feature_rebuild_does_not_show_invalidated_layers_as_applied(self):
+    def test_feature_rebuild_shows_dirty_layers_from_readiness(self):
         with JournalWorld() as jw:
             jw.seed((1, 1), ground=True, trees=True, decor=True)
             jw.build('new-hall', 'feature', {(132, 61, 132): 'minecraft:bricks'}, cell=(1, 1))
             stages = sm.ss.load_stages()
             self.assertEqual(stages[(1, 1)]['trees']['status'], 'applied')
             policy = mock.Mock()
-            policy.check.return_value = {'ground_stale': ['feature new-hall built']}
+            policy.check.return_value = {'ground_stale': ['feature new-hall built'],
+                                         'dirty_layers': {'trees': {}, 'decor': {}}}
             with mock.patch('readiness_evidence.policy_for', return_value=policy):
                 got = sm.load_details(stages)[(1, 1)]
             layers = {r['name']: r['status'] for r in got['layers']}
-            self.assertEqual(layers['trees'], 'invalidated')
-            self.assertEqual(layers['decor'], 'invalidated')
+            self.assertEqual(layers['trees'], 'dirty')
+            self.assertEqual(layers['decor'], 'dirty')
             self.assertEqual(layers['ground'], 'stale')
 
     def test_details_preserve_explicit_dirty_and_latest_label_status(self):

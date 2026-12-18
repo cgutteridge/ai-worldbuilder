@@ -191,7 +191,7 @@ class TestViews(Base):
     def test_feature_lifecycle_in_progress_then_built_and_reopen_clears_trees_decor(self):
         self.real_cell()
         self.build('house', 'feature', plan(0, 0, GLASS, y=70))
-        self.assertFalse(self.reg.cell((0, 0)).trees or self.reg.cell((0, 0)).decor)
+        self.assertTrue(self.reg.cell((0, 0)).trees and self.reg.cell((0, 0)).decor)
         self.build('trees_0_0', 'trees', {}, cell=(0, 0))
         self.build('decor_0_0', 'decor', {}, cell=(0, 0))
         # reopen: a begun apply (crash) leaves the feature in progress and clears trees + decor
@@ -301,8 +301,13 @@ class TestOwnership(Base):
 
 
 class TestRules(Base):
-    def test_feature_rebuild_invalidates_all_previous_and_current_cells(self):
-        """Footprint-level writes across cells clear trees/decor on every touched cell (#234)."""
+    def feature_dirties(self, cell):
+        entries = [e for e in self.reg.entries(cells=[cell]) if e.pass_ == 'decor' and e.cell == cell]
+        layer = max(entries, key=lambda e: e.finish_seq)
+        return any(c['kind'] == 'feature' for c in self.reg.layer_changes(cell, layer.seq, layer.finish_seq))
+
+    def test_feature_rebuild_keeps_landed_layers_in_previous_and_current_cells(self):
+        """Feature changes keep landed layers; readiness decides dirty state (#610)."""
         self.real_cell(0, 0)
         self.real_cell(1, 0)
         # y=61 is ground+1: substantive footprint/foundation, not roof fringe.
@@ -315,7 +320,8 @@ class TestRules(Base):
         self.build('bridge', 'feature', {P(0, 0, y=61): STONE}, cell=(0, 0),
                    modifies=mods)
         for v in self.registry().view([(0, 0), (1, 0)]).values():
-            self.assertFalse(v.trees or v.decor)
+            self.assertTrue(v.trees and v.decor)
+            self.assertTrue(self.feature_dirties(v.cell))
 
     def _finished_neighbour(self, tx: int, tz: int = 0, *, ground_y: int = 60) -> None:
         """Done neighbour with ground on every column (avoids sparse-ground classification props)."""
@@ -335,12 +341,14 @@ class TestRules(Base):
             cells[(16 + i, 70, 0)] = 'minecraft:brick_slab[type=bottom]'
         self.build('house', 'feature', cells, cell=(0, 0),
                    modifies=('trees_0_0', 'decor_0_0'))
-        self.assertFalse(self.reg.cell((0, 0)).trees or self.reg.cell((0, 0)).decor)
+        self.assertTrue(self.reg.cell((0, 0)).trees and self.reg.cell((0, 0)).decor)
         neighbour = self.reg.cell((1, 0))
         self.assertTrue(neighbour.trees and neighbour.decor)
         self.assertTrue(neighbour.done)
+        self.assertFalse(self.feature_dirties((1, 0)))
+        self.assertTrue(self.feature_dirties((0, 0)))
 
-    def test_footprint_into_finished_neighbour_clears_trees_decor(self):
+    def test_footprint_into_finished_neighbour_dirties_trees_decor(self):
         """#234: ground footprint / foundation entering a neighbour still marks trees/decor stale."""
         self.real_cell(0, 0)
         self._finished_neighbour(1, 0)
@@ -350,9 +358,10 @@ class TestRules(Base):
         }, cell=(0, 0))
         for tx in (0, 1):
             v = self.reg.cell((tx, 0))
-            self.assertFalse(v.trees or v.decor)
+            self.assertTrue(v.trees and v.decor)
+            self.assertTrue(self.feature_dirties((tx, 0)))
 
-    def test_ground_level_change_into_neighbour_clears_trees_decor(self):
+    def test_ground_level_change_into_neighbour_dirties_trees_decor(self):
         """#234: a ground-level write in the neighbour is substantive overlap, not fringe."""
         self.real_cell(0, 0)
         self._finished_neighbour(1, 0)
@@ -360,9 +369,10 @@ class TestRules(Base):
             P(0, 0, 15, y=61): STONE,
             P(1, 0, 5, y=60): DIRT,
         }, cell=(0, 0), modifies=('ground_1_0',))
-        self.assertFalse(self.reg.cell((1, 0)).trees or self.reg.cell((1, 0)).decor)
+        self.assertTrue(self.reg.cell((1, 0)).trees and self.reg.cell((1, 0)).decor)
+        self.assertTrue(self.feature_dirties((1, 0)))
 
-    def test_wall_into_neighbour_with_dropped_ground_clears_trees_decor(self):
+    def test_wall_into_neighbour_with_dropped_ground_dirties_trees_decor(self):
         """#234: own-plan footprint still invalidates when neighbour terrain drops by 2+."""
         self.real_cell(0, 0)
         self._finished_neighbour(1, 0, ground_y=58)
@@ -370,7 +380,8 @@ class TestRules(Base):
             P(0, 0, 15, y=61): STONE,
             P(1, 0, 5, y=61): STONE,
         }, cell=(0, 0))
-        self.assertFalse(self.reg.cell((1, 0)).trees or self.reg.cell((1, 0)).decor)
+        self.assertTrue(self.reg.cell((1, 0)).trees and self.reg.cell((1, 0)).decor)
+        self.assertTrue(self.feature_dirties((1, 0)))
 
     def test_low_eave_over_rising_neighbour_keeps_trees_decor(self):
         """#234: eaves above feature ground stay fringe even when neighbour ground rises under them."""
@@ -383,8 +394,9 @@ class TestRules(Base):
         neighbour = self.reg.cell((1, 0))
         self.assertTrue(neighbour.trees and neighbour.decor)
         self.assertTrue(neighbour.done)
+        self.assertFalse(self.feature_dirties((1, 0)))
 
-    def test_successful_trees_generation_invalidates_decor_only_when_landed(self):
+    def test_successful_trees_generation_preserves_landed_decor(self):
         for initial_trees in (False, True):
             with self.subTest(initial_trees=initial_trees):
                 tx = int(initial_trees)
@@ -401,7 +413,7 @@ class TestRules(Base):
                 self.registry().ticket(ticket.seq).finish({})
                 v = self.registry().cell((tx, 0))
                 self.assertTrue(v.trees)
-                self.assertFalse(v.decor)
+                self.assertTrue(v.decor)
 
     def test_ground_redo_preserves_landed_trees_and_decor_after_reload(self):
         self.real_cell()

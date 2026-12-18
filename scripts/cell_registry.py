@@ -412,8 +412,10 @@ def _format_status(reg: CellRegistry, cid: str | None, *, policy=None) -> str:
         lines.append('  not complete: ' + describe_uncovered(readiness['candidates']))
     for line in deferred_group_lines(readiness.get('deferred', [])):
         lines.append(f'  not complete: {line}')
+    for warning in readiness.get('warnings', []):
+        lines.append(f'  warning: {warning}')
     for layer in ('trees', 'decor'):
-        if getattr(v, layer) and not readiness.get(f'{layer}_current'):
+        if getattr(v, layer) and not readiness.get(f'{layer}_done', readiness.get(f'{layer}_current')):
             lines.append(f'  not complete: {layer} inputs stale or legacy unvalidated')
     lines.append(f'  left: {", ".join(v.left) if v.left else "(nothing)"}')
     for f in v.features:
@@ -1072,6 +1074,10 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument('--feature', default=None, metavar='ID',
                            help='journalled railway, structure or station feature this cell serves; no aerial coverage required')
 
+    p = sub.add_parser('clear-dirty', help='owner verdict: inspected dirty layers, fine as built')
+    p.add_argument('--cell', required=True)
+    p.add_argument('--layers', required=True, help='trees,decor; explicit owner inspection required')
+
     p = sub.add_parser('above-ghost',
                        help='list cells with anything above ghost and count each kind (#135)')
     p.add_argument('--json', action='store_true', help='print JSON report')
@@ -1172,6 +1178,21 @@ def _dispatch(args):
     reg = view_registry(root)
 
     try:
+        if args.cmd == 'clear-dirty':
+            import site_lock
+            if not os.environ.get('SITE_OWNER'):
+                command = [sys.executable, str(Path(__file__).resolve()), '--world', args.world]
+                if args.root:
+                    command += ['--root', str(args.root)]
+                command += ['clear-dirty', '--cell', args.cell, '--layers', args.layers]
+                return site_lock.run(f'inspect-{os.getpid()}', f'inspect dirty layers {args.cell}', command)
+            site_lock.check()
+            from readiness_evidence import policy_for
+            from cell_readiness import format_readiness
+            report = policy_for(reg).clear_dirty(cellmath.parse_cell(args.cell), args.layers.split(','))
+            print(format_readiness(report))
+            return 0
+
         if args.cmd in ('check', 'prepare'):
             from cell_readiness import format_readiness
             from readiness_evidence import policy_for

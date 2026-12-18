@@ -117,9 +117,46 @@ operations have separate paths; generic `other` builds cannot bypass readiness.
 Effective completion is shared by status, check, verify and next. The journal's
 map-free `CellView.done` alone does not certify current evidence. Legacy validations
 or layer entries lacking input identities are conservative: prepare, then review/
-regenerate stale layers. A ground redo preserves trees/decor completion; a successful
-trees generation invalidates decor. New or rebuilt features invalidate trees/decor
-across their cells. Failed attempts never certify completion; recover/reconcile first.
+regenerate stale layers. Equal-height ground rewrites preserve trees/decor completion;
+changed ground heights hard-invalidate their inputs. Failed attempts never certify
+completion; recover/reconcile first.
+
+### Dirty trees and decor
+
+New or rebuilt features mark previously landed trees/decor **dirty** across their
+layout cells (roof-only neighbour overhang keeps its exemption). Trees regeneration
+marks landed decor dirty. A trees-only redo keeps decor and its mask; select
+`--layers trees,decor` explicitly to regenerate both. Feature rebuilds also dirty
+layers in the previous footprint after the old feature is undone and replaced by
+a smaller one. Dirty means done with a warning: blocks remain in place,
+`check` and `status` show the original build revision, causes, overlapping footprint
+columns and overwritten-block counts, and the explicit redo command. Features can
+overwrite layer blocks when the apply explicitly permits those owners, so inspection
+must include the recorded overlap. Samples are bounded to eight columns/positions;
+counts cover the whole recorded footprint.
+
+`verify` reports dirty layers as WARN. `next` counts them as done and never queues
+their regeneration; burn, overnight and orchestrator callers follow the same queue.
+A stale ground remains a separate owner decision with its existing offered redo.
+A cell whose only remaining condition is dirty layers is complete with warnings.
+
+Only an explicit owner redo/refine should regenerate dirty layers. Regeneration clears
+that layer's flag; regenerating trees dirties decor again. After visually inspecting
+and accepting a dirty layer, the owner can instead record the verdict:
+
+```sh
+python3 scripts/cell_registry.py --world WORLD clear-dirty --cell TX,TZ --layers trees,decor
+```
+
+This command records “inspected, fine” for the exact landed entries at the present
+readiness revision. It is an owner verdict, so agents require that explicit verdict
+before running it. The append-only `layer_inspected` journal note preserves the prior
+causes and build revision; no existing journal entry or schema version changes.
+Subsequent feature/tree changes dirty the layer again. Changed evidence, policy,
+changed ground heights, missing legacy input identity and interrupted/mismatched
+layer attempts remain hard-invalid and cannot be accepted with `clear-dirty`.
+Existing stamped entries recover their evidence identity from the matching readiness
+validation when available; identity-free legacy entries require regeneration.
 
 ## Queue selection
 

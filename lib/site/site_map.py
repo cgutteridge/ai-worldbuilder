@@ -168,6 +168,8 @@ def load_details(stages: dict) -> dict:
                 if status is None or status in ss.GOOD:
                     if layer == 'ground':
                         status = 'stale' if report.get('ground_stale') else view.ground
+                    elif layer in report.get('dirty_layers', {}):
+                        status = 'dirty'
                     elif not getattr(view, layer):
                         status = 'invalidated' if status in ss.GOOD else 'not generated'
                     elif f'{layer}_current' not in report:

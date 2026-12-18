@@ -67,7 +67,7 @@ PASSES = ELEMENTS + GHOST_PASSES + NEUTRAL_PASSES
 # neighbour's evidence check, which validates no plans (task 292).
 NOTE_KINDS = ('marker', 'hold', 'coverage', 'coverage-dismiss', 'review', 'issue', 'close',
               'plan_feature', 'plan_feature-dismiss', 'clip_coverage-dismiss', 'readiness',
-              'readiness_evidence', 'builder_registration', 'approval')
+              'readiness_evidence', 'builder_registration', 'approval', 'layer_inspected')
 # Layers a cell approval can cover (#327). An approval says which of these the owner signed off;
 # it never stands in for the pass itself (ground-layer work needs a landed ground pass).
 # ``labels`` is optional road-name text (#341). It is not an Element and does not count
@@ -794,8 +794,8 @@ class CellRegistry:
         if e.schema > JOURNAL_SCHEMA:
             raise JournalError(f'journal entry {e.seq} has schema {e.schema}; this tool reads up to {JOURNAL_SCHEMA}')
         if e.kind == 'build' and e.pass_ == 'feature':
-            earlier = self._latest(e.plan)
-            if earlier is not None and earlier.status == 'landed':
+            earlier = self._last_landed_feature(e.plan)
+            if earlier is not None:
                 earlier_layout = self._layout_cells_of(earlier)
                 new_layout = self._layout_cells_of(e)
                 e.reopened = tuple(sorted(set(earlier_layout) | set(new_layout)))
@@ -848,6 +848,14 @@ class CellRegistry:
             e = self._entries[seq]
             if not e.undone and e.kind == 'build':
                 return e
+        return None
+
+    def _last_landed_feature(self, plan: str) -> _Entry | None:
+        """Previous feature footprint, including a build undone before its replacement."""
+        for seq in reversed(self._plans.get(plan, ())):
+            entry = self._entries[seq]
+            if entry.kind == 'build' and entry.pass_ == 'feature' and entry.status == 'landed':
+                return entry
         return None
 
     def _sync(self) -> None:
@@ -1257,6 +1265,58 @@ class CellRegistry:
                                  tuple(e.modifies)))
         return tuple(out)
 
+    def layer_changes(self, cell: Cell, layer_seq: int, since: int) -> list[dict]:
+        """Durable layout changes since a layer stamp, including footprint overlap.
+
+        Ground support changes are conservative across the cell; equal-height ground
+        rewrites preserve completion. Feature roof-only fringes keep their existing exemption.
+        """
+        self._sync()
+        layer = self._entries[layer_seq]
+        layer_blocks = None
+        columns = None
+        changes = []
+        previous_ground = None
+
+        def tops(entry):
+            result = {}
+            for (x, y, z), state in self._blob(entry.blob).items():
+                if not self._is_cancel(state):
+                    result[x, z] = max(y, result.get((x, z), y))
+            return result
+
+        entries = sorted((self._entries[seq] for seq in self._by_cell.get(cell, ())
+                          if (e := self._entries[seq]).kind == 'build' and e.status == 'landed'
+                          and (not e.undone or e.pass_ == 'ground')),
+                         key=lambda e: e.finish_seq)
+        for e in entries:
+            if e.pass_ == 'ground' and e.cell == cell:
+                if e.finish_seq > since and previous_ground is not None and tops(e) != tops(previous_ground):
+                    changes.append({'kind': 'ground', 'cause': f'ground {e.plan} changed heights',
+                                    'seq': e.seq, 'finish_seq': e.finish_seq})
+                previous_ground = e
+                continue
+            if e.finish_seq <= since:
+                continue
+            if e.pass_ == 'feature' and cell in set(self._layout_cells_of(e)) | set(e.reopened):
+                cause = f'feature {e.plan} new/rebuilt; may have overwritten layer blocks'
+            elif e.pass_ == 'trees' and e.cell == cell and layer.pass_ == 'decor':
+                cause = f'trees {e.plan} regenerated; may have overwritten decor blocks'
+            else:
+                continue
+            if layer_blocks is None:
+                layer_blocks = self._blob(layer.blob)
+                columns = {(x, z) for x, _y, z in layer_blocks}
+            blocks = self._blob(e.blob)
+            overlap = sorted(columns & {(x, z) for x, _y, z in blocks})
+            overwritten = sorted(p for p in blocks.keys() & layer_blocks.keys()
+                                 if blocks[p] != layer_blocks[p])
+            changes.append({'kind': e.pass_, 'cause': cause, 'plan': e.plan,
+                            'seq': e.seq, 'finish_seq': e.finish_seq,
+                            'overlap_columns': len(overlap), 'overlap_sample': overlap[:8],
+                            'overwritten_blocks': len(overwritten), 'overwritten_sample': overwritten[:8]})
+        return changes
+
     def planning_revision(self, cells: Iterable[Cell] | None = None) -> str:
         """Identity of durable geometry and planning assumptions for an unexecuted plan.
 
@@ -1363,18 +1423,17 @@ class CellRegistry:
                 events.append((e.finish_seq, 1, e))
         for _seq, phase, e in sorted(events, key=lambda t: (t[0], t[1])):
             if phase == 0:
-                if cell in e.reopened:
+                if cell in e.reopened and e.status != 'landed':
                     trees = decor = False               # reopening a built feature clears trees+decor
                 continue
             mine = e.cell == cell
             if e.pass_ == 'ground' and mine:
                 real, ghost_ground = True, False
             elif e.pass_ == 'feature' and cell in self._layout_cells_of(e):
-                # Footprint / foundation / ground-level overlap only (task 234); roof/eaves fringe
-                # into a neighbour leaves that neighbour's trees/decor completion intact.
-                trees = decor = False
+                # Landed content stays done; readiness reports affected layers as dirty.
+                pass
             elif e.pass_ == 'trees' and mine:
-                trees, decor = True, False
+                trees = True
             elif e.pass_ == 'decor' and mine:
                 decor = True
             elif e.pass_ == 'ghost-ground' and mine:
@@ -1522,9 +1581,12 @@ class CellRegistry:
             if primary is None:
                 raise Refused(f'{b.plan}: empty plan')
         touched = self._cells_of(positions) | {primary}
-        previous = self._latest(b.plan)
-        if b.pass_ == 'feature' and previous is not None and previous.pass_ == 'feature':
-            touched.update(previous.cells)
+        if b.pass_ == 'feature':
+            # The live attempt preserves in-flight exclusion; landed history preserves
+            # the previous footprint through the normal undo-before-rebuild sequence.
+            for previous in (self._latest(b.plan), self._last_landed_feature(b.plan)):
+                if previous is not None and previous.pass_ == 'feature':
+                    touched.update(previous.cells)
         self._check_flight(touched)
         policy_meta = self.build_policy(b, touched) if self.build_policy is not None else {}
         view = self._derive(primary)
