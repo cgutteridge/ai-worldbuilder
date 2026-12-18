@@ -22,7 +22,7 @@ import world_frame
 from cell_journal import Build, Note
 from cell_readiness import ReadinessPolicy, feature_evidence_kind, needs_aerial
 from journal_testkit import JournalWorld
-from station_fixtures import STATION_NODE, ground, station_ways, way
+from station_fixtures import BUILDING, STATION_NODE, TRACKS, ground, station_ways, way
 
 
 class StationProposalTest(unittest.TestCase):
@@ -38,6 +38,43 @@ class StationProposalTest(unittest.TestCase):
 
     def groups(self, items):
         return registry.candidate_groups(self.world.reg, self.cell, items)
+
+    def test_station_without_platform_evidence_is_named_refusal_and_not_recorded(self):
+        for ways, nodes in (([], [STATION_NODE]), ([BUILDING], []),
+                            (TRACKS + [BUILDING], [STATION_NODE])):
+            with self.subTest(ways=len(ways), nodes=len(nodes)):
+                refused, = station_proposals.proposals_from_evidence(ways, nodes)
+                self.assertIn('Fixture Halt', refused['refusal'])
+                self.assertIn('no railway platform evidence', refused['refusal'])
+                groups = self.groups([refused])
+                self.assertEqual(groups['eligible'], [])
+                self.assertEqual(groups['deferred'][0]['reason'], refused['refusal'])
+                self.assertEqual(registry.record_feature_candidates(
+                    self.world.reg, cellmath.cell_id(self.cell), [refused]), [])
+                self.assertFalse(self.world.reg.notes(self.cell, kinds=('plan_feature',)))
+
+    def test_refused_station_does_not_claim_its_standalone_building(self):
+        refused, = station_proposals.proposals_from_evidence([BUILDING], [STATION_NODE])
+        building = {'kind': 'building', 'id': 'w21', 'refs': ['w21']}
+        groups = self.groups([refused, building])
+        self.assertEqual(groups['eligible'], [building])
+        self.assertEqual(groups['deferred'][0]['id'], refused['id'])
+        self.assertEqual(groups.get('claimed', []), [])
+
+    def test_cli_reports_missing_platforms_by_station_name_without_recording(self):
+        refused = station_proposals.proposals_from_evidence([BUILDING], [STATION_NODE])
+        output = io.StringIO()
+        with mock.patch.object(registry, 'view_registry', return_value=self.world.reg), \
+                mock.patch.object(registry, 'activate_world_from_args', return_value=self.world.root), \
+                mock.patch.object(registry, 'propose_feature_candidates', return_value=refused), \
+                mock.patch('cell_features.clip_coverage', return_value=1.), \
+                contextlib.redirect_stdout(output):
+            self.assertEqual(registry.main(['--world', 'unit-test', 'propose-features',
+                                           '--cell', '0,0', '--record']), 0)
+        self.assertIn('Fixture Halt', output.getvalue())
+        self.assertIn('no railway platform evidence', output.getvalue())
+        self.assertIn('deferred, not planned', output.getvalue())
+        self.assertFalse(self.world.reg.notes(self.cell, kinds=('plan_feature',)))
 
     def test_station_claims_bridge_once_and_preserves_delegated_track_evidence(self):
         rail = {'kind': 'railway', 'id': 'railway_0_0', 'cell': [0, 0], 'refs': ['w1', 'w2']}

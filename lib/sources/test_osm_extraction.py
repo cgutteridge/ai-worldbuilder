@@ -10,16 +10,76 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import active_world
 import cell_sources
 import osm_extraction as extraction
+import station_proposals
+import world_frame
+from station_fixtures import station_ways
 
 
 PROVIDER = {'source': 'test-region', 'pbf_filename': 'test-region.osm.pbf',
             'pbf_url': 'https://example.test/region.osm.pbf', 'metadata_key': 'legacy_metadata'}
+
+
+class RailwayPlatformTests(unittest.TestCase):
+    def test_platform_query_fields_are_promoted(self):
+        schema = configparser.ConfigParser(interpolation=None)
+        schema.read_string('[general]\n' + extraction.OSM_CONFIG.read_text())
+        promoted = schema['multipolygons']['attributes'].split(',')
+        self.assertIn('railway', promoted)
+        self.assertIn('public_transport', promoted)
+
+    @unittest.skipUnless(shutil.which('ogr2ogr'), 'optional GDAL integration requires ogr2ogr')
+    def test_closed_platforms_reach_station_with_tracks_through_combined_cli(self):
+        frame = world_frame.WorldFrame({'crs': 'EPSG:3857',
+                                       'offsets': {'easting': 0, 'northing': 0}, 'y_offset': 0})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / 'station.osm'
+            osm = ET.Element('osm', version='0.6', generator='synthetic-test')
+            ways = []
+            for row in station_ways(bridge=False):
+                refs = {}
+                for point in row['points']:
+                    if point not in refs:
+                        ident = str(len(osm) + 1000)
+                        refs[point] = ident
+                        lat, lon = world_frame.mc_to_wgs84(*point, frame)
+                        ET.SubElement(osm, 'node', id=ident, lat=str(lat), lon=str(lon))
+                way = ET.Element('way', id=row['osm_id'])
+                ways.append(way)
+                for point in row['points']:
+                    ET.SubElement(way, 'nd', ref=refs[point])
+                tags = dict(row['tags'])
+                if row['osm_id'] in ('11', '12'):
+                    tags['area'] = 'yes'
+                    del tags['public_transport' if row['osm_id'] == '11' else 'railway']
+                for key, value in tags.items():
+                    ET.SubElement(way, 'tag', k=key, v=value)
+            osm.extend(ways)
+            ET.ElementTree(osm).write(source, encoding='unicode')
+            with mock.patch.object(active_world, 'WORLD_ROOT', root), \
+                    mock.patch.object(extraction, 'mc_bbox_to_wgs84_spat', return_value=(-180, -90, 180, 90)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(extraction.combined_extractor_main(PROVIDER, [
+                    '--pbf', str(source), '--bbox-mc=-20,-40,220,40',
+                    '--place', 'fixture', '--layers', 'railway']), 0)
+            clip, = (root / 'reference/vector_map/fixture').glob('*.geojson')
+            features = json.loads(clip.read_text())['features']
+            self.assertEqual(len(features), 4)  # Two tracks, both platforms; no unrelated building/road.
+            self.assertEqual({f['geometry']['type'] for f in features}, {'LineString', 'MultiPolygon'})
+            proposal, = station_proposals.proposal((0, 0), SimpleNamespace(root=root), frame=frame)
+            self.assertEqual({p['osm_id'] for p in proposal['platforms']}, {'11', '12'})
+            self.assertTrue(all(p['area'] for p in proposal['platforms']))
+            self.assertEqual({t['osm_id'] for t in proposal['tracks']}, {'1', '2'})
+            self.assertEqual(proposal['claims'], ['w11', 'w12'])
+            self.assertNotIn('refusal', proposal)
 
 
 class ShopSchemaTests(unittest.TestCase):

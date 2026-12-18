@@ -107,7 +107,7 @@ _LANDSCAPE_PRESETS: dict[str, list[tuple[str, str, list[str]]]] = {
 CELL_EXTRACT_LAYERS: tuple[str, ...] = (
     'buildings',
     'highways',
-    # One lines query (preset in osm_extraction). See railway_evidence.
+    # Tracks and closed platform areas (preset in osm_extraction).
     'railway',
     'landuse',
     'water',

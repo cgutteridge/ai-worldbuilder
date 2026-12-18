@@ -5,19 +5,21 @@ the through lines, and records level crossings, rail bridges and tunnels, and
 road bridges that cross over a through line. Nothing here places blocks.
 
 **Per-cell skip.** ``railway`` is on ``CELL_EXTRACT_LAYERS``. The preset
-already in ``osm_extraction.LAYER_PRESETS`` is one ``lines`` query
-(``railway IS NOT NULL``), the same shape as waterway and barrier, not a
-multipolygon scan. A 128-block cell usually has no railway ways, so the extra
-GeoJSON is small. That cell clip is the index: a second file would only
-repeat it. :func:`cell_has_railway` reads the one cell-evidence path it is
-given. A missing file, or a clip with no railway line, is false and does not
-open the planner-box extract.
+in ``osm_extraction.LAYER_PRESETS`` includes a ``lines`` query
+(``railway IS NOT NULL``) and a ``multipolygons`` query for closed platforms.
+A 128-block cell usually has no railway ways, so the extra GeoJSON is small.
+That cell clip is the index: a second file would only repeat it.
+:func:`cell_has_railway` reads the one cell-evidence path it is given. A missing
+file, or a clip with no railway line, is false and does not open the
+planner-box extract.
 
 **Box extract.** The planner's input is not cell-clipped. The live fetch is
 ``shims/osm_extract.py --layers railway`` over a 512 by 512 MC box (:data:`PLANNER_BOX`,
-decision 17 in docs/plans/railway.md; a longer line is a chain of boxes). That command uses the railway lines preset with
+decision 17 in docs/plans/railway.md; a longer line is a chain of boxes). That command uses the railway preset with
 ``-spat`` and without ``-clipsrc``, so a way that leaves the box comes back
-whole. :func:`extract_railway_box` reads that GeoJSON.
+whole. :func:`railway_box_plan` selects the preset's single ``lines`` query,
+independent of job order. :func:`extract_railway_box` reads railway lines from
+that GeoJSON.
 
 **Through and decor.** A through line is ``railway=rail`` with no ``service``
 tag. ``usage`` does not matter. Sidings, crossovers, yards, depots, miniature,
@@ -295,7 +297,8 @@ def railway_box_plan(
 ) -> dict:
     """The unclipped railway-lines query for one Minecraft box.
 
-    Same preset the ``railway`` layer uses. ``clip`` is false: ``-spat``
+    Selects the single ``lines`` job from the ``railway`` layer's preset,
+    regardless of other jobs or their order. ``clip`` is false: ``-spat``
     selects ways, and the geometries are not cut to the box. The planner's
     box is :data:`PLANNER_BOX` on a side; any box is accepted.
 
@@ -303,13 +306,15 @@ def railway_box_plan(
     @param frame: world frame for the spat conversion
     @returns: gdal layer, where, spat ``(lon_min, lat_min, lon_max, lat_max)``,
         ``clip`` false, and the normalised box
-    @raises ValueError: when ``box_mc`` is not four numbers, or the preset is not one lines job
+    @raises ValueError: when ``box_mc`` is not four numbers, or the preset does
+        not contain exactly one lines job
     """
     box = _norm_box(box_mc)
-    jobs = osm_extraction.LAYER_PRESETS['railway']
-    if len(jobs) != 1 or jobs[0][0] != 'lines':
-        raise ValueError('railway preset must be one lines job')
-    gdal_layer, where, models = jobs[0]
+    line_jobs = [job for job in osm_extraction.LAYER_PRESETS['railway']
+                 if job[0] == 'lines']
+    if len(line_jobs) != 1:
+        raise ValueError('railway preset must contain exactly one lines job')
+    gdal_layer, where, models = line_jobs[0]
     x0, z0, x1, z1 = box
     lons: list[float] = []
     lats: list[float] = []

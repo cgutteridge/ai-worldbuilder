@@ -208,6 +208,28 @@ class ClassifyAndChainTests(unittest.TestCase):
 
 
 class PlannerBoxTests(unittest.TestCase):
+    def test_lines_plan_is_unchanged_by_other_jobs_in_either_order(self):
+        lines = ('lines', "railway = 'rail'", ['context', 'railway'])
+        platforms = ('multipolygons', "railway = 'platform'", ['platform'])
+        with mock.patch.dict(rv.osm_extraction.LAYER_PRESETS, {'railway': [lines]}):
+            expected = rv.railway_box_plan(BOX, FRAME)
+        self.assertEqual(expected['gdal_layer'], 'lines')
+        self.assertEqual(expected['where'], lines[1])
+        self.assertEqual(expected['models'], ['context', 'railway'])
+        for jobs in ([lines, platforms], [platforms, lines]):
+            with self.subTest(jobs=jobs):
+                with mock.patch.dict(rv.osm_extraction.LAYER_PRESETS, {'railway': jobs}):
+                    self.assertEqual(rv.railway_box_plan(BOX, FRAME), expected)
+
+    def test_missing_or_multiple_lines_jobs_are_refused(self):
+        lines = ('lines', "railway = 'rail'", ['context'])
+        platforms = ('multipolygons', "railway = 'platform'", ['context'])
+        for jobs in ([], [platforms], [lines, platforms, lines]):
+            with self.subTest(jobs=jobs):
+                with mock.patch.dict(rv.osm_extraction.LAYER_PRESETS, {'railway': jobs}):
+                    with self.assertRaisesRegex(ValueError, 'exactly one lines job'):
+                        rv.railway_box_plan(BOX, FRAME)
+
     def test_planner_box_is_512_and_the_extract_plan_accepts_it(self):
         self.assertEqual(rv.PLANNER_BOX, 512)
         import world_frame as wf

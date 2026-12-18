@@ -136,14 +136,17 @@ class CellExtractJobList(unittest.TestCase):
         self.assertIn('CELL_EXTRACT_LAYERS', blob)
         self.assertNotIn('--layers buildings,highways', blob)
 
-    def test_railway_cell_layer_is_one_lines_query(self):
-        """The per-cell railway skip adds the existing lines preset, nothing heavier."""
+    def test_railway_cell_layer_includes_tracks_and_platform_areas(self):
+        """Cell extraction keeps lines and includes closed platform evidence."""
         import osm_extraction as ox
 
         self.assertIn('railway', oce.CELL_EXTRACT_LAYERS)
         jobs = ox.LAYER_PRESETS['railway']
-        self.assertEqual(len(jobs), 1)
+        self.assertEqual(len(jobs), 2)
         gdal_layer, where, _models = jobs[0]
         self.assertEqual(gdal_layer, 'lines')
         self.assertIn('railway', where)
         self.assertNotIn('multipolygon', where)
+        self.assertEqual(jobs[1][0], 'multipolygons')
+        self.assertIn("railway = 'platform'", jobs[1][1])
+        self.assertIn("public_transport = 'platform'", jobs[1][1])
