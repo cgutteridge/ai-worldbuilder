@@ -1,4 +1,4 @@
-"""Provider-independent imagery plans, authorization and run-log records."""
+"""Provider-independent imagery plans and run-log records."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -7,10 +7,6 @@ from datetime import datetime, timezone
 import json
 from urllib.parse import urlsplit
 
-from run_mode import is_unattended
-
-DOWNLOAD_LIMIT_BYTES = 100_000_000
-_AUTHORIZED = ContextVar('imagery_download_authorized', default=False)
 _PLAN = ContextVar('imagery_download_plan', default=None)
 
 
@@ -37,29 +33,17 @@ def photo_plan(source, frames, *, dimensions=None, **details):
                          **details)
 
 
-def require_download_authorization(plan, download_authorized=False):
-    """Refuse unknown or >=100 MB aggregate downloads without authorization."""
-    size = plan['estimated_bytes']
-    if (size is None or size >= DOWNLOAD_LIMIT_BYTES) and not (
-            download_authorized or download_is_authorized()):
-        raise PermissionError('Imagery download size is unknown or at least 100 MB; '
-                              'inspect --dry-run, then pass --download-authorized '
-                              '(or supply known image dimensions).')
+def report_download(plan, *, dry_run=False, root=None):
+    """Print and log the exact plan before any network or output writes.
 
-
-def report_download(plan, *, download_authorized=False, dry_run=False, root=None):
-    """Print and log the exact plan before allowing network or output writes."""
-    authorized = download_authorized or download_is_authorized()
+    An unknown size is reported as unknown; nothing is refused. A real (not dry)
+    request nested inside `planned_download` inherits the outer plan and stays quiet.
+    """
     if _PLAN.get() is not None and not dry_run:
-        try:
-            require_download_authorization(plan, authorized)
-        except PermissionError:
-            pass  # A refused nested request still needs its own visible/logged plan.
-        else:
-            return authorized
+        return
     print(json.dumps(plan))
     row = {'type': 'imagery', 'time': datetime.now(timezone.utc).isoformat(),
-           'dry_run': dry_run, 'download_authorized': bool(authorized), **plan}
+           'dry_run': dry_run, **plan}
     if root is None:
         import script_env
         if script_env.world_bound():
@@ -67,24 +51,6 @@ def report_download(plan, *, download_authorized=False, dry_run=False, root=None
     if root is not None:
         from step_log import append_row
         append_row(root, row)
-    if not dry_run:
-        require_download_authorization(plan, authorized)
-    return authorized
-
-
-@contextmanager
-def authorized_download(download_authorized=False):
-    """Forward an aggregate decision to nested image download boundaries."""
-    token = _AUTHORIZED.set(download_authorized or download_is_authorized())
-    try:
-        yield
-    finally:
-        _AUTHORIZED.reset(token)
-
-
-def download_is_authorized():
-    """Return explicit flag/context or unattended authorization for transport forwarding."""
-    return _AUTHORIZED.get() or is_unattended()
 
 
 def current_download_plan():
@@ -93,12 +59,10 @@ def current_download_plan():
 
 
 @contextmanager
-def planned_download(plan, download_authorized=False):
-    """Forward a checked plan and authorization through direct/sidecar transports."""
-    require_download_authorization(plan, download_authorized)
+def planned_download(plan):
+    """Forward a reported plan through direct/sidecar transports."""
     token = _PLAN.set(plan)
     try:
-        with authorized_download(download_authorized):
-            yield
+        yield
     finally:
         _PLAN.reset(token)

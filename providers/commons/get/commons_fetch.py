@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 
 from script_env import ROOT  # noqa: E402
-from imagery_download import authorized_download, photo_plan, report_download
+from imagery_download import photo_plan, report_download
 from world_frame import mc_to_wgs84 as mc_to_ll, wgs84_batch_to_mc as ll_to_mc  # noqa: E402
 
 REF = ROOT / 'reference'
@@ -68,8 +68,7 @@ def cmd_get(a):
     if not frames:
         print('all requested photos are on disk')
         return
-    report_download(photo_plan('commons', frames, output=str(d)),
-                    download_authorized=a.download_authorized, dry_run=a.dry_run)
+    report_download(photo_plan('commons', frames, output=str(d)), dry_run=a.dry_run)
     if a.dry_run:
         return
     d.mkdir(parents=True, exist_ok=True)
@@ -121,13 +120,11 @@ def main(argv=None):
     p.add_argument('--useful', default='maybe', choices=('yes', 'maybe', 'no'))
     p.add_argument('--notes', default='')
     p.add_argument('--dry-run', action='store_true', help='fetch metadata and describe images only')
-    p.add_argument('--download-authorized', action='store_true')
     p.set_defaults(f=cmd_get)
     a = ap.parse_args(argv)
     try:
-        with authorized_download(getattr(a, 'download_authorized', False)):
-            a.f(a)
-    except (ValueError, PermissionError) as exc:
+        a.f(a)
+    except ValueError as exc:
         ap.error(str(exc))
 
 

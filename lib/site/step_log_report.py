@@ -306,7 +306,7 @@ def markdown_report(report):
     def costs(row):
         return [row.get('run_id') or row.get('transcript_id'), row['history'], row['actor'], name(row),
                 row.get('active_wall_seconds'), row.get('machine_span_seconds'), row.get('cpu_seconds'), row.get('peak_memory_bytes'),
-                row.get('disk_growth_bytes'), row.get('download_bytes'), row.get('downloads'), row.get('download_authorized_by'), row.get('load'),
+                row.get('disk_growth_bytes'), row.get('download_bytes'), row.get('downloads'), row.get('load'),
                 row.get('input_tokens'), row.get('cache_creation_input_tokens'), row.get('cache_read_input_tokens'),
                 row.get('output_tokens'), row.get('model'), row['outcome'], row['value_flag'], row['quality_flag']]
     parts = ['# Step cost audit', '## Mechanical steps performed by an LLM',
@@ -326,7 +326,7 @@ def markdown_report(report):
                     [[name(r), r['history'], r['token_total'], r.get('wall_seconds') if r['type'] == 'script' else None, r['disk_growth_bytes']] for r in rows])]
     parts += ['## Reference run', '```json', json.dumps(dict(baseline=report['reference'], comparison=report['reference_comparison']), indent=2), '```', '## Ledger',
               table(['Step', 'History', 'Actor', 'Command/purpose', 'Active wall s', 'Span s', 'CPU s', 'Peak bytes', 'Disk bytes', 'Download bytes',
-                     'Download provenance', 'Authorized by', 'Other heavy processes', 'Fresh', 'Cache create', 'Cache read', 'Output', 'Model', 'Outcome', 'Value', 'Quality'],
+                     'Download provenance', 'Other heavy processes', 'Fresh', 'Cache create', 'Cache read', 'Output', 'Model', 'Outcome', 'Value', 'Quality'],
                     [costs(r) for r in report['ledger']]), '## Coverage', report['coverage']['scope'],
               'Converted: ' + ', '.join(report['coverage']['converted']),
               'Not covered: ' + ', '.join(report['coverage']['not_covered']), '## Limitations',

@@ -79,10 +79,9 @@ def image_record(row, dimensions=None):
     return {'url': row['fileurlProc'], 'width': width, 'height': height}
 
 
-def download_photo(row, out, *, download_authorized=False, dimensions=None):
-    """Guard and download one processed photo; used by other imagery tools too."""
-    report_download(photo_plan('kartaview', [image_record(row, dimensions)], output=str(out)),
-                    download_authorized=download_authorized)
+def download_photo(row, out, *, dimensions=None):
+    """Report the plan and download one processed photo; used by other imagery tools too."""
+    report_download(photo_plan('kartaview', [image_record(row, dimensions)], output=str(out)))
     with urllib.request.urlopen(urllib.request.Request(row['fileurlProc'], headers=UA), timeout=60) as stream:
         raw = stream.read()
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -101,10 +100,10 @@ def cmd_get(a):
         raise ValueError('--image-size needs positive WIDTHxHEIGHT')
     d = REF / a.dir
     plan = photo_plan('kartaview', [image_record(r, dimensions) for r in rows], output=str(d))
-    report_download(plan, download_authorized=a.download_authorized, dry_run=a.dry_run)
+    report_download(plan, dry_run=a.dry_run)
     if a.dry_run:
         return
-    with planned_download(plan, a.download_authorized):
+    with planned_download(plan):
         for r in rows:
             pid = str(r['id'])
             cx, cz = ll_to_mc([(float(r['lat']), float(r['lng']))])[0]
@@ -154,7 +153,6 @@ def main(argv=None):
     p.add_argument('--useful', default='maybe', choices=('yes', 'maybe', 'no'))
     p.add_argument('--notes', default='')
     p.add_argument('--dry-run', action='store_true', help='fetch metadata and describe images only')
-    p.add_argument('--download-authorized', action='store_true')
     p.add_argument('--image-size', help='uncompressed WIDTHxHEIGHT per image when metadata omits dimensions')
     p.set_defaults(f=cmd_get)
     p = sub.add_parser('sheet')
@@ -165,7 +163,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         a.f(a)
-    except (ValueError, PermissionError) as exc:
+    except ValueError as exc:
         ap.error(str(exc))
 
 

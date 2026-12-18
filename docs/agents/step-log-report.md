@@ -46,7 +46,7 @@ Report order is mechanical LLM invocations, failed/redone/no-op steps, totals by
 actor and outcome for each history, top ten by tokens/active wall/disk growth,
 reference comparison, ledger and coverage. JSON also retains every raw resource
 field, original command, source file and line. Markdown lists download provenance;
-if authorization was not recorded it remains unknown. The token comparison uses
+older `imagery` rows that carry a `download_authorized` field still read normally (the field is ignored). The token comparison uses
 the updated reference token table (429 agent API calls, 225 orchestrator calls),
 with observed/reference fractions for each history. It does not infer savings
 from different scopes or incomplete coverage.

@@ -24,7 +24,7 @@ Exactly one **active world** at a time (`active_world.py`; CLIs take required `-
 ## Read when needed
 
 - Finding where something lives (tools, configs, providers, registry, bake-offs, ghost and dry-run commands): [docs/agents/layout.md](docs/agents/layout.md).
-- Downloading imagery (shared 100 MB guard and explicit unattended mode), adding a provider, converting coordinates, running a live-world command or a slow command, or using sound cues: [docs/agents/world-and-live-commands.md](docs/agents/world-and-live-commands.md).
+- Downloading imagery (shared plan-and-log rule, no size flag), adding a provider, converting coordinates, running a live-world command or a slow command, or using sound cues: [docs/agents/world-and-live-commands.md](docs/agents/world-and-live-commands.md).
 - Reading, adding or changing a tool task, or being asked to publish or fetch a ticket: [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) (the system tracker is `tasks/index.json`; `scripts/tasks.mjs` lists, shows and updates status; mutate on `main` and commit immediately; `status doing` records `--app` and `--working-in` on the task row; never from a `task/*` worker).
 - Starting a session or subagent, or planning an overnight run: [docs/agents/model-and-effort.md](docs/agents/model-and-effort.md) (when a task is a stretch, ask before raising model or effort; overnight skips stretch tasks).
 - Spending spare token budget with nobody answering (tasks, then rebuild-tests, then fresh cells, parking every question): skill `burn`.

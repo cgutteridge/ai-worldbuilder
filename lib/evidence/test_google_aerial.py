@@ -37,16 +37,15 @@ def _fictional_mc_to_tile(
     return [(x / _BLOCKS_PER_TILE, z / _BLOCKS_PER_TILE) for x, z in points]
 
 
-def _solid_tile(x: int, y: int, zoom: int, *, download_authorized: bool = False) -> Image.Image:
+def _solid_tile(x: int, y: int, zoom: int) -> Image.Image:
     """Deterministic RGB tile for offline sheet tests.
 
     @param x: tile x
     @param y: tile y
     @param zoom: zoom level (unused)
-    @param download_authorized: authorization forwarded by the renderer (unused)
     @returns: 256×256 solid-colour image keyed by tile indices
     """
-    del zoom, download_authorized
+    del zoom
     return Image.new('RGB', (ga.TILE, ga.TILE), (x % 256, y % 256, 80))
 
 
@@ -148,44 +147,35 @@ class DownloadAuthorizationTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    @mock.patch('imagery_download.DOWNLOAD_LIMIT_BYTES', 1)
-    def test_direct_fetch_above_limit_without_authorization_never_opens_network(self):
-        with mock.patch.object(ga.urllib.request, 'urlopen') as network:
-            with self.assertRaisesRegex(PermissionError, '--download-authorized'):
-                ga.fetch_tile(0, 0, 20)
-        network.assert_not_called()
-
-    def test_authorized_fetch_decodes_the_response(self):
+    def test_fetch_decodes_the_response(self):
         raw = io.BytesIO()
         Image.new('RGB', (256, 256), 'blue').save(raw, format='PNG')
         with mock.patch.object(ga.urllib.request, 'urlopen', return_value=io.BytesIO(raw.getvalue())) as network:
-            im = ga.fetch_tile(0, 1, 20, download_authorized=True)
+            im = ga.fetch_tile(0, 1, 20)
         self.assertEqual(im.getpixel((0, 0)), (0, 0, 255))
         self.assertEqual(network.call_args.args[0].full_url, ga.tile_url(0, 1, 20))
 
-    @mock.patch('imagery_download.DOWNLOAD_LIMIT_BYTES', 1)
-    def test_render_and_write_refuse_before_fetching_or_creating_output(self):
-        with mock.patch.object(ga, 'fetch_tile') as fetch:
-            with self.assertRaises(PermissionError):
-                ga.sheet_image((0, 0, 80, 80), 20)
-            with self.assertRaises(PermissionError):
-                ga.write_sheet('test', (0, 0, 80, 80), 20, 1.0)
-        fetch.assert_not_called()
-        self.assertFalse(self.sheets.exists())
+    def test_large_request_prints_and_logs_plan_then_proceeds(self):
+        with mock.patch.object(ga, 'fetch_tile', side_effect=_solid_tile) as fetch, mock.patch(
+            'sys.stdout', new_callable=io.StringIO,
+        ) as out, mock.patch('step_log.append_row') as log, mock.patch('script_env.world_bound', return_value=True):
+            ga.write_sheet('test', (0, 0, 80, 80), 20, 1.0)
+        plan = json.loads(out.getvalue().splitlines()[0])
+        self.assertEqual(plan['tile_count'], 9)
+        self.assertEqual(log.call_args.args[1]['type'], 'imagery')
+        self.assertFalse(log.call_args.args[1]['dry_run'])
+        self.assertNotIn('download_authorized', log.call_args.args[1])
+        self.assertEqual(fetch.call_count, 9)
+        self.assertTrue((self.sheets / 'test.png').is_file())
 
-    @mock.patch('imagery_download.DOWNLOAD_LIMIT_BYTES', 1)
-    def test_cli_requires_authorization_before_reading_overlays_or_downloading(self):
-        with mock.patch.object(ga.urllib.request, 'urlopen') as network, mock.patch.object(
-            ga, 'osm_outlines', side_effect=AssertionError('must refuse before reading outlines'),
-        ), mock.patch('sys.stdout', new_callable=io.StringIO), mock.patch('sys.stderr', new_callable=io.StringIO) as err:
-            code = ga.main(['sheet', '--at', '40,40', '--outlines', '--marks', 'missing.json'])
-        self.assertEqual(code, 2)
-        self.assertIn('--download-authorized', err.getvalue())
-        network.assert_not_called()
-        self.assertFalse(self.sheets.exists())
+    def test_authorization_flag_is_gone(self):
+        with mock.patch('sys.stdout', new_callable=io.StringIO), mock.patch(
+            'sys.stderr', new_callable=io.StringIO,
+        ), self.assertRaises(SystemExit):
+            ga.main(['sheet', '--at', '40,40', '--download-authorized'])
 
-    def test_dry_run_describes_download_without_writes_even_with_authorization(self):
-        for flags in ([], ['--download-authorized']):
+    def test_dry_run_describes_download_without_writes(self):
+        for flags in ([],):
             with self.subTest(flags=flags), mock.patch.object(ga.urllib.request, 'urlopen') as network, mock.patch(
                 'sys.stdout', new_callable=io.StringIO,
             ) as out:
@@ -200,7 +190,7 @@ class DownloadAuthorizationTest(unittest.TestCase):
             network.assert_not_called()
             self.assertFalse(self.sheets.exists())
 
-    def test_url_remains_available_without_authorization(self):
+    def test_url_prints_without_downloading(self):
         with mock.patch.object(ga.urllib.request, 'urlopen') as network, mock.patch(
             'sys.stdout', new_callable=io.StringIO,
         ) as out:
@@ -209,13 +199,12 @@ class DownloadAuthorizationTest(unittest.TestCase):
         self.assertEqual(out.getvalue().strip(), ga.tile_url(1, 1, 20))
         network.assert_not_called()
 
-    def test_authorized_cli_forwards_authorization_to_every_tile(self):
+    def test_cli_fetches_every_tile(self):
         with mock.patch.object(ga, 'fetch_tile', side_effect=_solid_tile) as fetch, mock.patch(
             'sys.stdout', new_callable=io.StringIO,
         ):
-            self.assertEqual(ga.main(['sheet', '--at', '40,40', '--download-authorized']), 0)
+            self.assertEqual(ga.main(['sheet', '--at', '40,40']), 0)
         self.assertEqual(fetch.call_count, 4)
-        self.assertTrue(all(call.kwargs['download_authorized'] for call in fetch.call_args_list))
         self.assertTrue((self.sheets / 'at_40_40.png').is_file())
 
 
@@ -248,7 +237,7 @@ class MarkupSheetTest(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def test_sheet_size_covers_every_tile(self):
-        im = ga.sheet_image(self.BBOX, self.ZOOM, scale=self.SCALE, download_authorized=True)
+        im = ga.sheet_image(self.BBOX, self.ZOOM, scale=self.SCALE)
         # 3×3 tiles at scale 2 → 1536×1536
         self.assertEqual(im.size, (1536, 1536))
         # Interior of tile (0,0) / (2,2) keep stub colour (avoid bbox outline at corners).
@@ -263,7 +252,6 @@ class MarkupSheetTest(unittest.TestCase):
         im = ga.sheet_image(
             self.BBOX, self.ZOOM, scale=self.SCALE,
             outlines=[{'ring': ring, 'label': '441'}],
-            download_authorized=True,
         )
         self.assertEqual(im.size, (1536, 1536))
         for x, z in ring:
@@ -271,21 +259,20 @@ class MarkupSheetTest(unittest.TestCase):
         # Without outlines, fewer projection batches (no ring points).
         bare = _ProjectionStub()
         with mock.patch.object(ga, 'mc_to_tile', side_effect=bare):
-            ga.sheet_image(self.BBOX, self.ZOOM, scale=self.SCALE, download_authorized=True)
+            ga.sheet_image(self.BBOX, self.ZOOM, scale=self.SCALE)
         self.assertGreater(len(self.proj.all_points()), len(bare.all_points()))
 
     def test_marks_project_cell_corners(self):
         im = ga.sheet_image(
             self.BBOX, self.ZOOM, scale=self.SCALE,
             marks=[(40, 40, '#f0f'), (41, 40, '#0ff')],
-            download_authorized=True,
         )
         self.assertEqual(im.size, (1536, 1536))
         for p in ((40.0, 40.0), (41.0, 40.0), (41.0, 41.0), (40.0, 41.0)):
             self.assertIn(p, self.proj.all_points())
         bare = _ProjectionStub()
         with mock.patch.object(ga, 'mc_to_tile', side_effect=bare):
-            ga.sheet_image(self.BBOX, self.ZOOM, scale=self.SCALE, download_authorized=True)
+            ga.sheet_image(self.BBOX, self.ZOOM, scale=self.SCALE)
         self.assertGreater(len(self.proj.all_points()), len(bare.all_points()))
 
     def test_marks_are_translucent_over_tiles(self):
@@ -294,7 +281,6 @@ class MarkupSheetTest(unittest.TestCase):
         im = ga.sheet_image(
             self.BBOX, self.ZOOM, scale=self.SCALE,
             marks=[(40, 40, '#ff00ff')],
-            download_authorized=True,
         )
         # Interior of the marked cell (away from polygon edges / grid).
         px = im.getpixel((520, 520))

@@ -5,8 +5,8 @@ Downloads tiles via ``google_aerial.fetch_tile``, warps them to an exact MC bloc
 pixels to the MC grid), draws a 5-block grid, writes a PNG under ``instance/google-aerial/``. Agents ``Read``
 the PNG — no browser. Do not commit these files into ``reference/``.
 
-Use ``--dry-run`` to state the source, filename and size estimate. Pass
-``--download-authorized`` for downloads of 100 MB or more.
+Use ``--dry-run`` to state the source, filename and size estimate. Every real run prints and logs
+that plan, then downloads; no flag is needed.
 
   python3 shims/google_window.py crop --at 6240,-5664 --half 32x16 --ppb 13        # reading window
   python3 shims/google_window.py crop --at 6240,-5664 --half 32x16 --outlines      # + OSM building outlines
@@ -40,8 +40,7 @@ def _font(size: int = 11):
 
 
 def window_image(cx: int, cz: int, hx: int, hz: int, ppb: int,
-                 draw_extra: Callable[[ImageDraw.ImageDraw, int, int, int], None], *,
-                 download_authorized: bool = False) -> Image.Image:
+                 draw_extra: Callable[[ImageDraw.ImageDraw, int, int, int], None]) -> Image.Image:
     """Exact crop x cx-hx..cx+hx, z cz-hz..cz+hz with MC grid and optional overlays.
 
     @param cx: centre MC x
@@ -50,21 +49,20 @@ def window_image(cx: int, cz: int, hx: int, hz: int, ppb: int,
     @param hz: half-height in blocks
     @param ppb: pixels per block
     @param draw_extra: ``(draw, x0, z0, ppb)`` to paint extra overlays
-    @param download_authorized: caller confirms the owner's authorization
     @returns: RGB image
     """
     plan = G.download_plan((cx - hx, cz - hz, cx + hx, cz + hz), ZOOM)
-    download_authorized = G.report_download(plan, download_authorized=download_authorized)
+    G.report_download(plan)
     x0, z0, x1, z1 = cx - hx, cz - hz, cx + hx, cz + hz
     w, h = 2 * hx * ppb, 2 * hz * ppb
     tx0, ty0, tx1, ty1 = G.tile_range((x0, z0, x1, z1), ZOOM)
     s = 256
     tw, th = (tx1 - tx0 + 1) * s, (ty1 - ty0 + 1) * s
     tiles = Image.new('RGB', (tw, th))
-    with G.planned_download(plan, download_authorized):
+    with G.planned_download(plan):
         for y in range(ty0, ty1 + 1):
             for x in range(tx0, tx1 + 1):
-                tiles.paste(G.fetch_tile(x, y, ZOOM, download_authorized=download_authorized),
+                tiles.paste(G.fetch_tile(x, y, ZOOM),
                             ((x - tx0) * s, (y - ty0) * s))
 
     # Window corners in tile-pixel space → affine window→tile for PIL Image.transform.
@@ -141,17 +139,16 @@ def main(argv=None) -> int:
     ap.add_argument('--outlines', action='store_true')
     ap.add_argument('--plan', help='JSON {"trees": [[x, z, r, kind]], "skipped": [[x, z, r, why]]} (trees_replan.py writes it)')
     ap.add_argument('--dry-run', action='store_true', help='describe source, filename and size without downloading')
-    ap.add_argument('--download-authorized', action='store_true', help='authorize imagery downloads of 100 MB or more')
     a = ap.parse_args(argv)
     cx, cz = (int(v) for v in a.at.split(','))
     hx, hz = (int(v) for v in a.half.split('x'))
     out = G.SHEETS / f'{"p" if a.mode == "plan" else "w"}_{cx}_{cz}.png'
     try:
         plan = G.download_plan((cx - hx, cz - hz, cx + hx, cz + hz), ZOOM, out)
-        a.download_authorized = G.report_download(plan, download_authorized=a.download_authorized, dry_run=a.dry_run)
+        G.report_download(plan, dry_run=a.dry_run)
         if a.dry_run:
             return 0
-    except (ValueError, PermissionError) as e:
+    except ValueError as e:
         ap.error(str(e))
     if a.mode == 'plan':
         fn = plan_draw(json.loads(open(a.plan).read()))
@@ -160,9 +157,8 @@ def main(argv=None) -> int:
     else:
         fn = lambda *_a: None  # noqa: E731
     G.SHEETS.mkdir(parents=True, exist_ok=True)
-    with G.planned_download(plan, a.download_authorized):
-        window_image(cx, cz, hx, hz, a.ppb, fn,
-                     download_authorized=a.download_authorized).save(out, format='PNG')
+    with G.planned_download(plan):
+        window_image(cx, cz, hx, hz, a.ppb, fn).save(out, format='PNG')
     print(f'Read: {out}  x {cx - hx}..{cx + hx} z {cz - hz}..{cz + hz}  {a.ppb} px/block')
     return 0
 

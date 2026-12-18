@@ -11,9 +11,8 @@ kept under the world's ``reference/aerial/`` as a fixed comparison image; that i
 Aerial lean: a tall roof sits a few blocks off its ground footprint.
 
 Run ``sheet --dry-run`` first to state the source, output filename and size estimate.
-Downloads below 100 MB need no flag; larger downloads need ``--download-authorized``.
-Explicit unattended runs authorize through the shared run-mode helper.
-Neither ``--dry-run`` nor ``url`` downloads anything; preparation never grants authorization.
+Every real run prints that plan and logs it to the world step log, then downloads; no flag is needed.
+Neither ``--dry-run`` nor ``url`` downloads anything.
 
   python3 shims/google_aerial.py sheet --cell 49,-42            # whole cell, z19
   python3 shims/google_aerial.py sheet --at 6379,-5277          # around a building, z20, radius 30 blocks
@@ -37,8 +36,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from script_env import ROOT  # noqa: E402
-from imagery_download import (download_plan as imagery_plan, planned_download, report_download,
-                              require_download_authorization)
+from imagery_download import download_plan as imagery_plan, planned_download, report_download
 
 from cellmath import cell_bbox  # noqa: E402
 from world_frame import mc_batch_to_wgs84, tile_float  # noqa: E402
@@ -72,18 +70,17 @@ def tile_url(x: int, y: int, zoom: int) -> str:
     return f'{BASE}&x={x}&y={y}&z={zoom}'
 
 
-def fetch_tile(x: int, y: int, zoom: int, *, download_authorized: bool = False) -> Image.Image:
+def fetch_tile(x: int, y: int, zoom: int) -> Image.Image:
     """Download one satellite tile as an RGB image.
 
     @param x: tile x
     @param y: tile y
     @param zoom: zoom level
-    @param download_authorized: caller confirms the owner's authorization
     @returns: 256×256 RGB image
     """
     plan = imagery_plan('google-satellite', [BASE], zoom=zoom, tile_count=1,
                         estimated_bytes=TILE * TILE * 3)
-    report_download(plan, download_authorized=download_authorized)
+    report_download(plan)
     req = urllib.request.Request(tile_url(x, y, zoom), headers=HDR)
     raw = urllib.request.urlopen(req, timeout=30).read()
     return Image.open(io.BytesIO(raw)).convert('RGB')
@@ -174,8 +171,7 @@ def _font(size: int = 11):
 
 
 def sheet_image(bbox: tuple[int, int, int, int], zoom: int, scale: float = 1.0,
-                outlines: list[dict] | None = None, marks: list | None = None, *,
-                download_authorized: bool = False) -> Image.Image:
+                outlines: list[dict] | None = None, marks: list | None = None) -> Image.Image:
     """Stitch downloaded tiles and draw the bbox outline plus labelled MC grid.
 
     @param bbox: MC x0, z0, x1, z1 to outline (tiles cover it)
@@ -183,19 +179,18 @@ def sheet_image(bbox: tuple[int, int, int, int], zoom: int, scale: float = 1.0,
     @param scale: resize factor for each 256 px tile (1 = native)
     @param outlines: optional building outlines (osm_outlines()), drawn red with a yellow label at the centroid
     @param marks: optional [(x, z, colour)] MC cells drawn as translucent squares
-    @param download_authorized: caller confirms the owner's authorization
     @returns: RGB image
     """
     plan = download_plan(bbox, zoom)
-    download_authorized = report_download(plan, download_authorized=download_authorized)
+    report_download(plan)
     tx0, ty0, tx1, ty1 = tile_range(bbox, zoom)
     s = max(1, int(round(TILE * scale)))
     w, h = (tx1 - tx0 + 1) * s, (ty1 - ty0 + 1) * s
     im = Image.new('RGBA', (w, h))
-    with planned_download(plan, download_authorized):
+    with planned_download(plan):
         for y in range(ty0, ty1 + 1):
             for x in range(tx0, tx1 + 1):
-                tile = fetch_tile(x, y, zoom, download_authorized=download_authorized)
+                tile = fetch_tile(x, y, zoom)
                 if s != TILE:
                     tile = tile.resize((s, s), Image.Resampling.BILINEAR)
                 im.paste(tile, ((x - tx0) * s, (y - ty0) * s))
@@ -243,8 +238,7 @@ def sheet_image(bbox: tuple[int, int, int, int], zoom: int, scale: float = 1.0,
 
 
 def write_sheet(name: str, bbox: tuple[int, int, int, int], zoom: int, scale: float,
-                outlines: list[dict] | None = None, marks: list | None = None, *,
-                download_authorized: bool = False) -> Path:
+                outlines: list[dict] | None = None, marks: list | None = None) -> Path:
     """Download tiles, compose the sheet, write PNG under instance/google-aerial/.
 
     @param name: file stem
@@ -253,16 +247,14 @@ def write_sheet(name: str, bbox: tuple[int, int, int, int], zoom: int, scale: fl
     @param scale: tile resize factor
     @param outlines: optional building outlines (osm_outlines())
     @param marks: optional [(x, z, colour)] cells to colour
-    @param download_authorized: caller confirms the owner's authorization
     @returns: path to the PNG
     """
     plan = download_plan(bbox, zoom, SHEETS / f'{name}.png')
-    report_download(plan, download_authorized=download_authorized)
+    report_download(plan)
     SHEETS.mkdir(parents=True, exist_ok=True)
     out = SHEETS / f'{name}.png'
-    with planned_download(plan, download_authorized):
-        sheet_image(bbox, zoom, scale, outlines, marks,
-                    download_authorized=download_authorized).save(out, format='PNG')
+    with planned_download(plan):
+        sheet_image(bbox, zoom, scale, outlines, marks).save(out, format='PNG')
     return out
 
 
@@ -297,7 +289,6 @@ def main(argv=None) -> int:
     ap.add_argument('--outlines', action='store_true', help='draw the OSM building outlines (red, way-id tail) on the sheet')
     ap.add_argument('--marks', help='JSON file [[x, z, "#rrggbb"], ...]: MC cells to colour on the sheet')
     ap.add_argument('--dry-run', action='store_true', help='describe source, filename and size without downloading')
-    ap.add_argument('--download-authorized', action='store_true', help='authorize imagery downloads of 100 MB or more')
     a = ap.parse_args(argv)
     bbox, name, zoom = _bbox(a)
     if a.cmd == 'url':
@@ -308,16 +299,14 @@ def main(argv=None) -> int:
     try:
         stem = name + ('_osm' if a.outlines else '') + ('_marks' if a.marks else '')
         plan = download_plan(bbox, zoom, SHEETS / f'{stem}.png')
-        a.download_authorized = report_download(plan, download_authorized=a.download_authorized,
-                                                dry_run=a.dry_run)
+        report_download(plan, dry_run=a.dry_run)
         if a.dry_run:
             return 0
-        with planned_download(plan, a.download_authorized):
+        with planned_download(plan):
             outlines = osm_outlines(bbox) if a.outlines else None
             marks = [tuple(m) for m in json.loads(Path(a.marks).read_text())] if a.marks else None
-            path = write_sheet(stem, bbox, zoom, a.scale, outlines, marks,
-                               download_authorized=a.download_authorized)
-    except (ValueError, PermissionError) as e:
+            path = write_sheet(stem, bbox, zoom, a.scale, outlines, marks)
+    except ValueError as e:
         print(e, file=sys.stderr)
         return 2
     tx0, ty0, tx1, ty1 = tile_range(bbox, zoom)
