@@ -72,16 +72,7 @@
       "builderTask": false,
       "notes": "GOAL. A feature made of other features claims its members in the cell registry, so a claimed member is never proposed on its own as well. Stations (task 605) are not proposed by the registry yet, and adding them as one more special kind would list a station's footbridge network twice: once as its own structure complex (task 601) and once inside the station, open to being built twice.\n\nSCOPE. (1) One rule for combined features (a station, a combined row of non-house buildings, a structure complex): its proposal lists the member refs it claims; when proposals overlap, the larger combined feature keeps the members and the smaller proposal is withheld, with a line saying which feature claims it. (2) Station proposals through that rule (station_evidence.group_stations per cell, like structure_feature.proposal), recorded with plan_feature notes like structures, with registry check reporting a malformed station spec. (3) A member already landed in its own feature is not re-claimed silently: the combined proposal names it and leaves the regroup decision to the owner, as split_runs does for shop rows. (4) plan_refs, readiness and prepare learn the station kind through the same rule, not a new branch per kind.\n\nCHECKS. Fixtures only: a cell with a station and its footbridge proposes the station once and the complex not at all; a footbridge away from any station is still proposed alone; a station whose footbridge already landed alone is proposed with that member named and left alone; row-plan and structure proposals are unchanged where nothing overlaps.\n\nNON-GOALS. No automatic undo or rebuild of landed members. No live world.\n"
     , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-615-member-claims", "claimedChatId": "01a28556-0c3f-78d1-a632-a28c52282595"},
-    {
-      "id": 616,
-      "title": "Map hover stays readable instead of collapsing narrow",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up to #611. Owner reports rich map hover displays super narrow; reproduce rendered width and fix with a readable viewport-bounded width, preserving wrapping and safe text rendering. Owner also requested a tool in the top bar explaining all jargon on the page, notably every feature state. Add an accessible Help & states disclosure covering map colours, all planned feature states (planned, in-progress, built), layer states including dirty, unknown labels, and cell/feature/layer/marker/ghost/readiness terminology. Verify desktop and narrow viewport layout and help interaction with a browser. No readiness or world build changes; non-builder remains false, synthetic fixtures/browser UI only. Isolated worktree, normal session settings. Owner said continue and ship; use ship-branch review/test/local merge. #610 remains pending and owns dirty production."
-    , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-616-map-hover-width", "claimedChatId": "01a2853f-d470-7c82-b148-cd81b4386a4f"},
+    
     {
       "id": 617,
       "title": "House plans from register outlines: footprints input, flag unbuildable plans, store plan refs",
