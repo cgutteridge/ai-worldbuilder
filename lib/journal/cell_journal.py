@@ -1660,8 +1660,9 @@ class CellRegistry:
             if 'meta' in record:
                 record['meta'].pop('covered_features', None)
             claims = covered_features(self, b.plan, touched, meta=record.get('meta'))
-            if claims:
-                record.setdefault('meta', {})['covered_features'] = claims
+            # Empty is still a snapshot. Only legacy builds without this field
+            # may recover claims from a spec that could have changed since apply.
+            record.setdefault('meta', {})['covered_features'] = claims
             if b.ground_layer:
                 record.setdefault('meta', {})['ground_layer'] = True
         signs, entities = _attachments(b)

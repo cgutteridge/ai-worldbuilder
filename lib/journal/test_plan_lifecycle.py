@@ -118,6 +118,17 @@ class PlanLifecycleTest(unittest.TestCase):
         self.planned('w2')
         self.assertEqual(self.features()['w2'].status, 'planned')
 
+    def test_later_spec_edit_cannot_add_coverage_without_a_build(self):
+        self.planned('w2')
+        self.spec('w1', ['1'])
+        self.jw.build('w1', 'feature', {(self.x + 4, 65, self.z): 'minecraft:bricks'}, cell=self.cell)
+        self.assertEqual(self.reg.entries(plan='w1')[0].meta['covered_features'], {})
+        self.spec('w1', ['1', '2'])
+        fresh = CellRegistry(self.jw.root, self.jw.blocks)
+        member = self.features(fresh)['w2']
+        self.assertEqual(member.status, 'planned')
+        self.assertIsNone(member.covered_by)
+
     def test_legacy_combined_build_recovers_full_coverage(self):
         self.combined()
         path = self.jw.root / 'registry' / 'journal.jsonl'
