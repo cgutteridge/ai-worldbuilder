@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 622,
+  "nextTaskId": 623,
   "tasks": [
     {
       "id": 599,
@@ -42,6 +42,16 @@
       ],
       "builderTask": true,
       "notes": "GOAL. For each street frontage in a cell, a model reads the Street View frames matched to that edge by task #607 into boundary role, type, material and height, with provenance (frame ids, confidence), and writes the street file or per-house override. Part b of the street-level boundaries work found in world review of cell 53,-41 (I-070, I-071, I-088); the cause and evidence are in task #607.\n\nSCOPE. Use the frame-to-edge matches and the coverage report from #607. Read only frames already on disk or fetched under the imagery plan-and-log rule (plan size and source before fetching; the owner's chat permission is required for downloads). Keep the existing street-file convention schema (per-house overrides keyed by number string; provenance source photo_read; explanations in a note key, never in unresolved_reason). A frontage with no usable frame stays unchecked in the file; never invent frame ids.\nFiles: lib/sources/garden_sources.py readers of the street files, the street-file writer or its documented flow, tests.\n\nACCEPTANCE. One representative dry run on 53,-41 (no world apply, no undo): the corner house along Welbeck Avenue is proposed as a stone wall then a close-boarded timber fence from the frames, positioned beside the photographed run and not 13 columns away; every other Welbeck, Somerset and Upper Grosvenor frontage is read or reported unchecked. Check line: the same decor dry-run command as #607 shows read frontages with their frame ids.\n\nNOT IN SCOPE. Rebuilding 53,-41 or undoing any layer (world work; I-070, I-071, I-088 stay held until this and #607 land), aerial hedges.\n\nBUILDER FLAG. true: a model interprets Street View frames into boundary specs and the acceptance dry run judges that result.\n"
+    },
+    {
+      "id": 622,
+      "title": "Railway extract: include closed-area platforms (railway=platform multipolygons) so stations group platforms and tracks",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "FOUND BY the #599 St Denys station rerun (2026-12-18). The station candidate station_53_m33_1 had 0 platforms and 0 tracks. Public OSM maps four St Denys platforms (ways 219244315, 250293880, 261784697, 261784698; railway=platform, public_transport=platform, area=yes, refs 1 to 4) as closed areas, which Geofabrik GDAL puts in the multipolygons layer. The 'railway' preset in lib/sources/osm_extraction.py:30 reads only the 'lines' layer, and CELL_EXTRACT_LAYERS in lib/sources/osm_cell_extract.py uses that preset, so closed platforms never reach reference/vector_map. The cached St Denys cell holds the tracks, station node and stop positions but no platform way.\n\nFIX. Add a multipolygons query to the railway preset for railway=platform and public_transport=platform (closed areas), keep lines as is, and check read_wgs84_features and station_proposals read the polygon exteriors (station_proposals already takes Polygon exteriors). Add a fixture test: a closed platform area in the multipolygons layer reaches a station candidate with its tracks. Also make station proposals report a station node or building with no platform evidence as a named refusal instead of an empty candidate.\n\nAFTER. Re-extract the railway layer for the St Denys cells in the active world (local PBF if cached), then rerun #599 from the station spec.\n"
     }
   
     
