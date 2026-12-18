@@ -22,13 +22,13 @@
     {
       "id": 607,
       "title": "Street-level boundaries (a): tie frames to plot edges and report unchecked frontages",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "l",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Street-level boundaries (fences, walls, gates) can be traced to evidence for every residential frontage in a cell, and a frontage nobody has read is reported as unchecked, not shown as an open edge. Found 2026-12-17 in world review of cell 53,-41 (I-070, I-071, I-088): the owner's Street View shows a rough stone wall then a close-boarded timber fence along the Welbeck Avenue corner house; the build had neither, and the fence that was built sat 13 columns west of the wall, behind the photo's camera.\n\nWHY IT WAS MISSED (lib/sources/garden_sources.py evidence order).\n1. Map barrier tags: almost none in this cell.\n2. site/gardens/<street>.json: a hand-written convention after a one-off Street View look. Five street files exist in the world (Brickfield, Grosvenor, Kitchener, Sirdar, and welbeck_avenue.json). welbeck_avenue.json is an untracked hand stopgap for numbers 92 and 94 only (as is grosvenor_road.json); every other Welbeck, Somerset and Upper Grosvenor frontage is unchecked, and 14 Welbeck front edges read as none.\n3. Aerial: z19 colour reads only a continuous dark-green strip (hedge). Fences and walls are invisible to it.\n4. Street View is a manual step, not a pipeline source. Frames snap to the nearest panorama, so nothing ties a frame to a plot edge, and house-to-frame matching was by position and by hand.\n5. Nothing reports a frontage with no street file or no frame read, so none looks the same as checked-and-open.\nNot verified: which of the 100 sampled frames face which plot edge (that is what this task computes).\n\nSCOPE (part a of two; the model read of the frames is part b).\n- Tie each sampled frame to the plot edges it faces from its pano position and yaw against plot edge geometry. Reuse the #522 frame-picker seam and the #523 request plan for pano position and yaw; write no second frame geometry. A frame that faces no edge is reported.\n- Coverage report in lib/sources/garden_sources.py and the decor dry run: every frontage lists its source (map, convention, aerial, none) and whether a frame was matched to it; a frontage with no matched and no read frame is flagged unchecked.\nFiles: lib/sources/garden_sources.py, the decor dry-run printer, the #522 frame-picker module, and their tests.\n\nACCEPTANCE. Synthetic-fixture tests for frame-to-edge matching and the coverage report. Check line: `python3 scripts/redo_layer.py --world southampton-build --cell 53,-41 --layers decor` (dry run, no --apply) prints a coverage line for every frontage on Grosvenor Road, Welbeck Avenue, Somerset Road and Upper Grosvenor Road, and the Welbeck Avenue frontages other than 92 and 94 are listed unchecked.\n\nNOT IN SCOPE. The model read of the frames (task part b, blocked by this one), the readback-versus-frame comparison (file later if wanted), rebuilding 53,-41 or undoing any layer (world work; I-070, I-071, I-088 stay held), aerial hedges.\n\nBUILDER FLAG. false: geometry and a report, tested on synthetic fixtures.\n\n\nbuilderTask cleared: Independent review 2026-12-18: split into geometry and coverage report (a) and model read of frames (b); stale street-file count corrected; reuse #522/#523"
-    },
+    , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-607", "claimedChatId": "01a28b18-fd2a-7531-bbe4-470fb6b456c0"},
     
     
     
@@ -39,16 +39,7 @@
     
     
     
-    {
-      "id": 620,
-      "title": "Feature clear: keep neighbour water in the courtyard margin, readback expects it, flag grass under concrete",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. A building feature's margin clear must never turn another owner's water to air, and its readback must report preserved neighbour water as expected, not as mismatches.\n\nEVIDENCE (Shackleton, world southampton-build, cell 47,-44, issue I-089, measured read-only 2026-12-18).\n- Plan r3300438 lists w690504340 in modifies. Verified in code: feature_build.clear widens each building column by two blocks each way and sets air on any block not in the stoop.GROUND list, which does not include water. All 42 water/air overlaps lie inside that margin (21 columns).\n- preserve_real_owners already keeps blocks owned by other builds, but the spec names w690504340 in modifies, which permits replacing them. So the spec's own modifies line allows what went wrong.\n- The saved apply reports 86 readback mismatches. All 60 retained samples want air and read water. Live read today: all 60 hold water (source and flowing).\n- Not verified: why modifies names the pond plan at all; whether the pond survived because the air writes were skipped or because water flowed back in (the 'readback is wrong' reading assumes the first); every unsampled mismatch.\n- A mismatched-apply flag on r3300438 blocks preflight for the cell and holds back the second terrace of the 17-house Chamberlain group.\n\nDONE WHEN.\n1. modifies lets a plan replace a named owner's blocks inside the plan's own footprint only; the two-block margin clear never turns another owner's water to air, and the dry run lists what the margin skipped.\n2. Readback compares against the plan after preserved-neighbour positions are removed and reports them separately as expected, not as mismatches.\n3. Tests on synthetic fixtures: water in the margin survives, preserved water reads 0 mismatches, an owner named in modifies is still replaced inside the footprint.\nCheck line: `python3 scripts/reapply_feature.py --world southampton-build r3300438` (dry run, no --apply) lists the skipped margin water columns and no write.\n\nNOT IN SCOPE. Any block write on 47,-44, reconcile --fix, clearing the flag (owner chose to hold until this lands, 2026-12-18). The 56 dirt bank positions under grey concrete (y52, x 6072..6092, z -5567..-5556) are a separate follow-up: the grass is wanted by the pond plan w690504340, #242 already handles grass under an opaque block in the ground layer (layer_common.shades_grass), and the concrete's owner is not yet established. File that task once the owner of the concrete is known.\n"
-    , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-620", "claimedChatId": "01a28b18-fd2a-7531-bbe4-470fb6b456c0"},
+    
     {
       "id": 621,
       "title": "Street-level boundaries (b): read the matched frames into street files",

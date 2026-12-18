@@ -8,27 +8,36 @@ import shlex
 MAX_PRESERVED_CELLS = 4
 
 
-def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=()) -> None:
+def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), modifiable_columns=None) -> None:
     """Preserve at most four conflicting positions; refuse larger planned-cell loss.
 
-    ``modifies`` authorizes replacement, while ``keep`` retains the builders' door,
-    interior-clear and stoop exceptions. Counts accumulate across shell and late
+    ``modifies`` authorizes replacement inside ``modifiable_columns`` when supplied,
+    while ``keep`` retains the builders' door, interior-clear and stoop exceptions.
+    Counts accumulate across shell and late
     detail filtering of the same plan, counting each position once. Refusal leaves
     the current cells intact and never writes to the world or journal.
 
     ``optional_columns`` are ``(x, z)`` columns the plan added on its own initiative (party-wall gap
     fill, #567): a conflict there is dropped without counting toward the limit, so an optional fill
     never blocks a build.
+
+    Water owned by a neighbour outside ``modifiable_columns`` is never cleared to air,
+    even through ``keep`` or ``modifies``. Such margin clears are optional, do not count
+    toward the small-fringe limit, and are reported separately from planned writes.
     """
     from active_world import world_root
     from cell_registry import view_registry
 
     owned = view_registry().owned(plan.cells, exclude={plan.name}, real_only=True)
     allowed, kept, optional = set(modifies), set(keep), set(optional_columns)
+    columns = None if modifiable_columns is None else set(modifiable_columns)
+    margin_water = {q: owner for q, (owner, state) in owned.items()
+                    if columns is not None and (q[0], q[2]) not in columns
+                    and state.removeprefix('minecraft:').split('[', 1)[0] == 'water'
+                    and plan.cells[q].removeprefix('minecraft:') == 'air'}
     conflicts = {q: owner for q, (owner, state) in owned.items()
-                 if owner not in allowed and q not in kept and plan.cells[q] != state}
-    for q in [q for q in conflicts if (q[0], q[2]) in optional]:
-        del plan.cells[q]
+                 if not (owner in allowed and (columns is None or (q[0], q[2]) in columns))
+                 and q not in kept and q not in margin_water and plan.cells[q] != state}
     dropped = {q: owner for q, owner in conflicts.items() if (q[0], q[2]) not in optional}
     previous = getattr(plan, '_preserved_owner_cells', {})
     losses = {**previous, **dropped}
@@ -40,8 +49,31 @@ def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=()) -> 
             command = shlex.join(['python3', 'scripts/element_undo.py', '--world',
                                   world_root().name, owner, '--apply'])
             lines.append(f'  {owner}: {count} cells; undo before rebuilding: {command}')
-        lines.append('For an intentional overlap, list the owning plan in the spec\'s modifies array.')
+        scope = ' inside the footprint' if columns is not None else ''
+        lines.append(f'For an intentional overlap{scope}, list the owning plan in the spec\'s modifies array.')
         raise SystemExit('\n'.join(lines))
-    for q in dropped:
+    preserved = getattr(plan, 'preserved_neighbours', {})
+    for q in conflicts.keys() | margin_water.keys():
+        owner, state = owned[q]
+        preserved[q] = {'owner': owner, 'state': state,
+                        'reason': 'margin water' if q in margin_water else 'earlier owner'}
         del plan.cells[q]
+    plan.preserved_neighbours = preserved
     plan._preserved_owner_cells = losses
+
+
+def preserved_report(plan) -> dict:
+    """Describe expected neighbour positions excluded from writes and readback."""
+    preserved = {q: row for q, row in getattr(plan, 'preserved_neighbours', {}).items()
+                 if q not in plan.cells}
+    water_columns = {}
+    for (x, y, z), row in sorted(preserved.items()):
+        if row['reason'] == 'margin water':
+            water_columns.setdefault((x, z, row['owner']), []).append(y)
+    return {
+        'positions': len(preserved),
+        'owners': dict(sorted(Counter(row['owner'] for row in preserved.values()).items())),
+        'sample': {str(q): row for q, row in sorted(preserved.items())[:60]},
+        'margin_water_columns': [dict(x=x, z=z, owner=owner, ys=ys)
+                                 for (x, z, owner), ys in sorted(water_columns.items())],
+    }
