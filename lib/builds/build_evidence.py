@@ -5,6 +5,8 @@ door leaves and window-fit outcomes; apply stores these same lines in its journa
 """
 from __future__ import annotations
 
+from house_footprints import footprint_labels
+
 
 FACE_NAMES = {'N': 'north', 'E': 'east', 'S': 'south', 'W': 'west'}
 # A face losing more than this share of its intended openings is a spec/wall mismatch (#533).
@@ -52,7 +54,7 @@ def validate_reads(spec: dict, path) -> None:
     if not isinstance(reads, dict):
         raise SystemExit(f'{path}: evidence_reads must be an object')
     for label, row in reads.items():
-        if label not in spec['ways'].values() or not isinstance(row, dict):
+        if label not in footprint_labels(spec) or not isinstance(row, dict):
             raise SystemExit(f'{path}: evidence_reads[{label}] needs a known label and object')
         if set(row) - {'street_photos', 'front_aerial', 'front_street', 'roof_colour_override', 'roof_colour',
                            'roof_samples'}:
@@ -223,7 +225,7 @@ def attach_summary(plan, spec: dict, buildings, window_reports: dict) -> list[st
 def generated_summary(spec: dict, builder: str) -> list[str]:
     """Report read provenance before geometry is fitted by the named builder."""
     lines = []
-    for label in sorted(set(spec['ways'].values())):
+    for label in sorted(footprint_labels(spec)):
         parts = read_parts(spec, label)
         parts += [f'door placement and window fit not evaluated; run {builder} dry run for counts']
         lines.append(f'{spec["name"]} / {label} evidence: ' + '; '.join(parts))

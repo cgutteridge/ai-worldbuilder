@@ -665,7 +665,10 @@ def partition_legacy_candidates(reg: CellRegistry, cell: tuple[int, int],
         collisions = (_unresolved_legacy_house_pids(reg, item, fid, known)
                       if item.get('kind') == 'houses' else
                       set().union(*(nonhouse_collisions.get(ref, set()) for ref in item.get('refs', []))))
-        if collisions:
+        if item.get('needs_footprint'):
+            deferred.append({**item, 'id': fid, 'state': 'deferred',
+                             'reason': 'needs footprint: ' + ', '.join(item['needs_footprint'])})
+        elif collisions:
             deferred.append({**{key: item[key] for key in ('kind', 'label', 'street', 'refs') if key in item},
                              'id': fid, 'state': 'deferred',
                              'reason': 'ambiguous legacy plan: ' + ', '.join(sorted(collisions))})
@@ -899,7 +902,7 @@ def record_feature_candidates(reg: CellRegistry, cid: str,
         if fid in seen or candidate_recorded(reg, cell, item, fid):
             continue
         body = str(item.get('label') or '')
-        if combined(item):
+        if combined(item) or item.get('kind') == 'houses':
             body += '\nrefs: ' + ','.join(sorted(item['refs']))
         note(reg, cell, 'plan_feature', body, fid)
         if item.get('kind') == 'group' and item.get('members'):

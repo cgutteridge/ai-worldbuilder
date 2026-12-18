@@ -7,7 +7,8 @@ instead of a script copy:
   name           plan name (also the cell journal plan / feature id)
   notes          provenance: map ways, aerial/streetlevel evidence, date, queue item (free text, never read by code)
   modifies       earlier builds this one may overwrite (default [])
-  ways           {"<map way id>": "<label>"} the footprints to build
+  ways           {"<map way id>": "<label>"} map footprints to build (optional with footprints)
+  footprints     {"<register ref>": {"label": "<label>", "rings": [[[x,z],...]]}}; MC rings, holes allowed
   roofs          {"<label>": "<roof material>"} from config/roof-materials.json
   roof_pitch     optional {"<label>": rise_per_run}, finite number 0..1 (default 0.5)
                  <=0.5 keeps legacy slab rings; >0.5 uses stairs/slabs at half-block-snapped heights,
@@ -231,7 +232,7 @@ def load_spec(path):
             or not isinstance(roofs, dict)
             or any(not isinstance(material, str) for material in roofs.values())):
         raise SystemExit(f'{path}: feature-path spec; use scripts/feature_build.py instead of house_build.py')
-    for k in ('name', 'ways', 'roofs', 'groups'):
+    for k in ('name', 'roofs', 'groups'):
         if k not in spec:
             raise SystemExit(f'{path}: missing "{k}"')
     spec.setdefault('modifies', [])
@@ -240,7 +241,19 @@ def load_spec(path):
     spec.setdefault('ledge_stair', False)
     spec.setdefault('keep_edits', False)
     spec.setdefault('door_frame', True)
-    labels = set(spec['ways'].values())
+    from house_footprints import footprint_columns
+    spec.setdefault('ways', {})
+    try:
+        footprint_columns(spec.get('footprints', {}))
+    except ValueError as exc:
+        raise SystemExit(f'{path}: {exc}') from exc
+    if not spec['ways'] and not spec.get('footprints'):
+        raise SystemExit(f'{path}: needs ways or footprints')
+    way_labels = set(spec['ways'].values())
+    ring_labels = [r['label'] for r in spec.get('footprints', {}).values()]
+    if len(ring_labels) != len(set(ring_labels)) or way_labels.intersection(ring_labels):
+        raise SystemExit(f'{path}: footprint and way labels must be unique')
+    labels = way_labels | set(ring_labels)
     pitches = spec.get('roof_pitch', {})
     if not isinstance(pitches, dict):
         raise SystemExit(f'{path}: roof_pitch must be a label-to-rise_per_run object')
@@ -371,11 +384,20 @@ class Build:
         self.live = fresh_planning_world()
         idx = osm_footprints.OSMIndex()
         by_no = {}
-        for (x, z), i in idx.cells().items():
+        for (x, z), i in (idx.cells().items() if spec.get('ways') else ()):
             bp = idx.buildings[i][1]
             n = self.spec['ways'].get(str(bp.get('osm_way_id') or bp.get('osm_id')))
             if n:
                 by_no.setdefault(n, set()).add((x, z))
+        from house_footprints import footprint_columns
+        for ref, cols in footprint_columns(spec.get('footprints', {})).items():
+            label = spec['footprints'][ref]['label']
+            if label in by_no:
+                raise ValueError(f'{label}: duplicate footprint label')
+            by_no[label] = cols
+        missing = {no for g in self.groups for no in g['nos']} - by_no.keys()
+        if missing:
+            raise ValueError('missing house footprints: ' + ', '.join(sorted(missing)))
         self.idx = idx
         self.houses = []
         for g in self.groups:
