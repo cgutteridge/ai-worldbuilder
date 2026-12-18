@@ -2,7 +2,6 @@
 import contextlib
 import io
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -142,24 +141,19 @@ class Acquisition(unittest.TestCase):
         cached = prepare()
         self.assertEqual((cached['cached_count'], cached['image_requests']), (2, 0))
 
-    def test_shared_guard_refuses_whole_aggregate_before_first_fetch(self):
-        with patch.dict(os.environ, {'UNATTENDED': '0'}):
-            with self.assertRaises(PermissionError):
-                self.run_plan(self.plan(62))  # 100.44 MB
-        self.assertEqual(self.fetches, [])
+    def test_large_aggregate_prints_plan_then_fetches(self):
+        result, output = self.run_plan(self.plan(62))  # 100.44 MB
+        printed, logged_plan = map(json.loads, output.splitlines()[:2])
+        self.assertGreaterEqual(logged_plan['estimated_bytes'], 100_000_000)
+        self.assertEqual(len(self.fetches), 62)
 
-    def test_unknown_size_authorized_and_explicit_unattended_use_existing_guard(self):
+    def test_unknown_size_is_reported_then_fetched(self):
         self.provider.frame_url = lambda *_: 'https://images.example/unknown-size'
-        with patch.dict(os.environ, {'UNATTENDED': '0'}):
-            plan = self.plan(1)
-            self.assertIsNone(plan['estimated_bytes'])
-            with self.assertRaises(PermissionError):
-                self.run_plan(plan)
-            self.assertEqual(self.fetches, [])
-            self.run_plan(plan, download_authorized=True)
-        with patch.dict(os.environ, {'UNATTENDED': '1'}):
-            self.run_plan(self.plan(2))
-        self.assertEqual(len(self.fetches), 2)
+        plan = self.plan(1)
+        self.assertIsNone(plan['estimated_bytes'])
+        _, output = self.run_plan(plan)
+        self.assertIsNone(json.loads(output.splitlines()[1])['estimated_bytes'])
+        self.assertEqual(len(self.fetches), 1)
 
     def test_failure_never_expands_budget_and_preserves_reason(self):
         def fail(*args):
@@ -224,7 +218,7 @@ class Acquisition(unittest.TestCase):
     def test_unaffected_legacy_keep_still_fetches_all_explicit_ids(self):
         frames = [{'id': 'one', 'url': 'https://images.example/frame?w=900&h=600'},
                   {'id': 'two', 'url': 'https://images.example/frame?w=900&h=600'}]
-        args = SimpleNamespace(cell='0,0', yaws='0', grid=1, ids='one,two', note='legacy', download_authorized=False, dry_run=False)
+        args = SimpleNamespace(cell='0,0', yaws='0', grid=1, ids='one,two', note='legacy', dry_run=False)
         with patch.object(legacy, 'build_frames', return_value=frames), patch.object(legacy, 'load_kept', return_value=[]), \
              patch.object(legacy, 'save_frame', return_value='fixture.jpg') as save, \
              patch.object(legacy, 'kept_path', return_value=self.root / 'legacy.json'), \

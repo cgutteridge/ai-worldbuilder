@@ -167,9 +167,7 @@ def sidecar_fetch(url: str, headers: Mapping[str, str] | None, timeout: float) -
     @returns: response body
     """
     plan = _imagery_guard(url)
-    from imagery_download import download_is_authorized
-    payload = json.dumps({'url': url, 'headers': dict(headers or {}),
-                          'imagery_plan': plan, 'download_authorized': download_is_authorized()}).encode()
+    payload = json.dumps({'url': url, 'headers': dict(headers or {}), 'imagery_plan': plan}).encode()
     req = urllib.request.Request(
         base_url() + '/v1/fetch',
         data=payload,
@@ -322,8 +320,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = direct_fetch(url, headers, timeout=60.0)
             else:
                 from imagery_download import report_download
-                report_download(plan, download_authorized=bool(msg.get('download_authorized')))
-                with planned_download(plan, bool(msg.get('download_authorized'))):
+                report_download(plan)
+                with planned_download(plan):
                     data = direct_fetch(url, headers, timeout=60.0)
         except Exception as exc:  # noqa: BLE001
             self._send(400, json.dumps({'ok': False, 'error': str(exc)}).encode(), 'application/json')
@@ -377,9 +375,6 @@ def serve() -> int:
     port = listen_port()
     ok, detail = probe_host_network()
     if not ok:
-        if '--download-authorized' in detail:
-            print(detail, file=sys.stderr)
-            return 2
         print(
             'ERROR: this process cannot reach the configured fetch probe\n'
             f'  ({detail})\n'
@@ -425,7 +420,6 @@ def main(argv: list[str] | None = None) -> int:
         help='test whether THIS process can reach the configured fetch probe (no server)',
     )
     p.add_argument('--dry-run', action='store_true', help='describe --get without fetching')
-    p.add_argument('--download-authorized', action='store_true')
     p.add_argument('--source', default='reference-imagery', help='imagery source name for --get')
     p.add_argument('--image-size', help='uncompressed WIDTHxHEIGHT for --get')
     p.add_argument('--get', metavar='URL', help='fetch URL (via sidecar if needed) to stdout or -o')
@@ -436,13 +430,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run and not args.get:
         p.error('--dry-run requires --get')
     script_env.activate_world_from_args(args)
-    from imagery_download import authorized_download
-    with authorized_download(args.download_authorized):
-        return _run_cli(args)
+    return _run_cli(args)
 
 
 def _run_cli(args):
-    """Run the selected sidecar action under the explicit download authorization."""
+    """Run the selected sidecar action."""
     if args.port:
         os.environ['REF_FETCH_PORT'] = str(args.port)
 
@@ -490,10 +482,10 @@ def _run_cli(args):
             # Keep binary stdout usable when no output filename is requested.
             from contextlib import redirect_stdout
             with redirect_stdout(sys.stderr):
-                report_download(plan, download_authorized=args.download_authorized, dry_run=args.dry_run)
+                report_download(plan, dry_run=args.dry_run)
             if args.dry_run:
                 return 0
-            with planned_download(plan, args.download_authorized):
+            with planned_download(plan):
                 data = (
                     direct_fetch(args.get, None, 60.0)
                     if args.direct

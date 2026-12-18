@@ -36,7 +36,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from script_env import ROOT  # noqa: E402
-from imagery_download import authorized_download, photo_plan, planned_download, report_download
+from imagery_download import photo_plan, planned_download, report_download
 
 from cellmath import cell_bbox  # noqa: E402
 from world_frame import osgb_batch_to_wgs84  # noqa: E402
@@ -304,12 +304,10 @@ def cmd_sample(a: argparse.Namespace) -> int:
     yaws = [int(y) for y in a.yaws.split(',')]
     frames = build_frames(tx, tz, a.grid, yaws)
     plan = imagery_plan(frames, thumbnail=True, cell=a.cell, output=str(SHEETS / f'{tx}_{tz}-sheet.png'))
-    report_download(plan,
-                    download_authorized=getattr(a, 'download_authorized', False),
-                    dry_run=getattr(a, 'dry_run', False))
+    report_download(plan, dry_run=getattr(a, 'dry_run', False))
     if getattr(a, 'dry_run', False):
         return 0
-    with planned_download(plan, getattr(a, 'download_authorized', False)):
+    with planned_download(plan):
         path = write_sheet(tx, tz, frames, f'{tx}_{tz}-sheet', cache=True)
     ids = ','.join(f['id'] for f in frames)
     print(f'{len(frames)} frames ({a.grid}x{a.grid} points x {len(yaws)} yaws)')
@@ -333,13 +331,11 @@ def cmd_keep(a: argparse.Namespace) -> int:
         raise ValueError('unknown id (use the same --grid/--yaws as sample)')
     frames = [by_id[fid] for fid in ids]
     plan = imagery_plan(frames, cell=a.cell)
-    report_download(plan,
-                    download_authorized=getattr(a, 'download_authorized', False),
-                    dry_run=getattr(a, 'dry_run', False))
+    report_download(plan, dry_run=getattr(a, 'dry_run', False))
     if getattr(a, 'dry_run', False):
         return 0
     kept = {f['id']: f for f in load_kept(tx, tz)}
-    with planned_download(plan, getattr(a, 'download_authorized', False)):
+    with planned_download(plan):
         for fid in ids:
             path = save_frame(tx, tz, by_id[fid], a.note)
             kept[fid] = {**by_id[fid], 'note': a.note, 'kept': date.today().isoformat(), 'method': CITE, 'path': path}
@@ -361,12 +357,10 @@ def cmd_show(a: argparse.Namespace) -> int:
         print('no kept frames')
         return 1
     plan = imagery_plan(frames, thumbnail=True, cell=a.cell)
-    report_download(plan,
-                    download_authorized=getattr(a, 'download_authorized', False),
-                    dry_run=getattr(a, 'dry_run', False))
+    report_download(plan, dry_run=getattr(a, 'dry_run', False))
     if getattr(a, 'dry_run', False):
         return 0
-    with planned_download(plan, getattr(a, 'download_authorized', False)):
+    with planned_download(plan):
         path = write_sheet(tx, tz, frames, f'{tx}_{tz}-kept', cache=False)
     print(f'Read: {path}')
     return 0
@@ -395,7 +389,6 @@ def main(argv=None) -> int:
         p = sub.add_parser(name)
         p.add_argument('--cell', required=True)
         p.add_argument('--dry-run', action='store_true', help='describe imagery without fetching')
-        p.add_argument('--download-authorized', action='store_true', help='authorize 100 MB or larger imagery')
         p.add_argument('--grid', type=int, default=3)
         p.add_argument('--yaws', default='0,90,180,270')
         if name == 'keep':
@@ -404,9 +397,8 @@ def main(argv=None) -> int:
         p.set_defaults(fn=fn)
     a = ap.parse_args(argv)
     try:
-        with authorized_download(a.download_authorized):
-            return a.fn(a)
-    except (ValueError, PermissionError) as exc:
+        return a.fn(a)
+    except ValueError as exc:
         ap.error(str(exc))
 
 

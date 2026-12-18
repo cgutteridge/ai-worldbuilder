@@ -1,9 +1,10 @@
-"""Synthetic aggregate download policy, summaries and durable run metadata."""
+"""Synthetic aggregate download plans: printed, logged, never refused."""
 import contextlib
 import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -34,32 +35,27 @@ class ImageryPolicyTest(unittest.TestCase):
         mock.patch.dict(os.environ, {'UNATTENDED': ''}).start()
         mock.patch('script_env.world_bound', return_value=False).start()
 
-    def test_decimal_threshold_boundary_and_unknown_sizes(self):
-        guard.require_download_authorization(plan(99_999_999))
-        for size in (100_000_000, 100_000_001, None):
-            with self.subTest(size=size), self.assertRaisesRegex(PermissionError, '--download-authorized'):
-                guard.require_download_authorization(plan(size))
-            guard.require_download_authorization(plan(size), True)
+    def test_large_and_unknown_sizes_are_reported_not_refused(self):
+        for size in (99_999_999, 100_000_000, 5_000_000_000, None):
+            with self.subTest(size=size), contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertIsNone(guard.report_download(plan(size)))
+            self.assertEqual(json.loads(out.getvalue())['estimated_bytes'], size)
 
-    def test_unattended_and_nested_authorization(self):
-        with mock.patch.dict(os.environ, {'UNATTENDED': 'yes'}):
-            guard.require_download_authorization(plan(100_000_000))
-        with guard.authorized_download(True):
-            guard.require_download_authorization(plan(None))
-        with self.assertRaises(PermissionError):
-            guard.require_download_authorization(plan(None))
+    def test_removed_authorization_api_is_gone(self):
+        for name in ('require_download_authorization', 'authorized_download', 'download_is_authorized',
+                     'DOWNLOAD_LIMIT_BYTES'):
+            self.assertFalse(hasattr(guard, name), name)
+        with mock.patch.dict(os.environ, {'UNATTENDED': 'yes'}), contextlib.redirect_stdout(io.StringIO()) as out:
+            guard.report_download(plan(None))
+        self.assertIn('fixture-lidar-image', out.getvalue())
 
-    def test_printed_and_logged_metadata_match_for_dry_real_and_refused_runs(self):
+    def test_printed_and_logged_metadata_match_for_dry_and_real_runs(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             p = plan(100_000_000)
-            for dry_run, authorized in ((True, False), (False, True), (False, False)):
-                with self.subTest(dry_run=dry_run, authorized=authorized), contextlib.redirect_stdout(io.StringIO()) as out:
-                    if not dry_run and not authorized:
-                        with self.assertRaises(PermissionError):
-                            guard.report_download(p, root=root)
-                    else:
-                        guard.report_download(p, root=root, dry_run=dry_run, download_authorized=authorized)
+            for dry_run in (True, False):
+                with self.subTest(dry_run=dry_run), contextlib.redirect_stdout(io.StringIO()) as out:
+                    guard.report_download(p, root=root, dry_run=dry_run)
                 printed = json.loads(out.getvalue())
                 logged = json.loads((root / 'steplog/world.jsonl').read_text().splitlines()[-1])
                 for key in ('source', 'host', 'zoom', 'tile_count', 'estimated_bytes'):
@@ -68,6 +64,7 @@ class ImageryPolicyTest(unittest.TestCase):
                 self.assertEqual(printed['host'], 'imagery.example')
                 self.assertEqual(printed['estimated_mb'], 100)
                 self.assertEqual(logged['dry_run'], dry_run)
+                self.assertNotIn('download_authorized', logged)
 
 
 class ImageToolBoundaryTest(unittest.TestCase):
@@ -94,32 +91,35 @@ class ImageToolBoundaryTest(unittest.TestCase):
             self.assertEqual(google_window.window_image(40, 40, 10, 10, 1, lambda *_: None).size, (20, 20))
         self.assertEqual(fetch.call_count, 8)
 
-    def test_unattended_google_cli_forwards_authorization(self):
-        with mock.patch.dict(os.environ, {'UNATTENDED': '1'}), \
-                mock.patch.object(google_aerial, 'SHEETS', self.root), \
+    def test_google_cli_has_no_authorization_flag(self):
+        with mock.patch.object(google_aerial, 'SHEETS', self.root), \
                 mock.patch.object(google_aerial, 'mc_to_tile', side_effect=lambda pts, _z: [(x / 40, z / 40) for x, z in pts]), \
                 mock.patch.object(google_aerial, 'fetch_tile', return_value=Image.new('RGB', (256, 256))) as fetch:
             self.assertEqual(google_aerial.main(['sheet', '--at', '40,40']), 0)
-        self.assertTrue(all(call.kwargs['download_authorized'] for call in fetch.call_args_list))
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                google_aerial.main(['sheet', '--at', '40,40', '--download-authorized'])
+        self.assertTrue(fetch.called)
 
-    def test_streetview_batch_refuses_before_first_fetch_or_output(self):
+    def test_streetview_large_batch_prints_plan_then_fetches(self):
         frames = [{'id': str(i), 'url': 'https://street.example/?w=900&h=600'} for i in range(247)]
         with mock.patch.object(streetview_sample, 'SHEETS', self.root / 'sheet'), \
-                mock.patch.object(streetview_sample, 'fetch_bytes') as fetch:
-            with self.assertRaises(PermissionError):
+                mock.patch.object(streetview_sample, 'fetch_bytes', side_effect=OSError('stop')) as fetch:
+            with self.assertRaises(OSError):
                 streetview_sample.write_sheet(0, 0, frames, 'large')
-        fetch.assert_not_called()
-        self.assertFalse((self.root / 'sheet').exists())
+        fetch.assert_called()
+        plan_line = json.loads(sys.stdout.getvalue().splitlines()[0])
+        self.assertEqual(plan_line['tile_count'], 247)
+        self.assertGreaterEqual(plan_line['estimated_bytes'], 100_000_000)
 
-    def test_fascia_kartaview_batch_refuses_before_any_photo(self):
+    def test_fascia_kartaview_large_batch_prints_plan_then_downloads(self):
         target = {'x': 100.0, 'z': 100.0, 'fx': -1.0, 'fz': 0.0, 'half_width': 4.0, 'depth': 5.0}
         rows = [{'id': str(i), 'mc': (80 - 5 * i, 100), 'heading': 90,
                  'fileurlProc': f'https://photos.example/{i}.jpg', 'width': 4000, 'height': 3000}
                 for i in range(3)]
         with mock.patch.object(kartaview_fetch, 'download_photo') as download:
-            with self.assertRaises(PermissionError):
-                fascia_read.kartaview_frames(target, self.root, query=lambda *_: rows)
-        download.assert_not_called()
+            fascia_read.kartaview_frames(target, self.root, query=lambda *_: rows)
+        download.assert_called()
+        self.assertGreaterEqual(json.loads(sys.stdout.getvalue().splitlines()[0])['estimated_bytes'], 36_000_000)
 
     def test_nested_tile_reports_keep_one_aggregate_summary(self):
         aggregate = plan(50_000_000)
@@ -131,41 +131,47 @@ class ImageToolBoundaryTest(unittest.TestCase):
         self.assertEqual(len(out.getvalue().splitlines()), 1)
         self.assertEqual(json.loads(out.getvalue())['estimated_bytes'], 50_000_000)
 
-    def test_streetview_dry_run_and_unattended_cli(self):
+    def test_streetview_dry_run_and_real_cli(self):
         frames = [{'id': str(i), 'url': 'https://street.example/?w=900&h=600'} for i in range(247)]
         with mock.patch.object(streetview_sample, 'build_frames', return_value=frames), \
                 mock.patch.object(streetview_sample, 'write_sheet', return_value=self.root / 'out.png') as write:
             self.assertEqual(streetview_sample.main(['sample', '--cell', '0,0', '--dry-run']), 0)
             write.assert_not_called()
-            with mock.patch.dict(os.environ, {'UNATTENDED': '1'}):
-                self.assertEqual(streetview_sample.main(['sample', '--cell', '0,0']), 0)
+            self.assertEqual(streetview_sample.main(['sample', '--cell', '0,0']), 0)
             write.assert_called_once()
 
-    def test_kartaview_aggregate_and_unknown_direct_photo_refuse(self):
-        rows = [{'id': str(i), 'fileurlProc': f'https://photos.example/{i}.jpg',
+    def test_kartaview_aggregate_and_unknown_direct_photo_are_planned_then_fetched(self):
+        rows = [{'id': str(i), 'fileurlProc': f'https://photos.example/{i}.jpg', 'lat': 50.9, 'lng': -1.4,
                  'width': 4000, 'height': 3000} for i in range(3)]
-        args = SimpleNamespace(ids='1,2,3', dir='photos', image_size=None,
-                               download_authorized=False, dry_run=False)
+        args = SimpleNamespace(ids='1,2,3', dir='photos', image_size=None, dry_run=False,
+                               place='fixture', useful='maybe', notes='')
+        raw = mock.MagicMock()
+        raw.__enter__.return_value.read.return_value = b'jpeg'
         with mock.patch.object(kartaview_fetch, 'known', return_value=set()), \
                 mock.patch.object(kartaview_fetch, '_json', side_effect=[{'result': {'data': row}} for row in rows]), \
                 mock.patch.object(kartaview_fetch, 'REF', self.root), \
-                mock.patch.object(kartaview_fetch.urllib.request, 'urlopen') as network:
-            with self.assertRaises(PermissionError):
-                kartaview_fetch.cmd_get(args)
-            with self.assertRaises(PermissionError):
-                kartaview_fetch.download_photo({'fileurlProc': 'https://photos.example/unknown.jpg'}, self.root / 'x.jpg')
-        network.assert_not_called()
-        self.assertFalse((self.root / 'photos').exists())
+                mock.patch.object(kartaview_fetch, 'ROOT', self.root), \
+                mock.patch.object(kartaview_fetch, 'll_to_mc', return_value=[(1, 2)]), \
+                mock.patch.object(kartaview_fetch.subprocess, 'run'), \
+                mock.patch.object(kartaview_fetch.urllib.request, 'urlopen', return_value=raw) as network:
+            kartaview_fetch.cmd_get(args)
+            self.assertEqual(network.call_count, 3)
+            kartaview_fetch.download_photo({'fileurlProc': 'https://photos.example/unknown.jpg'}, self.root / 'x.jpg')
+        self.assertEqual(network.call_count, 4)
+        plans = [json.loads(line) for line in sys.stdout.getvalue().splitlines() if line.startswith('{')]
+        self.assertEqual(plans[0]['estimated_bytes'], 108_000_000)
+        self.assertIsNone(plans[-1]['estimated_bytes'])
 
-    def test_standalone_reference_transport_refuses_unknown_before_network(self):
+    def test_standalone_reference_transport_reports_unknown_then_fetches(self):
         with mock.patch.object(ref_fetch_agent, 'host_allowed', return_value=True), \
                 mock.patch.object(ref_fetch_agent.urllib.request, 'build_opener') as network:
-            for fetch in (lambda: ref_fetch_agent.direct_fetch('https://imagery.example/x', None, 1),
-                          lambda: ref_fetch_agent.fetch_bytes('https://imagery.example/x'),
-                          lambda: ref_fetch_agent.sidecar_fetch('https://imagery.example/x', None, 1)):
-                with self.assertRaises(PermissionError):
-                    fetch()
-        network.assert_not_called()
+            network.return_value.open.return_value.__enter__.return_value.read.return_value = b'image'
+            self.assertEqual(ref_fetch_agent.direct_fetch('https://imagery.example/x', None, 1), b'image')
+            self.assertEqual(ref_fetch_agent.fetch_bytes('https://imagery.example/x', prefer_sidecar=False), b'image')
+            self.assertEqual(ref_fetch_agent.sidecar_fetch('https://imagery.example/x', None, 1), b'image')
+        plans = [json.loads(line) for line in sys.stdout.getvalue().splitlines() if line.startswith('{')]
+        self.assertGreaterEqual(len(plans), 3)
+        self.assertTrue(all(p['estimated_bytes'] is None for p in plans))
 
     def test_reference_transport_inherits_small_plan_and_forwards_sidecar_metadata(self):
         with mock.patch.object(ref_fetch_agent, 'host_allowed', return_value=True), \
@@ -177,7 +183,7 @@ class ImageToolBoundaryTest(unittest.TestCase):
             message = json.loads(network.return_value.open.call_args.args[0].data)
         self.assertEqual(message['imagery_plan']['estimated_bytes'], 1000)
         self.assertEqual(message['imagery_plan']['source'], 'fixture-lidar-image')
-        self.assertFalse(message['download_authorized'])
+        self.assertNotIn('download_authorized', message)
         self.assertIsNone(guard.current_download_plan())
 
     def test_reference_cli_dry_run_checks_plan_without_fetching(self):
@@ -202,20 +208,20 @@ class ImageToolBoundaryTest(unittest.TestCase):
         serve.assert_not_called()
         probe.assert_not_called()
 
-    def test_commons_aggregate_refuses_and_dry_run_does_not_fetch(self):
+    def test_commons_aggregate_is_planned_and_dry_run_does_not_fetch(self):
         pages = {str(i): {'imageinfo': [{'thumburl': f'https://upload.example/{i}.jpg',
                                       'thumbwidth': 4000, 'thumbheight': 3000}]} for i in range(3)}
-        args = SimpleNamespace(ids='1,2,3', dir='photos', download_authorized=False, dry_run=False)
+        args = SimpleNamespace(ids='1,2,3', dir='photos', dry_run=True)
         with mock.patch.object(commons_fetch, 'known', return_value=set()), \
                 mock.patch.object(commons_fetch, '_get', return_value={'query': {'pages': pages}}), \
                 mock.patch.object(commons_fetch, 'REF', self.root), \
                 mock.patch.object(commons_fetch.urllib.request, 'urlopen') as network:
-            with self.assertRaises(PermissionError):
-                commons_fetch.cmd_get(args)
-            args.dry_run = True
             commons_fetch.cmd_get(args)
         network.assert_not_called()
         self.assertFalse((self.root / 'photos').exists())
+        self.assertEqual(json.loads(sys.stdout.getvalue().splitlines()[0])['estimated_bytes'], 108_000_000)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            commons_fetch.main(['get', '1', '--place', 'x', '--dir', 'd', '--download-authorized'])
 
 
 class MosaicProviderTest(unittest.TestCase):
@@ -238,28 +244,22 @@ class MosaicProviderTest(unittest.TestCase):
         p.main = lambda argv: p.cmd_build(SimpleNamespace(size=3, no_fetch=False, dry_run='--dry-run' in argv))
         return p
 
-    def test_mosaic_aggregate_is_guarded_before_provider_runs(self):
+    def test_mosaic_aggregate_prints_plan_then_runs_provider(self):
         p = self.provider()
         original = p.stitch_mosaic
         p = aerial_mosaic_guard.guard_provider(p)
-        with self.assertRaises(PermissionError):
-            p.stitch_mosaic(Path('out'), 19, 10, 20, 3)
-        original.assert_not_called()
-        self.assertEqual(p.stitch_mosaic(Path('out'), 19, 10, 20, 1), 'mosaic')
-        self.assertEqual(p.stitch_mosaic(Path('out'), 19, 10, 20, 3, download_authorized=True), 'mosaic')
+        self.assertEqual(p.stitch_mosaic(Path('out'), 19, 10, 20, 3), 'mosaic')
+        original.assert_called_once()
+        self.assertEqual(json.loads(self.stdout.getvalue().splitlines()[0])['estimated_bytes'], 108_000_000)
 
-    def test_cli_dry_run_flag_and_unattended_use_declared_source(self):
+    def test_cli_dry_run_and_real_run_use_declared_source(self):
         p = aerial_mosaic_guard.guard_provider(self.provider())
         self.assertEqual(p.main(['--dry-run']), 0)
         summary = json.loads(self.stdout.getvalue().splitlines()[0])
         self.assertEqual(summary['source'], 'fixture-source-19')
         self.assertEqual(summary['host'], 'tiles.example')
         self.assertEqual(summary['estimated_bytes'], 108_000_000)
-        with self.assertRaises(PermissionError):
-            p.main([])
-        self.assertEqual(p.main(['--download-authorized']), 0)
-        with mock.patch.dict(os.environ, {'UNATTENDED': 'true'}):
-            self.assertEqual(p.main([]), 0)
+        self.assertEqual(p.main([]), 0)
 
     def test_missing_provider_metadata_fails_clearly(self):
         with self.assertRaisesRegex(ValueError, 'TILE_PX'):

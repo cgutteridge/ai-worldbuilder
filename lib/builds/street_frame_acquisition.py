@@ -126,8 +126,8 @@ def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None
     return result
 
 
-def execute(plan, *, provider, root, dry_run=False, download_authorized=False):
-    """Print/guard the complete plan, then fetch only selected uncached frames.
+def execute(plan, *, provider, root, dry_run=False):
+    """Print and log the complete plan, then fetch only selected uncached frames.
 
     Returns the plan with availability records; provider failure preserves its
     reason and never starts a fallback. A dry run writes only the shared log.
@@ -135,12 +135,11 @@ def execute(plan, *, provider, root, dry_run=False, download_authorized=False):
     print(json.dumps(plan))
     download = plan['download']
     if download:
-        report_download(download, download_authorized=download_authorized,
-                        dry_run=dry_run, root=Path(root))
+        report_download(download, dry_run=dry_run, root=Path(root))
     if dry_run or not download:
         return plan
     done = {}
-    with planned_download(download, download_authorized):
+    with planned_download(download):
         for building in plan['buildings']:
             for frame in building['selected']:
                 if frame['cached']:
@@ -174,7 +173,6 @@ def main(argv=None):
     parser.add_argument('--ways', required=True)
     parser.add_argument('--source', required=True)
     parser.add_argument('--dry-run', action='store_true')
-    parser.add_argument('--download-authorized', action='store_true')
     parser.add_argument('--extra', action='append', default=[], metavar='WAY=DETAIL')
     args = parser.parse_args(argv)
     from osm_footprints import OSMIndex
@@ -196,8 +194,7 @@ def main(argv=None):
                          'disputed_detail': extras.get(b['way_id'])})
     row, provider, _ = selected_provider(args.source)
     plan = prepare(selected, source=row['id'], root=ROOT, to_latlon=mc_to_wgs84, provider=provider)
-    result = execute(plan, provider=provider, root=ROOT, dry_run=args.dry_run,
-                     download_authorized=args.download_authorized)
+    result = execute(plan, provider=provider, root=ROOT, dry_run=args.dry_run)
     if not args.dry_run:
         print(json.dumps(result))
     return 0

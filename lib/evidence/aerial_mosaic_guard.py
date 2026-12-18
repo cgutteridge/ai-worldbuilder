@@ -1,12 +1,11 @@
-"""Apply the shared imagery guard to the world-owned mosaic provider interface.
+"""Apply the shared imagery plan-and-log step to the world-owned mosaic provider interface.
 
 Providers declare source_for_zoom(), tile_url(), TILE_PX and their mosaic
 geometry. No host, source name or tile dimensions are inferred from a vendor.
 """
 from functools import wraps
-import sys
 
-from imagery_download import authorized_download, download_plan, planned_download, report_download
+from imagery_download import download_plan, planned_download, report_download
 
 
 def guard_provider(provider):
@@ -32,7 +31,7 @@ def guard_provider(provider):
                              output=str(output) if output is not None else None)
 
     original_build, original_stitch = provider.cmd_build, provider.stitch_mosaic
-    original_fetch, original_main = provider.fetch_tile, provider.main
+    original_fetch = provider.fetch_tile
 
     @wraps(original_build)
     def cmd_build(args):
@@ -46,29 +45,21 @@ def guard_provider(provider):
             return original_build(args)
 
     @wraps(original_stitch)
-    def stitch_mosaic(out_dir, z, cx, cy, size, *, download_authorized=False, **kwargs):
+    def stitch_mosaic(out_dir, z, cx, cy, size, **kwargs):
         request = plan(z, cx, cy, size, fetch=kwargs.get('fetch', True), output=out_dir)
-        report_download(request, download_authorized=download_authorized)
-        with planned_download(request, download_authorized):
+        report_download(request)
+        with planned_download(request):
             return original_stitch(out_dir, z, cx, cy, size, **kwargs)
 
     @wraps(original_fetch)
-    def fetch_tile(z, x, y, *, download_authorized=False, **kwargs):
+    def fetch_tile(z, x, y, **kwargs):
         request = download_plan(provider.source_for_zoom(z), [provider.tile_url(z, x, y)],
                                 zoom=z, tile_count=1, estimated_bytes=pixels * pixels * 3)
-        report_download(request, download_authorized=download_authorized)
-        with planned_download(request, download_authorized):
+        report_download(request)
+        with planned_download(request):
             return original_fetch(z, x, y, **kwargs)
 
-    @wraps(original_main)
-    def main(argv=None):
-        argv = list(sys.argv[1:] if argv is None else argv)
-        authorized = '--download-authorized' in argv
-        argv = [arg for arg in argv if arg != '--download-authorized']
-        with authorized_download(authorized):
-            return original_main(argv)
-
     provider.cmd_build, provider.stitch_mosaic = cmd_build, stitch_mosaic
-    provider.fetch_tile, provider.main = fetch_tile, main
+    provider.fetch_tile = fetch_tile
     provider._imagery_guarded = True
     return provider

@@ -400,17 +400,14 @@ def main(argv=None) -> int:
     from build_roles import resolve_roles
     from script_env import ROOT
     parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument('--download-authorized', action='store_true', help='authorize large or unknown-size imagery')
     parser.add_argument('--way', required=True, help='map way id of the shop')
     parser.add_argument('--spec', type=Path, help='spec file to take the label from (read only)')
     parser.add_argument('--read-cache', type=Path, help='cache dir (default: the world instance/row-read-cache)')
     args = parser.parse_args(argv)
     buildings, streets = typology_spec.load_buildings(osm_footprints.OSMIndex(), way_ids=[args.way])
     cache = args.read_cache or Path(ROOT) / 'instance' / 'row-read-cache'
-    from imagery_download import authorized_download
-    with authorized_download(args.download_authorized):
-        record = row_read.read_building(args.way, '', loader=lambda way: RR.load(way, (buildings, streets)),
-                                       role_id=resolve_roles().designer, cache_dir=cache, steps=[fascia_step])
+    record = row_read.read_building(args.way, '', loader=lambda way: RR.load(way, (buildings, streets)),
+                                    role_id=resolve_roles().designer, cache_dir=cache, steps=[fascia_step])
     label = label_in_spec(json.loads(args.spec.read_text()), args.way) if args.spec else None
     signs = record['patch'].get('signs')
     print(json.dumps({'way': args.way, 'label': label, 'fascia': record['fields'].get('fascia_colour'),

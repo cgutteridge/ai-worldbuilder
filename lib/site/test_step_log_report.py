@@ -70,6 +70,18 @@ class ReportTests(unittest.TestCase):
             self.assertTrue(text in markdown or text.lower() in markdown)
         self.assertIn('## Ledger', markdown)
 
+    def test_old_rows_with_download_authorization_fields_still_read(self):
+        self.append(self.script('old', 0, 5, download_authorized_by='owner', download_authorized=True))
+        self.append(dict(type='imagery', time='2026-01-01T00:00:06Z', dry_run=False, download_authorized=True,
+                         source='fixture', host='imagery.example', zoom=19, tile_count=1,
+                         estimated_bytes=196608, estimated_mb=0.2, size_note='n'))
+        self.append(self.script('new', 6, 8))
+        report = build_report(self.root)
+        self.assertEqual([r['run_id'] for r in report['ledger']], ['old', 'new'])
+        markdown = markdown_report(report)
+        self.assertIn('Download provenance', markdown)
+        self.assertNotIn('Authorized by', markdown)
+
     def test_no_value_and_quality_require_evidence_and_owner(self):
         for run in ('unknown', 'same', 'unread', 'quality'):
             self.append(self.script(run, 0, 1))
