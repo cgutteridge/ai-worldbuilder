@@ -157,6 +157,12 @@ ground stale (task 285) until the ground is redone.
    `marker-clear` means content is finished:
    clear the marker under the world lock, then verify effective completion. Recheck readiness
    before each apply; direct builders also enforce the shared policy.
+   For `retired-candidate`, re-read `next` after the normal lock/recovery preflight.
+   When the same candidate and sequence evidence remain, run its returned `command`.
+   It records the undone patch as superseded with its build, undo and later-ground
+   sequence evidence. This mechanical
+   journal cleanup needs no additional owner decision, marker or build agent. Report
+   the evidence and honor the stop point before requesting another task.
 0b. **Layer pre-check before dispatch.** For a `layer` task, run this read-only check
    before raising a marker, resolving roles or starting any designer/builder:
 
