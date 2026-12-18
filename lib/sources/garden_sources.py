@@ -1233,7 +1233,8 @@ def _plot(item: dict):
         return None
 
 
-def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict | None = None):
+def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict | None = None,
+                    *, map_columns=()):
     """Garden barrier items carrying property/street scope, evidence and inference reasons.
 
     Geometry still comes from plots, segments and straightening. A boundary's source is
@@ -1321,8 +1322,13 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
                 panels[items[-1]['id']] = (cols, i, role, meta['centre'])   # run after openings are known
             if role == 'front':
                 front_boundaries[i] = cols
-        rep.append({'street': meta['street'], 'number': meta['number'], 'role': role,
+        read = raw.get('provenance') or {}
+        rep.append({'plot': i, 'street': meta['street'], 'number': meta['number'], 'role': role,
                     'cells': len(cells), 'source': src, 'hedge_share': round(share, 2),
+                    'boundary_source': ('aerial' if src == 'aerial hedge' else 'convention'
+                                        if res['layer'] in ('property', 'street') and
+                                        (res['value'] or res['open']) else 'none'),
+                    'read_frames': list(read.get('evidence_ids') or ()) if read.get('source') == 'photo_read' else [],
                     'type': spec['type'] if spec else None})
     approaches = landed_approaches(cell, footprint=idx.cells())
     frontages = frontages_for_plots(owner, info, seg, idx, approaches=approaches,
@@ -1346,12 +1352,67 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
     items = [item for item in items if item['cells']]
     join_front_diagonals(items, keep_clear, owner, street, idx.cells())
     if report is not None:
+        from street_frame_acquisition import cached_frames
+        edges = [{'id': f'plot-{i}', 'cells': seg.get((i, 'front'), ()),
+                  'interior_mc': meta['centre']} for i, meta in sorted(info.items())]
+        report['frontage_coverage'] = frontage_coverage(
+            frontages, edges, rep, cached_frames(cell, root=ROOT), map_columns=map_columns)
         report['segments'] = rep
         report['frontages'] = frontages
         report['openings'] = sorted(opening)
         report['route_reserved'] = sorted(reserved_route(frontages))
         report['plots'] = owner
     return items
+
+
+def frontage_coverage(frontages, edges, segments, frames, *, map_columns=()) -> dict:
+    """Attach boundary source and frame/read coverage to every supplied frontage.
+
+    Rows and edges share plot order. Only an explicit photo_read record with
+    evidence IDs counts as read; a geometric match stays unchecked until read.
+    Unmatched frames retain their reason, including unknown snapped positions.
+    This report never changes boundary geometry or treats missing evidence as open.
+    """
+    from street_frames import match_plot_edges
+    edges = list(edges)
+    matched = match_plot_edges(frames, edges)
+    sources = {f'plot-{row["plot"]}': row for row in segments if row['role'] == 'front'}
+    mapped = set(map(tuple, map_columns))
+    rows = []
+    for frontage, edge in zip(frontages, edges):
+        row = sources.get(edge['id'], {})
+        source = 'map' if mapped.intersection(map(tuple, edge['cells'])) else row.get('boundary_source', 'none')
+        read = sorted(set(row.get('read_frames') or ()))
+        coverage = {'source': source, 'matched_frames': matched['matched_frames'][edge['id']],
+                    'read_frames': read, 'unchecked': not bool(read), 'occlusion': None}
+        frontage['coverage'] = coverage
+        rows.append({'id': frontage['id'], 'scope': frontage['scope'], **coverage})
+    return {'frontages': rows, 'unmatched_frames': matched['unmatched_frames']}
+
+
+def print_frontage_coverage(report) -> None:
+    """Print every frontage and every unmatched frame from the coverage report."""
+    rows = report.get('frontages') or ()
+    print(f'  frontage coverage: {len(rows)} frontages')
+    for row in rows:
+        scope = row['scope']
+        status = 'unchecked' if row['unchecked'] else 'read evidence'
+        print(f'    {scope["street"]} {scope["property"]}: source={row["source"]}; '
+              f'matched={",".join(row["matched_frames"]) or "none"}; '
+              f'read={",".join(row["read_frames"]) or "none"}; {status}')
+    unmatched = report.get('unmatched_frames') or ()
+    print(f'  unmatched street frames: {len(unmatched)} (geometric matches do not check occlusion)')
+    for frame in unmatched:
+        print(f'    {frame["id"]}: {frame["reason"]}')
+
+
+def frontage_coverage_for_cell(cell) -> dict:
+    """Read cached boundary/frame sources for a redo preview, without world writes."""
+    from ground_sources import OSMGround
+    mapped = OSMGround(cell)
+    report = {}
+    garden_barriers(cell, report=report, map_columns=set(mapped.hedge) | set(mapped.wall) | set(mapped.fence))
+    return report['frontage_coverage']
 
 
 def frontages_for_plots(owner: dict, info: dict, seg: dict, idx, doors: dict | None = None,
@@ -1466,6 +1527,7 @@ def main() -> int:
     by = Counter((r['street'], r['role'], r['source'], r['type']) for r in rep['segments'])
     for k, n in sorted(by.items(), key=str):
         print(n, k)
+    print_frontage_coverage(rep['frontage_coverage'])
     print('barrier columns', sum(len(i['cells']) for i in b),
           dict(Counter({kind: sum(len(i['cells']) for i in b if i['kind'] == kind)
                         for kind in {i['kind'] for i in b}})))

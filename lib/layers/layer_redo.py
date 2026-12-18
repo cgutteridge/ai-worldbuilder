@@ -224,6 +224,11 @@ class LayerCommands:
         from readiness_evidence import policy_for
         from site_kit import fresh_planning_world
         require_running_world()
+        if not live and 'decor' in layers:
+            from garden_sources import frontage_coverage_for_cell, print_frontage_coverage
+            # Source coverage remains useful when readiness refuses the redo.
+            # This does not preview placements or bypass the readiness checks.
+            print_frontage_coverage(frontage_coverage_for_cell(cell))
         reg = view_registry()
         policy = policy_for(reg)
         checks, refusal = readiness_checks(reg, policy, cell, layers)

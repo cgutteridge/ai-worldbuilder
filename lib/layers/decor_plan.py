@@ -541,9 +541,10 @@ def build_decor_plan(
     if not map_furniture and vmap is not None:
         map_furniture = list(vmap.furniture)
     route: set[tuple[int, int]] = set()
+    garden_report: dict[str, Any] = {}
     if garden is None:
-        garden_report: dict[str, Any] = {}
-        garden = gs.garden_barriers(cell, rgb=rgb, report=garden_report)
+        garden = gs.garden_barriers(cell, rgb=rgb, report=garden_report,
+                                   map_columns=set().union(*(set(c) for c in map_barriers.values())))
         if openings is None:
             openings = {tuple(q) for q in garden_report.get('openings', ())}
             route = {tuple(q) for q in garden_report.get('route_reserved', ())}
@@ -785,6 +786,7 @@ def build_decor_plan(
             'reserved': {'openings': sorted([int(x), int(z)] for x, z in keep_clear),
                          'conflicts': reserved['conflicts']},
             'frontages': [compact_frontage(f) for f in frontages or ()],
+            'frontage_coverage': garden_report.get('frontage_coverage', {}),
             # Dropped before the dry-run report: tuple keys are not written out.
             'outbuilding_shift': {
                 'plot_owner': dict(plot_owner or {}),
@@ -1118,7 +1120,7 @@ def compact_frontage(f: Mapping[str, Any]) -> dict[str, Any]:
             'land_use': f.get('land_use'), 'private_surface': f.get('private_surface'),
             'pavement_columns': len(f.get('pavement') or ()),
             'forecourt_columns': len(f.get('forecourt') or ()),
-            'provenance': f.get('provenance')}
+            'provenance': f.get('provenance'), 'coverage': f.get('coverage')}
 
 
 def unresolved_items(plan: Mapping[str, Any]) -> list[Mapping[str, Any]]:

@@ -41,6 +41,23 @@ def selected_provider(source, catalogue=None):
     return row, module, None if module is not None else reason
 
 
+def cached_frames(cell, *, root):
+    """List existing sample/kept frame metadata without reading or fetching images.
+
+    Legacy sample JPEGs have no persisted panorama metadata. Keep them in the
+    report with an unknown camera rather than re-deriving requested aim points.
+    Existing #523 records carry camera_mc when known, never inferred from x/z.
+    """
+    root = Path(root)
+    name = f'{cell[0]}_{cell[1]}'
+    kept = root / 'site' / 'cells' / f'{name}-STREETVIEW.json'
+    records = json.loads(kept.read_text())['frames'] if kept.exists() else []
+    by_id = {row['id']: dict(row) for row in records}
+    for path in sorted((root / 'instance' / 'streetview' / name).glob('*.jpg')):
+        by_id.setdefault(path.stem, {'id': path.stem, 'camera_mc': None})
+    return [by_id[key] for key in sorted(by_id)]
+
+
 def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None):
     """Build one aggregate request from supplied footprints, never fetch metadata/images.
 

@@ -448,6 +448,7 @@ class TestSkipChanged(unittest.TestCase):
         from unittest import mock
         for target in (
                 mock.patch('world_discovery.require_running_world'),
+                mock.patch('garden_sources.frontage_coverage_for_cell', return_value={}),
                 mock.patch('cell_registry.view_registry', return_value=jw.reg),
                 mock.patch('readiness_evidence.policy_for',
                            return_value=SimpleNamespace(check=lambda *a, **k: {'ready': True})),

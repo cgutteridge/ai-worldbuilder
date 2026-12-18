@@ -60,6 +60,49 @@ def crop_share(offset_deg: float, half_angle_deg: float, fov_deg: float) -> tupl
     return round(share(lo), 4), round(share(hi), 4)
 
 
+def match_plot_edges(frames, edges) -> dict:
+    """Match supplied actual camera positions/yaws to street-facing plot columns.
+
+    Edges supply id, cells and interior_mc (a point inside the plot). Positions
+    are column centres in MC coordinates. Requested aim_mc/x/z are deliberately
+    ignored: Street View snaps to an unknown panorama. Matches are geometric
+    proposals, including partial edges, never image reads or occlusion checks.
+    The shared picker range and assumed FOV apply unless a frame supplies fov.
+    """
+    edges = list(edges)
+    matches = {edge['id']: [] for edge in edges}
+    unmatched = []
+    for frame in frames:
+        fid = frame['id']
+        camera = frame.get('camera_mc')
+        yaw = frame.get('yaw')
+        reason = 'panorama position unavailable' if camera is None else (
+            'frame yaw unavailable' if yaw is None else '')
+        if reason:
+            unmatched.append({'id': fid, 'reason': reason})
+            continue
+        cx, cz = camera
+        hit = False
+        for edge in edges:
+            ix, iz = edge['interior_mc']
+            for x, z in edge['cells']:
+                x, z = x + .5, z + .5
+                distance = math.hypot(x - cx, z - cz)
+                if not 0 < distance <= KARTAVIEW_RANGE_M[1]:
+                    continue
+                if (cx - x) * (ix - x) + (cz - z) * (iz - z) >= 0:
+                    continue                    # camera is inside/behind this plot edge
+                offset = _wrap(bearing(cx, cz, x, z) - float(yaw))
+                if abs(offset) <= float(frame.get('fov') or KARTAVIEW_FOV) / 2:
+                    matches[edge['id']].append(fid)
+                    hit = True
+                    break
+        if not hit:
+            unmatched.append({'id': fid, 'reason': 'faces no plot edge within picker range/FOV'})
+    return {'matched_frames': {key: sorted(set(ids)) for key, ids in matches.items()},
+            'unmatched_frames': unmatched, 'occlusion': None}
+
+
 def positioned_candidates(tgt: dict, rows, *, limit: int = 3) -> list[dict]:
     """Rank supplied rows using fascia distance/FOV rules and 4 m separation.
 
