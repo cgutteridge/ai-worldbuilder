@@ -25,6 +25,14 @@ def bridge_candidate(road=False):
     return S.proposals_from_evidence(ways)[0]
 
 
+def landing_candidate():
+    cand = bridge_candidate()
+    member = cand['members'][0]['structure']
+    cand['building_landings'] = [{'member': member['id'], 'end': 0,
+                                  'building': '99', 'columns': [member['start']]}]
+    return cand
+
+
 def railway(spec, decks):
     members = spec['members']
     lines = P.lines_for(TRACKS, members)
@@ -84,6 +92,101 @@ class PlannedDeckTests(unittest.TestCase):
             rail_plan = railway(spec, D.recorded_decks(tmp))
             rails = {(r[0], r[2]) for p in rail_plan['plans'] for r in p['rails']}
             self.assertTrue({(80, 0), (80, 4)} <= rails)
+
+    def test_deck_resave_refreshes_saved_metadata_and_receiver_landing_pins(self):
+        from building_joins import recorded
+        with tempfile.TemporaryDirectory() as tmp:
+            path = S.write_candidate_spec(landing_candidate(), tmp, ground())
+            spec = S.load_spec(path)
+            spec['params'] = {'deck_thickness': 2}
+            path.write_text(json.dumps(spec))
+            spec = S.resave_decks(path, ground())
+            self.assertEqual(spec['planned_decks']['41']['top'], 37)
+            self.assertEqual([p['level'] for p in spec['building_join_pins']], [37])
+            doc = S.plan_complex(spec, ground())
+            self.assertEqual(S.metadata(spec, doc)['building_join_pins'], spec['building_join_pins'])
+            self.assertEqual(recorded({'ways': {'99': 'A'}}, tmp, None), spec['building_join_pins'])
+            self.assertEqual(spec['generated_building_join_pins'], spec['building_join_pins'])
+
+    def test_resave_preserves_explicit_pins_and_unclaimed_columns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = S.write_candidate_spec(landing_candidate(), tmp, ground())
+            spec = S.load_spec(path)
+            claimed = spec['building_join_pins'][0]['columns'][0]
+            unclaimed = [claimed[0] + 1, claimed[1]]
+            spec['building_join_pins'][0]['columns'].append(unclaimed)
+            explicit = {'neighbour': spec['name'], 'building': '100', 'kind': 'floor',
+                        'level': 20, 'columns': [[81, -6]], 'member': spec['members'][0]['structure']['id']}
+            spec['building_join_pins'].append(explicit)
+            spec['params'] = {'deck_thickness': 2}
+            path.write_text(json.dumps(spec))
+            saved = S.resave_decks(path, ground())
+            self.assertIn(explicit, saved['building_join_pins'])
+            self.assertIn({'neighbour': spec['name'], 'building': '99', 'kind': 'door',
+                           'level': 36, 'columns': [unclaimed]}, saved['building_join_pins'])
+            self.assertEqual(saved['generated_building_join_pins'], [
+                {'neighbour': spec['name'], 'building': '99', 'kind': 'door', 'level': 37, 'columns': [claimed]}])
+
+    def test_resave_removes_only_generated_pins_when_a_landing_is_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = S.write_candidate_spec(landing_candidate(), tmp, ground())
+            spec = S.load_spec(path)
+            explicit = {'neighbour': spec['name'], 'building': '100', 'kind': 'floor',
+                        'level': 20, 'columns': [[81, -6]]}
+            spec['building_join_pins'].append(explicit)
+            spec['building_landings'] = []
+            path.write_text(json.dumps(spec))
+            saved = S.resave_decks(path, ground())
+            self.assertEqual(saved['building_join_pins'], [explicit])
+            self.assertEqual(saved['generated_building_join_pins'], [])
+
+    def test_explicit_landing_conflicts_refuse_before_resave_writes(self):
+        for tagged in (False, True):
+            with self.subTest(member=tagged), tempfile.TemporaryDirectory() as tmp:
+                cand = landing_candidate()
+                member = cand['members'][0]['structure']
+                explicit = {'neighbour': cand['name'], 'building': '99', 'kind': 'door',
+                            'level': 36, 'columns': [member['start']]}
+                if tagged:
+                    explicit['member'] = member['id']
+                cand['building_join_pins'] = [explicit]
+                path = S.write_candidate_spec(cand, tmp, ground())
+                spec = S.load_spec(path)
+                self.assertEqual(spec['generated_building_join_pins'], [])
+                spec['params'] = {'deck_thickness': 2}
+                path.write_text(json.dumps(spec))
+                before = path.read_bytes()
+                with self.assertRaisesRegex(ValueError, 'building 99 door pin.*requires 36.*requires 37'):
+                    S.resave_decks(path, ground())
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_legacy_flat_landing_can_refresh_but_changed_endpoints_refuse(self):
+        for endpoints in (False, True):
+            with self.subTest(endpoints=endpoints), tempfile.TemporaryDirectory() as tmp:
+                path = S.write_candidate_spec(landing_candidate(), tmp, ground())
+                spec = S.load_spec(path)
+                spec.pop('generated_building_join_pins')
+                spec['params'] = {'deck_thickness': 2}
+                if endpoints:
+                    spec['members'][0]['params'] = {'start_level': 37, 'end_level': 37}
+                path.write_text(json.dumps(spec))
+                before = path.read_bytes()
+                if endpoints:
+                    with self.assertRaisesRegex(ValueError, 'cannot identify legacy generated building landing pins'):
+                        S.resave_decks(path, ground())
+                    self.assertEqual(path.read_bytes(), before)
+                else:
+                    saved = S.resave_decks(path, ground())
+                    self.assertEqual([p['level'] for p in saved['building_join_pins']], [37])
+
+    def test_recorded_provenance_allows_changed_endpoint_levels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = S.write_candidate_spec(landing_candidate(), tmp, ground())
+            spec = S.load_spec(path)
+            spec['members'][0]['params'] = {'start_level': 37, 'end_level': 37}
+            path.write_text(json.dumps(spec))
+            saved = S.resave_decks(path, ground())
+            self.assertEqual([p['level'] for p in saved['building_join_pins']], [37])
 
     def test_structure_conflict_names_both_specs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -191,6 +294,18 @@ class PlannedDeckTests(unittest.TestCase):
             rest, apart = S.split_member(spec, 'structure-41', 2, ground())
             self.assertEqual(rest['planned_decks'], {})
             self.assertEqual(apart['planned_decks'], spec['planned_decks'])
+
+    def test_structure_split_recomputes_generated_pin_provenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cand = S.proposals_from_evidence(copy.deepcopy(TRACKS + BRIDGE))[0]
+            member = next(m['structure'] for m in cand['members'] if m['structure']['osm_id'] == '41')
+            cand['building_landings'] = [{'member': member['id'], 'end': 0,
+                                          'building': '99', 'columns': [member['start']]}]
+            spec = S.load_spec(S.write_candidate_spec(cand, tmp, ground()))
+            rest, apart = S.split_member(spec, 'structure-41', 2, ground())
+            self.assertEqual(rest['generated_building_join_pins'], [])
+            self.assertEqual(apart['generated_building_join_pins'], apart['building_join_pins'])
+            self.assertTrue(all(p['neighbour'] == apart['name'] for p in apart['generated_building_join_pins']))
 
     def test_invalid_structure_spec_identifies_the_file(self):
         with tempfile.TemporaryDirectory() as tmp:

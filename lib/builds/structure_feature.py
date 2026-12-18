@@ -19,6 +19,10 @@ Header:
   optional ``split_out``. A rail-carrying member also needs ``abutments``, exactly two, in the
   crossing form (``feature``, ``line_id``, ``source``, ``ends``): the landed railway features
   whose recorded gap ends the structure must fit.
+* ``generated_building_join_pins``: optional provenance for the generated portion of
+  ``building_join_pins``. Explicit resaves replace only those generated columns;
+  explicit pins remain constraints. Legacy flat-deck pins can be recovered from
+  the saved deck level; uncertain legacy endpoint histories refuse before saving.
 * ``planned_decks``: planned top and underside by way id for members over a railway.
   The shared :mod:`planned_decks` reader supplies these to the railway planner ahead
   of lidar. Changed levels require an explicit ``--resave-decks`` then railway re-plan.
@@ -179,7 +183,7 @@ def write_candidate_spec(candidate, root, ground=None, *, abutments=None, reg=No
         raise ValueError('candidate kind must be structure')
     spec = {k: copy.deepcopy(candidate[k]) for k in
             ('kind', 'name', 'cell', 'n', 'members', 'evidence')}
-    for key in ('building_landings', 'building_join_pins'):
+    for key in ('building_landings', 'building_join_pins', 'generated_building_join_pins'):
         if key in candidate:
             spec[key] = copy.deepcopy(candidate[key])
     for member in spec['members']:
@@ -189,12 +193,7 @@ def write_candidate_spec(candidate, root, ground=None, *, abutments=None, reg=No
     spec = load_spec_dict(spec)
     if spec.get('building_landings') and ground is None:
         raise ValueError('recording building landings needs ground to plan their door pins')
-    spec = record_planned_decks(spec, ground, reg)
-    if spec.get('building_landings'):
-        doc = plan_complex(spec, ground, reg)
-        if doc['failures']:
-            raise ValueError('cannot record building landings: ' + refusal(doc))
-        spec['building_join_pins'] = building_pins(spec, doc)
+    spec = record_planned_decks(spec, ground, reg, refresh_pins=False)
     target = Path(root) / 'site' / 'builds' / (spec['name'] + '.json')
     if target.exists():
         if load_spec(target) == spec:
@@ -338,6 +337,9 @@ def load_spec_dict(raw) -> dict:
         for row in spec['building_join_pins']:
             if 'member' in row and (not isinstance(row['member'], str) or row['member'] not in seen):
                 raise ValueError('building join pin names a member this spec does not hold')
+    if 'generated_building_join_pins' in spec:
+        spec['generated_building_join_pins'] = validate_building_pins(
+            spec['generated_building_join_pins'], neighbour=spec['name'])
     landings = spec.get('building_landings', [])
     if not isinstance(landings, list):
         raise ValueError('building_landings must be a list')
@@ -401,18 +403,27 @@ def planned_decks(spec, doc) -> dict:
             if m['id'] in ids and m['status'] == 'planned'}
 
 
-def record_planned_decks(raw, ground=None, reg=None) -> dict:
+def record_planned_decks(raw, ground=None, reg=None, *, refresh_pins=True) -> dict:
     """Explicitly re-plan a spec's railway deck handoff before saving it.
 
-    Cached ground is loaded only when an over-rail member needs planning. This
+    Cached ground is loaded only when a deck or building landing needs planning. This
     function does not require the railway to exist: the handoff must precede it.
+    Landing pins refresh from saved generated-pin provenance; candidate saves set
+    ``refresh_pins=False`` so every supplied pin remains an explicit constraint.
     """
     spec = load_spec_dict(raw)
-    if rail_crossing_members(spec):
+    if (rail_crossing_members(spec) or spec.get('building_landings')
+            or 'generated_building_join_pins' in spec):
         doc = plan_complex(spec, ground if ground is not None else ground_for_spec(spec), reg)
         if doc['failures']:
             raise StructureRefused('refusing: ' + refusal(doc))
-        spec['planned_decks'] = planned_decks(spec, doc)
+        if spec.get('building_landings') or 'generated_building_join_pins' in spec:
+            derived = spec.get('generated_building_join_pins') if refresh_pins else []
+            if derived is None:
+                derived = _legacy_landing_pins(spec)
+            _record_building_pins(spec, doc, derived)
+        if rail_crossing_members(spec):
+            spec['planned_decks'] = planned_decks(spec, doc)
     return spec
 
 
@@ -650,6 +661,54 @@ def building_pins(spec, doc) -> list:
     return validate(list(spec.get('building_join_pins', ())) + generated, neighbour=spec['name'])
 
 
+def _without_derived_building_pins(rows, derived) -> list:
+    """Keep explicit pins and unclaimed columns while removing proved generated pins."""
+    columns = {(r['building'], r['kind'], r['level'], tuple(col))
+               for r in derived for col in r['columns']}
+    out = []
+    for row in rows:
+        cols = [copy.deepcopy(col) for col in row['columns']
+                if 'member' in row or (row['building'], row['kind'], row['level'], tuple(col)) not in columns]
+        if cols:
+            out.append({**copy.deepcopy(row), 'columns': cols})
+    return out
+
+
+def _record_building_pins(spec, doc, derived) -> None:
+    """Refresh generated landing pins, retaining explicit constraints and provenance."""
+    explicit = _without_derived_building_pins(spec.get('building_join_pins', ()), derived)
+    generated = building_pins({**spec, 'building_join_pins': []}, doc)
+    # Validate before replacing either field: an explicit constraint cannot be silently removed.
+    pins = building_pins({**spec, 'building_join_pins': explicit}, doc)
+    spec['building_join_pins'] = pins
+    spec['generated_building_join_pins'] = _without_derived_building_pins(generated, explicit)
+
+
+def _legacy_landing_pins(spec) -> list:
+    """Recover only unambiguous legacy flat-deck pins; refuse uncertain endpoint history."""
+    members = {m['structure']['id']: m for m in spec['members']}
+    derived = []
+    for landing in spec.get('building_landings', ()):
+        cols = {tuple(c) for c in landing['columns']}
+        candidates = [r for r in spec.get('building_join_pins', ())
+                      if 'member' not in r and r['building'] == landing['building']
+                      and r['kind'] == 'door' and cols.intersection(map(tuple, r['columns']))]
+        if not candidates:
+            continue
+        member = members[landing['member']]
+        st, params = member['structure'], {**spec.get('params', {}), **member.get('params', {})}
+        tags = st.get('tags', {})
+        old = spec.get('planned_decks', {}).get(st['osm_id'])
+        if (old is None or tags.get('highway') == 'steps' or tags.get('ramp') == 'yes'
+                or any(params.get(k) is not None for k in ('start_level', 'end_level'))):
+            raise ValueError(f"{st['id']}: cannot identify legacy generated building landing pins; "
+                             'preserve explicit constraints by marking their member, and remove stale '
+                             'generated pins before resaving')
+        derived.append({'neighbour': spec['name'], 'building': landing['building'], 'kind': 'door',
+                        'level': old['top'], 'columns': landing['columns']})
+    return derived
+
+
 def metadata(spec, doc) -> dict:
     """Journal fields for one structure feature.
 
@@ -754,21 +813,18 @@ def _split_building_pins(spec, doc, outputs) -> None:
     owners = {m['structure']['id']: index for index, child in enumerate(outputs) for m in child['members']}
     columns = {mid: {(x, z) for x, _y, z, _block in plan['blocks']}
                | {tuple(j['at']) for j in plan['joins']} for mid, plan in members.items()}
-    derived = building_pins({**spec, 'building_join_pins': []}, doc)
-    derived_columns = {(row['building'], row['kind'], row['level'], tuple(col))
-                       for row in derived for col in row['columns']}
+    derived = spec.get('generated_building_join_pins')
+    if derived is None:
+        derived = building_pins({**spec, 'building_join_pins': []}, doc)
     for child in outputs:
         if 'building_landings' in spec:
             held = {m['structure']['id'] for m in child['members']}
             child['building_landings'] = [copy.deepcopy(row) for row in spec['building_landings']
                                           if row['member'] in held]
         child['building_join_pins'] = []
-    for row in spec.get('building_join_pins', ()):
+    for row in _without_derived_building_pins(spec.get('building_join_pins', ()), derived):
         parts = [[] for _ in outputs]
         for col in row['columns']:
-            if ('member' not in row
-                    and (row['building'], row['kind'], row['level'], tuple(col)) in derived_columns):
-                continue
             if 'member' in row:
                 owner = owners[row['member']]
             else:
@@ -790,7 +846,7 @@ def _split_building_pins(spec, doc, outputs) -> None:
                 child['building_join_pins'].append({**copy.deepcopy(row), 'neighbour': child['name'],
                                                     'columns': cols})
     for child in outputs:
-        child['building_join_pins'] = building_pins(child, doc)
+        _record_building_pins(child, doc, [])
 
 
 def _pin(here: dict, there: dict, join: dict, neighbour: str) -> dict:
