@@ -39,16 +39,7 @@
     
     
     
-    {
-      "id": 620,
-      "title": "Feature clear: keep neighbour water in the courtyard margin, readback expects it, flag grass under concrete",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. A building feature's margin clear must never turn another owner's water to air, and its readback must report preserved neighbour water as expected, not as mismatches.\n\nEVIDENCE (Shackleton, world southampton-build, cell 47,-44, issue I-089, measured read-only 2026-12-18).\n- Plan r3300438 lists w690504340 in modifies. Verified in code: feature_build.clear widens each building column by two blocks each way and sets air on any block not in the stoop.GROUND list, which does not include water. All 42 water/air overlaps lie inside that margin (21 columns).\n- preserve_real_owners already keeps blocks owned by other builds, but the spec names w690504340 in modifies, which permits replacing them. So the spec's own modifies line allows what went wrong.\n- The saved apply reports 86 readback mismatches. All 60 retained samples want air and read water. Live read today: all 60 hold water (source and flowing).\n- Not verified: why modifies names the pond plan at all; whether the pond survived because the air writes were skipped or because water flowed back in (the 'readback is wrong' reading assumes the first); every unsampled mismatch.\n- A mismatched-apply flag on r3300438 blocks preflight for the cell and holds back the second terrace of the 17-house Chamberlain group.\n\nDONE WHEN.\n1. modifies lets a plan replace a named owner's blocks inside the plan's own footprint only; the two-block margin clear never turns another owner's water to air, and the dry run lists what the margin skipped.\n2. Readback compares against the plan after preserved-neighbour positions are removed and reports them separately as expected, not as mismatches.\n3. Tests on synthetic fixtures: water in the margin survives, preserved water reads 0 mismatches, an owner named in modifies is still replaced inside the footprint.\nCheck line: `python3 scripts/reapply_feature.py --world southampton-build r3300438` (dry run, no --apply) lists the skipped margin water columns and no write.\n\nNOT IN SCOPE. Any block write on 47,-44, reconcile --fix, clearing the flag (owner chose to hold until this lands, 2026-12-18). The 56 dirt bank positions under grey concrete (y52, x 6072..6092, z -5567..-5556) are a separate follow-up: the grass is wanted by the pond plan w690504340, #242 already handles grass under an opaque block in the ground layer (layer_common.shades_grass), and the concrete's owner is not yet established. File that task once the owner of the concrete is known.\n"
-    , "claimedBy": "codex", "workingIn": "/private/tmp/ai-worldbuilder-620", "claimedChatId": "01a28b18-fd2a-7531-bbe4-470fb6b456c0"},
+    
     {
       "id": 621,
       "title": "Street-level boundaries (b): read the matched frames into street files",
