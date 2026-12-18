@@ -46,13 +46,13 @@
     {
       "id": 622,
       "title": "Railway extract: include closed-area platforms (railway=platform multipolygons) so stations group platforms and tracks",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "FOUND BY the #599 St Denys station rerun (2026-12-18). The station candidate station_53_m33_1 had 0 platforms and 0 tracks. Public OSM maps four St Denys platforms (ways 219244315, 250293880, 261784697, 261784698; railway=platform, public_transport=platform, area=yes, refs 1 to 4) as closed areas, which Geofabrik GDAL puts in the multipolygons layer. The 'railway' preset in lib/sources/osm_extraction.py:30 reads only the 'lines' layer, and CELL_EXTRACT_LAYERS in lib/sources/osm_cell_extract.py uses that preset, so closed platforms never reach reference/vector_map. The cached St Denys cell holds the tracks, station node and stop positions but no platform way.\n\nFIX. Add a multipolygons query to the railway preset for railway=platform and public_transport=platform (closed areas), keep lines as is, and check read_wgs84_features and station_proposals read the polygon exteriors (station_proposals already takes Polygon exteriors). Add a fixture test: a closed platform area in the multipolygons layer reaches a station candidate with its tracks. Also make station proposals report a station node or building with no platform evidence as a named refusal instead of an empty candidate.\n\nAFTER. Re-extract the railway layer for the St Denys cells in the active world (local PBF if cached), then rerun #599 from the station spec.\n"
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
   
     
   
