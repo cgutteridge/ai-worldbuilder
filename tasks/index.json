@@ -37,16 +37,7 @@
     
     
     
-    {
-      "id": 617,
-      "title": "House plans from register outlines: footprints input, flag unbuildable plans, store plan refs",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. House plans whose footprints exist only in the university building register can be designed and built, and the planner stops queueing plans the house tools cannot build. Found 2026-12-17 while resolving feature obligations in cell 49,-43 (world issue I-095): plan houses_university_road_wuos:1102 (\"University Road (5 houses)\", numbers 39 to 47, register buildings 1102 and 1104 to 1107, one with a Chaplaincy Main entrance) cannot be designed.\n\nWHAT FAILED.\n1. The map has no footprints for the five houses. Their register points fall inside the Jubilee Sports Complex outline (way 93729745), already built; the Jubilee spec excludes the 39 to 47 houses with an exclude box and records a 6 to 10 m lidar mass there.\n2. lib/builds/house_build.py (around line 372) and scripts/typology_spec.py build only from map way ids (spec ways matched against map building cells). There is no input that takes a register outline as a footprint, so any ways entry would be wrong.\n3. cell_features (#154 path) turned the five uncovered register entrances into a houses plan whose refs are only uos: ids, queued as an ordinary planned house build. It blocks the cell's ground redo (planned features must land before ground) while it stays planned.\n4. Related gap from the same run: house-run plans store no ways, and the plan note has no refs line, so the designer had to recover the ways from cell_features.missing_features.\n\nSCOPE.\n- Add a footprints/register input beside ways in house_build and typology_spec: the register ring scanned to columns; lidar still decides heights; roof and wall colour stay on the sampled-RGB route.\n- cell_features: attach the register outlines to such a plan, or flag it as needing a footprint, so it is not queued as a plain planned house build.\n- Store the ways or register ids in the plan note (a refs line) for every house-run plan.\n\nACCEPTANCE. Synthetic-fixture tests for each of the three changes; existing house_build, typology_spec and cell_features tests stay green. A dry run (no apply) on houses_university_road_wuos:1102 produces a spec with five houses from the register outlines and reports readiness.\n\nNOT IN SCOPE. Building the five houses or dismissing the plan: world work (cell 49,-43), needs the owner. The plan stays planned until this lands.\n\nBUILDER FLAG. false: tool engineering completed with synthetic fixtures; the dry run on the real plan is acceptance evidence, not a model reading place evidence into a design.\n"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-617-register-houses", "claimedChatId": "01a28a76-6ea4-7b01-b6de-533698b0d413"},
+    
     {
       "id": 618,
       "title": "Cell registry: mark combined-plan members built, retire undone patch plans, name covered entries in the ground refusal",
