@@ -18,6 +18,9 @@ def proposals_from_evidence(ways, points=(), *, ground=None, cell_size=None):
     for item in out:
         item['evidence_refs'] = item['refs']
         item['refs'] = item['claims'] = sorted(member_refs(item))
+        if not item['platforms']:
+            item['refusal'] = (f"{item['label']}: no railway platform evidence; "
+                               'extract railway platform areas and nearby tracks before proposing the station')
     return out
 
 

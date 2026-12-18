@@ -27,7 +27,8 @@ OSM_CONFIG = TOOL_ROOT / 'config' / 'osmconf.ini'
 LAYER_PRESETS = {
     'buildings': [('multipolygons', "building IS NOT NULL AND building <> ''", ['footprint'])],
     'highways': [('lines', "highway IS NOT NULL AND highway <> ''", ['context'])],
-    'railway': [('lines', "railway IS NOT NULL AND railway <> ''", ['context'])],
+    'railway': [('lines', "railway IS NOT NULL AND railway <> ''", ['context']),
+                ('multipolygons', "railway = 'platform' OR public_transport = 'platform'", ['context'])],
     'amenity': [('points', "amenity IS NOT NULL AND amenity <> ''", ['context']),
                 ('multipolygons', "amenity IS NOT NULL AND amenity <> ''", ['context'])],
     'shops': [('points', "shop IS NOT NULL AND shop <> ''", ['context']),

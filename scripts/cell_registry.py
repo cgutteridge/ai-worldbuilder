@@ -821,6 +821,9 @@ def candidate_groups(reg: CellRegistry, cell: tuple[int, int],
     """
     from plan_refs import uncovered_candidates
     from combined_features import proposal_claims, landed_members
+    refused = [{**item, 'state': 'deferred', 'reason': item['refusal']}
+               for item in items if item.get('refusal')]
+    items = [item for item in items if not item.get('refusal')]
     items, claimed = proposal_claims(items, root=reg.root)
     regroup = []
     available = []
@@ -852,6 +855,7 @@ def candidate_groups(reg: CellRegistry, cell: tuple[int, int],
         out.extend(uncovered_candidates(item, covered))
     groups = partition_legacy_candidates(reg, cell, out, nonhouse_collisions=nonhouse_collisions)
     groups['deferred'].extend(regroup)
+    groups['deferred'].extend(refused)
     if claimed:
         groups['claimed'] = claimed
     return groups
