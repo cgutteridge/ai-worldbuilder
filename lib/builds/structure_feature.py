@@ -19,6 +19,9 @@ Header:
   optional ``split_out``. A rail-carrying member also needs ``abutments``, exactly two, in the
   crossing form (``feature``, ``line_id``, ``source``, ``ends``): the landed railway features
   whose recorded gap ends the structure must fit.
+* ``planned_decks``: planned top and underside by way id for members over a railway.
+  The shared :mod:`planned_decks` reader supplies these to the railway planner ahead
+  of lidar. Changed levels require an explicit ``--resave-decks`` then railway re-plan.
 * ``params``: overrides for every member. ``evidence``: free map tags and frame ids.
 * ``join_pins``: written by :func:`split_member`. Each row records a join cut when a member
   was split out of a complex: ``member``, ``with``, ``neighbour`` (the other feature's name),
@@ -32,7 +35,9 @@ Header:
 
 **Readiness.** A rail-carrying member refuses (:class:`NotReady`, nothing written) until both
 abutting line features are landed and their recorded ends match. A member with ``join_pins``
-refuses until each neighbour feature is landed, unless ``build_alone`` is set.
+refuses until each neighbour feature is landed, unless ``build_alone`` is set. A bridge
+over rails requires current landed rails under every crossed track at the saved deck
+clearance; missing paths or stale deck metadata require a railway re-plan.
 
 **Ownership.** The journal owns the plan's solid blocks in three dimensions. Its clear air (headroom
 over decks and approaches, cuttings, bores) is written as air, and the air over a crossed route
@@ -161,12 +166,14 @@ def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> l
             if list(cell) in p['cells']]
 
 
-def write_candidate_spec(candidate, root, *, abutments=None, ground=None) -> Path:
+def write_candidate_spec(candidate, root, ground=None, *, abutments=None, reg=None) -> Path:
     """Validate and save a candidate's complete evidence-derived spec, idempotently.
 
     ``root`` is the destination world checkout. Rail members require explicit
     abutments keyed by member id; missing joins refuse before creating a file.
-    Existing differing specs are preserved and refused rather than overwritten.
+    Over-rail decks are planned over the supplied ground (cached lidar when omitted)
+    and current landed ground when ``reg`` is supplied. Existing differing specs
+    are preserved and refused rather than overwritten.
     """
     if candidate.get('kind') != KIND:
         raise ValueError('candidate kind must be structure')
@@ -180,10 +187,11 @@ def write_candidate_spec(candidate, root, *, abutments=None, ground=None) -> Pat
         if joins is not None:
             member['abutments'] = copy.deepcopy(joins)
     spec = load_spec_dict(spec)
+    if spec.get('building_landings') and ground is None:
+        raise ValueError('recording building landings needs ground to plan their door pins')
+    spec = record_planned_decks(spec, ground, reg)
     if spec.get('building_landings'):
-        if ground is None:
-            raise ValueError('recording building landings needs ground to plan their door pins')
-        doc = plan_complex(spec, ground)
+        doc = plan_complex(spec, ground, reg)
         if doc['failures']:
             raise ValueError('cannot record building landings: ' + refusal(doc))
         spec['building_join_pins'] = building_pins(spec, doc)
@@ -346,6 +354,8 @@ def load_spec_dict(raw) -> dict:
         raise ValueError('surface must be a list of x, z, y rows')
     for row in surface:
         _ints(row, 3, 'surface rows must be three integers x, z, y')
+    from planned_decks import validate
+    validate(spec.get('planned_decks', {}))
     alone = spec.get('build_alone')
     if alone is not None and (not isinstance(alone, str) or not alone.strip()):
         raise ValueError('build_alone needs a reason')
@@ -373,6 +383,46 @@ def rail_ends(spec) -> dict:
 def line_features(spec) -> list:
     """Names of the railway features the spec's rail members abut."""
     return list(dict.fromkeys(a['feature'] for m in spec['members'] for a in m.get('abutments', ())))
+
+
+def rail_crossing_members(spec) -> list:
+    """Bridge members over a railway; rail carriers retain their abutment contract."""
+    return [m for m in spec['members'] if m['structure']['kind'] == 'bridge'
+            and m['structure']['carrier'] != 'rail'
+            and any(c['carrier'] == 'rail' for c in m['structure']['crosses'])]
+
+
+def planned_decks(spec, doc) -> dict:
+    """Lowest planned top and underside per over-rail member, including thickening."""
+    ids = {m['structure']['id'] for m in rail_crossing_members(spec)}
+    return {m['osm_id']: {'top': m['level']['top'] - m['level'].get('rise', 0),
+                           'underside': m['level']['underside'] - m['level'].get('rise', 0)}
+            for c in doc['complexes'] for m in c['members']
+            if m['id'] in ids and m['status'] == 'planned'}
+
+
+def record_planned_decks(raw, ground=None, reg=None) -> dict:
+    """Explicitly re-plan a spec's railway deck handoff before saving it.
+
+    Cached ground is loaded only when an over-rail member needs planning. This
+    function does not require the railway to exist: the handoff must precede it.
+    """
+    spec = load_spec_dict(raw)
+    if rail_crossing_members(spec):
+        doc = plan_complex(spec, ground if ground is not None else ground_for_spec(spec), reg)
+        if doc['failures']:
+            raise StructureRefused('refusing: ' + refusal(doc))
+        spec['planned_decks'] = planned_decks(spec, doc)
+    return spec
+
+
+def resave_decks(path, ground=None, reg=None) -> dict:
+    """Explicitly replace a saved deck handoff; the railway must then be re-planned."""
+    from builder_provenance import resolve_builder_path
+    target = resolve_builder_path(path)
+    spec = record_planned_decks(load_spec(target), ground, reg)
+    target.write_text(json.dumps(spec, indent=2, sort_keys=True) + '\n')
+    return spec
 
 
 # ---------------------------------------------------------------- readiness
@@ -404,6 +454,59 @@ def require_ready(spec, reg) -> None:
         if missing:
             raise NotReady('not ready: neighbouring structure features missing ('
                            + ', '.join(missing) + '); build them first or set build_alone with a reason')
+
+
+def require_rails_under(spec, reg) -> None:
+    """Require current landed rails along every crossed track at the saved ceiling.
+
+    Railway metadata preserves paths through overhead gaps, so an absent rail is
+    distinguishable from a track that does not pass under this span. Old entries
+    lacking those paths must be re-planned, rather than accepting nearby rails.
+    """
+    from railway_feature import active_railways
+    from railway_plan import RAIL_CLEARANCE
+    members = rail_crossing_members(spec)
+    if not members:
+        return
+    if reg is None:
+        raise NotReady('not ready: no journal to read railway rails under the span')
+    entries = list(active_railways(reg))
+    box = ground_box(spec)
+    size = reg.cell_size if reg.cell_size is not None else cellmath.cell_size()
+    cells = {(x, z) for x in range(box[0] // size, box[2] // size + 1)
+             for z in range(box[1] // size, box[3] // size + 1)}
+    owners = reg.owners(cells, landed_features_only=True)
+    rails_by_owner = {}
+    for (x, y, z), (owner, state) in owners.items():
+        if state.split('[', 1)[0].endswith('rail'):
+            rails_by_owner.setdefault((owner, x, z), []).append(y)
+    for member in members:
+        st = member['structure']
+        saved = spec.get('planned_decks', {}).get(st['osm_id'])
+        if saved is None:
+            raise StructureRefused(f"refusing: {st['id']} has no recorded planned deck; "
+                                   're-save the structure spec and re-plan the railway')
+        deck = {tuple(q) for q in st['deck']}
+        for crossing in (c for c in st['crosses'] if c['carrier'] == 'rail'):
+            paths = [(e, t) for e in entries for t in e.meta.get('track_paths', ())
+                     if crossing['osm_id'] in t['way_ids'] and 'rail_levels' in t
+                     and deck.intersection(map(tuple, t['path']))]
+            if not paths:
+                raise NotReady(f"not ready: {st['id']} has no landed railway track path under the span "
+                               f"for way {crossing['osm_id']}; build or re-plan the railway")
+            for entry, track in paths:
+                evidence = [d for d in entry.meta.get('deck_evidence', ()) if d['osm_id'] == st['osm_id']]
+                if not evidence or any(d['status'] != 'planned'
+                                       or any(d.get(k) != saved[k] for k in ('top', 'underside'))
+                                       for d in evidence):
+                    raise NotReady(f"not ready: {entry.plan} was not planned under {st['id']} at the "
+                                   'recorded deck level; re-plan the railway')
+                expected = {tuple(q): y for q, y in zip(track['path'], track['rail_levels'])}
+                for x, z in deck.intersection(map(tuple, track['path'])):
+                    rails = rails_by_owner.get((entry.plan, x, z), [])
+                    if expected[(x, z)] not in rails or expected[(x, z)] + RAIL_CLEARANCE > saved['underside']:
+                        raise NotReady(f"not ready: {entry.plan} lacks a rail under {st['id']} at {[x, z]} "
+                                       'with the recorded deck clearance; re-plan the railway')
 
 
 # ---------------------------------------------------------------- plan
@@ -503,6 +606,12 @@ def build(raw, reg, ground) -> tuple:
     doc = plan_complex(spec, ground, reg)
     if doc['failures']:
         raise StructureRefused('refusing: ' + refusal(doc))
+    want = spec.get('planned_decks', {})
+    got = planned_decks(spec, doc)
+    if got != want:
+        raise StructureRefused(f'refusing: bridge decks plan at {got}, but the railway handoff records {want}; '
+                               're-save the structure spec and re-plan the railway')
+    require_rails_under(spec, reg)
     # An air clear cancels a journal owner, so the normal solid-write clash check is insufficient.
     # Refuse the whole passage before any writes rather than leave an obstructed, partial bore.
     tunnel_positions = {tuple(p[:3]) for c in doc['complexes'] for m in c['members']
@@ -560,6 +669,7 @@ def metadata(spec, doc) -> dict:
                        'cells': c['cells']} for c in doc['complexes']],
         'built_surface': doc.get('built_surface', []),
         'line_features': line_features(spec),
+        'planned_decks': spec.get('planned_decks', {}),
         'join_pins': spec.get('join_pins', []),
         'building_join_pins': building_pins(spec, doc),
         'build_alone': spec.get('build_alone'),
@@ -629,6 +739,8 @@ def split_member(raw, member_id: str, n: int, ground) -> tuple:
                 row = _pin(plans[here], plans[there], j, spec_there['name'])
                 spec_here['join_pins'].append(row)
     for s in (alone, rest):
+        if rail_crossing_members(s) or 'planned_decks' in spec:
+            s['planned_decks'] = planned_decks(s, doc)
         s['join_pins'] = sorted(s['join_pins'], key=lambda r: (r['member'], r['with']))
     _split_building_pins(spec, doc, (rest, alone))
     return load_spec_dict(rest), load_spec_dict(alone)
@@ -776,10 +888,18 @@ def main(argv=None) -> int:
     script_env.add_world_arg(ap)
     ap.add_argument('spec')
     ap.add_argument('--apply', action='store_true')
+    ap.add_argument('--resave-decks', action='store_true', help='explicitly re-save planned decks, then re-plan the railway')
     args = ap.parse_args(argv)
     script_env.activate_world_from_args(args)
     try:
-        run(args.spec, do_apply=args.apply)
+        if args.resave_decks:
+            if args.apply:
+                ap.error('--resave-decks cannot be combined with --apply')
+            from cell_registry import view_registry
+            resave_decks(args.spec, reg=view_registry())
+            print('saved planned decks; re-plan the railway before building the structure')
+        else:
+            run(args.spec, do_apply=args.apply)
     except (NotReady, StructureRefused) as exc:
         print(exc, file=sys.stderr)
         return 1

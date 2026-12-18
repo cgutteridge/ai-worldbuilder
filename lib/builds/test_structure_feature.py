@@ -47,12 +47,13 @@ def spec_of(members, cell=(0, 0), n=1, **extra):
     return spec
 
 
-FOOT_OVER_RAIL = [way(1, [(110, 50), (150, 50)], highway='footway', bridge='yes', layer='1'),
-                  way(2, [(130, 10), (130, 90)], railway='rail')]
+FOOT_OVER_ROAD = [way(1, [(110, 50), (150, 50)], highway='footway', bridge='yes', layer='1'),
+                  way(2, [(130, 10), (130, 90)], highway='residential')]
 
 
 def footbridge_spec():
-    return spec_of([{'structure': record(FOOT_OVER_RAIL, 1)}])
+    # Generic apply/ownership fixture; railway dependencies have dedicated two-track tests.
+    return spec_of([{'structure': record(FOOT_OVER_ROAD, 1)}])
 
 
 def passage_fixture():
@@ -398,7 +399,7 @@ class LaterPassTests(LiveApplyCase):
         top = 16
         self.assertEqual(owned[(130, top + 1, 50)], 'minecraft:air')       # trees and decor may not enter
         self.assertIn((130, top, 50), owned)
-        # the air over the crossed rail is protected, though nothing is written there
+        # the air over the crossed route is protected, though nothing is written there
         self.assertTrue(all(owned.get((130, y, 50)) == 'minecraft:air' for y in range(11, top)))
         # a volume, not a column: under the deck far from the rail, and beside it, stay free
         self.assertNotIn((112, 12, 50), owned)

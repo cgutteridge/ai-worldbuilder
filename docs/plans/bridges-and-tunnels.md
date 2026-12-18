@@ -187,8 +187,15 @@ no rail is a failure. Platforms stand one block above the nearest formation (lev
 `station_<tx>_<tz>_<n>`, writes the platforms and the bridge. It refuses until the named railway features
 are landed with the planned rails under every span. At build time the platforms, the bridge's
 surface and the rail checks use the landed railway's recorded rails, not a re-plan; a deck that no
-longer plans at the recorded level over them is refused. The railway build reads saved station specs'
-`planned_decks` ahead of lidar deck evidence (`station_feature.recorded_decks`). The bridge can be split
+longer plans at the recorded level over them is refused. The railway build reads saved station and structure specs'
+`planned_decks` ahead of lidar deck evidence through `planned_decks.recorded_decks`.
+Conflicting handoffs refuse with both spec names. Structure specs record top and underside
+for every non-rail bridge member over tracks; readiness checks current landed rail owners
+along the railway's recorded paths under the span, including the deck ceiling that railway
+was planned against. Missing rails, old railway metadata, or a changed deck handoff require
+a railway re-plan. A deck that changes at build time refuses until
+`structure_build.py --world WORLD SPEC --resave-decks` explicitly records the new levels
+and the railway is re-planned. The bridge can be split
 out into a structure spec, with every member pinned at its planned level and the station surface
 recorded (`surface`), so it plans the same blocks alone. The station then plans its tracks against the
 recorded decks, still plans the bridge to reserve its positions, and builds only its platforms around it. If the
@@ -197,8 +204,8 @@ refuses and the bridge is split out again. A building split records its floor
 join. Platforms and tracks are never split. Station entries record `protected_air` like structures do,
 so later layers keep the headroom clear.
 
-**Not done here, filed as general rules rather than station cases.** #612: every planned bridge over a
-railway hands its deck to the railway planner (stations are one case). #613: structure planners stand on
+**General follow-ups.** #612 supplies every planned bridge deck to the railway planner
+(stations are one case). #613: structure planners stand on
 what is already built, from the journal, before lidar. #614: building builders meet join levels their
 neighbours record (a station building's floor is one case). #615: combined features claim their members
 in the cell registry, which is how stations get proposed. The real station trial is the #599 rerun.

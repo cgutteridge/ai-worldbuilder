@@ -281,15 +281,15 @@ def deck_evidence(line, structures, inferred_usable=None):
     for span in line.overhead:
         record = structures.get(span.osm_id)
         if record is None:
-            status, under, usable, reason = 'unknown', None, False, 'no structure evidence for this deck'
+            status, top, under, usable, reason = 'unknown', None, None, False, 'no structure evidence for this deck'
         else:
             height = record.height
-            status, under, reason = height.status, height.underside, height.reason
+            status, top, under, reason = height.status, height.top, height.underside, height.reason
             usable = under is not None and (status in ('measured', 'planned')
                                             or (status == 'inferred' and usable_inferred))
             if status == 'inferred' and not usable:
                 reason = 'inferred height is not trusted (INFERRED_DECK_USABLE): ' + reason
-        report.append({'osm_id': span.osm_id, 'status': status, 'underside': under,
+        report.append({'osm_id': span.osm_id, 'status': status, 'top': top, 'underside': under,
                        'usable': usable, 'reason': reason})
         if usable:
             for p in span.deck:

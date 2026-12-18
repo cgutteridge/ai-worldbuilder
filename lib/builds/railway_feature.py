@@ -355,7 +355,12 @@ def metadata(spec) -> dict:
                  for g in gaps if g['kind'] == 'junction']
     return {'kind': KIND, 'tiled_backup': True, 'boxes': [p['box'] for p in spec['plans']],
             'line_ids': [p['line_id'] for p in spec['plans']], 'joins': joins,
-            'gaps': gaps, 'junctions': junctions}
+            'gaps': gaps, 'junctions': junctions,
+            'deck_evidence': [d for p in spec['plans'] for d in p.get('decks', ())],
+            'track_paths': [{'way_ids': p.get('track_way_ids', [])[i], 'path': t['path'],
+                             'rail_levels': [y + 1 for y in t['levels']]}
+                            for p in spec['plans'] for i, t in enumerate(p['tracks'])
+                            if i < len(p.get('track_way_ids', ()))]}
 
 
 def _incoming_joins(line, prior, cell, built=None):
@@ -765,8 +770,8 @@ def main(argv=None) -> int:
     from structure_evidence import build_structures, by_osm_id
     rail_ways = [{'osm_id': w.osm_id, 'tags': dict(w.tags), 'points': list(w.points)} for w in ways]
     structures = by_osm_id(build_structures(roads + rail_ways, ground))
-    # A station plans its bridge decks itself; the rails under them follow those levels (#605).
-    from station_feature import recorded_decks
+    # Saved station and structure decks take precedence over lidar evidence (#612).
+    from planned_decks import recorded_decks
     structures.update(recorded_decks(script_env.ROOT))
     spec = plan_feature(lines, ground, cell, reg=reg, crossing_roads=crossing_roads,
                         road_surfaces=surfaces, structures=structures)
