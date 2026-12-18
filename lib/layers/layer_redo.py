@@ -65,8 +65,6 @@ def redo(cell, layers, backend, *, live=False) -> dict:
             result['pending'].remove(stage)
             if layer in result['left_undone']:
                 result['left_undone'].remove(layer)
-            if layer == 'trees' and 'decor' not in result['left_undone']:
-                result['left_undone'].append('decor')
         stage = 'hover after'
         with timed_stage(stage, result['timings_seconds']):
             backend.hover(cell)
@@ -86,14 +84,14 @@ LEFT_CAP = 100      # drifted mask positions listed in a report; the count is al
 
 
 def undo_layers(layers, has_mask):
-    """The layers a redo of ``layers`` undoes first: decor, then trees, when each has a mask.
+    """Selected layers to undo first: decor, then trees, when each has a mask.
 
     @param layers: layers being redone
     @param has_mask: callable ``layer -> bool``
     @returns: layer names in undo order
     """
     return [layer for layer in ('decor', 'trees')
-            if (layer in layers or layer == 'decor' and 'trees' in layers) and has_mask(layer)]
+            if layer in layers and has_mask(layer)]
 
 
 def readiness_checks(reg, policy, cell, layers):

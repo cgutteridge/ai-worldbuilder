@@ -80,14 +80,16 @@ class TestRedoOutcomes(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('--confirm-deferred', run.call_args.args[2])
 
-    def test_trees_only_clears_decor_and_reports_it_pending(self):
+    def test_trees_only_preserves_decor_and_its_mask(self):
         with JournalWorld() as jw:
             jw.seed((0, 0), ground=True, trees=True, decor=True)
             result = redo((0, 0), ['trees'], MemoryLayers(jw), live=True)
             self.assertTrue(result['ok'])
             self.assertTrue(jw.reg.cell((0, 0)).trees)
-            self.assertFalse(jw.reg.cell((0, 0)).decor)
-            self.assertIn('decor', result['left_undone'])
+            self.assertTrue(jw.reg.cell((0, 0)).decor)
+            self.assertEqual(jw.blocks.read((2, 61, 9)), 'minecraft:poppy')
+            self.assertEqual(result['completed'], ['undo trees', 'apply trees'])
+            self.assertEqual(result['left_undone'], [])
 
     def test_preflight_and_hover_failure_leave_journal_intact(self):
         for failure in ('preflight', 'hover'):

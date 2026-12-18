@@ -125,7 +125,10 @@ completion; recover/reconcile first.
 
 New or rebuilt features mark previously landed trees/decor **dirty** across their
 layout cells (roof-only neighbour overhang keeps its exemption). Trees regeneration
-marks landed decor dirty. Dirty means done with a warning: blocks remain in place,
+marks landed decor dirty. A trees-only redo keeps decor and its mask; select
+`--layers trees,decor` explicitly to regenerate both. Feature rebuilds also dirty
+layers in the previous footprint after the old feature is undone and replaced by
+a smaller one. Dirty means done with a warning: blocks remain in place,
 `check` and `status` show the original build revision, causes, overlapping footprint
 columns and overwritten-block counts, and the explicit redo command. Features can
 overwrite layer blocks when the apply explicitly permits those owners, so inspection

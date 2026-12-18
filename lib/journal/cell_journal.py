@@ -794,8 +794,8 @@ class CellRegistry:
         if e.schema > JOURNAL_SCHEMA:
             raise JournalError(f'journal entry {e.seq} has schema {e.schema}; this tool reads up to {JOURNAL_SCHEMA}')
         if e.kind == 'build' and e.pass_ == 'feature':
-            earlier = self._latest(e.plan)
-            if earlier is not None and earlier.status == 'landed':
+            earlier = self._last_landed_feature(e.plan)
+            if earlier is not None:
                 earlier_layout = self._layout_cells_of(earlier)
                 new_layout = self._layout_cells_of(e)
                 e.reopened = tuple(sorted(set(earlier_layout) | set(new_layout)))
@@ -848,6 +848,14 @@ class CellRegistry:
             e = self._entries[seq]
             if not e.undone and e.kind == 'build':
                 return e
+        return None
+
+    def _last_landed_feature(self, plan: str) -> _Entry | None:
+        """Previous feature footprint, including a build undone before its replacement."""
+        for seq in reversed(self._plans.get(plan, ())):
+            entry = self._entries[seq]
+            if entry.kind == 'build' and entry.pass_ == 'feature' and entry.status == 'landed':
+                return entry
         return None
 
     def _sync(self) -> None:
@@ -1573,9 +1581,12 @@ class CellRegistry:
             if primary is None:
                 raise Refused(f'{b.plan}: empty plan')
         touched = self._cells_of(positions) | {primary}
-        previous = self._latest(b.plan)
-        if b.pass_ == 'feature' and previous is not None and previous.pass_ == 'feature':
-            touched.update(previous.cells)
+        if b.pass_ == 'feature':
+            # The live attempt preserves in-flight exclusion; landed history preserves
+            # the previous footprint through the normal undo-before-rebuild sequence.
+            for previous in (self._latest(b.plan), self._last_landed_feature(b.plan)):
+                if previous is not None and previous.pass_ == 'feature':
+                    touched.update(previous.cells)
         self._check_flight(touched)
         policy_meta = self.build_policy(b, touched) if self.build_policy is not None else {}
         view = self._derive(primary)

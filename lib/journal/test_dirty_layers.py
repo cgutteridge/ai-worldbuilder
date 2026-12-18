@@ -6,7 +6,7 @@ import io
 import unittest
 from unittest import mock
 
-from cell_journal import Build, CellRegistry, Note, Refused
+from cell_journal import Build, CellRegistry, Clash, Note, Refused, Undo
 from cell_readiness import ReadinessPolicy, format_readiness
 from journal_testkit import JournalWorld
 from test_cell_readiness import Evidence
@@ -117,6 +117,78 @@ class DirtyLayersTest(unittest.TestCase):
         self.world.seed((0, 0), decor=True)
         self.assertEqual(self.policy.check((0, 0))['dirty_layers'], {})
         self.assertTrue(self.policy.check((0, 0))['complete'])
+
+    def test_real_trees_redo_preserves_decor_owner_mask_and_marks_it_dirty(self):
+        from layer_redo import redo
+        from test_redo_layer import MemoryLayers
+        from registry_next import next_task
+        decor = [e for e in self.world.reg.entries() if e.pass_ == 'decor'][-1]
+        backend = MemoryLayers(self.world)
+        result = redo((0, 0), ['trees'], backend, live=True)
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(result['completed'], ['undo trees', 'apply trees'])
+        self.assertEqual(result['left_undone'], [])
+        self.assertIn('decor', backend.masks)
+        landed = [e for e in self.world.reg.entries() if e.seq == decor.seq][0]
+        self.assertFalse(landed.undone)
+        self.assertEqual(self.world.blocks.read((2, 61, 9)), 'minecraft:poppy')
+        self.assertEqual(self.world.reg.owners([(0, 0)])[(2, 61, 9)], (decor.plan, 'minecraft:poppy'))
+        report = self.policy.check((0, 0))
+        self.assertTrue(report['trees_current'])
+        self.assertEqual(set(report['dirty_layers']), {'decor'})
+        self.assertTrue(report['complete'])
+        self.assertIsNone(next_task(self.world.reg, policy=self.policy))
+
+    def test_real_trees_redo_preserves_decor_when_replacement_hits_its_owner(self):
+        from layer_redo import redo
+        from test_redo_layer import MemoryLayers
+        backend = MemoryLayers(self.world)
+        backend.apply = lambda cell, layer: self.world.build(
+            'tree-on-decor', 'trees', {(2, 61, 9): 'minecraft:oak_log'}, cell=cell)
+        with self.assertRaises(Clash):
+            redo((0, 0), ['trees'], backend, live=True)
+        self.assertFalse(self.world.reg.cell((0, 0)).trees)
+        self.assertIn('decor', backend.masks)
+        self.assertTrue(self.world.reg.cell((0, 0)).decor)
+        self.assertEqual(self.world.blocks.read((2, 61, 9)), 'minecraft:poppy')
+        self.assertEqual(self.world.reg.owners([(0, 0)])[(2, 61, 9)], ('seed_0_0_decor', 'minecraft:poppy'))
+
+    def test_undo_then_smaller_feature_rebuild_dirties_previous_cell_after_reload(self):
+        from cell_registry import _format_status
+        from registry_next import next_task
+        with JournalWorld() as world:
+            for cell in ((0, 0), (1, 0)):
+                world.seed(cell, ground=True)
+            world.reg.change(Note((0, 0), 'plan_feature', 'bridge', 'bridge'))
+            policy = ReadinessPolicy(world.reg, Evidence())
+            for cell in ((0, 0), (1, 0)):
+                policy.validate(cell)
+            world.reg.build_policy = policy.enforce
+            world.reg.change(Build('bridge', 'feature', {(4, 61, 4): 'minecraft:bricks',
+                                                         (132, 61, 4): 'minecraft:bricks'},
+                                   cell=(0, 0)), world.apply)
+            for cell in ((0, 0), (1, 0)):
+                world.seed(cell, ground=True, trees=True, decor=True)
+                self.assertTrue(policy.check(cell)['complete'])
+            world.reg.change(Undo('bridge'), world.apply)
+            world.reg.change(Build('bridge', 'feature', {(4, 61, 4): 'minecraft:bricks'},
+                                   cell=(0, 0)), world.apply)
+            # Re-open the journal: prior-footprint scope must survive replay after undo.
+            reg = CellRegistry(world.root, world.blocks)
+            policy = ReadinessPolicy(reg, Evidence())
+            rebuilt = reg.entries(plan='bridge')[-1]
+            self.assertIn((1, 0), rebuilt.cells)
+            report = policy.check((1, 0))
+            self.assertEqual(set(report['dirty_layers']), {'trees', 'decor'})
+            self.assertTrue(all('bridge' in state['causes'][0] for state in report['dirty_layers'].values()))
+            with mock.patch('site_status.cell_footprint', return_value={}), \
+                    mock.patch('build_evidence.status_lines', return_value=[]):
+                self.assertIn('trees dirty (done)', _format_status(reg, '1,0', policy=policy))
+            # Ground is an independent owner decision. Same-height redo leaves only dirty layers.
+            world.reg = reg
+            world.seed((1, 0), ground=True)
+            self.assertTrue(policy.check((1, 0))['complete'])
+            self.assertEqual(next_task(reg, policy=policy, cell=(1, 0))['kind'], 'complete')
 
     def test_explicit_inspection_restamps_exact_entry_and_preserves_history(self):
         self.feature()
