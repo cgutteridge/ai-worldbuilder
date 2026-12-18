@@ -337,6 +337,27 @@ class TestGardenItemProvenance(unittest.TestCase):
                 mock.patch.object(gs, 'landed_approaches', return_value=[]):
             return gs.garden_barriers((0, 0), rgb={}, report=report), report
 
+    def test_frontage_read_evidence_is_scoped_to_the_property_front(self):
+        photo = {'type': 'brick_wall', 'provenance': {'source': 'photo_read', 'evidence_ids': ['frame-7']}}
+        convention = {'evidence_ids': ['frame-7'], 'overrides': {'7': {'front': photo}}}
+        _, report = self.garden(convention, share=0)
+        row = report['frontage_coverage']['frontages'][0]
+        self.assertEqual((row['source'], row['read_frames'], row['unchecked']), ('convention', ['frame-7'], False))
+        convention['overrides'] = {'8': {'front': photo}}
+        _, report = self.garden(convention, share=0)
+        row = report['frontage_coverage']['frontages'][0]
+        self.assertEqual((row['source'], row['read_frames'], row['unchecked']), ('none', [], True))
+
+    def test_explicit_open_front_is_convention_but_missing_front_stays_unchecked(self):
+        _, report = self.garden({'front': {'type': 'none'}}, share=0)
+        self.assertTrue(report['frontages'][0]['open_frontage'])
+        row = report['frontage_coverage']['frontages'][0]
+        self.assertEqual(row['source'], 'convention')
+        self.assertTrue(row['unchecked'])
+        _, report = self.garden(share=0)
+        self.assertFalse(report['frontages'][0]['open_frontage'])
+        self.assertTrue(report['frontage_coverage']['frontages'][0]['unchecked'])
+
     def test_stone_wall_block_override_resolves_plans_and_places_one_high(self):
         boundary = {'type': 'brick_wall', 'block': 'stone_brick_wall', 'height': 1}
         conv = {'front': boundary, 'evidence_ids': ['street-photo']}

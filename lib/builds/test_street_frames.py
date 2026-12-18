@@ -14,6 +14,40 @@ import fascia_read as FR
 import street_frames as SF
 
 
+class PlotEdgeMatchingTests(unittest.TestCase):
+    def setUp(self):
+        self.edges = [
+            {'id': 'left', 'cells': [(x, 0) for x in range(-4, 0)], 'interior_mc': (-2, 5)},
+            {'id': 'right', 'cells': [(x, 0) for x in range(1, 5)], 'interior_mc': (3, 5)},
+            {'id': 'behind', 'cells': [(x, 10) for x in range(-4, 5)], 'interior_mc': (0, 5)}]
+
+    def test_one_frame_can_face_multiple_edges_but_not_the_back_of_a_plot(self):
+        result = SF.match_plot_edges([{'id': 'south', 'camera_mc': (0, -10), 'yaw': 180}], self.edges)
+        self.assertEqual(result['matched_frames'], {'left': ['south'], 'right': ['south'], 'behind': []})
+        self.assertEqual(result['unmatched_frames'], [])
+        self.assertIsNone(result['occlusion'])
+
+    def test_requested_position_never_substitutes_for_actual_panorama(self):
+        frames = [{'id': 'unknown', 'x': 0, 'z': -10, 'aim_mc': (0, -10), 'yaw': 180},
+                  {'id': 'snapped', 'aim_mc': (0, -10), 'camera_mc': (100, -10), 'yaw': 180},
+                  {'id': 'no-yaw', 'camera_mc': (0, -10)}]
+        result = SF.match_plot_edges(frames, self.edges)
+        self.assertFalse(any(result['matched_frames'].values()))
+        self.assertEqual([r['id'] for r in result['unmatched_frames']], ['unknown', 'snapped', 'no-yaw'])
+        self.assertEqual(result['unmatched_frames'][0]['reason'], 'panorama position unavailable')
+        self.assertIn('no plot edge', result['unmatched_frames'][1]['reason'])
+        self.assertEqual(result['unmatched_frames'][2]['reason'], 'frame yaw unavailable')
+
+    def test_yaw_wrap_partial_edge_and_range(self):
+        edge = {'id': 'north', 'cells': [(x, -10) for x in range(-20, 21)], 'interior_mc': (0, -15)}
+        frames = [{'id': 'wrap', 'camera_mc': (0, 0), 'yaw': 359, 'fov': 20},
+                  {'id': 'away', 'camera_mc': (0, 0), 'yaw': 180},
+                  {'id': 'far', 'camera_mc': (0, 100), 'yaw': 0}]
+        result = SF.match_plot_edges(frames, [edge])
+        self.assertEqual(result['matched_frames']['north'], ['wrap'])
+        self.assertEqual([r['id'] for r in result['unmatched_frames']], ['away', 'far'])
+
+
 def rect(x, z, width, depth):
     return {(a, b) for a in range(x, x + width) for b in range(z, z + depth)}
 

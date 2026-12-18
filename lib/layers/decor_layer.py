@@ -1576,7 +1576,7 @@ def run(cell: tuple[int, int], overrides: dov.HedgeOverrides | None = None) -> i
     outbuilding_report = stats.pop('outbuilding_report', [])
     unresolved = stats.pop('unresolved_items', [])
     unplaced = stats.pop('unplaced_items', [])
-    stats.pop('decor_plan', None)
+    decor = stats.pop('decor_plan', None)
     stats.pop('clipped_positions', None)
     stats.pop('woodland_decor_items', None)
     kinds = Counter(placed.values())
@@ -1586,6 +1586,8 @@ def run(cell: tuple[int, int], overrides: dov.HedgeOverrides | None = None) -> i
     hedge_evidence = stats.pop('hedge_evidence', None)
     hedge_overrides = stats.pop('hedge_overrides', None)
     print(f'{name}: {dict(stats)}' + (' (empty decor plan)' if not placed else ''))
+    from garden_sources import print_frontage_coverage
+    print_frontage_coverage((decor or {}).get('frontage_coverage') or {})
     _print_hedge_evidence(hedge_evidence, hedge_overrides)
     if by_provenance is not None:
         print(f'  furniture by provenance: {by_provenance}')
