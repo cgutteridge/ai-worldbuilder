@@ -62,7 +62,7 @@ use the tighter elapsed-time budget below; the five-minute silent-and-idle check
 Used when the user says "overnight" or "nobody is watching". This mode stops on blocked, ambiguous or owner-question states; to keep spending budget past those (tasks, rebuild tests, fresh cells), use the `burn` skill instead. Set `UNATTENDED=1` in the run
 environment and pass it to every child session/command. The shared detector is
 `from run_mode import is_unattended` (`lib/runtime/run_mode.py`); this explicit environment
-setting enables unattended download authorization. It does not enable swarm mode.
+setting only marks the run as unattended (deferred-group confirmation). It does not enable swarm mode.
 Keep a run-local set of excluded cells.
 For `needs-prep`, write the cell and all reasons to the run log, add it to that set, and request
 `next` again with one `--exclude-cell tx,tz` per excluded cell. A readiness skip is not a build
@@ -70,11 +70,9 @@ attempt or failure. Keep exclusions in the run context: they never become perman
 When `next` returns `blocked`, report that unfinished cells remain but none are runnable and stop.
 A null task means the existing registry universe is complete/empty; do not invent new cells.
 Preparation and missing tiles remain explicit human-directed work. Overnight runs may fetch
-aerial and street-level imagery through the [shared imagery guard](../../../docs/imagery-downloads.md):
-below 100 MB of estimated uncompressed RGB pixels needs no flag; at or above that threshold
-(or with unknown size), `UNATTENDED=1` grants the equivalent of `--download-authorized`.
-The guard always prints and logs the source, host, zoom, tile/frame count and size, including
-unattended requests. Preparation still never fetches implicitly.
+aerial and street-level imagery under the [shared imagery plan-and-log rule](../../../docs/imagery-downloads.md):
+no flag or size threshold applies. Every request prints and logs the source, host, zoom,
+tile/frame count and size, including unattended requests. Preparation still never fetches implicitly.
 
 For a build failure, log a PROBLEM, retry at most once, recover an interrupted apply with
 `site_recover.py`, or reconcile block drift, and exclude that cell before continuing. Stop the
@@ -131,7 +129,7 @@ python3 scripts/cell_registry.py --world <world> prepare --cell <tx,tz>
 Both are read-only. An explicitly requested `prepare --apply` claims/releases the world lock,
 uses the local PBF, records missing stable feature plans, and applies a cached-lidar ghost only
 for the cold focus cell. It verifies each result and preserves partly built cells. Missing PBF,
-lidar or full aerial coverage remains a blocker. Imagery downloads follow the shared guard above;
+lidar or full aerial coverage remains a blocker. Imagery downloads follow the shared plan-and-log rule above;
 other tile downloads proceed without asking the owner; state the source, filename and size in the run log.
 Frontier ghost work after applies is opt-in: report pending cells/blocks and use the
 [explicit ghost command](../../../docs/frontier-ghost-work.md) as a separate explicit step

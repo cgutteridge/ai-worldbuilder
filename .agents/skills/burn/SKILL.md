@@ -15,7 +15,7 @@ Saying "burn" authorizes, for this run only:
 
 - `UNATTENDED=1` for the orchestrator and every child (see `lib/runtime/run_mode.py`); builders still never set it themselves.
 - Claiming tracker tasks (`status doing`), worktrees, and `ship-branch` merges to `main` when the green bar holds (tests plus review, ADR 005).
-- `prepare --apply` and imagery fetches under the [shared imagery guard](../../../docs/imagery-downloads.md).
+- `prepare --apply` and imagery fetches under the [shared imagery plan-and-log rule](../../../docs/imagery-downloads.md).
 - Rebuilds in lane 2 on targets that pass its filter.
 
 It does not authorize: pushing, committing hand-edits to hand-made cells, clearing a lock you do not own, deleting anything, answering an `OWNER_QUESTION`, visual/place verdicts, raising model or effort above the session's (or the ceiling named in the invocation), or running a stretch task.
