@@ -261,14 +261,18 @@ class GhostView:
 
 @dataclass(frozen=True)
 class FeatureState:
-    """A feature on the cell plan: ``planned``, ``in-progress`` or ``built``.
+    """A planned, in-progress, built or mechanically retired-candidate feature.
 
     ``planned`` means the cell must have it (a ``plan_feature`` note, or a prior
     feature Build including an undone one) but no live Build owns it now.
+    ``covered_by`` names the live combined build satisfying a member obligation.
+    ``retirement`` records proof that an undone ground patch is superseded.
     """
 
     id: str
     status: str
+    covered_by: str | None = None
+    retirement: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -1459,7 +1463,26 @@ class CellRegistry:
         # A live Build still shows even if earlier dismissed (dismiss clears the
         # obligation only once the build is gone).
         ids |= set(live)
-        feats = [FeatureState(fid, live.get(fid, 'planned')) for fid in ids]
+        from plan_lifecycle import covered_features, retirement_candidates
+        covered = {}
+        unresolved = ids - live.keys()
+        for plan, status in live.items():
+            if not unresolved or status != 'built':
+                continue
+            entry = self._latest(plan)
+            claims = entry.meta.get('covered_features')
+            if claims is None:  # Existing combined builds need no journal migration.
+                claims = covered_features(self, plan, entry.cells, meta=entry.meta, before_seq=entry.finish_seq)
+            for fid in claims.get(f'{cell[0]},{cell[1]}', ()):
+                # A new preparation note after the landing asks for new work.
+                latest_note = max((n['seq'] for n in self._notes if tuple(n['cell']) == cell
+                                   and n['kind'] == 'plan_feature' and n['ref'] == fid), default=0)
+                if fid in ids and fid not in live and latest_note < entry.finish_seq:
+                    covered[fid] = plan
+        retired = retirement_candidates(self, cell) if ids - live.keys() - covered.keys() else {}
+        feats = [FeatureState(fid, live.get(fid, 'built' if fid in covered else
+                                           'retired-candidate' if fid in retired else 'planned'),
+                              covered.get(fid), retired.get(fid)) for fid in ids]
         ground = 'generated' if real else ('ghost' if ghost_ground else 'none')
         warns = ns['warn'].get(cell, {})
         notes = tuple(NoteView('coverage', k, v) for k, v in warns.items()) + tuple(
@@ -1632,6 +1655,15 @@ class CellRegistry:
             record['mask'] = b.mask
         if b.meta or policy_meta:
             record['meta'] = {**(b.meta or {}), **(policy_meta or {})}
+        if b.pass_ == 'feature':
+            from plan_lifecycle import covered_features
+            if 'meta' in record:
+                record['meta'].pop('covered_features', None)
+            claims = covered_features(self, b.plan, touched, meta=record.get('meta'))
+            if claims:
+                record.setdefault('meta', {})['covered_features'] = claims
+            if b.ground_layer:
+                record.setdefault('meta', {})['ground_layer'] = True
         signs, entities = _attachments(b)
         if signs:
             record['signs'] = _signs_json(signs)
@@ -1753,6 +1785,11 @@ class CellRegistry:
             raise Mismatch(t.seq, len(bad), sample)
         status = 'mismatched' if bad else 'landed'
         self._append({'op': 'finish', 'ref': t.seq, 'status': status, 'mismatches': len(bad)})
+        if status == 'landed' and e.kind == 'build' and e.pass_ == 'ground':
+            from plan_lifecycle import retirement_candidates, retirement_reason
+            for cell in e.cells:
+                for plan, evidence in retirement_candidates(self, cell).items():
+                    self._note(Note(cell, 'plan_feature-dismiss', retirement_reason(evidence), plan))
         return Receipt(t.seq, status, len(t.writes.cells), len(bad), sample)
 
     def _abandon(self, t: Ticket, reason: str) -> None:
@@ -1831,6 +1868,10 @@ class CellRegistry:
             open_ids = self._plan_feature_ids(cell)
             if n.ref not in open_ids:
                 raise Refused(f'no planned feature {n.ref!r} on cell {list(cell)}')
+            from plan_lifecycle import retirement_candidates, retirement_reason
+            evidence = retirement_candidates(self, cell).get(n.ref)
+            if evidence:
+                n = replace(n, body=retirement_reason(evidence))
         if n.kind == 'approval':
             layers = [x for x in n.body.split(',') if x]
             bad = [x for x in layers if x not in APPROVAL_LAYERS]

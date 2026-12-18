@@ -234,6 +234,14 @@ def landed_overlaps(reg: CellRegistry) -> dict[str, list[dict[str, Any]]]:
     unbuilt = [pid for pid, rec in plans.items() if rec['status'] != 'built']
     if not landed or not unbuilt:
         return {}
+    # Covered members are built obligations, but only their covering plan can
+    # be undone. Never offer an undo for a member without its own live build.
+    entries = reg.entries()
+    actual = {e.plan for e in entries if e.kind == 'build' and e.pass_ == 'feature'
+              and e.status == 'landed' and not e.undone}
+    landed = [pid for pid in landed if pid in actual]
+    if not landed:
+        return {}
     parents = {e.plan: e.meta['parent_feature'] for e in reg.entries()
                if e.kind == 'build' and e.pass_ == 'feature' and (e.meta or {}).get('parent_feature')}
     modifies: dict[str, set[str]] = {}
@@ -419,7 +427,12 @@ def _format_status(reg: CellRegistry, cid: str | None, *, policy=None) -> str:
             lines.append(f'  not complete: {layer} inputs stale or legacy unvalidated')
     lines.append(f'  left: {", ".join(v.left) if v.left else "(nothing)"}')
     for f in v.features:
-        lines.append(f'  feature {f.id}: {f.status}')
+        covering = f' (covered by built plan {f.covered_by})' if f.covered_by else ''
+        lines.append(f'  feature {f.id}: {f.status}{covering}')
+        if f.retirement:
+            from plan_lifecycle import retirement_reason, retirement_task
+            lines.append('    ' + retirement_reason(f.retirement))
+            lines.append('    clear: ' + retirement_task(reg, v.cell, f.id, f.retirement)['command'])
         from build_evidence import status_lines
         lines.extend(f'    {line}' for line in status_lines(reg, f.id))
     # #142 / #154: unbuilt footprint (incl. portals left inside a built outline)
