@@ -175,6 +175,11 @@ def load_spec_dict(raw) -> dict:
         raise ValueError('split must be a list')
     for row in split:
         _check_split(row, ids)
+    if 'building_join_pins' in spec:
+        from building_joins import validate
+        spec['building_join_pins'] = validate(
+            spec['building_join_pins'], neighbour=spec['name'],
+            buildings={b['osm_id'] for b in spec['buildings']})
     if not isinstance(spec.get('evidence', {}), dict):
         raise ValueError('evidence must be an object')
     return spec
@@ -234,6 +239,7 @@ def write_candidate_spec(candidate, root, ground, *, railway_features=()) -> Pat
         raise StationRefused('refusing: ' + refusal(doc))
     spec['planned_decks'] = {k: {'top': v['top'], 'underside': v['underside']}
                              for k, v in doc['planned_decks'].items()}
+    spec['building_join_pins'] = building_pins(spec, doc)
     target = Path(root) / 'site' / 'builds' / (spec['name'] + '.json')
     if target.exists():
         if load_spec(target) == spec:
@@ -366,6 +372,19 @@ def build(raw, reg, ground) -> tuple:
     return site, doc
 
 
+def building_pins(spec, doc) -> list:
+    """Floor support-block pins on the building's columns, never the platform outside it."""
+    from building_joins import validate
+    buildings = {b['id']: b for b in spec['buildings']}
+    rows = []
+    for row in doc['buildings']:
+        building = buildings[row['id']]
+        columns = station_plan.area_columns(building['points'], 0.5)
+        rows.append({'neighbour': spec['name'], 'building': building['osm_id'], 'kind': 'floor',
+                     'level': row['join']['level'], 'columns': [list(c) for c in sorted(columns)]})
+    return validate(rows, neighbour=spec['name'])
+
+
 def metadata(spec, doc) -> dict:
     """Journal fields for one station feature."""
     members = _bridge_members(doc)
@@ -384,6 +403,7 @@ def metadata(spec, doc) -> dict:
         'members': [{'id': m['id'], 'osm_id': m['osm_id'], 'recipe': m['recipe'], 'level': m['level']}
                     for m in members],
         'joins': doc['joins'],
+        'building_join_pins': building_pins(spec, doc),
         'planned_decks': doc['planned_decks'],
         'split': spec.get('split', []),
         'protected_air': structure_feature._runs(clear),
@@ -473,7 +493,10 @@ def split_member(raw, member_id: str, ground, *, n: int = 1, reg=None) -> tuple:
     if row is None:
         raise ValueError(f'no member {member_id}')
     out['split'].append({**row, 'kind': 'building', 'builder': 'feature_build'})
-    return load_spec_dict(out), copy.deepcopy(row)
+    out['building_join_pins'] = building_pins(spec, doc)
+    way = next(b['osm_id'] for b in spec['buildings'] if b['id'] == member_id)
+    pin = next(p for p in out['building_join_pins'] if p['building'] == way)
+    return load_spec_dict(out), {**copy.deepcopy(row), **copy.deepcopy(pin)}
 
 
 # ---------------------------------------------------------------- run

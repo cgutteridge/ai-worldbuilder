@@ -161,7 +161,7 @@ def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> l
             if list(cell) in p['cells']]
 
 
-def write_candidate_spec(candidate, root, *, abutments=None) -> Path:
+def write_candidate_spec(candidate, root, *, abutments=None, ground=None) -> Path:
     """Validate and save a candidate's complete evidence-derived spec, idempotently.
 
     ``root`` is the destination world checkout. Rail members require explicit
@@ -172,11 +172,21 @@ def write_candidate_spec(candidate, root, *, abutments=None) -> Path:
         raise ValueError('candidate kind must be structure')
     spec = {k: copy.deepcopy(candidate[k]) for k in
             ('kind', 'name', 'cell', 'n', 'members', 'evidence')}
+    for key in ('building_landings', 'building_join_pins'):
+        if key in candidate:
+            spec[key] = copy.deepcopy(candidate[key])
     for member in spec['members']:
         joins = (abutments or {}).get(member['structure']['id'])
         if joins is not None:
             member['abutments'] = copy.deepcopy(joins)
     spec = load_spec_dict(spec)
+    if spec.get('building_landings'):
+        if ground is None:
+            raise ValueError('recording building landings needs ground to plan their door pins')
+        doc = plan_complex(spec, ground)
+        if doc['failures']:
+            raise ValueError('cannot record building landings: ' + refusal(doc))
+        spec['building_join_pins'] = building_pins(spec, doc)
     target = Path(root) / 'site' / 'builds' / (spec['name'] + '.json')
     if target.exists():
         if load_spec(target) == spec:
@@ -313,6 +323,24 @@ def load_spec_dict(raw) -> dict:
     structure_plan.resolve_params(structure_plan.BEAM_BRIDGE, 'road', spec.get('params', {}))
     for row in spec.get('join_pins', []):
         _check_pin(row, seen)
+    from building_joins import validate as validate_building_pins
+    if 'building_join_pins' in spec:
+        spec['building_join_pins'] = validate_building_pins(
+            spec['building_join_pins'], neighbour=spec['name'])
+        for row in spec['building_join_pins']:
+            if 'member' in row and (not isinstance(row['member'], str) or row['member'] not in seen):
+                raise ValueError('building join pin names a member this spec does not hold')
+    landings = spec.get('building_landings', [])
+    if not isinstance(landings, list):
+        raise ValueError('building_landings must be a list')
+    for row in landings:
+        if not isinstance(row, dict) or row.get('member') not in seen:
+            raise ValueError('building landing names a member this spec does not hold')
+        if (isinstance(row.get('end'), bool) or not isinstance(row.get('end'), int)
+                or row['end'] not in (0, 1)):
+            raise ValueError('building landing end must be 0 or 1')
+        validate_building_pins([{'neighbour': spec['name'], 'kind': 'door', 'level': 0,
+                                 'building': row.get('building'), 'columns': row.get('columns')}])
     surface = spec.get('surface', [])
     if not isinstance(surface, list):
         raise ValueError('surface must be a list of x, z, y rows')
@@ -498,6 +526,21 @@ def build(raw, reg, ground) -> tuple:
     return plan, doc
 
 
+def building_pins(spec, doc) -> list:
+    """Door sill pins at declared building landings, from the planned member ends."""
+    from building_joins import validate
+    members = {m['id']: m for c in doc['complexes'] for m in c['members']}
+    generated = []
+    for row in spec.get('building_landings', ()):
+        member = members[row['member']]
+        joins = member['joins']
+        if len(joins) != 2:
+            raise ValueError(f"{row['member']}: building landing needs two planned route ends")
+        generated.append({'neighbour': spec['name'], 'building': row['building'], 'kind': 'door',
+                          'level': joins[row['end']]['level'], 'columns': row['columns']})
+    return validate(list(spec.get('building_join_pins', ())) + generated, neighbour=spec['name'])
+
+
 def metadata(spec, doc) -> dict:
     """Journal fields for one structure feature.
 
@@ -518,6 +561,7 @@ def metadata(spec, doc) -> dict:
         'built_surface': doc.get('built_surface', []),
         'line_features': line_features(spec),
         'join_pins': spec.get('join_pins', []),
+        'building_join_pins': building_pins(spec, doc),
         'build_alone': spec.get('build_alone'),
         'fallbacks': [f for c in doc['complexes'] for f in c['fallbacks']],
         'inferences': [f for c in doc['complexes'] for f in c['inferences']],
@@ -586,7 +630,55 @@ def split_member(raw, member_id: str, n: int, ground) -> tuple:
                 spec_here['join_pins'].append(row)
     for s in (alone, rest):
         s['join_pins'] = sorted(s['join_pins'], key=lambda r: (r['member'], r['with']))
+    _split_building_pins(spec, doc, (rest, alone))
     return load_spec_dict(rest), load_spec_dict(alone)
+
+
+def _split_building_pins(spec, doc, outputs) -> None:
+    """Partition outgoing building joins and regenerate each child's recorder identity."""
+    if not any(key in spec for key in ('building_landings', 'building_join_pins')):
+        return
+    members = {m['id']: m for c in doc['complexes'] for m in c['members']}
+    owners = {m['structure']['id']: index for index, child in enumerate(outputs) for m in child['members']}
+    columns = {mid: {(x, z) for x, _y, z, _block in plan['blocks']}
+               | {tuple(j['at']) for j in plan['joins']} for mid, plan in members.items()}
+    derived = building_pins({**spec, 'building_join_pins': []}, doc)
+    derived_columns = {(row['building'], row['kind'], row['level'], tuple(col))
+                       for row in derived for col in row['columns']}
+    for child in outputs:
+        if 'building_landings' in spec:
+            held = {m['structure']['id'] for m in child['members']}
+            child['building_landings'] = [copy.deepcopy(row) for row in spec['building_landings']
+                                          if row['member'] in held]
+        child['building_join_pins'] = []
+    for row in spec.get('building_join_pins', ()):
+        parts = [[] for _ in outputs]
+        for col in row['columns']:
+            if ('member' not in row
+                    and (row['building'], row['kind'], row['level'], tuple(col)) in derived_columns):
+                continue
+            if 'member' in row:
+                owner = owners[row['member']]
+            else:
+                exact = {owners[mid] for mid, cols in columns.items() if tuple(col) in cols}
+                if exact:
+                    candidates = exact
+                else:
+                    distances = {mid: min((col[0] - x) ** 2 + (col[1] - z) ** 2 for x, z in cols)
+                                 for mid, cols in columns.items()}
+                    nearest = min(distances.values())
+                    candidates = {owners[mid] for mid, distance in distances.items() if distance == nearest}
+                if len(candidates) != 1:
+                    raise ValueError(f'building join pin at {col} has ambiguous split ownership; '
+                                     'set its member to identify the recording structure member')
+                owner = candidates.pop()
+            parts[owner].append(copy.deepcopy(col))
+        for child, cols in zip(outputs, parts):
+            if cols:
+                child['building_join_pins'].append({**copy.deepcopy(row), 'neighbour': child['name'],
+                                                    'columns': cols})
+    for child in outputs:
+        child['building_join_pins'] = building_pins(child, doc)
 
 
 def _pin(here: dict, there: dict, join: dict, neighbour: str) -> dict:
