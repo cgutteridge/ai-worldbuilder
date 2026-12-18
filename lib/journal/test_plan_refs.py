@@ -52,6 +52,12 @@ class PlanRefsTest(unittest.TestCase):
         self.spec('west_w111', {'222': 'A'})
         self.assertEqual(PR.plan_refs(self.root, 'west_w111'), ({'w222'}, 'spec'))
 
+    def test_ordinary_row_note_can_record_new_membership_over_legacy_spec(self):
+        self.spec('w10', {'10': 'A', '11': 'B'})
+        self.reg.change(Note(CELL, 'plan_feature', 'retail (2 buildings)\nrefs: w10,w12', 'w10'))
+        sources = PR.plan_ref_sources(self.root, ['w10'], registry=self.reg)
+        self.assertEqual(sources['w10'], ({'w10', 'w12'}, PR.NOTE_REFS))
+
     def test_name_is_the_fallback_when_no_refs_are_stored(self):
         self.assertEqual(PR.plan_refs(self.root, 'west_w34391673'), ({'w34391673'}, 'name'))
         self.assertEqual(PR.plan_refs(self.root, 'hall_r55'), ({'r55'}, 'name'))

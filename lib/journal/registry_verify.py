@@ -95,17 +95,9 @@ def check_feature_specs(reg: CellRegistry, root: Path) -> list[dict[str, Any]]:
         # Typed features validate their saved geometry before a future apply.
         try:
             data = json.loads(path.read_text())
-            if fid.startswith('railway_') or isinstance(data, dict) and data.get('kind') == 'railway':
-                from railway_feature import load_spec_dict
-                spec = load_spec_dict(data)
-                if spec['name'] != fid:
-                    raise ValueError('railway spec name differs from its feature id')
-            elif fid.startswith('structure_') or isinstance(data, dict) and data.get('kind') == 'structure':
-                from structure_feature import load_spec_dict
-                spec = load_spec_dict(data)
-                if spec['name'] != fid:
-                    raise ValueError('structure complex spec name differs from its feature id')
-            elif (fid.startswith(('crossing_', 'bridge_', 'tunnel_'))
+            from feature_kinds import validate_spec
+            typed = validate_spec(data, fid)
+            if not typed and (fid.startswith(('crossing_', 'bridge_', 'tunnel_'))
                     or isinstance(data, dict) and data.get('kind') in ('crossing', 'bridge', 'tunnel')):
                 from crossing_feature import load_spec_dict
                 spec = load_spec_dict(data)

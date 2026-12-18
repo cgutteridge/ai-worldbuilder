@@ -227,7 +227,7 @@ def write_candidate_spec(candidate, root, ground, *, railway_features=()) -> Pat
                                                      'platforms', 'buildings', 'structures')}
     spec['label'] = candidate.get('label', '')
     spec['railway_features'] = list(railway_features)
-    spec['evidence'] = {'refs': list(candidate.get('refs', ())), 'skipped': list(candidate.get('skipped', ()))}
+    spec['evidence'] = {'refs': list(candidate.get('evidence_refs', candidate.get('refs', ()))), 'skipped': list(candidate.get('skipped', ()))}
     spec = load_spec_dict(spec)
     doc = station_plan.plan_station(spec, ground)
     if doc['failures']:

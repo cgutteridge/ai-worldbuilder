@@ -39,14 +39,16 @@ def spec_refs(root, plan_id: str) -> set[str] | None:
         data = json.loads((Path(root) / 'site' / 'builds' / f'{plan_id}.json').read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return None
+    return refs_from_spec(data)
+
+
+def refs_from_spec(data):
+    """Owned refs from either ordinary ways or a registered combined feature spec."""
+    from feature_kinds import member_refs
+    owned = member_refs(data)
+    if owned is not None:
+        return owned or None
     ways = data.get('ways') if isinstance(data, dict) else None
-    if isinstance(data, dict) and data.get('kind') == 'structure':
-        members = data.get('members')
-        if not isinstance(members, list):
-            return None
-        return {norm_ref(m['structure']['osm_id']) for m in members
-                if isinstance(m, dict) and isinstance(m.get('structure'), dict)
-                and m['structure'].get('osm_id')} or None
     return {norm_ref(k) for k in ways} if isinstance(ways, dict) and ways else None
 
 
@@ -80,6 +82,7 @@ def plan_ref_sources(root, plan_ids, *, registry=None, cells=None) -> dict[str, 
     @param cells: optional cells whose preparation notes apply
     @returns: plan ids mapped to refs and ``spec``, ``note``, ``name`` or ``none``
     """
+    from feature_kinds import FEATURE_KINDS, feature_identity
     plan_ids = set(plan_ids)
     refs_by_plan = {pid: plan_refs(root, pid) for pid in plan_ids}
     if registry is not None:
@@ -91,9 +94,9 @@ def plan_ref_sources(root, plan_ids, *, registry=None, cells=None) -> dict[str, 
             if builder['kind'] == 'spec' and builder['available']:
                 try:
                     spec = json.loads(resolve_builder_path(builder['path']).read_text())
-                    ways = spec.get('ways')
-                    if isinstance(ways, dict) and ways:
-                        refs_by_plan[pid] = ({norm_ref(way) for way in ways}, SPEC_REFS)
+                    refs = refs_from_spec(spec)
+                    if refs:
+                        refs_by_plan[pid] = (refs, SPEC_REFS)
                 except (OSError, ValueError, AttributeError):
                     pass  # Legacy name/spec coverage remains available.
         for cell in cells if cells is not None else registry.view():
@@ -101,6 +104,13 @@ def plan_ref_sources(root, plan_ids, *, registry=None, cells=None) -> dict[str, 
             for note in latest.values():
                 pid = note['ref']
                 if pid not in plan_ids:
+                    continue
+                identity = feature_identity(pid)
+                if (refs_by_plan[pid][1] == SPEC_REFS and identity is not None
+                        and FEATURE_KINDS[identity[0]]['combined']):
+                    # Typed saved membership includes explicit split decisions. The
+                    # earlier proposal note remains fallback only; it cannot reclaim
+                    # members that the saved spec has delegated to another feature.
                     continue
                 build = builds.get(pid)
                 if build is not None and build.finish_seq >= note['seq']:
@@ -171,7 +181,8 @@ def candidate_covered(item, covered) -> bool:
     @returns: bool
     """
     refs = {norm_ref(r) for r in item.get('refs') or () if r}
-    if item.get('kind') == 'structure':
+    from feature_kinds import FEATURE_KINDS
+    if FEATURE_KINDS.get(item.get('kind'), {}).get('combined'):
         return item.get('id') in covered or bool(refs) and refs <= set(covered)
     if item.get('kind') in ('houses', 'group'):
         return bool(refs) and refs <= set(covered)

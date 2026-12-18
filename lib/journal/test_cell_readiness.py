@@ -2283,7 +2283,7 @@ class RailwayEvidenceTest(unittest.TestCase):
                 contextlib.redirect_stderr(out):
             code = cell_registry.main(['--world', 'unit-test', 'prepare', '--cell', '1,0', '--evidence-only', '--feature', 'house'])
         self.assertEqual(code, 2)
-        self.assertIn('not a railway or structure feature planned in the journal', out.getvalue())
+        self.assertIn('not a typed feature planned in the journal', out.getvalue())
 
     def test_cli_structure_guidance_and_plan_feature_note_guard(self):
         import contextlib
@@ -2305,11 +2305,11 @@ class RailwayEvidenceTest(unittest.TestCase):
         for cell, ref in (('0,0', 'structure_2_m3_1'), ('2,-3', 'house'), ('2,-3', 'railway_2_m3')):
             code, text = cli('note', cell, '--kind', 'plan_feature', '--ref', ref, '--body', 'x')
             self.assertEqual(code, 2, (cell, ref))
-            self.assertIn('takes a structure plan on its home cell', text)
+            self.assertIn('takes a combined feature plan on its home cell', text)
         code, text = cli('note', '2,-3', '--kind', 'plan_feature', '--ref', 'structure_2_m3_1', '--body', 'Footbridge')
         self.assertEqual(code, 0, text)
         code, text = cli('prepare', '--cell', '1,0', '--evidence-only', '--feature', 'structure_2_m3_1')
-        self.assertNotIn('not a railway or structure feature', text)
+        self.assertNotIn('not a typed feature', text)
 
 
 class FeatureDryReadinessSurveyTest(unittest.TestCase):

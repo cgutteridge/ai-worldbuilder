@@ -452,9 +452,10 @@ def candidate_plan_id(item: dict[str, Any]) -> str:
     if item.get('kind') == 'railway':
         from railway_feature import feature_name
         return feature_name(item['cell'])
-    if item.get('kind') == 'structure':
-        from structure_feature import structure_name
-        return structure_name(item['cell'], item['n'])
+    from feature_kinds import FEATURE_KINDS
+    if FEATURE_KINDS.get(item.get('kind'), {}).get('combined'):
+        from crossing_feature import feature_name
+        return feature_name(item['kind'], item['cell'], item['n'])
     refs = [str(r) for r in (item.get('refs') or []) if r]
     if not refs:
         raise RegistryError(f'candidate {item.get("label")!r} has no refs for a plan id')
@@ -695,11 +696,16 @@ def propose_feature_candidates(cid: str) -> list[dict[str, Any]]:
     """
     import cell_features as cf  # noqa: WPS433
     tx, tz = cellmath.parse_cell(cid)
-    from railway_feature import proposal
-    from structure_feature import proposal as structure_proposal
     reg = view_registry()
-    return (list(cf.missing_features(tx, tz)) + proposal((tx, tz), reg)
-            + structure_proposal((tx, tz), reg))
+    return list(cf.missing_features(tx, tz)) + typed_feature_candidates((tx, tz), reg)
+
+
+def typed_feature_candidates(cell, reg):
+    """Proposals for every registered typed kind, shared with readiness audits."""
+    from importlib import import_module
+    from feature_kinds import FEATURE_KINDS
+    return [item for rule in FEATURE_KINDS.values()
+            for item in import_module(rule.get('proposals', rule['module'])).proposal(cell, reg)]
 
 
 def candidate_home(item: dict[str, Any]) -> tuple[int, int] | None:
@@ -796,6 +802,22 @@ def candidate_groups(reg: CellRegistry, cell: tuple[int, int],
     @returns: eligible and deferred groups still to account for in this cell
     """
     from plan_refs import uncovered_candidates
+    from combined_features import proposal_claims, landed_members
+    items, claimed = proposal_claims(items, root=reg.root)
+    regroup = []
+    available = []
+    identified = list(zip(items, plan_ids_for_candidates(reg, cell, items)))
+    landed_by_plan = landed_members(reg, identified)
+    for item, fid in identified:
+        landed = landed_by_plan.get(fid, [])
+        if landed:
+            reason = 'owner regroup decision required; already landed: ' + '; '.join(
+                row['feature'] + ' (' + ', '.join(row['refs']) + ')' for row in landed)
+            regroup.append({**item, 'id': fid, 'state': 'deferred',
+                            'landed_members': landed, 'reason': reason})
+        else:
+            available.append(item)
+    items = available
     nonhouse_collisions = unresolved_legacy_nonhouses(reg, cell, items)
     out: list[dict[str, Any]] = []
     for item in items:
@@ -810,7 +832,11 @@ def candidate_groups(reg: CellRegistry, cell: tuple[int, int],
             if fid in covered and plan_refs.spec_refs(reg.root, fid) is None:
                 continue
         out.extend(uncovered_candidates(item, covered))
-    return partition_legacy_candidates(reg, cell, out, nonhouse_collisions=nonhouse_collisions)
+    groups = partition_legacy_candidates(reg, cell, out, nonhouse_collisions=nonhouse_collisions)
+    groups['deferred'].extend(regroup)
+    if claimed:
+        groups['claimed'] = claimed
+    return groups
 
 
 def drop_covered_candidates(reg: CellRegistry, cell: tuple[int, int],
@@ -866,11 +892,12 @@ def record_feature_candidates(reg: CellRegistry, cid: str,
     recorded: list[dict[str, Any]] = []
     seen: set[str] = set()
     combined_refs: set[str] = set()
+    from feature_kinds import combined
     for item, fid in zip(items, plan_ids_for_candidates(reg, cell, items)):
         if fid in seen or candidate_recorded(reg, cell, item, fid):
             continue
         body = str(item.get('label') or '')
-        if item.get('kind') in ('group', 'structure'):
+        if combined(item):
             body += '\nrefs: ' + ','.join(sorted(item['refs']))
         note(reg, cell, 'plan_feature', body, fid)
         if item.get('kind') == 'group' and item.get('members'):
@@ -1043,7 +1070,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument('--evidence-only', action='store_true',
                            help='cross-cell neighbour: check evidence only; records no feature plans (task 292)')
             p.add_argument('--feature', default=None, metavar='ID',
-                           help='journalled railway feature this cell serves: aerial coverage is not required (task 454)')
+                           help='journalled railway, structure or station feature this cell serves; no aerial coverage required')
 
     p = sub.add_parser('above-ghost',
                        help='list cells with anything above ghost and count each kind (#135)')
@@ -1092,7 +1119,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser('note', help='journal a review note (e.g. trees over roof resolved)')
     p.add_argument('cell')
     p.add_argument('--kind', choices=('review', 'plan_feature'), default='review',
-                   help='plan_feature plans a saved structure complex on its home cell (structure_<tx>_<tz>_<n>)')
+                   help='plan_feature plans a saved combined feature on its home cell (structure or station)')
     p.add_argument('--ref', required=True, help='note id, e.g. trees-over-roof:x0,z0,x1,z1, or the structure plan name')
     p.add_argument('--body', default='', help='text (the reason)')
 
@@ -1152,21 +1179,21 @@ def _dispatch(args):
             if args.cmd == 'prepare' and args.feature:
                 from cell_readiness import feature_evidence_kind
                 if not feature_evidence_kind(reg, args.feature):
-                    from railway_feature import feature_cell
-                    from structure_feature import feature_cell as structure_cell
-                    home = feature_cell(args.feature)
+                    from feature_kinds import feature_identity
+                    identity = feature_identity(args.feature)
                     guidance = ''
-                    if home is not None:
+                    if identity is not None:
+                        kind, home = identity
+                        if kind == 'railway':
+                            action = (f'propose-features --cell {home[0]},{home[1]} --record '
+                                      '(also records other eligible features in that cell)')
+                        else:
+                            action = (f'note {home[0]},{home[1]} --kind plan_feature --ref {args.feature} '
+                                      '--body "<label>"')
                         guidance = (f'; record its home-cell plan first: cell_registry.py --world {args.world} '
-                                    f'propose-features --cell {home[0]},{home[1]} --record '
-                                    '(also records other eligible features in that cell), then retry prepare')
-                    elif structure_cell(args.feature) is not None:
-                        home = structure_cell(args.feature)
-                        guidance = (f'; record its home-cell plan first: cell_registry.py --world {args.world} '
-                                    f'note {home[0]},{home[1]} --kind plan_feature --ref {args.feature} '
-                                    '--body "<label>", then retry prepare')
-                    raise RegistryError(f'--feature {args.feature}: not a railway or structure feature planned '
-                                        'in the journal' + guidance)
+                                    + action + ', then retry prepare')
+                    raise RegistryError(f'--feature {args.feature}: not a typed feature planned in the journal '
+                                        '(railway, structure, station)' + guidance)
             if args.cmd == 'prepare' and args.apply and not os.environ.get('SITE_OWNER'):
                 import site_lock
                 owner = args.owner or f'prepare-{os.getpid()}'
@@ -1233,6 +1260,8 @@ def _dispatch(args):
             groups = candidate_groups(reg, cellmath.parse_cell(args.cell),
                                       propose_feature_candidates(args.cell))
             items = groups['eligible']
+            for claim in groups.get('claimed', []):
+                print(claim['reason'])
             for line in deferred_group_lines(groups['deferred']):
                 print(line)
             for item in items:
@@ -1316,10 +1345,12 @@ def _dispatch(args):
 
         if args.cmd == 'note':
             if args.kind == 'plan_feature':
-                from structure_feature import feature_cell as structure_cell
-                if structure_cell(args.ref) != cellmath.parse_cell(args.cell):
-                    raise RegistryError(f'--kind plan_feature takes a structure plan on its home cell '
-                                        f'(structure_<tx>_<tz>_<n> on <tx>,<tz>); {args.ref!r} is not one '
+                from feature_kinds import FEATURE_KINDS, feature_identity
+                identity = feature_identity(args.ref)
+                if (identity is None or not FEATURE_KINDS[identity[0]]['combined']
+                        or identity[1] != cellmath.parse_cell(args.cell)):
+                    raise RegistryError(f'--kind plan_feature takes a combined feature plan on its home cell '
+                                        f'(structure or station); {args.ref!r} is not one '
                                         f'for {args.cell}')
             note(reg, cellmath.parse_cell(args.cell), args.kind, args.body, args.ref)
             print(f'{args.kind} {args.ref} on {args.cell}')

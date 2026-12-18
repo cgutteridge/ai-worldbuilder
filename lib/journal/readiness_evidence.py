@@ -247,13 +247,14 @@ class LocalEvidence:
             if osm_tags(props).get('natural') == 'water' and _touches_cell(rings, cell):
                 polygons.append((rings, osm_ref(props)))
         items += polygon_water_candidates(polygons, tuple(cell), covered)
-        from railway_feature import proposal
-        items += proposal(cell, reg, root=self.root)
+        from cell_registry import typed_feature_candidates
+        items += typed_feature_candidates(cell, reg)
         # Keep the complete runs until legacy reservations have been matched;
         # removing their lowest ref first loses the only old membership anchor.
         groups = candidate_groups(reg, cell, items)
         self._warnings[tuple(cell)] = ambiguous_legacy_house_plans(
-            reg, cell, groups['eligible'] + groups['deferred'])
+            reg, cell, groups['eligible'] + groups['deferred']) + [
+                claim['reason'] for claim in groups.get('claimed', [])]
         self._deferred[tuple(cell)] = groups['deferred']
         items = groups['eligible']
         ids = plan_ids_for_candidates(reg, cell, items)

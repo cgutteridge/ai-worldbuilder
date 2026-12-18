@@ -25,7 +25,9 @@ CLI = 'python3 scripts/cell_registry.py --world <world>'
 # structure planner (bridges, footbridges, tunnels; #598) reads mapped ways, lidar terrain and
 # surface and the crossed routes' records, also never aerial imagery (task 600).
 ALL_EVIDENCE = frozenset({'map', 'lidar', 'aerial'})
-FEATURE_EVIDENCE = {'railway': frozenset({'map', 'lidar'}), 'structure': frozenset({'map', 'lidar'})}
+from feature_kinds import FEATURE_KINDS, MAP_LIDAR, feature_identity
+
+FEATURE_EVIDENCE = {kind: MAP_LIDAR for kind in FEATURE_KINDS}
 
 
 def feature_evidence_kind(reg, plan):
@@ -33,19 +35,19 @@ def feature_evidence_kind(reg, plan):
 
     A railway feature is the plan ``railway_<tx>_<tz>`` (``railway_feature.feature_name`` of
     its starting cell), a structure feature is ``structure_<tx>_<tz>_<n>``
-    (``structure_feature.structure_name``); either must stand on its home cell's plan in the
+    (``structure_feature.structure_name``); station features use ``station_<tx>_<tz>_<n>``.
+    Each must stand on its home cell's plan in the
     journal; the name alone, or a plan absent from the journal, is not enough.
 
     @param reg: cell journal
     @param plan: plan / feature id, or None
-    @returns: ``'railway'``, ``'structure'`` or None (default evidence needs)
+    @returns: registered kind (railway, structure, station), or None (default evidence needs)
     """
-    from railway_feature import feature_cell
-    from structure_feature import feature_cell as structure_cell
-    for kind, cell in (('railway', feature_cell(plan)), ('structure', structure_cell(plan))):
-        if cell is not None:
-            return kind if any(f.id == plan for f in reg.cell(cell).features) else None
-    return None
+    identity = feature_identity(plan)
+    if identity is None:
+        return None
+    kind, cell = identity
+    return kind if any(f.id == plan for f in reg.cell(cell).features) else None
 
 
 def needs_aerial(kind) -> bool:
