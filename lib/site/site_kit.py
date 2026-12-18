@@ -1767,8 +1767,10 @@ def _readback_report(plan, actual):
         a = actual.get(p)
         if not same(s, a, grass_may_decay=True):
             bad[str(p)] = [s, a]
+    from build_ownership import preserved_report
     return {'planned': len(plan.cells), 'mismatches': len(bad),
             'mismatch_sample': dict(list(bad.items())[:60]),
+            'expected_preserved': preserved_report(plan),
             'checked': time.strftime('%Y-%m-%d %H:%M:%S')}
 
 

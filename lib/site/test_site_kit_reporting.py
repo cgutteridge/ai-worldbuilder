@@ -11,6 +11,32 @@ from site_kit import Plan
 
 
 class TestApplyReporting(LiveApplyCase):
+    def test_preserved_margin_water_is_excluded_from_writes_and_apply_readback(self):
+        from build_ownership import preserve_real_owners
+        pond = Plan('pond')
+        margin = {(x, 60, 0) for x in range(8)}
+        inside = (8, 60, 0)
+        for q in margin | {inside}:
+            pond.set(*q, 'water[level=2]')
+        with redirect_stdout(io.StringIO()):
+            self.run_apply(pond)
+            plan = Plan('house')
+            for q in margin:
+                plan.set(*q, 'air')
+            plan.set(*inside, 'stone')
+            preserve_real_owners(plan, modifies=['pond'], modifiable_columns={(8, 0)})
+            report = self.run_apply(plan, modifies=['pond'], strict=True)
+        self.assertEqual(report['mismatches'], 0)
+        self.assertEqual(report['planned'], 1)
+        self.assertEqual(report['expected_preserved']['positions'], 8)
+        self.assertEqual(report['counts']['input_plan_positions'], 1)
+        self.assertEqual(self.blocks.read_many(margin), dict.fromkeys(margin, 'minecraft:water[level=2]'))
+        self.assertEqual(self.blocks.read(inside), 'minecraft:stone')
+        self.assertEqual(self.entries('house')[0].status, 'landed')
+        self.assertEqual(self.reg().owned(margin)[(0, 60, 0)][0], 'pond')
+        saved = json.loads((self.t / 'out/house-result.json').read_text())
+        self.assertEqual(saved['expected_preserved'], report['expected_preserved'])
+
     def test_rail_audit_bypasses_live_cache_and_retains_observed_states(self):
         memory = self.blocks
         lost = (0, 61, 0)

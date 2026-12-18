@@ -1143,6 +1143,14 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             print(line)
         for line in self.detail_report():
             print(line)
+        from build_ownership import preserved_report
+        preserved = preserved_report(self.p)
+        if preserved['positions']:
+            print(f'preserved neighbours: {preserved["positions"]} expected positions '
+                  '(excluded from writes and readback)')
+        for column in preserved['margin_water_columns']:
+            print(f'margin water skipped: x={column["x"]}, z={column["z"]}; '
+                  f'y={column["ys"]}; owner={column["owner"]}')
         for line in self._pv_lines:
             print(line)
         for line in self.footprint_overlap_report():
@@ -1173,7 +1181,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         """Keep real-build cells intact after shell and late detail placement."""
         from build_ownership import preserve_real_owners
         preserve_real_owners(self.p, keep=self.keep, modifies=self.spec.get('modifies', ()),
-                             optional_columns=self.gap_columns)
+                             optional_columns=self.gap_columns, modifiable_columns=self.owner)
 
     def footprint_overlap_report(self) -> list[str]:
         """Path / open-lidar / aerial overlap lines for each feature mass (dry-run).
