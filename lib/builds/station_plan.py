@@ -25,8 +25,8 @@ the levels they share.
    records the floor level it must meet: the level of the platform it touches, else the median
    ground under it (``joins`` kind ``floor``).
 4. ``bridge``, owned by the station unless split out. The complex plans over the station surface:
-   the formation over the track footprint, the platform tops over the platforms, lidar terrain
-   elsewhere. So a crossing's clearance is measured from the planned formation, and a stair or
+   the journal-owned top solid of landed features, then planned platform and track levels, then
+   lidar terrain. Landed embankment slopes keep their actual top instead of the nearest rail level. So a crossing's clearance is measured from the planned formation, and a stair or
    approach that comes down onto a platform stops at the platform's level. A stair or ramp member
    with an end on a platform is anchored there (``start_level`` / ``end_level`` at the platform top)
    and, when its other end meets a level deck, at that deck's level as well; explicit member params
@@ -261,13 +261,17 @@ def plan_buildings(buildings, platform_levels: dict, terrain) -> tuple:
 
 
 class _Surface:
-    """Station surface: platform tops, then the track formation, then lidar terrain."""
+    """Built ground, then planned platform tops and track formation, then lidar terrain."""
 
     def __init__(self, terrain, track: dict, platforms: dict):
-        self.terrain, self.track, self.platforms = terrain, track, platforms
+        self.terrain, self.track = terrain, track
+        built = getattr(terrain, 'columns', {})
+        self.platforms = {col: built[col][0] if col in built else y for col, y in platforms.items()}
 
     def __call__(self, x: int, z: int):
         col = (x, z)
+        if col in getattr(self.terrain, 'columns', {}):
+            return self.terrain(x, z)
         if col in self.platforms:
             return self.platforms[col]
         if col in self.track:
@@ -307,7 +311,7 @@ def anchor_members(members, surface: _Surface, deck_tops: dict) -> tuple:
                         break
                 else:
                     if col in surface.platforms:
-                        params[key] = surface.platforms[col]
+                        params[key] = surface(*col)
                         notes.append(f"{st['id']} {key.split('_')[0]} end lands on a platform at level "
                                      f'{params[key]}')
             if not params:
@@ -360,7 +364,7 @@ def rails_under(track_plans, lines, members: dict, rails: dict) -> tuple:
 
 
 def plan_station(station, ground, *, params=None, skip=(), decks=None, landed=None, landed_columns=(),
-                 apart_levels=None) -> dict:
+                 apart_levels=None, built_surface=None) -> dict:
     """Plan a station as one combined feature.
 
     @param station: a candidate or saved spec: ``cell``, ``tracks``, ``platforms``, ``buildings``,
@@ -379,13 +383,15 @@ def plan_station(station, ground, *, params=None, skip=(), decks=None, landed=No
         readiness failure (``ready`` false)
     @param landed_columns: ``(x, z)`` columns the landed railway features wrote (bed, slopes, clears);
         platforms leave them to the railway
+    @param built_surface: journal-owned top-solid reader; overrides planned bridge ground and
+        supplies platform fill ground, with provenance recorded in ``built_surface``
     @param apart_levels: :func:`member_levels` recorded when the bridge was split out; a re-plan that
         differs (a deck top, or the level at either end, such as a stair foot on a platform) is a failure
     @returns: ``{'schema', 'order', 'owners', 'tracks', 'platforms', 'buildings', 'bridge', 'joins',
         'planned_decks', 'bridge_surface', 'inferences', 'failures'}``
     """
     p = resolve_params({**(station.get('params') or {}), **(params or {})})
-    terrain = sp.Terrain(ground)
+    terrain = built_surface if built_surface is not None else sp.Terrain(ground)
     structures = [copy.deepcopy(m) for m in station.get('structures', ())]
     split = 'bridge' in skip
     lines = lines_for(station.get('tracks', ()), structures)
@@ -430,10 +436,13 @@ def plan_station(station, ground, *, params=None, skip=(), decks=None, landed=No
             track_cols = footprint(plans, form)
         else:
             form = {k: y - 1 for k, y in landed.items()}
-            track_cols = footprint([], form)
-            for col in sorted(set(landed_columns) - set(track_cols)):
-                track_cols[col] = _nearest(col, form)[1]
-        rows, fails = plan_platforms(station.get('platforms', ()), form, set(track_cols),
+            # Formation levels along the rails still set platform height. Every other railway
+            # column gets its actual journal top, including slopes and cutting floors.
+            track_cols = ({col: built_surface.columns[col][0] for col in landed_columns
+                           if col in built_surface.columns} if built_surface is not None
+                          else footprint([], form))
+        rows, fails = plan_platforms(station.get('platforms', ()), form,
+                                     set(track_cols) | set(landed_columns),
                                      building_cols, terrain, p)
         platform_levels = {r['id']: {(x, z): y for x, z, y in r['columns']} for r in rows}
         surface = _Surface(terrain, track_cols, {c: y for cols in platform_levels.values()
@@ -489,6 +498,7 @@ def plan_station(station, ground, *, params=None, skip=(), decks=None, landed=No
             out['bridge'] = bridge
             out['anchored'] = anchored
     out['platforms'] = rows
+    out['built_surface'] = built_surface.provenance() if built_surface is not None else []
     return out
 
 
@@ -525,7 +535,8 @@ def _bridge_surface(structures, structure_params, surface: '_Surface') -> list:
     import structure_feature
     x0, z0, x1, z1 = structure_feature.ground_box({'members': structures, 'params': structure_params or {}})
     levels = {**surface.track, **surface.platforms}
-    return [[x, z, y] for (x, z), y in sorted(levels.items()) if x0 <= x <= x1 and z0 <= z <= z1]
+    return [[x, z, y] for (x, z), y in sorted(levels.items()) if x0 <= x <= x1 and z0 <= z <= z1
+            and (x, z) not in getattr(surface.terrain, 'columns', {})]
 
 
 def _clashes(rails: dict, bridge) -> list:
