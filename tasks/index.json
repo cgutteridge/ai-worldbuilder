@@ -50,13 +50,13 @@
     {
       "id": 618,
       "title": "Cell registry: mark combined-plan members built, retire undone patch plans, name covered entries in the ground refusal",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A planned feature that a combined or later plan has already built does not keep blocking its cell. A patch plan that was undone does not either. The ground refresh no longer refuses on entries that describe work already done or removed, and the owner is not asked to dismiss them by hand.\n\nEVIDENCE. Cell 50,-35 (southampton-build), 2026-12-18: the combined Portswood Road row plan w160668921 (ways 160668930, 160668924, 160668921) built with 0 readback mismatches, but the registry still listed w160668924 and w160668930 as planned. The old car-park line patch w1480342683_carpark_lines_removed was undone on 2026-11-23 (journal seq 2092) and the ground redone, yet it still reads planned. redo_layer ground then refuses: \"planned features must land before ground: w1480342683_carpark_lines_removed, w160668924, w160668930\". The owner chose to dismiss none, so the car-park ground refresh and the I-053 and I-054 checks are blocked until the tool stops listing them. The w160668921 spec notes say the registry lists the member ways as separate planned features and that they need dismissing or folding by the orchestrator.\n\nCHANGE. (1) When a combined plan builds, mark each member feature it covers as built (or folded into it) in the journal and registry, with the covering plan id. (2) When the planner or the build gate sees a plan whose only build was undone and whose purpose is superseded, flag it as retired-candidate in `status` and `next` with the evidence (undo seq, later ground redo), and let a dismissal record it as superseded without a separate owner step when the evidence is mechanical (undone and later regenerated). (3) The ground-refresh refusal names which planned entries are covered by a built plan, so the cause is clear.\n\nACCEPTANCE. Tests on a synthetic cell: a combined plan builds, its members show built; an undone patch plan is reported as retired-candidate; the ground refusal message distinguishes covered members from truly unbuilt plans. No change to what happens for a plan that is truly unbuilt.\n"
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-618-plan-lifecycle", "claimedChatId": "01a28a76-6ea4-7b01-b6de-533698b0d413"}
   
     
   
