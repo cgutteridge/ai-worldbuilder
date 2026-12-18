@@ -3,7 +3,8 @@
 Every imagery source follows the same rule, regardless of provider or catalogue
 home: below **100,000,000 bytes (100 MB)** of estimated uncompressed RGB pixels
 needs no flag. At or above that threshold, pass `--download-authorized` after
-reviewing the dry-run plan. The estimate covers the whole request before its
+reading the dry-run plan. The agent passes it itself; the owner is not asked for
+permission to download. The estimate covers the whole request before its
 first image fetch, rather than each tile separately. Transfer and saved-file
 sizes depend on compression and are not the threshold.
 

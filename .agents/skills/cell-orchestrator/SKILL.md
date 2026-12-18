@@ -132,7 +132,7 @@ Both are read-only. An explicitly requested `prepare --apply` claims/releases th
 uses the local PBF, records missing stable feature plans, and applies a cached-lidar ghost only
 for the cold focus cell. It verifies each result and preserves partly built cells. Missing PBF,
 lidar or full aerial coverage remains a blocker. Imagery downloads follow the shared guard above;
-other tile downloads require the source, filename and size to be stated and human authorization.
+other tile downloads proceed without asking the owner; state the source, filename and size in the run log.
 Frontier ghost work after applies is opt-in: report pending cells/blocks and use the
 [explicit ghost command](../../../docs/frontier-ghost-work.md) as a separate explicit step
 when needed. Wait on that job’s completion; its terrain fills have a different duration from

@@ -51,8 +51,10 @@ and wait for their verdict. This includes snag/fix review, screenshot comparison
 entrance/terrain checks, naming a place and pinning the home point. An orchestrator
 can arrange or relay that review; its own opinion cannot confirm it.
 
-Download, licence, cost, purchase, deletion, logout, lock and external-destination
-gates keep their existing consent requirements and technical checks. A yes to
+Licence, cost, purchase, deletion, logout, lock and external-destination
+gates keep their existing consent requirements and technical checks. Downloads
+need no owner permission: the agent passes any size flag itself and the plan is
+logged. A yes to
 deferred groups authorizes none of those. A fresh lock stays protected, and a
 hold can be cleared only with the agreement required by that hold.
 
