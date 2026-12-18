@@ -8,6 +8,8 @@ import re
 
 import numpy as np
 
+from house_footprints import footprint_labels
+
 
 def measure(dsm, dtm, cells):
     """Summarise paired raw metre samples keyed by footprint column.
@@ -68,7 +70,7 @@ def validate_notes(spec, context):
         raise ValueError(f'{context}: lidar_heights must be an object')
     for label, row in table.items():
         error = f'{context}: lidar_heights[{label}]'
-        if label not in spec['ways'].values() or not isinstance(row, dict):
+        if label not in footprint_labels(spec) or not isinstance(row, dict):
             raise ValueError(f'{error}: needs a known label and height record')
         datum = row.get('datum')
         if datum not in ('above_ground', 'raw_dsm'):
@@ -108,7 +110,7 @@ def audit(spec, measurements, *, tolerance_m=1.0, y_offset=None):
     table = spec.get('lidar_heights', {})
     if not table and re.search(r'\b(?:eave|ridge)\b', spec.get('notes', ''), re.I):
         gaps.append('legacy eave/ridge prose: datum/claims unverified; record lidar_heights per label')
-    for label in set(spec['ways'].values()):
+    for label in footprint_labels(spec):
         measured, claimed = measurements.get(label), table.get(label)
         if claimed is None:
             gaps.append(f'{label}: missing datum-explicit lidar_heights')
@@ -155,7 +157,10 @@ def main(argv=None):
     failed = False
     for path in args.specs:
         spec = json.loads(path.read_text())
-        measurements = measure_ways(spec['ways'], index)
+        measurements = measure_ways(spec.get('ways', {}), index)
+        from house_footprints import footprint_columns
+        measurements.update({spec['footprints'][ref]['label']: cached_measure(cols)
+                             for ref, cols in footprint_columns(spec.get('footprints', {})).items()})
         gaps = audit(spec, measurements, y_offset=load_frame().y_offset)
         for label, row in measurements.items():
             if row is not None:

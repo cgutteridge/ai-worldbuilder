@@ -48,6 +48,9 @@ import json
 import statistics
 from pathlib import Path
 
+from house_footprints import footprint_labels
+
+
 CANDIDATE_LIMIT = 5
 HUE_RED = 12              # R minus G at or above this reads red/clay (cinnabar, mud, brick, terracotta)
 HUE_NEUTRAL = 6           # R minus G at or below this reads neutral or cool (slate, stone, concrete)
@@ -110,7 +113,7 @@ def unsampled_sites(spec: dict) -> list[dict]:
     there is no choice to evidence.
     """
     rows = []
-    for label in sorted(set((spec.get('ways') or {}).values())):
+    for label in sorted(footprint_labels(spec)):
         for site in roof_sites(spec, label):
             if site['material'] and recorded_block(spec, label, site['scope']) is None:
                 rows.append({'label': label, **site})
@@ -474,7 +477,7 @@ def patch_spec(path, label: str, scope: str, block: dict) -> None:
     """
     path = Path(path)
     spec = json.loads(path.read_text())
-    if label not in set((spec.get('ways') or {}).values()):
+    if label not in footprint_labels(spec):
         raise SystemExit(f'{path}: unknown label {label!r}')
     if scope not in [s['scope'] for s in roof_sites(spec, label)]:
         raise SystemExit(f'{path}: {label} has no roof scope {scope!r}')

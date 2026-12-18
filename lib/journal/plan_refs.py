@@ -49,7 +49,11 @@ def refs_from_spec(data):
     if owned is not None:
         return owned or None
     ways = data.get('ways') if isinstance(data, dict) else None
-    return {norm_ref(k) for k in ways} if isinstance(ways, dict) and ways else None
+    footprints = data.get('footprints') if isinstance(data, dict) else None
+    refs = {norm_ref(k) for k in ways} if isinstance(ways, dict) else set()
+    if isinstance(footprints, dict):
+        refs.update(norm_ref(k) for k in footprints)
+    return refs or None
 
 
 def plan_refs(root, plan_id: str) -> tuple[set[str], str]:
@@ -202,6 +206,10 @@ def _houses_remainder(item, left: list) -> dict:
     n = len(left)
     out = dict(item)
     out['refs'] = left
+    if 'footprints' in item:
+        out['footprints'] = {ref: row for ref, row in item['footprints'].items() if ref in left}
+    if 'needs_footprint' in item:
+        out['needs_footprint'] = [ref for ref in item['needs_footprint'] if ref in left]
     out['label'] = f'{street or "unnamed street"} ({n} houses)'
     if 'area' in item:
         total = max(1, len([r for r in (item.get('refs') or ()) if r]))

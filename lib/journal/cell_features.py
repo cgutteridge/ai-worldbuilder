@@ -542,6 +542,8 @@ def _houses_from_uncovered_portals(portals: list, streets) -> dict:
     pad = 2
     bbox = (min(xs) - pad, min(zs) - pad, max(xs) + pad, max(zs) + pad)
     street = _street_of({'building': 'house'}, bbox, streets)
+    from house_footprints import register_footprints
+    footprints, missing = register_footprints(buildings)
     n = len(buildings)
     return {
         'kind': 'houses',
@@ -552,6 +554,8 @@ def _houses_from_uncovered_portals(portals: list, streets) -> dict:
         'area': max(1, n),
         'portals': list(portals),
         'pictures': [],
+        'footprints': footprints,
+        'needs_footprint': missing,
     }
 
 

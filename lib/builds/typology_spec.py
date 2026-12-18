@@ -230,6 +230,13 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
                 if label is not None and row.get('roof_colour'):
                     table[label].update(row.get('read', {}).get('patch', {}).get('evidence_reads', {}))
                     table[label]['roof_colour'] = row['roof_colour']
+    explicit = {str(raw['way_id']): raw['footprint'] for raw in buildings if raw.get('footprint')}
+    for item in specs:
+        spec = item['spec']
+        for ref in list(spec['ways']):
+            if ref in explicit:
+                label = spec['ways'].pop(ref)
+                spec.setdefault('footprints', {})[ref] = {**explicit[ref], 'label': label}
     report = {
         'specs': sorted(specs, key=lambda item: item['spec']['name']),
         'needs_designer': sorted(needs, key=lambda item: (item['way_id'], item['reason'])),
@@ -263,10 +270,10 @@ def _read_total(reads: list[dict]) -> str:
             f"${round(sum(c['cost_usd'] for c in costs), 4)}, {round(sum(c['elapsed_s'] for c in costs), 1)} s")
 
 
-def load_buildings(index, *, way_ids=None, bbox=None, lidar=None, profile_at=None, rises=None):
+def load_buildings(index, *, way_ids=None, bbox=None, footprints=None, lidar=None, profile_at=None, rises=None):
     """Read the footprints a request needs, including a row that crosses the edge.
 
-    Pass way ids or an inclusive block box, not both. A selected footprint pulls
+    Pass way ids and/or explicit footprint rings, or an inclusive block box. A selected footprint pulls
     in touching houses so a terrace is not cut into a shorter row. Box requests mark each house with
     columns outside the box; generate reports those ways as outside_selection. Explicit
     non-house way lists retain their exact membership. A missing way is returned with ``absent`` set, and
@@ -275,17 +282,25 @@ def load_buildings(index, *, way_ids=None, bbox=None, lidar=None, profile_at=Non
 
     @param index: vector-map index with ``buildings``, ``cells()`` and ``streets``
     @param way_ids: map way ids, or None
+    @param footprints: optional reference-to-{label, rings} table in Minecraft X/Z; can accompany way ids
     @param bbox: inclusive ``(x0, z0, x1, z1)``, or None
     @param lidar: optional ``cells -> metres or None`` (tests); default reads the cache
     @param profile_at: optional ``(tx, tz) -> profile or None`` (tests)
     @param rises: optional ``cells -> {column: metres}`` (tests); sampled for buildings whose class has a
         body recipe only, default reads the lidar cache
     @returns: ``(building mappings, street polylines)`` for :func:`generate`
-    @raises ValueError: when the request is not exactly one of way ids or a box
+    @raises ValueError: when no input is supplied, geometry is invalid, or a box is mixed with ids/rings
     """
-    if (way_ids is None) == (bbox is None):
-        raise ValueError('pass way ids or a bounding box, not both and not neither')
-    records = _index_records(index)
+    if bbox is not None and (way_ids is not None or footprints is not None):
+        raise ValueError('pass way ids/footprints or a bounding box, not both')
+    if bbox is None and way_ids is None and footprints is None:
+        raise ValueError('pass way ids, footprints or a bounding box')
+    from house_footprints import footprint_columns
+    explicit = {} if footprints is None else footprints
+    explicit_columns = footprint_columns(explicit)
+    records = _index_records(index) if way_ids is not None or bbox is not None else []
+    if bbox is None:
+        way_ids = list(way_ids or [])
     if way_ids is not None:
         wanted = {str(way) for way in way_ids}
         selected = [row for row in records if row['way_id'] in wanted]
@@ -307,6 +322,9 @@ def load_buildings(index, *, way_ids=None, bbox=None, lidar=None, profile_at=Non
         absent = [{'way_id': str(way), 'cells': set(), 'tags': {}, 'lidar_m': None,
                    'profile': None, 'absent': True}
                   for way in way_ids if str(way) not in present]
+    chosen.extend({'way_id': ref, 'cells': cols,
+                   'tags': {'building': 'house'}, 'footprint': explicit[ref]}
+                  for ref, cols in explicit_columns.items())
     lidar_fn = lidar or _lidar_median
     profile_fn = profile_at or _profile_at
     rises_fn = rises or _lidar_rises
@@ -324,6 +342,8 @@ def load_buildings(index, *, way_ids=None, bbox=None, lidar=None, profile_at=Non
             'lidar_m': sample,
             'profile': profiles[cell],
         })
+        if row.get('footprint'):
+            buildings[-1]['footprint'] = row['footprint']
         if bbox is not None and row['tags'].get('building') in HOUSE_TAGS:
             outside = sum(not (lo_x <= x <= hi_x and lo_z <= z <= hi_z) for x, z in row['cells'])
             if outside:
@@ -380,6 +400,8 @@ def main(argv=None) -> int:
         description='Write typology specs from footprints, lidar and the district profile. '
                     'Dry run unless --write. Never places blocks.')
     parser.add_argument('--ways', nargs='+', help='map way ids')
+    parser.add_argument('--footprints', type=Path, help='JSON reference-to-{label, rings} table in Minecraft X/Z')
+    parser.add_argument('--register', nargs='+', help='building-register ids whose outlines supply house footprints')
     parser.add_argument('--bbox', nargs=4, type=int, metavar=('X0', 'Z0', 'X1', 'Z1'),
                         help='inclusive block box')
     parser.add_argument('--out', type=Path, help='spec directory (default: the world site/builds)')
@@ -401,8 +423,19 @@ def main(argv=None) -> int:
                              'plan from this read (the world repo\'s git diff is the record). Other ways stay one '
                              'row spec. Never places blocks')
     args = parser.parse_args(argv)
-    if (args.ways is None) == (args.bbox is None):
-        parser.error('pass exactly one of --ways or --bbox')
+    if args.bbox is not None and any(v is not None for v in (args.ways, args.footprints, args.register)):
+        parser.error('pass --bbox or --ways/--footprints/--register')
+    if all(v is None for v in (args.bbox, args.ways, args.footprints, args.register)):
+        parser.error('pass --ways, --footprints, --register or --bbox')
+    footprints = json.loads(args.footprints.read_text()) if args.footprints else None
+    if args.register:
+        from house_footprints import register_footprints
+        registered, missing = register_footprints(args.register)
+        if missing:
+            parser.error('needs footprint: ' + ', '.join(missing))
+        footprints = {**(footprints or {}), **registered}
+    if args.replan and footprints:
+        parser.error('--replan requires map ways; explicit footprints keep their own plan')
     built, way_plan = {}, None
     skipped = []
     if args.replan:
@@ -417,6 +450,7 @@ def main(argv=None) -> int:
     buildings, streets = load_buildings(
         osm_footprints.OSMIndex(),
         way_ids=args.ways,
+        **({'footprints': footprints} if footprints is not None else {}),
         bbox=tuple(args.bbox) if args.bbox is not None else None,
     )
     reader = None
