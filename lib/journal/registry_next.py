@@ -48,7 +48,7 @@ def _undone_work_in_cell(v: CellView, report: dict[str, Any] | None = None) -> l
     cid = cellmath.cell_id(v.cell)
     out: list[dict[str, Any]] = []
     for feat in v.features:
-        if feat.status != 'built':
+        if feat.status not in ('built', 'retired-candidate'):
             out.append({
                 'kind': 'feature',
                 'cell': cid,
@@ -348,6 +348,13 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
     world_getter = saved_world_getter()
     overlap_cache: dict[str, Any] = {}
     for candidate in sorted(eligible, key=order):
+        # Report a mechanical journal cleanup before offering its obsolete builder.
+        retired = [f for f in views[candidate].features if f.retirement]
+        if retired:
+            from plan_lifecycle import retirement_task
+            feature = retired[0]
+            return _with_skipped(retirement_task(reg, candidate, feature.id, feature.retirement),
+                                 skipped, redo_skipped)
         report = scan.check(policy, candidate)
         if report['complete']:
             continue
@@ -461,6 +468,9 @@ def _format_task(task: dict[str, Any] | None) -> str:
             f"next: feature {task['feature']} in cell {task['cell']} "
             f"(status={task.get('status')})"
         )
+    if task.get('kind') == 'retired-candidate':
+        return (f"next: retired-candidate {task['feature']} in cell {task['cell']}: {task['reason']}"
+                f"\n  clear: {task['command']}")
     if task.get('kind') == 'needs-prep':
         return f"next: needs-prep in cell {task['cell']}: " + '; '.join(task['reasons']) + _stale_lines(task)
     if task.get('kind') == 'ground-redo':

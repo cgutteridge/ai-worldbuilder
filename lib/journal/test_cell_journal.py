@@ -1010,7 +1010,8 @@ class TestCutOverAdditions(Base):
     def test_meta_is_journalled_and_listed_by_entries(self):
         self.build('house', 'feature', plan(0, 0, STONE), meta={'structure': {'name': 's'}})
         (e,) = self.reg.entries(plan='house')
-        self.assertEqual((e.kind, e.status, e.meta, e.n), ('build', 'landed', {'structure': {'name': 's'}}, 3))
+        self.assertEqual((e.kind, e.status, e.meta, e.n),
+                         ('build', 'landed', {'structure': {'name': 's'}, 'covered_features': {}}, 3))
         self.assertEqual(self.reg.entries(cells=[(5, 5)]), ())
 
     def test_ticket_reopens_an_in_flight_entry_and_finishes_it(self):

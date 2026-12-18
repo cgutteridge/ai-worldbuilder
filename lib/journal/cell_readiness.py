@@ -429,9 +429,11 @@ class ReadinessPolicy:
         blockers += [f'recovery: mismatched apply {e.plan}' for e in stuck]
         blockers += [f'coverage warning {n.ref}: {n.body}' for n in v.notes if n.kind == 'coverage']
         if operation in ('ground', 'trees', 'decor'):
-            pending = sorted(f.id for f in v.features if f.status != 'built')
+            pending = sorted(f.id for f in v.features if f.status not in ('built', 'retired-candidate'))
             if pending:
-                blockers.append(f'planned features must land before {operation}: ' + ', '.join(pending))
+                covered = sorted(f'{f.id} -> {f.covered_by}' for f in v.features if f.covered_by)
+                detail = '; covered by built plan: ' + ', '.join(covered) if covered else ''
+                blockers.append(f'planned features must land before {operation}: ' + ', '.join(pending) + detail)
         if operation in ('trees', 'decor'):
             if v.ground != 'generated':
                 blockers.append('generated ground required')
