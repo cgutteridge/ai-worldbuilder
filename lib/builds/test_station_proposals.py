@@ -71,7 +71,7 @@ class StationProposalTest(unittest.TestCase):
 
     def test_landed_bridge_is_named_for_owner_and_never_reclaimed_or_undone(self):
         bridge = self.bridges[0]
-        path = structure_feature.write_candidate_spec(bridge, self.world.root)
+        path = structure_feature.write_candidate_spec(bridge, self.world.root, ground())
         self.world.build(bridge['id'], 'feature', {(80, 65, 1): 'minecraft:stone'}, cell=(0, 0))
         journal = self.world.reg.journal_path.read_bytes()
         blocks = self.world.blocks.read_many([(80, 65, 1)])

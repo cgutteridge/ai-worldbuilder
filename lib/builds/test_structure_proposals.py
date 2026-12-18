@@ -144,7 +144,7 @@ class StructureProposalTests(unittest.TestCase):
         ways[2]['tags'].update(step_count='12', covered='yes', material='wood')
         candidate = feature.proposals_from_evidence(ways, frames=['frame-1'])[0]
         with tempfile.TemporaryDirectory() as tmp:
-            path = feature.write_candidate_spec(candidate, tmp)
+            path = feature.write_candidate_spec(candidate, tmp, lambda x, z: 10)
             before = path.stat().st_mtime_ns
             spec = feature.load_spec(path)
             self.assertEqual(spec['members'], candidate['members'])
@@ -159,13 +159,13 @@ class StructureProposalTests(unittest.TestCase):
                 for key, value in expected.items():
                     self.assertEqual(spec['evidence']['osm'][osm_id][key], value)
             self.assertEqual(spec['evidence']['frames'], ['frame-1'])
-            self.assertEqual(feature.write_candidate_spec(candidate, tmp), path)
+            self.assertEqual(feature.write_candidate_spec(candidate, tmp, lambda x, z: 10), path)
             self.assertEqual(path.stat().st_mtime_ns, before)
             self.assertEqual(plan_refs.spec_refs(tmp, candidate['id']), set(candidate['refs']))
             changed = copy.deepcopy(candidate)
             changed['evidence']['frames'].append('new-frame')
             with self.assertRaisesRegex(ValueError, 'spec differs'):
-                feature.write_candidate_spec(changed, tmp)
+                feature.write_candidate_spec(changed, tmp, lambda x, z: 10)
             self.assertEqual(feature.load_spec(path), spec)
 
     def test_rail_spec_writer_requires_abutments_before_creating_files(self):

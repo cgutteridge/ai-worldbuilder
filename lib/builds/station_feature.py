@@ -252,26 +252,9 @@ def write_candidate_spec(candidate, root, ground, *, railway_features=()) -> Pat
 
 
 def recorded_decks(root) -> dict:
-    """Deck evidence the saved station specs planned, for the railway build: ``{way id: record}``.
-
-    The railway planner reads it ahead of lidar deck evidence, so the rails under a station bridge
-    are planned against the deck the station builds.
-
-    @raises ValueError: when two station specs plan one deck at different levels
-    """
-    out: dict = {}
-    for path in sorted((Path(root) / 'site' / 'builds').glob('station_*.json')):
-        try:
-            spec = load_spec(path)
-        except (OSError, ValueError) as exc:
-            raise ValueError(f'{path}: not a valid station spec, so its planned decks cannot be read: {exc}') from exc
-        for key, row in spec['planned_decks'].items():
-            rec = station_plan.deck_record(row['top'], row['underside'], f"planned by {spec['name']}")
-            old = out.get(key)
-            if old is not None and (old.height.top, old.height.underside) != (row['top'], row['underside']):
-                raise ValueError(f'station specs plan deck {key} at different levels')
-            out[key] = rec
-    return out
+    """Compatibility entry point for the shared station and structure deck reader."""
+    from planned_decks import recorded_decks as read
+    return read(root)
 
 
 # ---------------------------------------------------------------- readiness
@@ -476,7 +459,9 @@ def split_member(raw, member_id: str, ground, *, n: int = 1, reg=None) -> tuple:
         home = list(cellmath.cell_of(int(st['start'][0]), int(st['start'][1])))
         apart = {'kind': 'structure', 'name': structure_feature.structure_name(home, n), 'cell': home, 'n': n,
                  'members': members, 'params': copy.deepcopy(spec.get('structure_params', {})),
-                 'surface': copy.deepcopy(doc['bridge_surface']), 'evidence': {'station': spec['name']}}
+                 'surface': copy.deepcopy(doc['bridge_surface']), 'evidence': {'station': spec['name']},
+                 'planned_decks': {k: {'top': v['top'], 'underside': v['underside']}
+                                   for k, v in doc['planned_decks'].items()}}
         if reg is not None:
             # The current station's platforms may already be landed. Its old bridge must not
             # set the re-plan's terrain, but every already built column can leave the fallback.
