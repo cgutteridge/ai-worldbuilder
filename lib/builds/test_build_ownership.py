@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from build_ownership import preserve_real_owners
+from build_ownership import preserve_real_owners, preserved_report
 from cell_journal import Undo
 from feature_build_fixtures import _StoneWorld, build_spec
 import feature_build as F
@@ -79,6 +79,29 @@ class PreserveOwnersTest(unittest.TestCase):
                         modifies=('under_owner',))
             preserve_real_owners(plan, modifies=['intentional_overlap'])
             self.assertEqual(plan.cells, before)
+
+    def test_modifies_only_authorizes_replacement_inside_supplied_footprint(self):
+        plan = self.plan(count=4)
+        with JournalWorld() as world:
+            world.build('earlier_house', 'feature', dict.fromkeys(plan.cells, 'minecraft:stone'))
+            preserve_real_owners(plan, modifies=['earlier_house'], modifiable_columns={(0, 0)})
+            self.assertEqual(plan.cells, {(0, 60, 0): 'minecraft:bricks'})
+            self.assertEqual(preserved_report(plan)['positions'], 3)
+
+    def test_margin_water_is_preserved_even_with_keep_and_modifies_without_loss_limit(self):
+        plan = self.plan(state='minecraft:air')
+        before = dict(plan.cells)
+        with JournalWorld() as world:
+            world.build('pond', 'feature', dict.fromkeys(before, 'minecraft:water[level=3]'))
+            preserve_real_owners(plan, keep=before, modifies=['pond'], modifiable_columns=set())
+            self.assertEqual(plan.cells, {})
+            self.assertEqual(preserved_report(plan)['positions'], 8)
+            self.assertEqual(len(preserved_report(plan)['margin_water_columns']), 8)
+            self.assertEqual(plan._preserved_owner_cells, {})
+            # Shell and late-detail filtering must count each preserved position once.
+            plan.cells.update(before)
+            preserve_real_owners(plan, modifies=['pond'], modifiable_columns=set())
+            self.assertEqual(preserved_report(plan)['positions'], 8)
 
     def test_same_state_same_plan_undone_ghost_and_kept_cells_do_not_count(self):
         for reason in ('same_state', 'same_plan', 'undone', 'ghost', 'keep'):
@@ -151,6 +174,35 @@ class BuilderOwnershipTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, 'earlier_terrace: 8 cells'):
                     self.plan(builder)
                 self.assertEqual(world.reg.journal_path.read_bytes(), journal)
+
+    def test_feature_margin_water_survives_and_readback_expects_preservation(self):
+        from site_kit import readback
+        margin = {(8, y, z): f'minecraft:water[level={y - 51}]'
+                  for y in (51, 52) for z in range(20, 24)}
+        inside = (10, 52, 20)
+        with JournalWorld() as world:
+            pond = {**margin, inside: 'minecraft:water'}
+            world.build('pond', 'feature', pond)
+            output = io.StringIO()
+            with mock.patch('floor_reference.floor_reference', return_value=50), redirect_stdout(output):
+                spec = build_spec(floor_y=50)
+                spec['modifies'] = ['pond']
+                plan = F.build(spec, footprints={'A': {(x, z) for x in range(10, 17)
+                                                      for z in range(20, 27)}}, world=_StoneWorld())
+            self.assertTrue(margin.keys().isdisjoint(plan.cells))
+            self.assertNotEqual(plan.cells[inside], 'minecraft:water')
+            self.assertIn('preserved neighbours: 8 expected positions', output.getvalue())
+            for z in range(20, 24):
+                self.assertIn(f'margin water skipped: x=8, z={z}; y=[51, 52]; owner=pond', output.getvalue())
+            receipt = world.build(plan.name, 'feature', plan.cells, payload=plan, modifies=('pond',))
+            self.assertEqual(receipt.mismatches, 0)
+            self.assertEqual(world.blocks.read_many(margin), margin)
+            self.assertEqual(world.blocks.read(inside), plan.cells[inside])
+            report = readback(plan, SimpleNamespace(block=lambda x, y, z: world.blocks.read((x, y, z))))
+            self.assertEqual(report['mismatches'], 0)
+            self.assertEqual(report['expected_preserved']['positions'], 8)
+            self.assertEqual(report['expected_preserved']['owners'], {'pond': 8})
+            self.assertEqual(report['planned'], len(plan.cells))
 
     def test_both_planners_allow_beside_intentional_same_plan_and_undone_builds(self):
         for builder in ('house', 'feature'):
