@@ -109,7 +109,8 @@ CORRIDOR_RADIUS = {'road': 3, 'rail': 3, 'water': 2, 'path': 2}
 UNDER_CLEARANCE = {'road': 5, 'path': 3, 'rail': railway_plan.RAIL_CLEARANCE, 'water': 3}
 
 _CARRIER = {
-    'road': {'half_width': 2, 'headroom': 5, 'deck_block': 'minecraft:stone'},
+    # a road bridge's side rail is see-through bars that join along the deck edge (#633)
+    'road': {'half_width': 2, 'headroom': 5, 'deck_block': 'minecraft:stone', 'parapet_block': 'minecraft:iron_bars'},
     'path': {'half_width': 1, 'headroom': 3, 'deck_block': 'minecraft:stone_bricks'},
     'rail': {'half_width': 1, 'headroom': 4, 'deck_block': 'minecraft:stone'},
     'water': {'half_width': 1, 'headroom': 2, 'deck_block': 'minecraft:stone_bricks'},
@@ -331,6 +332,30 @@ def _sections(cols, half_width, close: bool = False) -> list:
                         out[i].insert(len(out[i]) - 1, (x, z))
                         owner[(x, z)] = i
                         break
+    return out
+
+
+def _side_cells(deck_set: set, spine: list) -> set:
+    """Deck cells on a side of the deck, from the deck's own outline (#633).
+
+    A cell is a side cell when one of its four neighbours is off the deck and is not out beyond
+    either end, where the road carries on. Building the rail from the outline rather than from each
+    section's two end cells leaves no gap on a diagonal or a bend, and none across the road mouth.
+    """
+    ends = []
+    for a, b in ((spine[0], spine[min(2, len(spine) - 1)]), (spine[-1], spine[max(len(spine) - 3, 0)])):
+        dx, dz = a[0] - b[0], a[1] - b[1]
+        length = math.hypot(dx, dz) or 1.0
+        ends.append((a, dx / length, dz / length))
+    out = set()
+    for x, z in deck_set:
+        for m in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)):
+            if m in deck_set:
+                continue
+            if any((m[0] - a[0]) * ux + (m[1] - a[1]) * uz > 0.3 for a, ux, uz in ends):
+                continue
+            out.add((x, z))
+            break
     return out
 
 
@@ -878,10 +903,12 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
     deck_set = set(deck)
     roof = _roof_form(d)
     edge = set()
-    if p['parapet'] or roof:
+    if roof:
         for row in sections:
             for col in {row[0], row[-1]}:
                 edge.add(col)
+    elif p['parapet']:
+        edge = _side_cells(deck_set, spine)
     stairs = set()
     if slope:
         for i in range(1, n):
