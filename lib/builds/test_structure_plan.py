@@ -562,7 +562,12 @@ def footpath(osm_id, points, **tags):
     return way(osm_id, points, bridge='yes', layer='1', **tags)
 
 
+# mechanics tests count one step_count tread per block; the tread scale has its own tests
+ONE_STEP_PER_BLOCK = {'steps_per_metre': 1}
+
+
 def plan_one(ways, terrain=None, **kw):
+    kw['params'] = {**ONE_STEP_PER_BLOCK, **(kw.get('params') or {})}
     out = sp.plan_structures(structures(ways).values(), terrain or flat(), **kw)
     return out, only_member(out)
 
@@ -667,9 +672,17 @@ class SlopingMemberTests(unittest.TestCase):
                                        incline='50%')])
         self.assertEqual(steep['level']['rise'], sp._ramp_profile(61, 6, 4, 2)[1])
 
-    def test_switchback_legs_closer_than_the_deck_width_are_refused(self):
+    def test_switchback_legs_closer_than_the_deck_width_narrow_the_deck(self):
         pts = [(20, 50), (50, 50), (50, 52), (20, 52)]
         out, m = plan_one([footpath(1, pts, highway='footway', ramp='yes', incline='up')])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertEqual(m['params']['half_width'], 0)
+        narrowed = [f for f in m['fallbacks'] if f['what'] == 'deck narrowed']
+        self.assertEqual(len(narrowed), 1, m['fallbacks'])
+        self.assertIn('switchback legs are closer than the deck width', narrowed[0]['reason'])
+        # a deck width the owner set is never narrowed: it is refused with the reason
+        out, m = plan_one([footpath(1, pts, highway='footway', ramp='yes', incline='up')],
+                          params={'half_width': 1})
         self.assertEqual(m['status'], 'failed')
         self.assertEqual(m['blocks'], [])
         self.assertTrue(any('switchback legs are closer than the deck width' in f['conflict']
@@ -710,18 +723,53 @@ class SlopingMemberTests(unittest.TestCase):
     def test_start_and_end_level_params_anchor_the_stairs_exactly(self):
         s = se.to_dict(structures([footpath(1, [(20, 50), (27, 50)], highway='steps',
                                             step_count='5')])['1'])
-        out = sp.plan_structures([{'structure': s, 'params': {'start_level': 12, 'end_level': 17}}], flat())
+        out = sp.plan_structures([{'structure': s, 'params': {'start_level': 12, 'end_level': 17}}], flat(), params=ONE_STEP_PER_BLOCK)
         m = only_member(out)
         self.assertEqual(m['status'], 'planned', out['failures'])
         self.assertEqual([j['level'] for j in m['joins']], [12, 17])
         self.assertEqual(m['level']['source'], 'level params')
         # descending the other way round: the lower anchor is the low end
-        out = sp.plan_structures([{'structure': s, 'params': {'start_level': 17, 'end_level': 12}}], flat())
+        out = sp.plan_structures([{'structure': s, 'params': {'start_level': 17, 'end_level': 12}}], flat(), params=ONE_STEP_PER_BLOCK)
         self.assertEqual([j['level'] for j in only_member(out)['joins']], [17, 12])
-        # a step count that disagrees with the anchors is refused, not bent
-        out = sp.plan_structures([{'structure': s, 'params': {'start_level': 12, 'end_level': 16}}], flat())
+        # a step count that disagrees with the anchors by more than a block is refused, not bent
+        out = sp.plan_structures([{'structure': s, 'params': {'start_level': 12, 'end_level': 19}}], flat(), params=ONE_STEP_PER_BLOCK)
         self.assertEqual(only_member(out)['status'], 'failed')
-        self.assertIn('step_count 5 disagrees', out['failures'][0]['conflict'])
+        self.assertIn('step_count 5 (about 5 blocks at 1 steps per metre) disagrees', out['failures'][0]['conflict'])
+        # one block off, the anchored levels win and the plan says so
+        out = sp.plan_structures([{'structure': s, 'params': {'start_level': 12, 'end_level': 16}}], flat(), params=ONE_STEP_PER_BLOCK)
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertEqual([j['level'] for j in m['joins']], [12, 16])
+        self.assertTrue(any('the anchored levels win' in i for i in m['inferences']), m['inferences'])
+
+    def test_steps_per_metre_must_be_a_positive_number(self):
+        for bad in (0, -5, True, 'five'):
+            with self.assertRaisesRegex(ValueError, 'steps_per_metre must be a positive number'):
+                sp.resolve_params(sp.FOOTBRIDGE, 'path', {'steps_per_metre': bad})
+        self.assertEqual(sp.resolve_params(sp.FOOTBRIDGE, 'path', {'steps_per_metre': 2.5})['steps_per_metre'], 2.5)
+
+    def test_step_count_counts_treads_not_blocks(self):
+        """OSM step_count is treads of about 0.2 m: 23 of them rise about 5 blocks, 12 about 2 (St Denys)."""
+        for steps, rise in ((23, 5), (12, 2), (5, 1)):
+            way_ = footpath(1, [(20, 50), (40, 50)], highway='steps', step_count=str(steps), incline='up')
+            out = sp.plan_structures(structures([way_]).values(), flat())
+            m = only_member(out)
+            self.assertEqual(m['status'], 'planned', out['failures'])
+            self.assertEqual(m['level']['rise'], rise, steps)
+            self.assertTrue(any('at 5 steps per metre' in i for i in m['inferences']), m['inferences'])
+        # the scale is a parameter
+        out = sp.plan_structures(structures([footpath(1, [(20, 50), (40, 50)], highway='steps', step_count='10',
+                                                      incline='up')]).values(), flat(),
+                                 params={'steps_per_metre': 2})
+        self.assertEqual(only_member(out)['level']['rise'], 5)
+
+    def test_station_style_anchors_beat_a_step_count_that_is_a_block_off(self):
+        way_ = footpath(1, [(20, 50), (40, 50)], highway='steps', step_count='12', incline='down')
+        s = se.to_dict(structures([way_])['1'])
+        out = sp.plan_structures([{'structure': s, 'params': {'start_level': 22, 'end_level': 21}}], flat())
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertEqual([j['level'] for j in m['joins']], [22, 21])
 
     def test_one_anchor_fixes_that_end_and_the_rise_does_the_rest(self):
         way_ = [footpath(1, [(20, 50), (80, 50)], highway='footway', ramp='yes', incline='up')]
@@ -766,7 +814,7 @@ class SlopingMemberTests(unittest.TestCase):
         recs = [se.to_dict(structures(ways)[k]) for k in '123']
         recs[2]['height'] = {'status': 'measured', 'top': 20, 'underside': 20, 'uncertainty': 0,
                              'columns': 20, 'reason': 'test'}
-        out = sp.plan_structures(recs, flat())
+        out = sp.plan_structures(recs, flat(), params=ONE_STEP_PER_BLOCK)
         self.assertFalse(out['failures'], out['failures'])
         plans = {m['id']: m for c in out['complexes'] for m in c['members']}
         self.assertEqual(plans['structure-1']['joins'][1]['level'], 16)
@@ -784,7 +832,7 @@ class SlopingMemberTests(unittest.TestCase):
         recs = [se.to_dict(structures(ways)[k]) for k in '123']
         recs[2]['height'] = {'status': 'measured', 'top': 40, 'underside': 40, 'uncertainty': 0,
                              'columns': 20, 'reason': 'test'}
-        out = sp.plan_structures(recs, flat())
+        out = sp.plan_structures(recs, flat(), params=ONE_STEP_PER_BLOCK)
         ramp = next(m for c in out['complexes'] for m in c['members'] if m['id'] == 'structure-2')
         self.assertTrue(any(f['what'] == 'ramp not fitted' for f in ramp['fallbacks']), ramp['fallbacks'])
 
@@ -911,7 +959,7 @@ class SlopingMemberTests(unittest.TestCase):
                           'columns': 20, 'reason': 'test'}
         steps = se.to_dict(structures([footpath(2, [(40, 50), (47, 50)], highway='steps',
                                                 step_count='5', incline='up')])['2'])
-        out = sp.plan_structures([deck, steps], flat())
+        out = sp.plan_structures([deck, steps], flat(), params=ONE_STEP_PER_BLOCK)
         self.assertEqual(len(out['complexes']), 1, out['failures'])
         plans = {m['id']: m for m in out['complexes'][0]['members']}
         flight = plans['structure-2']
