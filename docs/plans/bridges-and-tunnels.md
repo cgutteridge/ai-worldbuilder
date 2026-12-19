@@ -237,3 +237,35 @@ owner. Existing candidate rail bridge spans near 7285,-4290 and 7415,-4107 to
 or a bespoke design were used, and a Cost table with actual models/efforts, tokens
 and measurement method, elapsed time and build result. Prove no unintended changes
 outside the footprint. Offline fixture success does not replace the in-game verdict.
+
+## Follow-up F: landing strategy for raised structures (owner request, 2026-12-19)
+
+Raised structures meet ordinary ground at their ends: road and rail bridges, ramps, footbridge stairs, path bridges. The Thomas Lewis Way bridge (#599) has a good deck, width, surface and rail, and a bad join at both ends. The joins are the one thing left, and the same fault will recur for every carrier, so this is a design rule, not a per-bridge patch.
+
+### What the data shows (structure_55_m39_2)
+
+The deck is level 18. Lidar ground along the road beyond each end:
+
+| End | Ground under the first columns | Where the road beyond sits |
+|---|---|---|
+| North | 15 for five columns, then 16, then 17 | 17 |
+| South | 15, 16, 16, 16, 17, 17, then 19 | 19 |
+
+The planner builds a straight ramp strip from the deck end that descends until it reaches the terrain under the strip. That terrain is a cutting beside the crossed road, 2 to 4 blocks below the road. The ramp therefore dips toward the cutting floor and the road beyond climbs back out: the owner's "1m down then 2m up". The deck level was right. The landing target was wrong: it was the ground under the strip and not the surface of the road the structure joins.
+
+### Rule
+
+1. **Landing target is the continuing way's own surface.** At each end, take the level of the way the structure carries on into: its lidar ground along its own centreline, from the first column past the end to about the fifth, taking the median of the columns on the road width. Rail uses the recorded line-end levels. A path or stair uses the platform or path level it meets. Only when nothing continues does the terrain under the strip stand in.
+2. **The deck profile ends flush at the target.** Deck end levels are the landing targets, not one inferred level. When the two targets differ (here 17 and 19) the deck climbs between them at the carrier's grade limit, and the crossing clearance sets the minimum. The inferred level is only the fallback when no target exists.
+3. **Where the target is above the terrain under the landing, fill up to it.** A cutting or dip is bridged with embankment (fill block under the road width, sloping shoulders) so the surface stays continuous. The structure never descends into the dip and then climbs out. Where the target is below the terrain, a ramp or cut-free descent runs down to it.
+4. **The landing follows the continuing way's alignment**, not a straight axis strip, so a way that bends or runs at a diagonal is met along its own centreline and width, with its surface block.
+5. **Grade and finish per carrier.** Roads: at most one block of rise per six columns, half-block slabs where the surface allows, or a stepped run with the step on the kerb line. Rail: the recorded join level, gradient from the line. Footpaths and footbridges: stairs, with a landing flush to the path.
+6. **The join is audited.** After planning, each end reports the step between the last structure column and the first ground column of the continuing way (0 is flush, 1 is acceptable only with a slab or stair), and a dip: any column within eight of the join lower than both the landing and the target by more than one. A plan with a failing audit says so, with the column.
+
+### Tasks
+
+Filed from the owner's verdict. Road first because it has the evidence; the others reuse its landing-target and audit helpers.
+
+- Landing target and audit helpers (road bridges first): see the tracker entry for this follow-up.
+- Rail bridges and rail ramps.
+- Footbridge stairs, path bridges and station stairs.
