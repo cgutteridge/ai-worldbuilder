@@ -234,10 +234,18 @@ def cmd_add(args: argparse.Namespace) -> int:
             print(f'not a file: {args.path}', file=sys.stderr)
             return 2
     try:
-        rel = str(path.resolve().relative_to(REF.resolve()))
+        # Preserve the reference alias when a provider folder points elsewhere.
+        relative = path.absolute().relative_to(REF.absolute())
+        if '..' in relative.parts:
+            raise ValueError('reference path contains parent traversal')
     except ValueError:
-        print('file must live under reference/', file=sys.stderr)
-        return 2
+        try:
+            # Keep accepting physical paths when reference/ itself is a symlink.
+            relative = path.resolve().relative_to(REF.resolve())
+        except ValueError:
+            print('file must live under reference/', file=sys.stderr)
+            return 2
+    rel = str(relative)
 
     rows = load_manifest()
     sha = sha256_file(path)
