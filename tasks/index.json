@@ -68,13 +68,13 @@
     {
       "id": 633,
       "title": "Road bridge parapet: built from the deck boundary, joined, and material from the road's real edge (I-100)",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "I-100 / S-185: owner says the edge fence is random, not joined, and the stone wall is a poor choice (wooden fence or iron bars suggested; asked whether the material came from an image: it did not, it is the beam_bridge recipe default stone_brick_wall). Diagnosis from #632 review: the parapet is built only on each cross-section's two row-end cells (structure_plan _plan_bridge edge set), so a diagonal deck's parapet line has gaps (about 110 unwalled side cells at diagonals on main, 36 after #632, none across the carriageway) and a stone_brick_wall connects only to neighbouring walls. TO DO: (1) derive the edge from the deck boundary, side cells only, excluding the two open ends where the road continues (use section index near the ends); (2) parapet block as a connected fence: choose the block from evidence where there is some (street image, aerial now exists for cells 55,-40 and 55,-39: sample what edges the road), else a conservative default; owner suggests iron bars or a wooden fence; make fence connection states join (north/south/east/west) like a real fence; (3) fixture tests for diagonal and axis-aligned decks: every side cell has a parapet, none across the road, connected states. Also not done from #632 review: _close_seams has no leg-proximity guard."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/633-bridge-parapet"}
   
     
   
