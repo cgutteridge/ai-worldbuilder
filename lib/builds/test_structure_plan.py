@@ -1289,24 +1289,45 @@ class RoadBridgeTests(unittest.TestCase):
         return [max([y for x, y, z, b in m['blocks'] if x == 50 and z == zz and 'concrete' in b] or [None]) for zz in zs]
 
     def test_a_road_bridge_lands_flush_on_the_road_it_joins_not_the_cutting_floor(self):
-        for settle in (-1, 0, 1, 2):
+        for settle in (-1, 0, 1):
             with self.subTest(settle=settle):
                 m, top, ground = self.landing_profile(settle)
                 self.assertEqual(m['level']['top'], top)
-                for j, zs, sign in ((m['joins'][0], range(19, -20, -1), -1), (m['joins'][1], range(61, 100), 1)):
+                for j, zs in ((m['joins'][0], range(19, -20, -1)), (m['joins'][1], range(61, 100))):
                     target = top + settle
                     self.assertEqual(j['target'], target)
                     land = j['landing']
-                    self.assertEqual(land['step'], 0, land)
+                    # a road one block above the deck's reach at the cutting edge is a one block kerb, no more
+                    self.assertEqual(land['step'], 0 if settle <= 0 else -1, land)
                     self.assertEqual(land['dip'], 0, land)
                     ys = [y for y in self.surface_along(m, zs) if y is not None]
                     self.assertTrue(ys)
-                    self.assertEqual(ys[-1], target if settle else top)
+                    self.assertEqual(ys[-1], min(top, target))
                     self.assertTrue(all(y >= min(top, target) for y in ys), ys)
                     for a, b in zip([top] + ys, ys):
                         self.assertLessEqual(abs(a - b), 1, ys)
 
-    def test_a_landing_audit_names_a_join_that_cannot_be_made_flush(self):
+    def test_a_ramp_never_cuts_a_trench_through_a_road_already_above_it(self):
+        # the road beyond is two blocks above the deck: the ramp meets it where it stands and says so
+        m, top, ground = self.landing_profile(2)
+        for j in m['joins']:
+            self.assertEqual(j['target'], top + 2)
+            self.assertEqual(j['approach'], 6, j)                  # stops at the first ground column above it
+            self.assertEqual(j['landing']['step'], -2)
+        audit = [i for i in m['inferences'] if 'JOIN AUDIT' in i]
+        self.assertEqual(len(audit), 2, audit)
+        self.assertTrue(all('2 block step' in i for i in audit))
+        for x, y, z, b in m['blocks']:
+            if 'concrete' in b and (z < 20 or z > 60):
+                self.assertLessEqual(y, max(top, ground(x, z)), (x, y, z))
+
+    def test_a_road_settling_far_above_the_deck_keeps_the_old_approach_and_says_why(self):
+        m, top, ground = self.landing_profile(8)
+        self.assertEqual(m['status'], 'planned')
+        self.assertEqual([j.get('target') for j in m['joins']], [None, None])
+        self.assertEqual(len([i for i in m['inferences'] if 'deck level looks wrong' in i]), 2)
+
+    def test_a_landing_audit_is_clean_when_flush(self):
         m, top, ground = self.landing_profile(0)
         self.assertFalse([i for i in m['inferences'] if 'JOIN AUDIT' in i])
         self.assertTrue([i for i in m['inferences'] if i.startswith('landing at')])
