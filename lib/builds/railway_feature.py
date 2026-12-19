@@ -625,14 +625,19 @@ def amendment_plan(spec, plan, reg):
     additions = {q: state for q, state in plan.cells.items() if q not in old}
     owned = reg.owned(additions, exclude=(spec['name'],), real_only=True)
     from block_store import block_id
+    headroom = {(x, y + rise, z) for corridor in spec['plans']
+                for x, y, z, _shape, _state in corridor['rails']
+                for rise in range(1, RAIL_CLEARANCE)}
     entries = {}
     for entry in reg.entries():
         if entry.kind == 'build' and not entry.undone:
             entries.setdefault(entry.plan, []).append(entry)
-    for q, (owner, _state) in owned.items():
+    for q, (owner, state) in owned.items():
         entry = next(e for e in reversed(entries[owner]) if q in (reg.cells_at(e.seq) or {}))
         if (block_id(additions[q]) == 'minecraft:air' and entry.pass_ == 'feature'
-                and entry.status == 'landed' and entry.seq > parent.seq):
+                and entry.status == 'landed' and entry.seq > parent.seq
+                and (q not in headroom or block_id(state) in
+                     ('minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'))):
             additions.pop(q)  # later station/crossing clearance remains its own
         else:
             raise ValueError(f'railway amendment conflicts with {owner} at {q}')

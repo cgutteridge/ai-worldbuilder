@@ -189,7 +189,10 @@ class TestAmendmentWorkflow(LiveApplyCase):
     def test_new_clear_air_preserves_later_feature_but_not_older_owners(self):
         raw = self.amendment(220)
         plan = F.amendment_plan(raw, F.build(raw), self.reg())
-        pos = next(q for q, state in plan.cells.items() if state == 'minecraft:air')
+        rail_columns = {(x, z) for corridor in raw['plans']
+                        for x, _y, z, _shape, _state in corridor['rails']}
+        pos = next(q for q, state in plan.cells.items()
+                   if state == 'minecraft:air' and (q[0], q[2]) not in rail_columns)
         later = type(self.base)('crossing_1_0_9')
         later.set(*pos, 'minecraft:bricks')
         with redirect_stdout(io.StringIO()):
@@ -204,6 +207,27 @@ class TestAmendmentWorkflow(LiveApplyCase):
             with self.assertRaisesRegex(ValueError, 'conflicts with older'):
                 railway(self.lines, self.hm, {**self.decks, '220': deck_record(40, 39, 'saved')},
                         reg=jw.reg, amend=True)
+
+    def test_later_solid_in_new_rail_headroom_refuses_before_journal_write(self):
+        raw = self.amendment(220)
+        plan = F.amendment_plan(raw, F.build(raw), self.reg())
+        rail = next((x, y, z) for corridor in raw['plans']
+                    for x, y, z, _shape, _state in corridor['rails'] if (x, y, z) in plan.cells)
+        for rise in (1, F.RAIL_CLEARANCE - 1):
+            with self.subTest(rise=rise):
+                pos = (rail[0], rail[1] + rise, rail[2])
+                self.assertEqual(plan.cells[pos], 'minecraft:air')
+                later = type(self.base)('crossing_1_0_9')
+                later.set(*pos, 'minecraft:bricks')
+                with redirect_stdout(io.StringIO()):
+                    self.run_apply(later, cell=(1, 0))
+                entries = self.entries()
+                with self.assertRaisesRegex(ValueError, 'conflicts with crossing_1_0_9'):
+                    self.run_spec(raw)
+                self.assertEqual(self.entries(), entries)
+                self.assertEqual(self.blocks.read(pos), 'minecraft:bricks')
+                with redirect_stdout(io.StringIO()):
+                    self.run_undo(later.name)
 
     def test_save_time_reports_station_and_structure_decks_and_clears_after_apply(self):
         for kind in ('station', 'structure'):
