@@ -1104,6 +1104,12 @@ class RoadBridgeTests(unittest.TestCase):
         self.assertEqual(len({z for x, y, z, b in m['blocks'] if y == m['level']['top'] and x == 40
                               and 'concrete' in b}), 7)
 
+    def test_a_blank_or_numeric_crossed_width_does_not_crash_the_evidence(self):
+        for width in (' ', 9):
+            found = structures([way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+                                way(2, [(40, 30), (40, 70)], highway='service', width=width)])
+            self.assertEqual(len(se.to_dict(found['1'])['crosses']), 1, width)
+
     def test_a_junk_width_is_ignored(self):
         for width in ('-3', 'wide'):
             m = self.plan({'width': width})
@@ -1143,7 +1149,7 @@ class RoadBridgeTests(unittest.TestCase):
         self.assertEqual(self.plan({}, plain)['level']['top'] - self.plan({}, low)['level']['top'], 2)
 
     def test_the_height_limit_never_drops_below_two_blocks(self):
-        low = way(2, [(40, 30), (40, 70)], highway='service', maxheight='1.2')
+        low = way(2, [(40, 30), (40, 70)], highway='service', maxheight='0.5')
         plain = way(2, [(40, 30), (40, 70)], highway='service')
         top = self.plan({}, low)['level']['top']
         # two air blocks over a one-block deck on ground 10, however low the posted limit

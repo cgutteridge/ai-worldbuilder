@@ -364,6 +364,7 @@ def road_carriageway(tags: dict) -> float:
     the way's class are read; a non-finite or non-positive figure is ignored.
     """
     from ground_sources import LANE_WIDTH, road_width
+    tags = {k: str(v).strip() for k, v in tags.items() if v is not None and str(v).strip()}
     wide = road_width(tags)
     if not math.isfinite(wide) or wide <= 0:
         wide = road_width({k: v for k, v in tags.items() if k != 'width'})
