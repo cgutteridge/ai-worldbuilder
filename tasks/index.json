@@ -64,17 +64,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the #599 road bridge step (2026-12-19). A road bridge over a railway (way 153798212, spec structure_54_m36_1) needs the landed railway to carry deck_evidence for it (require_rails_under). Its spec predates planned_decks; --resave-decks gives top 25, underside 24. A read-only re-plan of railway_54_m34 against that deck adds 18 rails and 97 columns at the span and removes nothing, so applying it is a pure addition, but its dry run clashes with 9 station_53_m33_1 blocks and 8 crossing_54_m34_1 blocks built after the railway (those positions plan as air). The railway planner also refuses to plan a landed feature (covered), so the documented path is undo first. Net: stamping one new deck on a railway means undo crossing, undo station, undo railway (101k blocks), plan, apply railway, re-apply station and crossing. Same cascade hit the station trial. FIX OPTIONS: (a) let a railway re-plan treat a later build's positions as kept (like keep/modifies) when it only adds; (b) apply the additions as a small journalled amendment without undo; (c) have the structure and station builds apply the rails under their own span so the railway needs no re-plan. Also: planned_decks recorded after the railway landed should be detected at spec-save time. Dry-run evidence and scratch re-plan: worlds/southampton-build/site/task-599-structure-trial.md. Avoided in the trial by choosing a road bridge over a road only (structure_55_m39_2)."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/628-railway-deck-amendments", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"},
-    {
-      "id": 634,
-      "title": "Ground layer draws a primary road narrower than its lanes: width tag below lanes x 3 wins, and a short stretch does not take the width of the road it continues into (I-102)",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "I-102 / S-189: the ground layer draws Thomas Lewis Way (A335, primary) 4 blocks wide in cell 55,-39 because the way carries width=4 with lanes=2, narrower than the residential roads (6). ground_sources.road_width lets a mapped width beat lanes x LANE_WIDTH. FIX: for road classes the carriageway is max(width, lanes x 3) (one source: structure_evidence.road_carriageway already does this); and in OSMGround._load a road way takes the width of a same-class way with the same ref (else name) that shares an end node, so the 4-wide stretch beside 6 and 9 wide stretches widens. Fixture tests for each. Owner's reading: drawing is too narrow for this class of road."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/634-ground-road-width"}
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/628-railway-deck-amendments", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"}
   
     
   
