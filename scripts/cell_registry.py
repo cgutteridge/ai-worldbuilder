@@ -29,6 +29,7 @@ Per-cell view (folded, never stored)::
   python3 scripts/cell_registry.py hold clear tx,tz
   python3 scripts/cell_registry.py dismiss-coverage tx,tz --warning-id ID --reason R
   python3 scripts/cell_registry.py dismiss-clip-coverage tx,tz --reason R
+  python3 scripts/cell_registry.py allow-ground-first tx,tz --authorized-by 'owner words' --reason R
   python3 scripts/cell_registry.py dismiss-feature tx,tz --feature ID --reason R
   python3 scripts/cell_registry.py approve-deferred tx,tz   (owner, interactive terminal only)
   python3 scripts/cell_registry.py note tx,tz --kind review --ref REF --body TEXT
@@ -1133,6 +1134,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('cell')
     p.add_argument('--reason', required=True)
 
+    p = sub.add_parser('allow-ground-first', help='owner override: ground may land before the cell\'s planned features (#631)')
+    p.add_argument('cell')
+    p.add_argument('--authorized-by', required=True, help="the owner's words giving the go-ahead, quoted")
+    p.add_argument('--reason', required=True)
+
     p = sub.add_parser('dismiss-feature', help='dismiss a planned feature from the cell plan (#128)')
     p.add_argument('cell')
     p.add_argument('--feature', required=True, help='feature plan id')
@@ -1347,6 +1353,17 @@ def _dispatch(args):
             note(reg, cell, 'clip_coverage-dismiss', args.reason,
                  facts.get('map_revision', facts['revision']))
             print(f'dismissed clip query coverage on {args.cell}: {args.reason}')
+            return 0
+
+        if args.cmd == 'allow-ground-first':
+            cell = cellmath.parse_cell(args.cell)
+            pending = sorted(f.id for f in reg.cell(cell).features
+                             if f.status not in ('built', 'retired-candidate'))
+            if not pending:
+                raise RegistryError(f'no planned features are waiting on {args.cell}; ground needs no override')
+            note(reg, cell, 'ground_order-override', f'owner said: {args.authorized_by}; {args.reason}',
+                 ','.join(pending))
+            print(f'ground may land before {len(pending)} planned feature(s) on {args.cell}: {", ".join(pending)}')
             return 0
 
         if args.cmd == 'dismiss-feature':
