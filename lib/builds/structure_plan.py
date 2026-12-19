@@ -364,6 +364,29 @@ def _side_cells(deck_set: set, spine: list, at: dict) -> set:
     return out
 
 
+def _rail_links(edge: set, deck_set: set, level) -> set:
+    """Outer cells that tie diagonal rail steps into one face-connected line (#635).
+
+    Bars, fences and walls join only to face neighbours, so rail cells that touch at a corner
+    stand as separate posts. For each such step on one level, one of the two cells that would
+    join it is returned, taken from outside the deck so the carriageway stays clear (the decor
+    layer's join_pieces links separate fence pieces the same way).
+    """
+    links = set()
+    for a in sorted(edge):
+        for dx, dz in ((1, 1), (1, -1)):
+            b = (a[0] + dx, a[1] + dz)
+            if b not in edge or level(a) != level(b):
+                continue
+            ca, cb = (a[0], b[1]), (b[0], a[1])
+            if ca in edge or cb in edge or ca in links or cb in links:
+                continue
+            outer = sorted(c for c in (ca, cb) if c not in deck_set)
+            if outer:
+                links.add(outer[0])
+    return links
+
+
 def _dilate(col, half_width) -> list:
     x, z = col
     return [(x + i, z + j) for i in range(-half_width, half_width + 1)
@@ -950,6 +973,14 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
                 d.put(x, y, z, _opt(p, 'wall_block'))
         else:
             d.put(x, y_top + 1, z, p['parapet_block'])
+            d.clear.discard((x, y_top + 1, z))
+    if edge and not roof:
+        for x, z in sorted(_rail_links(edge, deck_set, lv_col)):
+            # the tie sits beside the deck at rail height, on one block of deck so it stands
+            nb = [lv_col(c) for c in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)) if c in edge]
+            y_top = nb[0]
+            d.put(x, y_top, z, p['deck_block'], override=False)
+            d.put(x, y_top + 1, z, p['parapet_block'], override=False)
             d.clear.discard((x, y_top + 1, z))
     supported = [False] * n
     unknown_ground = 0

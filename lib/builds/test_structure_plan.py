@@ -1184,13 +1184,14 @@ class RoadBridgeTests(unittest.TestCase):
         return {(x, z) for x, y, z, b in m['blocks'] if y == top + 1 and ('iron_bars' in b or 'wall' in b)}
 
     def components(self, cells):
+        """Groups joined face to face: bars, fences and walls connect only to face neighbours (#635)."""
         left, groups = set(cells), 0
         while left:
             groups += 1
             todo = [left.pop()]
             while todo:
                 x, z = todo.pop()
-                for n in ((x + dx, z + dz) for dx in (-1, 0, 1) for dz in (-1, 0, 1)):
+                for n in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)):
                     if n in left:
                         left.discard(n)
                         todo.append(n)
@@ -1205,8 +1206,11 @@ class RoadBridgeTests(unittest.TestCase):
                 deck = {(x, z) for x, y, z, b in m['blocks'] if y == top and 'concrete' in b}
                 rail = self.rail_cells(m)
                 self.assertTrue(rail)
-                self.assertTrue(rail <= deck)
-                self.assertEqual(self.components(rail), 2, 'one joined rail per side')
+                ties = rail - deck
+                self.assertTrue(rail - ties <= deck)
+                self.assertEqual(self.components(rail), 2, 'one face-joined rail per side')
+                for x, z in ties:     # a tie only sits outside the deck, beside rail on both sides of the step
+                    self.assertGreaterEqual(sum(n in rail - ties for n in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1))), 2)
                 inside = [c for c in rail if all(n in deck and n not in rail for n in
                                                  ((c[0] + 1, c[1]), (c[0] - 1, c[1]), (c[0], c[1] + 1), (c[0], c[1] - 1)))]
                 self.assertEqual(inside, [], 'no rail across the carriageway')
