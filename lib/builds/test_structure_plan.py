@@ -1161,10 +1161,10 @@ class RoadBridgeTests(unittest.TestCase):
                 if (x, z) not in deck and ((x - 1, z) in deck and (x + 1, z) in deck
                                            or (x, z - 1) in deck and (x, z + 1) in deck)]
 
-    def plan_line(self, points, *others, params=None, **tags):
+    def plan_line(self, points, *others, params=None, terrain=None, **tags):
         bridge = way(1, points, highway='primary', bridge='yes', layer='1', lanes='2', surface='asphalt', **tags)
         members = [{'structure': se.to_dict(structures([bridge, *others])['1']), 'params': dict(params or {})}]
-        return only_member(sp.plan_structures(members, flat()), 'structure-1')
+        return only_member(sp.plan_structures(members, terrain or flat()), 'structure-1')
 
     def test_a_diagonal_deck_has_no_interior_holes(self):
         for points in ([(20, 20), (60, 60)], [(20, 20), (60, 52)], [(20, 20), (60, 38)],
@@ -1270,6 +1270,77 @@ class RoadBridgeTests(unittest.TestCase):
                 self.assertEqual(self.holes(m), [])
                 clear_bare = {tuple(c) for c in bare.get('clear', [])}
                 self.assertFalse(any((x, y, z) in clear_bare for x, y, z in bars if (x, z) not in deck))
+
+    def landing_profile(self, settle, cutting=3):
+        """Plan a north-south road bridge over a crossed road with a cutting then road at ``settle`` beyond each end."""
+        under = [(30, 40), (70, 40)]
+        base = self.plan_line([(50, 20), (50, 60)], way(2, under, highway='primary'))
+        top = base['level']['top']
+
+        def ground(x, z):
+            k = 20 - z if z < 20 else z - 60 if z > 60 else 0
+            if k <= 0:
+                return 10
+            return top - cutting if k <= 5 else top + settle
+        m = self.plan_line([(50, 20), (50, 60)], way(2, under, highway='primary'), terrain=ground)
+        return m, top, ground
+
+    def surface_along(self, m, zs):
+        return [max([y for x, y, z, b in m['blocks'] if x == 50 and z == zz and 'concrete' in b] or [None]) for zz in zs]
+
+    def test_a_road_bridge_lands_flush_on_the_road_it_joins_not_the_cutting_floor(self):
+        for settle in (-1, 0, 1):
+            with self.subTest(settle=settle):
+                m, top, ground = self.landing_profile(settle)
+                self.assertEqual(m['level']['top'], top)
+                for j, zs in ((m['joins'][0], range(19, -20, -1)), (m['joins'][1], range(61, 100))):
+                    target = top + settle
+                    self.assertEqual(j['target'], target)
+                    land = j['landing']
+                    # a road one block above the deck's reach at the cutting edge is a one block kerb, no more
+                    self.assertEqual(land['step'], 0 if settle <= 0 else -1, land)
+                    self.assertEqual(land['dip'], 0, land)
+                    ys = [y for y in self.surface_along(m, zs) if y is not None]
+                    self.assertTrue(ys)
+                    self.assertEqual(ys[-1], min(top, target))
+                    self.assertTrue(all(y >= min(top, target) for y in ys), ys)
+                    for a, b in zip([top] + ys, ys):
+                        self.assertLessEqual(abs(a - b), 1, ys)
+
+    def test_a_ramp_never_cuts_a_trench_through_a_road_already_above_it(self):
+        # the road beyond is two blocks above the deck: the ramp meets it where it stands and says so
+        m, top, ground = self.landing_profile(2)
+        for j in m['joins']:
+            self.assertEqual(j['target'], top + 2)
+            self.assertEqual(j['approach'], 6, j)                  # stops at the first ground column above it
+            self.assertEqual(j['landing']['step'], -2)
+        audit = [i for i in m['inferences'] if 'JOIN AUDIT' in i]
+        self.assertEqual(len(audit), 2, audit)
+        self.assertTrue(all('2 block step' in i for i in audit))
+        for x, y, z, b in m['blocks']:
+            if 'concrete' in b and (z < 20 or z > 60):
+                self.assertLessEqual(y, max(top, ground(x, z)), (x, y, z))
+
+    def test_a_road_settling_far_above_the_deck_keeps_the_old_approach_and_says_why(self):
+        m, top, ground = self.landing_profile(8)
+        self.assertEqual(m['status'], 'planned')
+        self.assertEqual([j.get('target') for j in m['joins']], [None, None])
+        self.assertEqual(len([i for i in m['inferences'] if 'deck level looks wrong' in i]), 2)
+
+    def test_a_landing_audit_is_clean_when_flush(self):
+        m, top, ground = self.landing_profile(0)
+        self.assertFalse([i for i in m['inferences'] if 'JOIN AUDIT' in i])
+        self.assertTrue([i for i in m['inferences'] if i.startswith('landing at')])
+
+    def test_the_landing_target_is_the_median_ground_past_the_abutment_and_needs_enough_ground(self):
+        north = sp._axis(0, -1)
+        col = (50, 20)
+        known = lambda x, z: {26: 1, 27: 5, 28: 9, 29: 9, 30: 9, 31: 20}.get(20 - z, None) if z < 20 else 10  # noqa: E731
+        self.assertIsNone(sp._landing_target(lambda x, z: None, col, north))
+        self.assertIsNone(sp._landing_target(known, col, north))
+        self.assertEqual(sp._landing_target(lambda x, z: 12 if z < 14 else 30, col, north), 12)
+        ragged = lambda x, z: [5, 16, 17, 17, 17, 40, 17, 17, 17][(20 - z) - 6] if 6 <= 20 - z <= 14 else None  # noqa: E731
+        self.assertEqual(sp._landing_target(ragged, col, north), 17)
 
     def test_a_rail_tie_uses_the_other_cell_when_one_is_refused_and_none_when_both_are(self):
         edge = {(0, 0), (1, 1)}               # a diagonal step; the deck lies to the +x, -z side
