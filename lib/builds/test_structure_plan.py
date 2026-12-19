@@ -1097,6 +1097,41 @@ class RoadBridgeTests(unittest.TestCase):
         m = self.plan({'lanes': '2', 'ref': 'A1', 'name': 'Long Way'}, other)
         self.assertEqual(m['params']['half_width'], 3)
 
+    def test_an_untagged_road_deck_is_seven_columns_wide(self):
+        # two default lanes of three blocks need seven columns; the old five-column deck was narrower
+        m = self.plan({})
+        self.assertEqual(m['params']['half_width'], 3)
+        self.assertEqual(len({z for x, y, z, b in m['blocks'] if y == m['level']['top'] and x == 40
+                              and 'concrete' in b}), 7)
+
+    def test_a_non_finite_or_junk_width_is_ignored(self):
+        for width in ('nan', 'inf', '-3', 'wide'):
+            m = self.plan({'width': width})
+            self.assertEqual(m['status'], 'planned', width)
+            self.assertEqual(m['params']['half_width'], 3, width)
+
+    def test_lanes_with_a_second_value_use_the_first(self):
+        self.assertEqual(self.plan({'lanes': '4;3'})['params']['half_width'], 6)
+
+    def test_a_viaduct_keeps_the_road_surface_and_width(self):
+        bridge = way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1', lanes='2',
+                     surface='asphalt')
+        members = [{'structure': se.to_dict(structures([bridge])['1']), 'recipe': sp.VIADUCT}]
+        m = only_member(sp.plan_structures(members, flat()), 'structure-1')
+        self.assertEqual((m['recipe'], m['params']['half_width'], m['params']['deck_block']),
+                         ('viaduct', 3, 'minecraft:gray_concrete'))
+
+    def test_an_explicit_under_clearance_beats_a_height_limit(self):
+        low = way(2, [(40, 30), (40, 70)], highway='service', maxheight='3')
+        base = self.plan({}, low)['level']['top']
+        wide = self.plan({}, low, params={'under_clearance': 7})['level']['top']
+        self.assertEqual(wide - base, 4)
+
+    def test_a_posted_limit_on_a_crossed_path_sets_its_clearance(self):
+        low = way(2, [(40, 30), (40, 70)], highway='footway', maxheight='2')
+        plain = way(2, [(40, 30), (40, 70)], highway='footway')
+        self.assertLess(self.plan({}, low)['level']['top'], self.plan({}, plain)['level']['top'])
+
     def test_an_explicit_half_width_wins(self):
         m = self.plan({'lanes': '4'}, params={'half_width': 1})
         self.assertEqual(m['params']['half_width'], 1)
@@ -1117,6 +1152,11 @@ class RoadBridgeTests(unittest.TestCase):
 
 
 class RoadEvidenceTests(unittest.TestCase):
+    def test_a_mapped_width_does_not_move_the_evidence_deck(self):
+        plain = [way(1, [(0, 0), (30, 0)], highway='primary', bridge='yes', layer='1')]
+        tagged = [way(1, [(0, 0), (30, 0)], highway='primary', bridge='yes', layer='1', width='11', lanes='4')]
+        self.assertEqual(se.build_structures(plain)[0].deck, se.build_structures(tagged)[0].deck)
+
     def test_maxheight_parses_metres_and_feet(self):
         self.assertAlmostEqual(se.parse_maxheight("8'9\""), 2.667, places=3)
         self.assertEqual(se.parse_maxheight('3.5 m'), 3.5)

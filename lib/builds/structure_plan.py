@@ -23,6 +23,13 @@ it can be built alone; its end records carry the join level and direction.
 bore with portals) and ``culvert`` (small tunnel, water-filled for a waterway).
 The recipe follows the evidence form unless the member names one. A beam bridge
 whose span or approach exceeds its limits retries as a viaduct, with a reported reason.
+**Road bridges (#629).** A road-carrying beam bridge or viaduct takes its deck surface from the road
+(``surface`` through the ground layer's palette; tarmac when untagged or unmapped), its width from the
+road's lanes and ``width`` and from the road it continues into (a crossed road that meets an end of
+the member and shares its ``ref`` or ``name``), and its clearance over a crossed road or path from
+that way's posted ``maxheight``. These sit under explicit parameters and material hints; the recipe
+blocks and widths in ``_CARRIER`` are only the fallback. Specs saved before #629 hold no lanes or
+width, so they replan with the 2-lane default and the road surface.
 Tunnel cover can be terrain or a classified roof, tree or structure lidar surface.
 Surface-covered passages keep their covering feature and report the inferred form.
 
@@ -1188,7 +1195,7 @@ def _road_defaults(st: dict, recipe: str):
     """Deck surface and width for a road-carrying bridge, taken from the road itself (#629).
 
     The deck uses the block the ground layer paints that road with (``surface`` through
-    :data:`ground_sources.SURFACE_KIND`, tarmac when untagged) and is as wide as the road: the widest of
+    :data:`ground_sources.SURFACE_KIND`, tarmac when untagged or unmapped) and is as wide as the road: the widest of
     its own carriageway and the roads it continues into. Both sit under explicit parameters.
 
     @returns: ``(parameter defaults, [(parameter, inference line)])``
@@ -1238,13 +1245,14 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
     hint = split_material_hint(material_hint)
     derived, derived_notes = _road_defaults(st, name)
     explicit = set(params or ()) | set(hint)
-    notes = [text for key, text in derived_notes if key not in explicit]
+    kept = [(key, text) for key, text in derived_notes if key not in explicit]
     p = resolve_params(name, st['carrier'], {**derived, **hint, **(params or {})})
 
     def fresh(q):
         draft = _Draft(st, name, q)
         draft.hint = hint
-        draft.inferences.extend(notes)
+        # a width note is dropped once a hairpin has narrowed the deck: the fallback says the real width
+        draft.inferences.extend(t for (k, t) in kept if not (k == 'half_width' and q['half_width'] != derived.get('half_width')))
         return draft
 
     d = fresh(p)
