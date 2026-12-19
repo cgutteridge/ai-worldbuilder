@@ -217,7 +217,8 @@ class HeightTests(unittest.TestCase):
                 way(3, [(0, 20), (30, 20)], railway='rail', bridge='yes')]
         found = {s.osm_id: se.to_dict(s) for s in se.build_structures(ways)}
         self.assertEqual(found['1']['tags'], {'handrail': 'yes', 'highway': 'steps', 'incline': 'up',
-                                              'railing:material': 'metal', 'step_count': '12'})
+                                              'name': 'Station steps', 'railing:material': 'metal',
+                                              'step_count': '12'})
         # an empty value is not a tag; untagged traits are absent, not null
         self.assertEqual(found['2']['tags'], {'covered': 'yes', 'highway': 'footway', 'material': 'metal',
                                               'ramp': 'yes'})

@@ -60,7 +60,7 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(m['level']['top'], 16)
         self.assertEqual(m['level']['underside'], 16)
         self.assertEqual(m['level']['source'], 'crossing clearance')
-        deck = {(x, z) for x, y, z, b in m['blocks'] if y == 16 and 'stone' in b}
+        deck = {(x, z) for x, y, z, b in m['blocks'] if y == 16 and 'concrete' in b}
         self.assertTrue({(x, z) for x in range(40, 61) for z in range(48, 53)} <= deck)
         # five air blocks stay free over the rail, none of them written
         under = positions(m, 'clear_under')
@@ -479,7 +479,7 @@ class ComplexTests(unittest.TestCase):
         self.assertEqual([m['id'] for m in c['members']], ['structure-1', 'structure-2'])
 
     def test_plan_view_overlap_on_different_layers_does_not_join(self):
-        ways = [way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+        ways = [way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1', lanes='1', width='5'),
                 way(2, [(40, 40), (40, 60)], highway='footway', bridge='yes', layer='2')]
         out = sp.plan_structures(structures(ways).values(), flat())
         self.assertEqual(len(out['complexes']), 2)
@@ -1044,6 +1044,99 @@ class RecordedFootbridgeTests(unittest.TestCase):
         self.assertTrue(positions(m, 'clear_under'))
         self.assertGreaterEqual(m['level']['top'], 15 + 5 + 1)
         self.assertEqual(out['complexes'][0]['cells'], [[53, -33]])
+
+
+class RoadBridgeTests(unittest.TestCase):
+    """A road bridge takes its surface, width and clearance from the road and what it crosses (#629)."""
+
+    def plan(self, bridge_tags, *others, params=None):
+        bridge = way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1', **bridge_tags)
+        found = structures([bridge, *others])
+        members = [{'structure': se.to_dict(found['1']), 'params': params or {}}]
+        out = sp.plan_structures(members, flat())
+        return only_member(out, 'structure-1')
+
+    def deck_blocks(self, m):
+        return {b for x, y, z, b in m['blocks'] if y == m['level']['top']}
+
+    def test_the_deck_is_the_road_surface_not_stone(self):
+        m = self.plan({'surface': 'asphalt'})
+        self.assertIn('minecraft:gray_concrete', self.deck_blocks(m))
+        self.assertNotIn('minecraft:stone', self.deck_blocks(m))
+        self.assertTrue(any('matches the road' in i for i in m['inferences']), m['inferences'])
+
+    def test_an_untagged_road_is_painted_tarmac_and_a_paved_one_as_paving(self):
+        self.assertIn('minecraft:gray_concrete', self.deck_blocks(self.plan({})))
+        self.assertIn('minecraft:light_gray_concrete', self.deck_blocks(self.plan({'surface': 'paving_stones'})))
+
+    def test_a_surface_with_no_road_paint_keeps_the_recipe_block(self):
+        self.assertIn('minecraft:stone', self.deck_blocks(self.plan({'surface': 'gravel'})))
+
+    def test_an_explicit_deck_block_wins(self):
+        m = self.plan({'surface': 'asphalt'}, params={'deck_block': 'minecraft:stone_bricks'})
+        self.assertIn('minecraft:stone_bricks', self.deck_blocks(m))
+        self.assertFalse(any('matches the road' in i for i in m['inferences']), m['inferences'])
+
+    def test_a_footbridge_keeps_its_own_block(self):
+        foot = footpath(1, [(20, 50), (40, 50)], highway='footway', surface='asphalt')
+        out, m = plan_one([foot])
+        self.assertEqual(m['params']['deck_block'], 'minecraft:stone_bricks')
+
+    def test_the_deck_is_as_wide_as_the_road_lanes(self):
+        self.assertEqual(self.plan({'lanes': '2', 'width': '4'})['params']['half_width'], 3)
+        self.assertEqual(self.plan({'lanes': '4'})['params']['half_width'], 6)
+
+    def test_a_road_it_continues_into_widens_the_deck(self):
+        wide = way(2, [(60, 50), (80, 70)], highway='primary', lanes='3', ref='A1', name='Long Way')
+        m = self.plan({'lanes': '2', 'ref': 'A1', 'name': 'Long Way'}, wide)
+        self.assertEqual(m['params']['half_width'], 4)
+        self.assertTrue(any('continues into' in i for i in m['inferences']), m['inferences'])
+
+    def test_a_different_road_at_the_end_does_not_widen_it(self):
+        other = way(2, [(60, 50), (80, 70)], highway='primary', lanes='3', ref='B2', name='Other Way')
+        m = self.plan({'lanes': '2', 'ref': 'A1', 'name': 'Long Way'}, other)
+        self.assertEqual(m['params']['half_width'], 3)
+
+    def test_an_explicit_half_width_wins(self):
+        m = self.plan({'lanes': '4'}, params={'half_width': 1})
+        self.assertEqual(m['params']['half_width'], 1)
+
+    def test_a_posted_height_limit_sets_the_clearance_over_the_crossed_road(self):
+        low = way(2, [(40, 30), (40, 70)], highway='service', maxheight="8'9\"")
+        plain = way(2, [(40, 30), (40, 70)], highway='service')
+        # 5 air blocks over a road by default, 3 for an 8'9" limit
+        self.assertEqual(self.plan({}, plain)['level']['top'] - self.plan({}, low)['level']['top'], 2)
+
+    def test_the_height_limit_never_drops_below_two_blocks(self):
+        low = way(2, [(40, 30), (40, 70)], highway='service', maxheight='1.2')
+        plain = way(2, [(40, 30), (40, 70)], highway='service')
+        top = self.plan({}, low)['level']['top']
+        # two air blocks over a one-block deck on ground 10, however low the posted limit
+        self.assertGreaterEqual(top, 10 + 2 + 1)
+        self.assertLess(top, self.plan({}, plain)['level']['top'])
+
+
+class RoadEvidenceTests(unittest.TestCase):
+    def test_maxheight_parses_metres_and_feet(self):
+        self.assertAlmostEqual(se.parse_maxheight("8'9\""), 2.667, places=3)
+        self.assertEqual(se.parse_maxheight('3.5 m'), 3.5)
+        self.assertEqual(se.parse_maxheight('4.2'), 4.2)
+        self.assertIsNone(se.parse_maxheight('default'))
+        self.assertIsNone(se.parse_maxheight(None))
+
+    def test_a_mapped_width_never_narrows_the_road_below_its_lanes(self):
+        self.assertEqual(se.road_carriageway({'highway': 'primary', 'lanes': '2', 'width': '4'}), 6.0)
+        self.assertEqual(se.road_carriageway({'highway': 'primary', 'lanes': '2', 'width': '9'}), 9.0)
+
+    def test_crossed_roads_carry_name_width_and_limit_only_when_known(self):
+        found = structures([way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+                            way(2, [(40, 30), (40, 70)], highway='service', name='Low Road', maxheight='3'),
+                            way(3, [(30, 30), (30, 70)], railway='rail')])
+        crossed = {c['osm_id']: c for c in se.to_dict(found['1'])['crosses']}
+        self.assertEqual(crossed['2']['name'], 'Low Road')
+        self.assertEqual(crossed['2']['maxheight'], 3.0)
+        self.assertIn('width', crossed['2'])
+        self.assertEqual(set(crossed['3']), {'carrier', 'osm_id', 'layer', 'at', 'structure_id'})
 
 
 if __name__ == '__main__':

@@ -34,7 +34,7 @@ less :data:`DECK_THICKNESS` blocks plus one. Lidar sees tops, so the thickness
 is an assumption and the record says so.
 
 **What a way is.** A record carries the map tags that say what the way is (:data:`TRAIT_TAGS`: highway,
-ramp, incline, step_count, covered, surface, material, handrail, railing and their ``:material``) as ``tags``, only those tagged.
+ramp, incline, step_count, covered, surface, material, handrail, railing and their ``:material``; lanes, width, name and ref say how wide a road is and which road it continues) as ``tags``, only those tagged.
 The recipe planner reads them to build stairs, graded ramps and covered decks.
 
 **Layers.** A bridge's layer defaults to 1 and a tunnel's to -1 when untagged
@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import statistics
 from dataclasses import dataclass
 from pathlib import Path
@@ -78,7 +79,8 @@ DEFAULT_BRIDGE_LAYER = 1
 DEFAULT_TUNNEL_LAYER = -1
 # Map tags that say what a bridge or tunnel way is made of; copied to the record only when tagged.
 TRAIT_TAGS = ('highway', 'ramp', 'incline', 'step_count', 'covered', 'surface', 'material',
-              'handrail', 'handrail:material', 'railing', 'railing:material')
+              'handrail', 'handrail:material', 'railing', 'railing:material',
+              'lanes', 'width', 'name', 'ref')
 # ``railway`` values on ways that are places, not routes: a deck over a platform does not clear rail over it.
 NOT_RAIL_ROUTES = ('platform', 'platform_edge', 'station', 'halt', 'stop', 'turntable', 'traverser',
                    'wash', 'roundhouse', 'signal_box', 'buffer_stop')
@@ -114,6 +116,10 @@ class Crossed:
     @param layer: layer of the crossed way
     @param at: crossing point (x, z), which may sit between blocks
     @param structure_id: id of the crossed way's own structure record, or None
+    @param name: ``name`` tag of a crossed road, or None
+    @param ref: ``ref`` tag of a crossed road, or None
+    @param width: carriageway width in blocks of a crossed road (``width`` tag, else lanes), or None
+    @param maxheight: posted height limit in metres of a crossed road or path, or None
     """
 
     carrier: str
@@ -121,6 +127,10 @@ class Crossed:
     layer: int
     at: tuple[float, float]
     structure_id: str | None
+    name: str | None = None
+    ref: str | None = None
+    width: float | None = None
+    maxheight: float | None = None
 
 
 @dataclass(frozen=True)
@@ -309,7 +319,10 @@ def to_dict(structure: Structure) -> dict:
         'deck': [list(p) for p in sorted(structure.deck)],
         'cells': [list(c) for c in structure.cells],
         'crosses': [{'carrier': c.carrier, 'osm_id': c.osm_id, 'layer': c.layer,
-                     'at': list(c.at), 'structure_id': c.structure_id} for c in structure.crosses],
+                     'at': list(c.at), 'structure_id': c.structure_id,
+                     **{k: v for k, v in (('name', c.name), ('ref', c.ref), ('width', c.width),
+                                          ('maxheight', c.maxheight))
+                        if v is not None}} for c in structure.crosses],
         'height': {'status': structure.height.status, 'top': structure.height.top,
                    'underside': structure.height.underside,
                    'uncertainty': structure.height.uncertainty,
@@ -329,6 +342,33 @@ def _tag_set(tags: dict, key: str) -> str | None:
     """A bridge or tunnel tag value, or None when absent or ``no``."""
     value = tags.get(key)
     return None if value in (None, '', 'no') else str(value)
+
+
+def parse_maxheight(value) -> float | None:
+    """A ``maxheight`` tag in metres (``3.5``, ``3.5 m``, ``8'9"``, ``9'``), else None."""
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    feet = re.fullmatch(r"(\d+)'\s*(?:(\d+(?:\.\d+)?)(?:\"|''))?", text)
+    if feet:
+        return round((int(feet.group(1)) * 12 + float(feet.group(2) or 0)) * 0.0254, 3)
+    metres = re.fullmatch(r'(\d+(?:\.\d+)?)\s*(?:m)?', text)
+    return float(metres.group(1)) if metres else None
+
+
+def road_carriageway(tags: dict) -> float:
+    """Carriageway width in blocks of a mapped road: the wider of ``width`` and the lanes.
+
+    A mapped ``width`` is often one lane or a nominal figure, so it never narrows the road
+    below its lanes (``lanes`` times a lane, as the ground layer paints a road).
+    """
+    from ground_sources import LANE_WIDTH, road_width
+    wide = road_width(tags)
+    try:
+        lanes = int(str(tags.get('lanes')).split(';')[0])
+    except ValueError:
+        return float(wide)
+    return float(max(wide, lanes * LANE_WIDTH))
 
 
 def _carrier(tags: dict) -> tuple[str, str] | None:
@@ -404,7 +444,13 @@ def _crossings(item: dict, ways, layers: dict, ids: dict) -> tuple[Crossed, ...]
         pts = [tuple(p) for p in way.get('points') or ()]
         at = _first_crossing(item['points'], pts)
         if at is not None:
-            found.append(Crossed(carrier[0], osm_id, other, at, ids.get(osm_id)))
+            extra = {}
+            if carrier[0] == 'road':
+                extra = {'name': tags.get('name') or None, 'ref': tags.get('ref') or None,
+                         'width': road_carriageway(tags)}
+            if carrier[0] in ('road', 'path') and (limit := parse_maxheight(tags.get('maxheight'))) is not None:
+                extra['maxheight'] = limit
+            found.append(Crossed(carrier[0], osm_id, other, at, ids.get(osm_id), **extra))
     found.sort(key=lambda c: (_id_key(c.osm_id), c.at))
     return tuple(found)
 

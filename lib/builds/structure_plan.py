@@ -76,6 +76,8 @@ import cellmath
 import lidar_heightmap
 import railway_plan
 import structure_evidence as se
+from ground_palette import MATERIAL as GROUND_MATERIAL
+from ground_sources import SURFACE_KIND
 
 SCHEMA = 1
 
@@ -419,6 +421,9 @@ def _clearance(p: dict, crossed: dict) -> int:
     """Air blocks required between a crossed route's surface and the deck underside."""
     if p['under_clearance'] is not None:
         return p['under_clearance']
+    if crossed.get('maxheight') and crossed['carrier'] in ('road', 'path'):
+        # a posted height limit is the headroom the crossed way is built for, not the 5-block default (#629)
+        return max(2, math.ceil(crossed['maxheight']))
     return UNDER_CLEARANCE.get(crossed['carrier'], 3)
 
 # ---------------------------------------------------------------- sloping members (#602)
@@ -1161,6 +1166,54 @@ def _legs_clash(d: '_Draft') -> bool:
     return any('switchback legs are closer' in f['conflict'] for f in d.failures)
 
 
+ROAD_SURFACES = ('tarmac', 'paving', 'brick')
+MAX_ROAD_HALF_WIDTH = 6
+
+
+def _continues(st: dict, c: dict) -> bool:
+    """Whether crossed road ``c`` is this road carrying on past an end of the bridge.
+
+    A crossed road that meets an end of the member and shares its ``ref`` or ``name`` is the same road
+    continuing at ground level, not a route passing under the deck.
+    """
+    if c['carrier'] != 'road' or c['layer'] >= st['layer']:
+        return False
+    tags = st.get('tags') or {}
+    same = any(c.get(k) and c[k] == tags.get(k) for k in ('ref', 'name'))
+    near = any(math.hypot(c['at'][0] - e[0], c['at'][1] - e[1]) <= 1.5 for e in (st['start'], st['end']))
+    return same and near
+
+
+def _road_defaults(st: dict, recipe: str):
+    """Deck surface and width for a road-carrying bridge, taken from the road itself (#629).
+
+    The deck uses the block the ground layer paints that road with (``surface`` through
+    :data:`ground_sources.SURFACE_KIND`, tarmac when untagged) and is as wide as the road: the widest of
+    its own carriageway and the roads it continues into. Both sit under explicit parameters.
+
+    @returns: ``(parameter defaults, [(parameter, inference line)])``
+    """
+    if st['carrier'] != 'road' or st['kind'] != 'bridge' or recipe not in (BEAM_BRIDGE, VIADUCT):
+        return {}, []
+    tags = st.get('tags') or {}
+    out, notes = {}, []
+    kind = SURFACE_KIND.get(tags.get('surface') or '', 'tarmac')
+    if kind in ROAD_SURFACES:
+        out['deck_block'] = 'minecraft:' + GROUND_MATERIAL[kind]
+        notes.append(('deck_block', f"deck surface {out['deck_block']} matches the road ({kind}, "
+                      + (f"surface={tags['surface']}" if tags.get('surface') else 'no surface tag, painted as tarmac')
+                      + ')'))
+    if tags.get('highway'):
+        wide, source = se.road_carriageway(tags), 'its own lanes and width'
+        for c in st['crosses']:
+            if _continues(st, c) and c.get('width') and c['width'] > wide:
+                wide, source = c['width'], f"the road it continues into (way {c['osm_id']})"
+        half = min(MAX_ROAD_HALF_WIDTH, max(1, math.ceil((wide - 1) / 2)))
+        out['half_width'] = half
+        notes.append(('half_width', f'deck {2 * half + 1} columns wide for a {wide:g} block carriageway, from {source}'))
+    return out, notes
+
+
 def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
                 levels=None, floor=None, closed=(), ceiling=None, material_hint=None) -> dict:
     """Plan one structure on its own (a complex of one member).
@@ -1183,9 +1236,18 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
     terr = terrain if isinstance(terrain, Terrain) else Terrain(terrain)
     name = recipe_name(st, recipe)
     hint = split_material_hint(material_hint)
-    p = resolve_params(name, st['carrier'], {**hint, **(params or {})})
-    d = _Draft(st, name, p)
-    d.hint = hint
+    derived, derived_notes = _road_defaults(st, name)
+    explicit = set(params or ()) | set(hint)
+    notes = [text for key, text in derived_notes if key not in explicit]
+    p = resolve_params(name, st['carrier'], {**derived, **hint, **(params or {})})
+
+    def fresh(q):
+        draft = _Draft(st, name, q)
+        draft.hint = hint
+        draft.inferences.extend(notes)
+        return draft
+
+    d = fresh(p)
     if st['kind'] == 'tunnel':
         _plan_tunnel(d, terr.for_tunnel(), rail_ends)
     else:
@@ -1195,8 +1257,7 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
         while _legs_clash(d) and p['half_width'] > 0 and 'half_width' not in (params or {}):
             # a hairpin whose legs are nearer than the deck is built narrower, and says so
             p = {**p, 'half_width': p['half_width'] - 1}
-            d = _Draft(st, name, p)
-            d.hint = hint
+            d = fresh(p)
             narrowed = ('the switchback legs are closer than the deck width: '
                         f"half_width {p['half_width']} ({2 * p['half_width'] + 1} columns wide)")
             d.fallback('deck narrowed', narrowed)
@@ -1207,8 +1268,7 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
                                 f"({p['max_span']}) even with a thickened deck: set pier_spacing or add supports")
         elif longest > p['max_span'] and not d.failed:
             thickness += 1
-            d = _Draft(st, name, p)
-            d.hint = hint
+            d = fresh(p)
             d.fallback('deck thickened', f"unsupported span of {longest} columns exceeds max_span "
                                          f"{p['max_span']}; deck is {thickness} blocks deep")
             if narrowed:
