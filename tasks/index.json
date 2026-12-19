@@ -66,13 +66,13 @@
     {
       "id": 627,
       "title": "ref_manifest add refuses files inside a symlinked reference folder",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the #599 St Denys rerun. python3 scripts/ref_manifest.py add on worlds/southampton-build/reference/vector_map/rail_599_stdenys/... fails with 'file must live under reference/' because vector_map -> osm -> /Users/cjg/Projects/Southampton Refine/reference/osm is a symlink chain and lib/sources/ref_manifest.py cmd_add resolves the path before checking it is under REF (lines ~237-239). The extractor prints that add command as its next step, so the printed hint cannot work in this world. None of the rail_trial_384 or rail_599 extracts are in the manifest. FIX: compare the unresolved path (or resolve only the REF side consistently) so symlinked reference subfolders register; fixture test with a symlinked subfolder; then decide whether extractor extracts should be registered by default."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/627-reference-symlinks", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"},
     {
       "id": 628,
       "title": "Structure over a landed railway: recording its deck forces undoing later station and crossing builds",
