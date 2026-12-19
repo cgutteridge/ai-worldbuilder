@@ -686,3 +686,50 @@ representative build, or in-game judgement.
 
 Not filed: decor sidings (decision 14); the bridge and tunnel evidence, planner, integration and trial tickets
 (decision 13).
+
+### Add a newly recorded deck over a landed railway (#628)
+
+Saving a station or structure spec reports any landed railway whose recorded deck
+handoff differs. After recording the deck, re-run the railway planner with the
+same cell and extracts, adding `--amend`:
+
+```sh
+python3 scripts/railway_build.py --world <world> --cell <tx>,<tz> --amend \
+  --railway-extract <railway.geojson> --points-extract <points.geojson> \
+  --roads-extract <roads.geojson>
+```
+
+This explicit path works on an already covered cell. It saves a separate spec
+named `railway_<tx>_<tz>_deck_<original-journal-seq>_<amendment-number>.json`.
+The spec contains the complete new corridor plan; dry-run and apply reduce it to
+new positions only. Every recorded original position must still have its exact
+planned state. Missing positions, changed formation or rails, moved profiles and
+new solids colliding with another real owner refuse, including equal-state
+collisions. New clear air at positions belonging to a later landed station or
+crossing remains under that later owner's control. No original railway,
+station or crossing positions are rewritten. `--accept-shrink` cannot override
+an amendment's addition-only checks.
+
+Review the saved amendment with the usual saved-spec command, then apply it through
+the normal locked `site_apply.py run` workflow:
+
+```sh
+python3 scripts/railway_build.py --world <world> <saved-amendment.json>
+python3 scripts/railway_build.py --world <world> <saved-amendment.json> --apply
+```
+
+The amendment uses its exact landed parent's existing cell plan and railway
+map/lidar evidence requirements; it needs no separate feature proposal. Ordinary
+journal readback, recovery and ownership guards still apply. Railway coverage,
+column reservations and station/structure/crossing readiness combine the original
+railway with its current landed amendments. Undoing an amendment immediately
+removes its deck metadata and its added positions from those views.
+
+For rollback, target the **amendment name**, using the normal
+`element_undo.py --world <world> <amendment-name> --apply` workflow. This restores
+its pre-apply blocks while leaving the railway and later owners intact. Reapply
+the same saved amendment normally. Multiple amendments must be undone newest
+first and reapplied oldest first; the journal refuses undo or replacement of the
+original railway or an earlier amendment while a dependent amendment remains
+active. A changed/rebuilt original railway or changed predecessor list requires
+a fresh amendment plan. Existing saved specs are never overwritten by `--amend`.

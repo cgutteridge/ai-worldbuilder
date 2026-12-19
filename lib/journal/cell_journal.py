@@ -1583,6 +1583,11 @@ class CellRegistry:
         if hits:
             raise InFlight({c for s in hits for c in self._entries[s].cells if c in cells}, hits)
 
+    def _feature_dependents(self, names):
+        """Live feature additions that must be undone before their prerequisites."""
+        return [e for e in self._entries.values() if e.kind == 'build' and not e.undone
+                and set(e.meta.get('requires_features', ())) & set(names)]
+
     def _prepare_build(self, b: Build) -> _Prepared:
         self._sync()
         if b.pass_ not in PASSES:
@@ -1603,6 +1608,24 @@ class CellRegistry:
             primary = cellmath.majority_cell(positions, self.cell_size)
             if primary is None:
                 raise Refused(f'{b.plan}: empty plan')
+        dependencies = (b.meta or {}).get('requires_features', ())
+        if (not isinstance(dependencies, (list, tuple))
+                or any(not isinstance(name, str) or name == b.plan for name in dependencies)):
+            raise Refused('requires_features must name other landed features')
+        required_entries = (b.meta or {}).get('requires_feature_entries', {})
+        if (not isinstance(required_entries, dict)
+                or any(name not in dependencies or type(seq) is not int or seq <= 0
+                       for name, seq in required_entries.items())):
+            raise Refused('requires_feature_entries must pin prerequisite feature sequences')
+        for name in dependencies:
+            entry = self._latest(name)
+            required_seq = required_entries.get(name)
+            if (entry is None or entry.status != 'landed' or entry.pass_ != 'feature'
+                    or (required_seq is not None and entry.seq != required_seq)):
+                raise Refused(f'{b.plan}: prerequisite feature {name} is not landed')
+        dependents = self._feature_dependents({b.plan})
+        if dependents:
+            raise Refused(f'{b.plan}: undo dependent features first: ' + ', '.join(sorted({e.plan for e in dependents})))
         touched = self._cells_of(positions) | {primary}
         if b.pass_ == 'feature':
             # The live attempt preserves in-flight exclusion; landed history preserves
@@ -1695,6 +1718,9 @@ class CellRegistry:
         cells = {c for e in targets for c in e.cells}
         self._check_flight(cells)
         tseqs = frozenset(e.seq for e in targets)
+        dependents = [e for e in self._feature_dependents({e.plan for e in targets}) if e.seq not in tseqs]
+        if dependents:
+            raise Refused('undo dependent features first: ' + ', '.join(sorted({e.plan for e in dependents})))
         # Per position: earliest targeted build that wrote it — its prior is the world
         # before any of the targeted rebuilds (#138). Using the current (latest) owner's
         # prior would restore the first build instead of the pre-first world.

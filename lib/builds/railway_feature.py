@@ -12,6 +12,7 @@ undo also removes coverage and column reservations.
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -41,15 +42,65 @@ def feature_cell(name):
     return cell if feature_name(cell) == name else None
 
 
+def _amendment_name(handoff):
+    if (not isinstance(handoff, dict) or not isinstance(handoff.get('parent'), str)
+            or feature_cell(handoff['parent']) is None
+            or type(handoff.get('parent_seq')) is not int or handoff['parent_seq'] <= 0
+            or not isinstance(handoff.get('predecessors'), list)
+            or any(not isinstance(n, str) for n in handoff['predecessors'])):
+        return None
+    return handoff['parent'] + '_deck_' + str(handoff['parent_seq']) + '_' + str(len(handoff['predecessors']) + 1)
+
+
+def active_amendments(reg, parent):
+    """Current landed additions tied to this exact original railway entry."""
+    latest = {}
+    for entry in reg.entries():
+        if entry.kind == 'build' and not entry.undone:
+            latest[entry.plan] = entry
+    return [e for e in latest.values() if e.status == 'landed'
+            and e.pass_ == 'feature' and e.meta.get('kind') == 'railway-amendment'
+            and _amendment_name(e.meta.get('railway_amendment')) == e.plan
+            and parent.plan in e.meta.get('requires_features', ())
+            and e.meta.get('railway_amendment', {}).get('parent') == parent.plan
+            and e.meta['railway_amendment'].get('parent_seq') == parent.seq
+            and e.meta.get('requires_feature_entries', {}).get(parent.plan) == parent.seq]
+
+
 def active_railways(reg):
-    """Latest active, landed railway entries; an undone feature reserves nothing."""
+    """Landed railways with current amendment metadata projected onto their base."""
     seen = set()
     for entry in reversed(reg.entries()):
         if entry.plan in seen or entry.kind != 'build' or entry.pass_ != 'feature' or entry.undone:
             continue
         seen.add(entry.plan)
         if entry.status == 'landed' and entry.meta.get('kind') == KIND:
+            amendments = active_amendments(reg, entry)
+            if amendments:
+                entry = replace(entry, meta={**amendments[-1].meta, 'kind': KIND,
+                                            'railway_owners': [entry.plan] + [e.plan for e in amendments]})
             yield entry
+
+
+def railway_owners(reg):
+    """Map current railway and amendment owner names to their canonical railway."""
+    return {name: e.plan for e in active_railways(reg)
+            for name in e.meta.get('railway_owners', [e.plan])}
+
+
+def amendment_scope(reg, build):
+    """Exact landed parent whose existing cell plan authorizes a deck addition."""
+    meta = build.meta or {}
+    handoff = meta.get('railway_amendment', {})
+    if (meta.get('kind') != 'railway-amendment' or not isinstance(handoff, dict)
+            or handoff.get('parent') not in meta.get('requires_features', ())
+            or build.plan != _amendment_name(handoff)
+            or meta.get('requires_feature_entries', {}).get(handoff.get('parent')) != handoff.get('parent_seq')):
+        return None
+    for entry in active_railways(reg):
+        if entry.plan == handoff.get('parent') and entry.seq == handoff.get('parent_seq'):
+            return entry.plan
+    return None
 
 
 def column_boxes(columns) -> list:
@@ -82,6 +133,10 @@ def column_boxes(columns) -> list:
 def built_columns(entry, reg):
     """``{(x, z)}`` columns a landed railway entry actually built, or None when the journal holds no plan for it."""
     recorded = reg.recorded(entry.plan)
+    if recorded is not None:
+        recorded = dict(recorded)
+        for amendment in active_amendments(reg, entry):
+            recorded.update(reg.cells_at(amendment.seq) or {})
     if not recorded:
         return None
     return {(x, z) for x, _y, z in recorded}
@@ -122,7 +177,7 @@ def reserved_columns(cell, reg=None) -> set:
     x0, z0, x1, z1 = cellmath.bounds(cell, 12)
     out = set()
     for entry in entries:
-        out.update((x, z) for x, _y, z in (reg.recorded(entry.plan) or {})
+        out.update((x, z) for x, z in (built_columns(entry, reg) or ())
                    if x0 <= x <= x1 and z0 <= z <= z1)
     return out
 
@@ -216,7 +271,15 @@ def load_spec_dict(raw) -> dict:
     if (not isinstance(cell, list) or len(cell) != 2
             or any(not isinstance(v, int) or isinstance(v, bool) for v in cell)):
         raise ValueError('railway cell must be two integers')
-    if raw.get('name') != feature_name(cell):
+    amendment = raw.get('amendment')
+    if amendment is not None:
+        parent = feature_name(cell)
+        if (_amendment_name(amendment) is None or amendment['parent'] != parent
+                or raw.get('name') != _amendment_name(amendment)):
+            raise ValueError('invalid railway amendment identity')
+        if raw.get('modifies'):
+            raise ValueError('railway amendments cannot modify other features')
+    elif raw.get('name') != feature_name(cell):
         raise ValueError('railway name must match its starting cell')
     plans = raw.get('plans')
     if not isinstance(plans, list) or not plans:
@@ -353,7 +416,12 @@ def metadata(spec) -> dict:
     junctions = [{'line_id': g['line_id'], 'main_line_id': g['source'], 'track_index': g['track_index'],
                   'where': g['where'], 'last': g['columns'][-1], 'ends': g['ends']}
                  for g in gaps if g['kind'] == 'junction']
-    return {'kind': KIND, 'tiled_backup': True, 'boxes': [p['box'] for p in spec['plans']],
+    amendment = spec.get('amendment')
+    extra = ({'kind': 'railway-amendment', 'railway_amendment': amendment,
+              'requires_features': [amendment['parent']] + amendment['predecessors'],
+              'requires_feature_entries': {amendment['parent']: amendment['parent_seq']}}
+             if amendment else {})
+    return {'kind': KIND, **extra, 'tiled_backup': True, 'boxes': [p['box'] for p in spec['plans']],
             'line_ids': [p['line_id'] for p in spec['plans']], 'joins': joins,
             'gaps': gaps, 'junctions': junctions,
             'deck_evidence': [d for p in spec['plans'] for d in p.get('decks', ())],
@@ -476,7 +544,7 @@ def _check_seams(plan, incoming, excludes):
 
 
 def plan_feature(lines, ground, cell, *, reg=None, crossing_roads=None, road_surfaces=None,
-                 structures=None, inferred_deck_usable=None) -> dict:
+                 structures=None, inferred_deck_usable=None, amend=False) -> dict:
     """Plan one feature from explicit evidence arrays and immutable through lines.
 
     ``structures`` is ``structure_evidence.by_osm_id`` for the overhead decks; unknown
@@ -486,6 +554,11 @@ def plan_feature(lines, ground, cell, *, reg=None, crossing_roads=None, road_sur
     to one owner (``railway_plan.share_footprints``). Anything else still refuses.
     """
     prior = list(active_railways(reg)) if reg is not None else []
+    parent = next((e for e in prior if e.plan == feature_name(cell)), None)
+    if amend and parent is None:
+        raise ValueError('railway amendment needs its original landed railway')
+    if amend:
+        prior = [e for e in prior if e.plan != parent.plan]
     owned = {e.plan: built_columns(e, reg) for e in prior}
     excludes = []
     for e in prior:
@@ -525,7 +598,45 @@ def plan_feature(lines, ground, cell, *, reg=None, crossing_roads=None, road_sur
             p['clear_to'].append([x, z, top])
     spec = {'kind': KIND, 'name': feature_name(cell), 'cell': list(cell),
             'plans': plans, 'exclude_boxes': excludes, 'modifies': []}
+    if amend:
+        predecessors = [e.plan for e in active_amendments(reg, parent)]
+        spec['amendment'] = {'parent': parent.plan, 'parent_seq': parent.seq,
+                             'predecessors': predecessors}
+        spec['name'] = _amendment_name(spec['amendment'])
+        amendment_plan(spec, build(spec), reg)  # fail before saving a destructive re-plan
     return load_spec_dict(spec)
+
+
+def amendment_plan(spec, plan, reg):
+    """Reduce a complete re-plan to conflict-free new positions; never rewrite owners."""
+    handoff = spec['amendment']
+    parent = next((e for e in active_railways(reg) if e.plan == handoff['parent']
+                   and e.seq == handoff['parent_seq']), None)
+    if parent is None:
+        raise ValueError('railway amendment needs its original landed railway')
+    prior = [e for e in active_amendments(reg, parent) if e.plan != spec['name']]
+    if [e.plan for e in prior] != handoff['predecessors']:
+        raise ValueError('railway amendment predecessors changed; re-plan the amendment')
+    old = dict(reg.cells_at(parent.seq) or {})
+    for entry in prior:
+        old.update(reg.cells_at(entry.seq) or {})
+    if not old or any(plan.cells.get(q) != state for q, state in old.items()):
+        raise ValueError('railway amendment is not additive: original positions changed or disappeared')
+    additions = {q: state for q, state in plan.cells.items() if q not in old}
+    owned = reg.owned(additions, exclude=(spec['name'],), real_only=True)
+    from block_store import block_id
+    entries = {e.plan: e for e in reg.entries() if e.kind == 'build' and not e.undone}
+    for q, (owner, _state) in owned.items():
+        entry = entries[owner]
+        if (block_id(additions[q]) == 'minecraft:air' and entry.pass_ == 'feature'
+                and entry.status == 'landed' and entry.seq > parent.seq):
+            additions.pop(q)  # later station/crossing clearance remains its own
+        else:
+            raise ValueError(f'railway amendment conflicts with {owner} at {q}')
+    if not additions:
+        raise ValueError('railway amendment adds no positions')
+    plan.cells = additions
+    return plan
 
 
 def ground_for_box(box, *, world=None) -> dict:
@@ -691,7 +802,13 @@ def run(path, *, do_apply=False, accept_shrink=False, reg=None) -> Plan:
     if reg is None:
         from cell_registry import view_registry
         reg = view_registry()
-    report = position_report(spec, plan, reg)
+    amendment = spec.get('amendment')
+    if amendment:
+        plan = amendment_plan(spec, plan, reg)
+        print(f"{spec['name']}: {len(plan.cells):,} additive positions; original and later owners preserved")
+        report = {'shrunk': False, 'text': 'journalled railway deck amendment'}
+    else:
+        report = position_report(spec, plan, reg)
     print(report['text'])
     if (report['shrunk'] or report.get('unaccounted', 0)) and do_apply and not accept_shrink:
         raise SystemExit(f"{spec['name']}: refusing to apply a shrunken re-plan or unaccounted dropped positions; use --accept-shrink to override")
@@ -714,11 +831,14 @@ def main(argv=None) -> int:
     ap.add_argument('--points-extract', type=Path)
     ap.add_argument('--roads-extract', type=Path)
     ap.add_argument('--apply', action='store_true')
+    ap.add_argument('--amend', action='store_true', help='save an addition-only deck amendment over a landed railway')
     ap.add_argument('--accept-shrink', action='store_true',
                     help='accept net shrinkage or unaccounted dropped positions from the earlier landed entry')
     args = ap.parse_args(argv)
     script_env.activate_world_from_args(args)
     if args.spec:
+        if args.amend:
+            ap.error('--amend is for planning; saved amendments carry their own identity')
         run(args.spec, do_apply=args.apply, accept_shrink=args.accept_shrink)
         return 0
     if not all((args.cell, args.railway_extract, args.points_extract, args.roads_extract)):
@@ -732,7 +852,7 @@ def main(argv=None) -> int:
     from ground_sources import line_cells, road_width, SURFACE_KIND
     cell = cellmath.parse_cell(args.cell)
     reg = view_registry()
-    if covered(cell, reg):
+    if covered(cell, reg) and not args.amend:
         print('already covered by an earlier railway feature')
         return 0
     try:
@@ -741,7 +861,7 @@ def main(argv=None) -> int:
     except ValueError as exc:
         ap.error(str(exc))
     frame = load_frame()
-    if not proposal(cell, reg, source=args.railway_extract, frame=frame):
+    if not args.amend and not proposal(cell, reg, source=args.railway_extract, frame=frame):
         print('no through railway in this cell')
         return 0
     x0, z0, x1, z1 = cellmath.bounds(cell)
@@ -774,7 +894,7 @@ def main(argv=None) -> int:
     from planned_decks import recorded_decks
     structures.update(recorded_decks(script_env.ROOT))
     spec = plan_feature(lines, ground, cell, reg=reg, crossing_roads=crossing_roads,
-                        road_surfaces=surfaces, structures=structures)
+                        road_surfaces=surfaces, structures=structures, amend=args.amend)
     out = Path(script_env.ROOT) / 'site/builds' / (spec['name']+'.json')
     if out.exists():
         raise SystemExit(f'{out} exists; preserve the recorded spec or choose its explicit rebuild path')
@@ -783,5 +903,8 @@ def main(argv=None) -> int:
     print(out)
     for line in join_report(spec):
         print(line)
-    print(position_report(spec, build(spec), reg)['text'])
+    if spec.get('amendment'):
+        print(f"{len(amendment_plan(spec, build(spec), reg).cells):,} additive positions; original and later owners preserved")
+    else:
+        print(position_report(spec, build(spec), reg)['text'])
     return 0

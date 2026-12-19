@@ -657,7 +657,9 @@ class ReadinessPolicy:
         # A railway or structure feature (the build records that kind, and its plan is the
         # journalled railway_<tx>_<tz> or structure_<tx>_<tz>_<n>) needs no aerial coverage in any
         # cell it touches (tasks 454, 600).
-        feature = (build.plan if build.pass_ == 'feature'
+        from railway_feature import amendment_scope
+        amendment = amendment_scope(self.reg, build) if build.pass_ == 'feature' else None
+        feature = amendment or (build.plan if build.pass_ == 'feature'
                    and (build.meta or {}).get('kind') in FEATURE_EVIDENCE else None)
         reports = []
         for cell in sorted(required):
@@ -674,7 +676,7 @@ class ReadinessPolicy:
                         report['blockers'].append(f'parent feature {parent} must be built')
                     if parent not in build.modifies:
                         report['blockers'].append(f'parent feature {parent} must be listed in modifies')
-                elif build.plan not in features:
+                elif (amendment or build.plan) not in features:
                     report['blockers'].append(f'feature plan {build.plan} absent from cell plan')
             if report['blockers']:
                 raise Refused(f"needs-prep {report['cell']}: " + describe_blockers(report), report)
@@ -753,7 +755,9 @@ class ReadinessPolicy:
         primary = tuple(primary)
         parent = ((build.meta or {}).get('parent_feature')
                   or getattr(build.payload, 'parent_feature', None))
-        feature = (build.plan if (build.meta or {}).get('kind') in FEATURE_EVIDENCE else None)
+        from railway_feature import amendment_scope
+        amendment = amendment_scope(self.reg, build)
+        feature = amendment or (build.plan if (build.meta or {}).get('kind') in FEATURE_EVIDENCE else None)
         kind = feature_evidence_kind(self.reg, feature)
         feature = feature if kind else None
         lock = site_lock_status()
@@ -774,7 +778,7 @@ class ReadinessPolicy:
                         blockers.append(f'parent feature {parent} must be built')
                     if parent not in build.modifies:
                         blockers.append(f'parent feature {parent} must be listed in modifies')
-                elif build.plan not in features:
+                elif (amendment or build.plan) not in features:
                     blockers.append(f'feature plan {build.plan} absent from cell plan')
                     clear_with[blockers[-1]] = (
                         f'{CLI} propose-features --cell {cell[0]},{cell[1]} --record '

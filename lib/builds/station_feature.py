@@ -249,6 +249,8 @@ def write_candidate_spec(candidate, root, ground, *, railway_features=(), reg=No
             from cell_registry import view_registry
             reg = view_registry(root)
         _require_railway_coverage(spec, reg, root=root, error=StationRefused)
+    from planned_decks import report_railway_updates
+    report_railway_updates(spec, reg, root=root)
     target = Path(root) / 'site' / 'builds' / (spec['name'] + '.json')
     if target.exists():
         if load_spec(target) == spec:
@@ -281,10 +283,12 @@ def landed_rails(reg, names, box=None) -> tuple:
     """
     from built_surface import BuiltSurface
     surface = BuiltSurface({}, reg, box=box)
+    from railway_feature import railway_owners
+    aliases = railway_owners(reg)
     rails = {}
     cols = set()
     for (x, y, z), (owner, state) in surface.positions.items():
-        if owner not in names:
+        if aliases.get(owner, owner) not in names:
             continue
         if (x, z) in surface.columns:
             cols.add((x, z))
@@ -337,9 +341,11 @@ def _require_railway_coverage(spec, reg, *, root=None, error=NotReady) -> None:
     required = _track_columns(spec)
     names = spec['railway_features']
     columns = {}
+    aliases = railway_feature.railway_owners(reg)
     for (x, _y, z), (owner, state) in BuiltSurface({}, reg, box=ground_box(spec)).positions.items():
-        if (x, z) in required and _is_rail(state) and railway_feature.feature_cell(owner) is not None:
-            columns.setdefault(owner, set()).add((x, z))
+        if ((x, z) in required and _is_rail(state)
+                and railway_feature.feature_cell(aliases.get(owner, owner)) is not None):
+            columns.setdefault(aliases.get(owner, owner), set()).add((x, z))
     if root is not None:
         # A current journal entry remains authoritative even after a clear or a failed re-apply.
         journalled = {e.plan for e in reg.entries() if e.kind == 'build' and not e.undone}
