@@ -15,7 +15,7 @@ import station_plan as P
 import structure_feature as S
 from crossing_feature import NotReady
 from journal_testkit import JournalWorld
-from station_fixtures import BRIDGE, TRACKS, candidate, ground
+from station_fixtures import BRIDGE, TRACKS, candidate, ground, save_railway
 
 
 def bridge_candidate(road=False):
@@ -200,6 +200,7 @@ class PlannedDeckTests(unittest.TestCase):
 
     def test_station_and_structure_agree_and_conflict_through_shared_reader(self):
         with tempfile.TemporaryDirectory() as tmp:
+            save_railway(tmp)
             station = F.write_candidate_spec(candidate(), tmp, ground(), railway_features=['railway_0_0'])
             spec = save(tmp)
             self.assertEqual(D.recorded_decks(tmp)['41'].height.top, spec['planned_decks']['41']['top'])

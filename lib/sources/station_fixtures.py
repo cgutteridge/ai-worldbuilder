@@ -49,3 +49,20 @@ def station_ways(bridge=True):
 def candidate(bridge=True):
     (cand,) = ev.group_stations(station_ways(bridge), [STATION_NODE], cell_size=128)
     return cand
+
+
+def save_railway(root, station=None, terrain=None):
+    """Save a synthetic planned railway covering the station, including rails under its bridge."""
+    import json
+    from pathlib import Path
+    import station_plan
+    import railway_feature
+    station = candidate() if station is None else station
+    doc = station_plan.plan_station(station, ground() if terrain is None else terrain)
+    spec = {'kind': 'railway', 'name': railway_feature.feature_name(station['cell']),
+            'cell': list(station['cell']), 'plans': doc['tracks']['plans']}
+    railway_feature.load_spec_dict(spec)
+    target = Path(root) / 'site' / 'builds' / (spec['name'] + '.json')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(spec))
+    return spec
