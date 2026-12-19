@@ -335,6 +335,24 @@ def _sections(cols, half_width, close: bool = False) -> list:
     return out
 
 
+def _end_planes(spine: list) -> list:
+    """Each end of the spine as (end column, outward unit vector, test for a section near that end)."""
+    n = len(spine)
+    ends = []
+    for a, b, near in ((spine[0], spine[min(2, n - 1)], lambda i: i <= 2),
+                       (spine[-1], spine[max(n - 3, 0)], lambda i: i >= n - 3)):
+        dx, dz = a[0] - b[0], a[1] - b[1]
+        length = math.hypot(dx, dz) or 1.0
+        ends.append((a, dx / length, dz / length, near))
+    return ends
+
+
+def _past_end(cell, section: int, ends: list) -> bool:
+    """True when ``cell`` lies out beyond an end of the deck, where the road carries on."""
+    return any(near(section) and (cell[0] - a[0]) * ux + (cell[1] - a[1]) * uz > 0.3
+               for a, ux, uz, near in ends)
+
+
 def _side_cells(deck_set: set, spine: list, at: dict) -> set:
     """Deck cells on a side of the deck, from the deck's own outline (#633).
 
@@ -344,35 +362,30 @@ def _side_cells(deck_set: set, spine: list, at: dict) -> set:
     The end test only applies to cells within three sections of that end (``at`` maps a deck cell
     to its section), so a leg that doubles back past the start keeps its rail.
     """
-    n = len(spine)
-    ends = []
-    for a, b, near in ((spine[0], spine[min(2, n - 1)], lambda i: i <= 2),
-                       (spine[-1], spine[max(n - 3, 0)], lambda i: i >= n - 3)):
-        dx, dz = a[0] - b[0], a[1] - b[1]
-        length = math.hypot(dx, dz) or 1.0
-        ends.append((a, dx / length, dz / length, near))
+    ends = _end_planes(spine)
     out = set()
     for x, z in deck_set:
         for m in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)):
             if m in deck_set:
                 continue
-            if any(near(at[(x, z)]) and (m[0] - a[0]) * ux + (m[1] - a[1]) * uz > 0.3
-                   for a, ux, uz, near in ends):
+            if _past_end(m, at[(x, z)], ends):
                 continue
             out.add((x, z))
             break
     return out
 
 
-def _rail_links(edge: set, deck_set: set, level) -> set:
+def _rail_links(edge: set, deck_set: set, level, skip) -> dict:
     """Outer cells that tie diagonal rail steps into one face-connected line (#635).
 
     Bars, fences and walls join only to face neighbours, so rail cells that touch at a corner
     stand as separate posts. For each such step on one level, one of the two cells that would
     join it is returned, taken from outside the deck so the carriageway stays clear (the decor
-    layer's join_pieces links separate fence pieces the same way).
+    layer's join_pieces links separate fence pieces the same way). Returns each tie with the
+    level of the pair it joins. ``skip(a, c)`` rejects a tie
+    at ``c`` for rail cell ``a``: none may stand out past a road mouth, where the approach goes.
     """
-    links = set()
+    links: dict = {}
     for a in sorted(edge):
         for dx, dz in ((1, 1), (1, -1)):
             b = (a[0] + dx, a[1] + dz)
@@ -381,9 +394,9 @@ def _rail_links(edge: set, deck_set: set, level) -> set:
             ca, cb = (a[0], b[1]), (b[0], a[1])
             if ca in edge or cb in edge or ca in links or cb in links:
                 continue
-            outer = sorted(c for c in (ca, cb) if c not in deck_set)
+            outer = sorted(c for c in (ca, cb) if c not in deck_set and not skip(a, c))
             if outer:
-                links.add(outer[0])
+                links[outer[0]] = level(a)
     return links
 
 
@@ -974,14 +987,6 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         else:
             d.put(x, y_top + 1, z, p['parapet_block'])
             d.clear.discard((x, y_top + 1, z))
-    if edge and not roof:
-        for x, z in sorted(_rail_links(edge, deck_set, lv_col)):
-            # the tie sits beside the deck at rail height, on one block of deck so it stands
-            nb = [lv_col(c) for c in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)) if c in edge]
-            y_top = nb[0]
-            d.put(x, y_top, z, p['deck_block'], override=False)
-            d.put(x, y_top + 1, z, p['parapet_block'], override=False)
-            d.clear.discard((x, y_top + 1, z))
     supported = [False] * n
     unknown_ground = 0
     for i, row in enumerate(sections):
@@ -1070,7 +1075,25 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         d.joins.append(join)
     if st['carrier'] == 'road' and not slope:
         _close_seams(d, terrain)
+    if edge and not roof:
+        _tie_rail(d, edge, deck_set, lv_col, at, spine)
     return longest
+
+
+def _tie_rail(d: _Draft, edge: set, deck_set: set, level, at: dict, spine: list) -> None:
+    """Join a rail that steps diagonally into one face-connected line (#635).
+
+    Run last, once the approach strips and the seam closer have placed what they place: a tie
+    never goes on a column that already holds a block, out past a road mouth, or where it would
+    count as deck for the seam closer. Each tie is a bar standing on one block of deck.
+    """
+    ends = _end_planes(spine)
+    taken = {(x, z) for x, _, z in d.blocks}
+    skip = lambda a, c: c in taken or _past_end(c, at[a], ends)  # noqa: E731
+    for (x, z), y_top in sorted(_rail_links(edge, deck_set, level, skip).items()):
+        d.put(x, y_top, z, d.p['deck_block'], override=False)
+        d.put(x, y_top + 1, z, d.p['parapet_block'], override=False)
+        d.clear.discard((x, y_top + 1, z))
 
 
 def _close_seams(d: _Draft, terrain) -> None:
