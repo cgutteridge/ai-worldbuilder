@@ -221,6 +221,9 @@ def refusal(doc) -> str:
 def write_candidate_spec(candidate, root, ground, *, railway_features=(), reg=None) -> Path:
     """Plan a candidate and save its spec with the planned decks, idempotently.
 
+    Explicit overhead gaps bounded by the same railway may await these planned decks;
+    build-time readiness still requires every rail.
+
     @param candidate: a :func:`station_evidence.group_stations` candidate
     @param root: destination world checkout
     @param ground: lidar mosaic for planning the decks
@@ -301,11 +304,33 @@ def _track_columns(spec) -> set:
             if cx - half <= col[0] < cx + half and cz - half <= col[1] < cz + half}
 
 
+def _deck_handoff_columns(spec, gaps, rails, excluded=()) -> set:
+    """Explicit station-deck gaps bounded by two rails of the same railway, only for saving."""
+    spans = {}
+    for line in station_plan.lines_for(spec['tracks'], spec['structures']):
+        for span in line.overhead:
+            if span.osm_id in spec['planned_decks']:
+                spans.setdefault(span.osm_id, set()).update(span.deck)
+    columns = set()
+    for gap in gaps:
+        sources = gap.get('source', '').split('+')
+        if gap.get('kind') != 'overhead' or not all(source in spans for source in sources):
+            continue
+        cols = {tuple(col) for col in gap.get('columns', ())}
+        ends = gap.get('ends', ())
+        if (cols and len(ends) == 2 and all(tuple(end['at']) in rails for end in ends)
+                and cols <= set().union(*(spans[source] for source in sources))):
+            columns.update((x, z) for x, z in cols
+                           if not any(a <= x <= c and b <= z <= d for a, b, c, d in excluded))
+    return columns
+
+
 def _require_railway_coverage(spec, reg, *, root=None, error=NotReady) -> None:
     """Match track columns to journal rail owners, with unbuilt plans allowed only when saving.
 
     Way ids and corridor boxes describe evidence and planning scope, never ownership.
     Every named feature must contribute; together they must cover all track columns exactly once.
+    When saving, explicit overhead gaps can await the deck this spec hands to the railway.
     """
     from built_surface import BuiltSurface
     import railway_feature
@@ -319,6 +344,12 @@ def _require_railway_coverage(spec, reg, *, root=None, error=NotReady) -> None:
         # A current journal entry remains authoritative even after a clear or a failed re-apply.
         journalled = {e.plan for e in reg.entries() if e.kind == 'build' and not e.undone}
         owned = set().union(*columns.values()) if columns else set()
+        for entry in railway_feature.active_railways(reg):
+            rails = columns.get(entry.plan, set())
+            handoff = _deck_handoff_columns(spec, entry.meta.get('gaps', ()), rails)
+            if handoff:
+                columns.setdefault(entry.plan, set()).update((handoff & required) - owned)
+        owned = set().union(*columns.values()) if columns else set()
         for path in sorted((Path(root) / 'site' / 'builds').glob('railway_*.json')):
             if path.stem in journalled:
                 continue
@@ -326,6 +357,8 @@ def _require_railway_coverage(spec, reg, *, root=None, error=NotReady) -> None:
             cols = {(x, z) for p in planned['plans'] for x, _y, z, _shape, _state in p['rails']
                     if not any(a <= x <= c and b <= z <= d
                                for a, b, c, d in planned.get('exclude_boxes', ()))}
+            gaps = [g for p in planned['plans'] for g in p['gaps']]
+            cols |= _deck_handoff_columns(spec, gaps, cols, planned.get('exclude_boxes', ()))
             columns[planned['name']] = (cols & required) - owned
     empty = [name for name in names if not columns.get(name)]
     if empty:
