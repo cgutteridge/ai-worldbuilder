@@ -205,6 +205,20 @@ class CombinedExtractionTests(unittest.TestCase):
         self.assertEqual(self.invoke(*args, '--force'), 1)
         self.assertEqual(manifest.read_bytes(), before)
 
+    def test_add_registers_extraction_through_linked_provider_folder(self):
+        reference = self.root / 'reference'
+        reference.mkdir()
+        shared = self.root / 'shared-osm'
+        shared.mkdir()
+        (reference / 'osm').symlink_to(shared, target_is_directory=True)
+        (reference / 'vector_map').symlink_to('osm', target_is_directory=True)
+        self.assertEqual(self.invoke('--bbox-mc', '0,0,127,127', '--place', 'survey',
+                                     '--layers', 'furniture', '--add'), 0)
+        row = json.loads((reference / 'manifest.jsonl').read_text())
+        self.assertEqual(row['path'], 'vector_map/survey/furniture-bbox-0-0-127-127.geojson')
+        self.assertEqual((reference / row['path']).resolve(),
+                         (shared / 'survey' / 'furniture-bbox-0-0-127-127.geojson').resolve())
+
     def test_existing_output_needs_force_and_failure_preserves_it(self):
         args = ('--at', '1,1', '--cell', '--place', 'survey', '--layers', 'buildings')
         path = self.output('buildings-cell-0-0.geojson')
