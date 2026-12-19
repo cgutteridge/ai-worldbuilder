@@ -44,16 +44,7 @@
       "notes": "GOAL. For each street frontage in a cell, a model reads the Street View frames matched to that edge by task #607 into boundary role, type, material and height, with provenance (frame ids, confidence), and writes the street file or per-house override. Part b of the street-level boundaries work found in world review of cell 53,-41 (I-070, I-071, I-088); the cause and evidence are in task #607.\n\nSCOPE. Use the frame-to-edge matches and the coverage report from #607. Read only frames already on disk or fetched under the imagery plan-and-log rule (plan size and source before fetching; the owner's chat permission is required for downloads). Keep the existing street-file convention schema (per-house overrides keyed by number string; provenance source photo_read; explanations in a note key, never in unresolved_reason). A frontage with no usable frame stays unchecked in the file; never invent frame ids.\nFiles: lib/sources/garden_sources.py readers of the street files, the street-file writer or its documented flow, tests.\n\nACCEPTANCE. One representative dry run on 53,-41 (no world apply, no undo): the corner house along Welbeck Avenue is proposed as a stone wall then a close-boarded timber fence from the frames, positioned beside the photographed run and not 13 columns away; every other Welbeck, Somerset and Upper Grosvenor frontage is read or reported unchecked. Check line: the same decor dry-run command as #607 shows read frontages with their frame ids.\n\nNOT IN SCOPE. Rebuilding 53,-41 or undoing any layer (world work; I-070, I-071, I-088 stay held until this and #607 land), aerial hedges.\n\nBUILDER FLAG. true: a model interprets Street View frames into boundary specs and the acceptance dry run judges that result.\n"
     },
     
-    {
-      "id": 626,
-      "title": "Footbridge complex: untagged junction stair takes a default rise and lifts the main deck about 2 blocks",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Found in the #599 St Denys rerun, after #623 and #624. The main deck plans at 23 where the tread counts imply about 21, the west approach at 25 and stair feet at 17 to 18 over platforms at 16 (approach flights added). A short untagged stair (way 997542162) at the east junction gets the default rise of 2 and pushes the deck up with it. Owner judged the applied station 'looks good' in game, so this is polish, not a blocker. TO DO: decide whether an untagged stair between two decks should take its rise from the levels it joins (or from neighbours) instead of a default, with a fixture test on a junction stair.\n\nACCEPTANCE (non-builder): implement the generic planner rule and verify it with synthetic junction-stair/deck fixtures, including joined levels and continuity. No representative place build trial is required to complete this task.\n\nBUILDER FLAG: false. This scope is tool engineering and synthetic fixture tests only; no model interprets place evidence into a build design/spec or assesses a representative build. The St Denys re-plan and assessment of the main deck falling toward 21 without breaking the joins have moved to builder task #599, after this fix lands. Background and plan dump scripts: worlds/southampton-build/site/task-599-structure-trial.md"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/626-junction-stair-levels", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"},
+    
     
     {
       "id": 628,
