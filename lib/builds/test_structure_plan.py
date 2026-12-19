@@ -1153,6 +1153,41 @@ class RoadBridgeTests(unittest.TestCase):
     def deck_blocks(self, m):
         return {b for x, y, z, b in m['blocks'] if y == m['level']['top']}
 
+    def holes(self, m):
+        top = m['level']['top']
+        deck = {(x, z) for x, y, z, b in m['blocks'] if y == top and 'concrete' in b}
+        xs, zs = [c[0] for c in deck], [c[1] for c in deck]
+        return [(x, z) for x in range(min(xs), max(xs) + 1) for z in range(min(zs), max(zs) + 1)
+                if (x, z) not in deck and ((x - 1, z) in deck and (x + 1, z) in deck
+                                           or (x, z - 1) in deck and (x, z + 1) in deck)]
+
+    def plan_line(self, points, *others, **tags):
+        bridge = way(1, points, highway='primary', bridge='yes', layer='1', lanes='2', surface='asphalt', **tags)
+        members = [{'structure': se.to_dict(structures([bridge, *others])['1']), 'params': {}}]
+        return only_member(sp.plan_structures(members, flat()), 'structure-1')
+
+    def test_a_diagonal_deck_has_no_interior_holes(self):
+        for points in ([(20, 20), (60, 60)], [(20, 20), (60, 52)], [(20, 20), (60, 38)],
+                       [(20, 60), (50, 22)], [(60, 20), (30, 62)]):
+            with self.subTest(points=points):
+                m = self.plan_line(points)
+                self.assertEqual(self.holes(m), [])
+
+    def test_an_axis_aligned_deck_is_unchanged_by_the_hole_closing(self):
+        m = self.plan_line([(20, 50), (60, 50)])
+        self.assertEqual(self.holes(m), [])
+        zs = {z for x, y, z, b in m['blocks'] if y == m['level']['top'] and 'concrete' in b and x == 40}
+        self.assertEqual(len(zs), 7)
+
+    def test_a_diagonal_road_bridge_with_approaches_has_no_seam_holes(self):
+        # a crossed road lifts the deck well above the ground, so approach strips run out from each end
+        for points, under in (([(20, 20), (60, 60)], [(60, 20), (20, 60)]),
+                              ([(20, 60), (60, 20)], [(20, 20), (60, 60)])):
+            with self.subTest(points=points):
+                m = self.plan_line(points, way(2, under, highway='primary'))
+                self.assertTrue(any(j['approach'] > 0 for j in m['joins']), m['joins'])
+                self.assertEqual(self.holes(m), [])
+
     def test_the_deck_is_the_road_surface_not_stone(self):
         m = self.plan({'surface': 'asphalt'})
         self.assertIn('minecraft:gray_concrete', self.deck_blocks(m))
