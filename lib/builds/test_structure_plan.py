@@ -1179,20 +1179,78 @@ class RoadBridgeTests(unittest.TestCase):
         zs = {z for x, y, z, b in m['blocks'] if y == m['level']['top'] and 'concrete' in b and x == 40}
         self.assertEqual(len(zs), 7)
 
-    def test_a_diagonal_deck_keeps_its_parapet_on_the_edge_only(self):
-        m = self.plan_line([(20, 20), (60, 60)])
+    def rail_cells(self, m):
+        top = m['level']['top']
+        return {(x, z) for x, y, z, b in m['blocks'] if y == top + 1 and ('iron_bars' in b or 'wall' in b)}
+
+    def components(self, cells):
+        left, groups = set(cells), 0
+        while left:
+            groups += 1
+            todo = [left.pop()]
+            while todo:
+                x, z = todo.pop()
+                for n in ((x + dx, z + dz) for dx in (-1, 0, 1) for dz in (-1, 0, 1)):
+                    if n in left:
+                        left.discard(n)
+                        todo.append(n)
+        return groups
+
+    def test_a_road_bridge_rail_is_one_joined_line_down_each_side_at_any_angle(self):
+        for points in ([(20, 50), (60, 50)], [(50, 20), (50, 60)], [(20, 20), (60, 60)], [(20, 20), (60, 38)],
+                       [(20, 60), (50, 22)], [(60, 20), (30, 62)]):
+            with self.subTest(points=points):
+                m = self.plan_line(points)
+                top = m['level']['top']
+                deck = {(x, z) for x, y, z, b in m['blocks'] if y == top and 'concrete' in b}
+                rail = self.rail_cells(m)
+                self.assertTrue(rail)
+                self.assertTrue(rail <= deck)
+                self.assertEqual(self.components(rail), 2, 'one joined rail per side')
+                inside = [c for c in rail if all(n in deck and n not in rail for n in
+                                                 ((c[0] + 1, c[1]), (c[0] - 1, c[1]), (c[0], c[1] + 1), (c[0], c[1] - 1)))]
+                self.assertEqual(inside, [], 'no rail across the carriageway')
+
+    def test_a_bridge_that_doubles_back_past_its_start_keeps_its_rail_on_both_legs(self):
+        # the return leg runs on past x=20, behind the start's end plane
+        m = self.plan_line([(20, 20), (50, 20), (50, 32), (10, 32)])
         top = m['level']['top']
         deck = {(x, z) for x, y, z, b in m['blocks'] if y == top and 'concrete' in b}
-        walls = {(x, z) for x, y, z, b in m['blocks'] if y == top + 1 and 'wall' in b}
-        self.assertTrue(walls)
-        inside = [c for c in walls if all(n in deck for n in ((c[0] + 1, c[1]), (c[0] - 1, c[1]),
-                                                              (c[0], c[1] + 1), (c[0], c[1] - 1)))]
-        self.assertEqual(inside, [])
-        boundary = {c for c in deck if any(n not in deck for n in ((c[0] + 1, c[1]), (c[0] - 1, c[1]),
-                                                                    (c[0], c[1] + 1), (c[0], c[1] - 1)))}
-        # the two open ends carry the road on: only the sides need a parapet
-        sides = {c for c in boundary if min(abs(c[0] - 20) + abs(c[1] - 20), abs(c[0] - 60) + abs(c[1] - 60)) > 4}
-        self.assertEqual(sorted(sides - walls), [], 'every side cell of the deck has its parapet')
+        rail = self.rail_cells(m)
+        for x in range(12, 20):
+            sides = {z for z in range(25, 40) if (x, z) in deck and ((x, z - 1) not in deck or (x, z + 1) not in deck)}
+            self.assertTrue(sides, x)
+            self.assertTrue(sides <= {z for (xx, z) in rail if xx == x}, (x, sorted(sides)))
+
+    def test_a_ramp_that_doubles_back_keeps_its_parapet_on_the_return_leg(self):
+        out, m = plan_one([footpath(1, [(20, 50), (50, 50), (50, 60), (14, 60)], highway='footway',
+                                    ramp='yes', incline='up')])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        walls = {(x, z) for x, y, z, b in m['blocks'] if 'stone_brick_wall' in b}
+        for x in range(14, 20):
+            self.assertIn((x, 59), walls)
+            self.assertIn((x, 61), walls)
+
+    def test_the_rail_leaves_both_road_mouths_open(self):
+        m = self.plan_line([(20, 50), (60, 50)])
+        rail = self.rail_cells(m)
+        for x in (20, 60):
+            self.assertEqual({z for (xx, z) in rail if xx == x} & {49, 50, 51}, set())
+
+    def test_a_road_bridge_rail_is_iron_bars_and_a_footbridge_keeps_its_wall(self):
+        road = self.plan_line([(20, 50), (60, 50)])
+        self.assertTrue(any('iron_bars' in b for x, y, z, b in road['blocks']))
+        self.assertFalse(any('stone_brick_wall' in b for x, y, z, b in road['blocks']))
+        out, foot = plan_one([footpath(1, [(20, 50), (60, 50)], highway='footway')])
+        self.assertTrue(any('stone_brick_wall' in b for x, y, z, b in foot['blocks']))
+
+    def test_an_explicit_parapet_block_wins_on_a_road_bridge(self):
+        bridge = way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1')
+        members = [{'structure': se.to_dict(structures([bridge])['1']),
+                    'params': {'parapet_block': 'minecraft:oak_fence'}}]
+        m = only_member(sp.plan_structures(members, flat()), 'structure-1')
+        self.assertTrue(any('oak_fence' in b for x, y, z, b in m['blocks']))
+        self.assertFalse(any('iron_bars' in b for x, y, z, b in m['blocks']))
 
     def test_a_diagonal_road_bridge_with_approaches_has_no_seam_holes(self):
         # a crossed road lifts the deck well above the ground, so approach strips run out from each end
