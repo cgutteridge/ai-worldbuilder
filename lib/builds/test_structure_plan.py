@@ -1211,6 +1211,26 @@ class RoadBridgeTests(unittest.TestCase):
                                                  ((c[0] + 1, c[1]), (c[0] - 1, c[1]), (c[0], c[1] + 1), (c[0], c[1] - 1)))]
                 self.assertEqual(inside, [], 'no rail across the carriageway')
 
+    def test_a_bridge_that_doubles_back_past_its_start_keeps_its_rail_on_both_legs(self):
+        # the return leg runs on past x=20, behind the start's end plane
+        m = self.plan_line([(20, 20), (50, 20), (50, 32), (10, 32)])
+        top = m['level']['top']
+        deck = {(x, z) for x, y, z, b in m['blocks'] if y == top and 'concrete' in b}
+        rail = self.rail_cells(m)
+        for x in range(12, 20):
+            sides = {z for z in range(25, 40) if (x, z) in deck and ((x, z - 1) not in deck or (x, z + 1) not in deck)}
+            self.assertTrue(sides, x)
+            self.assertTrue(sides <= {z for (xx, z) in rail if xx == x}, (x, sorted(sides)))
+
+    def test_a_ramp_that_doubles_back_keeps_its_parapet_on_the_return_leg(self):
+        out, m = plan_one([footpath(1, [(20, 50), (50, 50), (50, 60), (14, 60)], highway='footway',
+                                    ramp='yes', incline='up')])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        walls = {(x, z) for x, y, z, b in m['blocks'] if 'stone_brick_wall' in b}
+        for x in range(14, 20):
+            self.assertIn((x, 59), walls)
+            self.assertIn((x, 61), walls)
+
     def test_the_rail_leaves_both_road_mouths_open(self):
         m = self.plan_line([(20, 50), (60, 50)])
         rail = self.rail_cells(m)
