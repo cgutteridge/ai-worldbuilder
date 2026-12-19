@@ -476,6 +476,61 @@ class AnchorTests(unittest.TestCase):
         self.assertEqual(got['s'], {'start_level': 16})
         self.assertTrue(any('lands on a platform at level 16' in n for n in notes), notes)
 
+    def test_a_counted_stair_between_two_estimated_decks_keeps_its_rise(self):
+        """St Denys 997542161: 12 treads between decks both estimated at 21 would be a 0-block stair."""
+        decks = {'a': 21, 'b': 21}
+        a = {**self.DECK['structure'], 'id': 'a', 'points': [(0, 0), (6, 0)], 'start': (0, 0), 'end': (6, 0)}
+        b = {**self.DECK['structure'], 'id': 'b', 'points': [(20, 0), (40, 0)], 'start': (20, 0), 'end': (40, 0)}
+        stair = self.stair('s', (6, 0), (20, 0), step_count='12', incline='down')
+        rows, notes = P.anchor_members([{'structure': a}, {'structure': b}, stair], self.surface(()), decks)
+        got = {m['structure']['id']: m.get('params', {}) for m in rows}
+        self.assertEqual(got['s'], {'end_level': 21}, got)
+        self.assertTrue(any('left free to meet the rise' in n for n in notes), notes)
+
+    def test_a_counted_stair_that_agrees_with_its_anchors_keeps_both(self):
+        a = {**self.DECK['structure'], 'id': 'a', 'points': [(0, 0), (6, 0)], 'start': (0, 0), 'end': (6, 0)}
+        stair = self.stair('s', (6, 0), (12, 0), step_count='23', incline='down')
+        rows, _notes = P.anchor_members([{'structure': a}, stair], self.surface({(12, 0)}), {'a': 21})
+        got = {m['structure']['id']: m.get('params', {}) for m in rows}
+        self.assertEqual(got['s'], {'start_level': 21, 'end_level': 16})
+
+    def test_a_counted_stair_against_a_platform_and_a_deck_that_disagree_drops_the_deck_end(self):
+        a = {**self.DECK['structure'], 'id': 'a', 'points': [(0, 0), (6, 0)], 'start': (0, 0), 'end': (6, 0)}
+        stair = self.stair('s', (6, 0), (12, 0), step_count='23', incline='down')
+        rows, notes = P.anchor_members([{'structure': a}, stair], self.surface({(12, 0)}), {'a': 27})
+        got = {m['structure']['id']: m.get('params', {}) for m in rows}
+        self.assertEqual(got['s'], {'end_level': 16})
+        self.assertTrue(any('left free to meet the rise' in n for n in notes), notes)
+
+    def test_the_complex_is_replanned_on_the_deck_levels_a_joined_flight_raised(self):
+        """Anchors taken from the level-only pass go stale when a flight raises a deck; they are re-taken."""
+        calls = []
+        real = P.anchor_members
+
+        def spy(members, surface, tops, params=None):
+            calls.append(dict(tops))
+            return real(members, surface, tops, params)
+
+        cand = candidate()
+        from structure_plan import plan_structures
+        real_plan = P.sp.plan_structures
+        state = {'n': 0}
+
+        def raised(members, surface, params=None):
+            doc = real_plan(members, surface, params=params)
+            state['n'] += 1
+            if state['n'] == 2:  # the first complex plan: pretend the deck came out two higher
+                for c in doc['complexes']:
+                    for m in c['members']:
+                        if m['status'] == 'planned' and 'level' in m and m['id'] in calls[0]:
+                            m['level'] = {**m['level'], 'top': m['level']['top'] + 2}
+            return doc
+
+        with mock.patch.object(P, 'anchor_members', spy), mock.patch.object(P.sp, 'plan_structures', raised):
+            P.plan_station(cand, ground())
+        self.assertGreaterEqual(len(calls), 2, calls)
+        self.assertNotEqual(calls[0], calls[1])
+
 
 if __name__ == '__main__':
     unittest.main()

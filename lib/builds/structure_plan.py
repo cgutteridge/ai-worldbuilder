@@ -389,6 +389,16 @@ def _rail_level(d: _Draft, rail_ends) -> tuple:
     return levels.pop() - 1, paths
 
 
+def _lands_on(st: dict, crossed: dict) -> bool:
+    """Whether a crossed way meets an end of the member: a shared end node is a landing, not a crossing.
+
+    OSM puts the foot of a stair or the end of an approach on the path it lands on, one layer
+    apart. Clearing that path by the full rise would lift the whole flight off the ground.
+    """
+    at = crossed['at']
+    return any(math.hypot(at[0] - end[0], at[1] - end[1]) <= 1.0 for end in (st['start'], st['end']))
+
+
 def _crossed_level(c: dict, terrain, levels: dict, d: _Draft):
     """Top surface level of a crossed route, or None when it is not known."""
     if c.get('structure_id') in levels:
@@ -718,6 +728,10 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
     corridors = []
     need = None
     for c in st['crosses']:
+        if _lands_on(st, c):
+            d.inferences.append(f"{c['carrier']} way {c['osm_id']} meets an end of the way at {list(c['at'])}: "
+                                'the member lands on it, so no clearance is held over it there')
+            continue
         level = _crossed_level(c, terrain, levels, d)
         if level is None:
             continue
