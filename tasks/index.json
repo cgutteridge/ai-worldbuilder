@@ -46,13 +46,13 @@
     {
       "id": 624,
       "title": "Station footbridge network plans too high: ramp grade and first-pass anchors raise decks and leave stair feet above the platforms",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "FOUND BY the #599 St Denys station rerun (2026-12-18/19), after #622 and #623 landed. station_53_m33_1 now plans with no failures, but the planned levels look too high and are not trustworthy enough to write the spec (the spec records planned_decks, which drive the railway re-plan under the span).\n\nOBSERVED (plan_station on the cached evidence, no spec written, nothing applied):\n- Platforms and rails at 16. First-pass level decks (before the complex is planned): main span 28019377 at 21, west approach 997542160 at 22. Anchors for the stairs were derived from those (28019380 16 to 21; 997542161 22 to 21; 219244318 21 to 16).\n- Final complex: main span 27 (\"raised from 21 to 27 to match the joined structure\"), west approach 28 (\"raised from 22 to 28 to match the joined structure\"), ramp 47799811 rise 8 (base 20, top 28), stairs 28019380 base 22 top 27, 47799810 base 20 top 25, 308257455 base 21 top 25, 997542162 base 25 top 27. So the stair feet sit 4 to 9 blocks above platforms at 16, the planner adds approach flights down to the platforms, and the 23-tread stair (about 5 blocks of rise) no longer spans platform to deck. 219244318 meets the main deck at 27 but is planned 16 to 21 (a 'volume' join, 21 vs 27).\n- First-pass versus final disagree, so stair anchors set from first-pass deck tops are wrong once the complex raises its decks.\n\nHYPOTHESES TO TEST, not confirmed: (a) the default ramp grade (ramp_run 6, one block of rise per 6 columns) makes the 63-column accessible ramp 47799811 climb 8, where the real footbridge needs about 4 to 5; the other members are then raised to meet it. An access ramp usually runs 1 in 15 or shallower. (b) anchors from the level-only first pass are not re-derived after the complex raises decks, so platform-landing stairs are anchored to a deck level that no longer holds. (c) clearance over the crossed rails (RAIL_CLEARANCE 5 above rail level) raises 28019380's deck from 21 to 25 before the joined-structure raise.\n\nDONE WHEN: St Denys plans with the main deck within a block of the level its tread counts imply (about 21 over platforms at 16), stair feet on platforms without added approach flights, no member raised only to meet a member that was itself raised, and fixture tests for each cause found. Owner rule: design system only, no special rules for this bridge.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/624-station-network-levels"}
   
     
   
