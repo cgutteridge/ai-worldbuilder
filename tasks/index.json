@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 635,
+  "nextTaskId": 636,
   "tasks": [
     {
       "id": 599,
@@ -64,7 +64,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the #599 road bridge step (2026-12-19). A road bridge over a railway (way 153798212, spec structure_54_m36_1) needs the landed railway to carry deck_evidence for it (require_rails_under). Its spec predates planned_decks; --resave-decks gives top 25, underside 24. A read-only re-plan of railway_54_m34 against that deck adds 18 rails and 97 columns at the span and removes nothing, so applying it is a pure addition, but its dry run clashes with 9 station_53_m33_1 blocks and 8 crossing_54_m34_1 blocks built after the railway (those positions plan as air). The railway planner also refuses to plan a landed feature (covered), so the documented path is undo first. Net: stamping one new deck on a railway means undo crossing, undo station, undo railway (101k blocks), plan, apply railway, re-apply station and crossing. Same cascade hit the station trial. FIX OPTIONS: (a) let a railway re-plan treat a later build's positions as kept (like keep/modifies) when it only adds; (b) apply the additions as a small journalled amendment without undo; (c) have the structure and station builds apply the rails under their own span so the railway needs no re-plan. Also: planned_decks recorded after the railway landed should be detected at spec-save time. Dry-run evidence and scratch re-plan: worlds/southampton-build/site/task-599-structure-trial.md. Avoided in the trial by choosing a road bridge over a road only (structure_55_m39_2)."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/628-railway-deck-amendments", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"}
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/628-railway-deck-amendments", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"},
+    {
+      "id": 635,
+      "title": "Road bridge rail steps diagonally so the iron bars touch only at corners and do not join into a line (I-100 / S-187)",
+      "status": "doing",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "I-100 / S-187 owner: railings still not joined up in lines, like other fence/wall work. Cause: the rail is every deck side cell (#633); on a diagonal deck consecutive rail cells touch only at corners, and iron bars/fences/walls connect only to face neighbours, so each step is a separate post (screenshot rb3_snag.png). The decor layer already solves this: decor_layer.join_pieces adds one linking block per diagonal join (pieces touch only face to face). FIX in structure_plan._plan_bridge: after _side_cells, add one connector cell per diagonal step, on the OUTER side of the deck (not in deck_set, not any other member's cell, not a road mouth), at the same level as its two rail cells (equal-level steps only), so every rail line is one face-connected line with the road width clear. Fixture tests: diagonal at 45 and shallow angles, road width unchanged, mouths open, connector never on the carriageway."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/635-bridge-rail-join"}
   
     
   
