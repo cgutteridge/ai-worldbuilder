@@ -116,20 +116,23 @@ def require_rebuild_ready(target, *, lock=True):
             cells.update(cellmath.cell_of(x, z) for x, _y, z in (registry.recorded(name) or {}))
     # A named railway or structure undo needs the same evidence checks as a touched neighbour
     # at apply, without validating unrelated feature plans in the cell.
-    evidence_kind = feature_evidence_kind(registry, target) if isinstance(target, str) else None
+    from railway_feature import railway_owners
+    evidence_target = railway_owners(registry).get(target, target) if isinstance(target, str) else target
+    evidence_kind = feature_evidence_kind(registry, evidence_target) if isinstance(evidence_target, str) else None
     evidence_feature = (evidence_kind is not None
-                        and all(e.pass_ == 'feature' and (e.meta or {}).get('kind') == evidence_kind
+                        and all(e.pass_ == 'feature' and ((e.meta or {}).get('kind') == evidence_kind
+                                                       or evidence_target != target)
                                 for e in registry.entries(plan=target)
                                 if e.kind == 'build' and not e.undone and e.status != 'begun'))
     policy = policy_for(registry)
     refused = []
     for cell in sorted(cells):
-        report = (policy.check(cell, 'feature', redoing=undoing, neighbour=True, feature=target)
+        report = (policy.check(cell, 'feature', redoing=undoing, neighbour=True, feature=evidence_target)
                   if evidence_feature else policy.check(cell, 'build', redoing=undoing))
         if not report['ready']:
             label = f'{cell[0]},{cell[1]}'
             preparation = f'cell_registry.py --world <name> prepare --cell {label}'
-            preparation += (f' --evidence-only --feature {target}' if evidence_feature else
+            preparation += (f' --evidence-only --feature {evidence_target}' if evidence_feature else
                             ' (resolve listed aerial coverage/cache steps first)')
             refused.append(f'{label}: {describe_blockers(report)}; run {preparation}')
     if refused:

@@ -424,6 +424,8 @@ def record_planned_decks(raw, ground=None, reg=None, *, refresh_pins=True) -> di
             _record_building_pins(spec, doc, derived)
         if rail_crossing_members(spec):
             spec['planned_decks'] = planned_decks(spec, doc)
+    from planned_decks import report_railway_updates
+    report_railway_updates(spec, reg)
     return spec
 
 
@@ -474,7 +476,7 @@ def require_rails_under(spec, reg) -> None:
     distinguishable from a track that does not pass under this span. Old entries
     lacking those paths must be re-planned, rather than accepting nearby rails.
     """
-    from railway_feature import active_railways
+    from railway_feature import active_railways, railway_owners
     from railway_plan import RAIL_CLEARANCE
     members = rail_crossing_members(spec)
     if not members:
@@ -488,9 +490,10 @@ def require_rails_under(spec, reg) -> None:
              for z in range(box[1] // size, box[3] // size + 1)}
     owners = reg.owners(cells, landed_features_only=True)
     rails_by_owner = {}
+    aliases = railway_owners(reg)
     for (x, y, z), (owner, state) in owners.items():
         if state.split('[', 1)[0].endswith('rail'):
-            rails_by_owner.setdefault((owner, x, z), []).append(y)
+            rails_by_owner.setdefault((aliases.get(owner, owner), x, z), []).append(y)
     for member in members:
         st = member['structure']
         saved = spec.get('planned_decks', {}).get(st['osm_id'])

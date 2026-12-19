@@ -366,7 +366,23 @@ def require_feature_ready(plan, *, lock=True):
                              for x, z in sorted(cells))
         raise SystemExit(f'needs-prep: feature {plan} has no cell plan; prepare {required} first'
                          + (f': {commands}' if commands else ''))
-    reports = require_ready(cells, 'feature', redoing=(plan,), lock=lock)
+    # Additions use the exact original railway's existing proposal/evidence scope,
+    # including when the child has just been undone for a recorded-builder replay.
+    from railway_feature import amendment_scope
+    scope = amendment_scope(registry, builds[-1]) if builds else None
+    if scope:
+        import site_lock
+        from cell_readiness import describe_blockers
+        if lock:
+            site_lock.check()
+        policy = policy_for(registry)
+        reports = [policy.check(c, 'feature', redoing=(plan,), neighbour=True, feature=scope)
+                   for c in sorted(cells)]
+        refused = [f"{r['cell']}: {describe_blockers(r)}" for r in reports if not r['ready']]
+        if refused:
+            raise SystemExit('needs-prep: ' + '; '.join(refused))
+    else:
+        reports = require_ready(cells, 'feature', redoing=(plan,), lock=lock)
     return [{'cell': report['cell'], **group}
             for report in reports for group in report.get('deferred', [])]
 

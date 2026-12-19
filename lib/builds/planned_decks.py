@@ -48,3 +48,34 @@ def recorded_decks(root):
                 out[key] = deck_record(row['top'], row['underside'], f"planned by {spec['name']}")
                 names[key] = spec['name']
     return out
+
+
+def report_railway_updates(spec, reg=None, *, root=None):
+    """Report saved deck handoffs missing from an intersecting landed railway."""
+    if not spec.get('planned_decks'):
+        return []
+    if reg is None:
+        from cell_registry import view_registry
+        reg = view_registry(root)
+    from railway_feature import active_railways
+    updates = []
+    members = spec.get('structures', spec.get('members', ()))
+    footprints = {m['structure']['osm_id']: set(map(tuple, m['structure'].get('deck', ())))
+                  for m in members}
+    for entry in active_railways(reg):
+        evidence = {d['osm_id']: d for d in entry.meta.get('deck_evidence', ())}
+        sources = set(evidence) | {g.get('source') for g in entry.meta.get('gaps', ())
+                                   if g.get('kind') == 'overhead'}
+        for key, row in spec['planned_decks'].items():
+            if (key not in sources and not any(footprints.get(key, set()).intersection(map(tuple, t['path']))
+                                               for t in entry.meta.get('track_paths', ()))):
+                continue
+            old = evidence.get(key, {})
+            if old.get('status') == 'planned' and all(old.get(k) == row[k] for k in ('top', 'underside')):
+                continue
+            updates.append({'railway': entry.plan, 'deck': key})
+            print(f"{spec['name']}: {entry.plan} needs deck {key} at top {row['top']}, "
+                  f"underside {row['underside']}; plan railway_build.py --cell "
+                  f"{entry.cell[0]},{entry.cell[1]} --amend with the original extracts; "
+                  "review and apply the saved amendment before building this feature")
+    return updates
