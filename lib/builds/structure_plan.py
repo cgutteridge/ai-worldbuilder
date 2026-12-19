@@ -27,16 +27,16 @@ Tunnel cover can be terrain or a classified roof, tree or structure lidar surfac
 Surface-covered passages keep their covering feature and report the inferred form.
 
 **Stairs, ramps, covers and materials (#602).** A footbridge member whose evidence tags say
-``highway=steps`` builds a stair flight: ``step_count`` (else the ground difference between its ends)
-sets the rise, one block per column, with a landing at each end; a flight longer than the way is
+``highway=steps`` builds a stair flight: ``step_count`` (treads, about 0.2 m each: ``steps_per_metre`` of them make a block; else the ground
+difference between its ends) sets the rise, one block per column, with a landing at each end; a flight longer than the way is
 shortened and reported. ``ramp=yes`` builds a graded ramp along its whole polyline, switchbacks included:
 one block of rise per ``ramp_run`` columns, a level landing of ``landing_len`` columns after every
 ``landing_every`` blocks of rise. Both stand on the ground at the low end (``incline`` or the lower ground
 says which end) and climb from there; a member joined to a higher deck is raised whole, keeping its rise,
 and its join records the level at each end. Columns within a deck width of a sharp turn (over 60 degrees)
 are flat landings, never a stair or a rise. The ``start_level`` and ``end_level`` params anchor the walking
-level at an end of the way: both set the rise and the low end (a ``step_count`` that disagrees, or a ramp too
-short to climb that far at its grade, is refused); one fixes that end and the rise builds the other.
+level at an end of the way: both set the rise and the low end (a ``step_count`` more than a block off, or a ramp too
+short to climb that far at its grade, is refused; one block off, the levels win and it says so); one fixes that end and the rise builds the other.
 A ramp or untagged stair joined at both ends to other members, one of them firm (measured, recorded or
 pinned), is fitted to the neighbours' end levels, so its rise is the difference and the firm deck is not
 raised; one too short to reach them keeps its own rise and says so (``ramp not fitted``). A flight whose
@@ -112,7 +112,7 @@ _BLOCKS = {
 }
 _GENERAL = {
     'deck_thickness': 1, 'fill_max': 2, 'pier_spacing': None, 'max_span': 24,
-    'approach': 'ramp', 'approach_max': 64, 'ramp_run': 6, 'parapet': True,
+    'approach': 'ramp', 'approach_max': 64, 'ramp_run': 6, 'steps_per_metre': 5, 'parapet': True,
     'cover_min': 2, 'portal_len': 3, 'run_per_rise': 4, 'inner_half_width': None,
     'accept_step': 0, 'corridor_radius': None, 'under_clearance': None,
 }
@@ -571,27 +571,33 @@ def _slope(d: '_Draft', terrain, spine, t_ends) -> dict | None:
     if mode == 'steps':
         want = None
         raw = tags.get('step_count')
+        spb = p['steps_per_metre']
         if raw is not None:
             try:
-                want = int(str(raw).strip())
+                treads = int(str(raw).strip())
             except ValueError:
                 d.inferences.append(f'step_count {raw!r} is not a whole number: ignored')
             else:
-                if want < 1:
-                    want = None
+                if treads < 1:
                     d.inferences.append(f'step_count {raw!r} is not positive: ignored')
+                else:
+                    # OSM counts treads (about 0.2 m each); a block of rise is a metre
+                    want = max(1, round(treads / spb))
         if level_rise is not None:
-            if want is not None and want != level_rise:
-                d.fail(st['start'], f'step_count {want} disagrees with start_level and end_level, '
-                                    f'which are {level_rise} apart')
+            if want is not None and abs(want - level_rise) > 1:
+                d.fail(st['start'], f'step_count {raw} (about {want} blocks at {spb} steps per metre) disagrees '
+                                    f'with start_level and end_level, which are {level_rise} apart')
                 return None
             if level_rise == 0:
                 d.fail(st['start'], 'a stair needs different start_level and end_level')
                 return None
+            if want is not None and want != level_rise:
+                d.inferences.append(f'step_count {raw} is about {want} blocks but the anchored levels are '
+                                    f'{level_rise} apart: the anchored levels win')
             want = level_rise
             d.inferences.append(f'params start_level and end_level set the rise to {want} risers')
         elif want is not None:
-            d.inferences.append(f'tag step_count={want} sets the rise to {want} risers')
+            d.inferences.append(f'tag step_count={raw} at {spb} steps per metre sets the rise to {want} risers')
         else:
             diff = abs(t_ends[0] - t_ends[1])
             want = diff if diff >= 1 else max(1, n - 2)
@@ -1130,6 +1136,10 @@ def recipe_name(st: dict, recipe=None) -> str:
     return name
 
 
+def _legs_clash(d: '_Draft') -> bool:
+    return any('switchback legs are closer' in f['conflict'] for f in d.failures)
+
+
 def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
                 levels=None, floor=None, closed=(), ceiling=None, material_hint=None) -> dict:
     """Plan one structure on its own (a complex of one member).
@@ -1160,6 +1170,14 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
     else:
         thickness = p['deck_thickness']
         longest = _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed, ceiling)
+        while _legs_clash(d) and p['half_width'] > 0 and 'half_width' not in (params or {}):
+            # a hairpin whose legs are nearer than the deck is built narrower, and says so
+            p = {**p, 'half_width': p['half_width'] - 1}
+            d = _Draft(st, name, p)
+            d.hint = hint
+            d.fallback('deck narrowed', 'the switchback legs are closer than the deck width: '
+                                        f"half_width {p['half_width']} ({2 * p['half_width'] + 1} columns wide)")
+            longest = _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed, ceiling)
         long_span = longest > SPAN_LIMIT * p['max_span'] and not d.failed
         if long_span:
             d.fail(st['start'], f"unsupported span of {longest} columns exceeds {SPAN_LIMIT} x max_span "

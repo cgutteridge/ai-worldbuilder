@@ -288,10 +288,28 @@ def _meets(a: tuple, b: tuple) -> bool:
     return max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= 1
 
 
+def _on_line(col: tuple, points) -> bool:
+    """Whether a column is on or beside a way's centre line, any segment, not only its two ends."""
+    for a, b in zip(points, points[1:]):
+        dx, dz = b[0] - a[0], b[1] - a[1]
+        span = dx * dx + dz * dz
+        t = 0.0 if not span else max(0.0, min(1.0, ((col[0] - a[0]) * dx + (col[1] - a[1]) * dz) / span))
+        if math.hypot(col[0] - (a[0] + t * dx), col[1] - (a[1] + t * dz)) <= 1.5:
+            return True
+    return False
+
+
 def anchor_members(members, surface: _Surface, deck_tops: dict) -> tuple:
-    """Members with stair and ramp ends anchored at platform and deck levels; returns ``(rows, notes)``."""
+    """Members with stair and ramp ends anchored at platform and deck levels; returns ``(rows, notes)``.
+
+    A free end takes, in this order: the top of a level deck it meets (at either end of the deck or
+    anywhere along it); no pin at all where it meets another stair or ramp (a junction is a landing
+    whose level the joined members fit between them, never the platform polygon it stands inside);
+    else the platform top under it.
+    """
     rows, notes = [], []
     levels = {m['structure']['id']: m for m in members if not is_sloped(m['structure'], m.get('recipe'))}
+    sloped = {m['structure']['id']: m for m in members if is_sloped(m['structure'], m.get('recipe'))}
     for raw in members:
         m = copy.deepcopy(raw)
         st = m['structure']
@@ -304,13 +322,19 @@ def anchor_members(members, surface: _Surface, deck_tops: dict) -> tuple:
                 # a deck end may stand over a platform: the deck it joins decides that end first
                 for other_id, other in sorted(levels.items()):
                     ost = other['structure']
-                    if other_id in deck_tops and any(_meets(col, _end_col(ost, e)) for e in (0, 1)):
+                    if other_id in deck_tops and (any(_meets(col, _end_col(ost, e)) for e in (0, 1))
+                                                  or _on_line(col, ost['points'])):
                         params[key] = deck_tops[other_id]
                         notes.append(f"{st['id']} {key.split('_')[0]} end meets {other_id} at deck level "
                                      f'{params[key]}')
                         break
                 else:
-                    if col in surface.platforms:
+                    joined = sorted(i for i, o in sloped.items() if i != st['id']
+                                    and any(_meets(col, _end_col(o['structure'], e)) for e in (0, 1)))
+                    if joined:
+                        notes.append(f"{st['id']} {key.split('_')[0]} end is a junction with {', '.join(joined)}: "
+                                     'its level is fitted, not taken from a platform')
+                    elif col in surface.platforms:
                         params[key] = surface(*col)
                         notes.append(f"{st['id']} {key.split('_')[0]} end lands on a platform at level "
                                      f'{params[key]}')

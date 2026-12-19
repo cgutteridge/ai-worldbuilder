@@ -427,5 +427,55 @@ class ReviewFixTests(unittest.TestCase):
                 F.recorded_decks(tmp)
 
 
+class AnchorTests(unittest.TestCase):
+    """How stair and ramp ends take their levels (#623): decks first, junctions free, platforms last."""
+
+    DECK = {'structure': {'id': 'deck', 'carrier': 'path', 'form': 'footbridge', 'kind': 'bridge', 'style': 'yes', 'tags': {'highway': 'footway'},
+                          'points': [(0, 0), (20, 0), (40, 0)], 'start': (0, 0), 'end': (40, 0)}}
+
+    @staticmethod
+    def stair(ident, start, end, **tags):
+        return {'structure': {'id': ident, 'carrier': 'path', 'form': 'footbridge', 'kind': 'bridge', 'style': 'yes',
+                              'tags': {'highway': 'steps', **tags}, 'points': [start, end],
+                              'start': start, 'end': end}}
+
+    @staticmethod
+    def surface(platform_cols, level=16):
+        surf = P._Surface(lambda x, z: 10, {}, {})
+        surf.platforms = {col: level for col in platform_cols}
+        return surf
+
+    def anchor(self, members, platform_cols):
+        rows, notes = P.anchor_members(members, self.surface(platform_cols), {'deck': 21})
+        return {m['structure']['id']: m.get('params', {}) for m in rows}, notes
+
+    def test_a_stair_joining_the_middle_of_a_level_deck_takes_the_deck_level(self):
+        """St Denys 219244318: it leaves the span partway along and lands on a platform."""
+        cols = {(x, z) for x in range(15, 30) for z in range(-12, 8)}
+        got, notes = self.anchor([self.DECK, self.stair('s', (20, -1), (22, -8))], cols)
+        self.assertEqual(got['s'], {'start_level': 21, 'end_level': 16})
+        self.assertTrue(any('meets deck at deck level 21' in n for n in notes), notes)
+
+    def test_a_stair_end_away_from_the_deck_is_not_taken_for_a_join(self):
+        got, _notes = self.anchor([self.DECK, self.stair('s', (20, -6), (22, -12))], {(22, -12), (20, -6)})
+        self.assertEqual(got['s'], {'start_level': 16, 'end_level': 16})
+
+    def test_a_junction_of_two_stairs_inside_a_platform_polygon_is_left_free(self):
+        """St Denys east block: three members meet over platform 4; the platform must not pin the landing."""
+        cols = {(x, z) for x in range(36, 60) for z in range(-14, 14)}
+        members = [self.DECK, self.stair('a', (40, 0), (43, 1)),
+                   self.stair('b', (43, 1), (46, 8)), self.stair('c', (43, 1), (45, -6))]
+        got, notes = self.anchor(members, cols)
+        self.assertEqual(got['a'], {'start_level': 21})
+        self.assertEqual(got['b'], {'end_level': 16})
+        self.assertEqual(got['c'], {'end_level': 16})
+        self.assertTrue(any('junction with' in n and 'fitted' in n for n in notes), notes)
+
+    def test_a_lone_stair_end_on_a_platform_is_still_pinned_to_it(self):
+        got, notes = self.anchor([self.stair('s', (60, 0), (64, 4))], {(60, 0)})
+        self.assertEqual(got['s'], {'start_level': 16})
+        self.assertTrue(any('lands on a platform at level 16' in n for n in notes), notes)
+
+
 if __name__ == '__main__':
     unittest.main()
