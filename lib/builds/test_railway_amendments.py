@@ -200,6 +200,7 @@ class TestAmendmentWorkflow(LiveApplyCase):
         with JournalWorld() as jw:
             jw.build('older', 'feature', {pos: 'minecraft:bricks'}, cell=(1, 0))
             jw.build(self.raw['name'], 'feature', self.base.cells, cell=(0, 0), meta=F.metadata(self.raw))
+            jw.build('older', 'feature', {(310, 40, 0): 'minecraft:stone'}, cell=(2, 0))
             with self.assertRaisesRegex(ValueError, 'conflicts with older'):
                 railway(self.lines, self.hm, {**self.decks, '220': deck_record(40, 39, 'saved')},
                         reg=jw.reg, amend=True)
@@ -233,6 +234,56 @@ class TestAmendmentWorkflow(LiveApplyCase):
                                               railway_features=[raw['name']], reg=jw.reg)
             self.assertTrue(path.exists())
             self.assertIn(raw['name'] + ' needs deck 41', out.getvalue())
+
+    def test_element_undo_preflight_uses_parent_railway_evidence(self):
+        import element_undo
+        raw = self.amendment(220)
+        additions = self.run_spec(raw)
+        parent_before = self.blocks.read_many(self.base.cells)
+        policy = mock.Mock()
+        policy.check.return_value = {'ready': True}
+        with mock.patch('readiness_evidence.policy_for', return_value=policy):
+            element_undo.require_rebuild_ready(raw['name'], lock=False)
+        self.assertTrue(policy.check.called)
+        for call in policy.check.call_args_list:
+            self.assertEqual(call.args[1], 'feature')
+            self.assertEqual(call.kwargs['feature'], self.raw['name'])
+            self.assertTrue(call.kwargs['neighbour'])
+        with mock.patch('readiness_evidence.policy_for', return_value=policy), \
+                mock.patch('site_lock.check', lambda owner=None: None), redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(SystemExit, 'dependent'):
+                element_undo.main([self.raw['name'], '--apply'])
+            self.assertEqual(element_undo.main([raw['name'], '--apply']), 0)
+        self.assertNotIn(raw['name'], F.railway_owners(self.reg()))
+        self.assertEqual(parent_before, self.blocks.read_many(self.base.cells))
+        with mock.patch('script_env.activate_world_from_args'), \
+                mock.patch('site_lock.check', lambda owner=None: None), redirect_stdout(io.StringIO()):
+            self.assertEqual(F.main(['--world', 'unit-test', str(self.saved(raw)), '--apply']), 0)
+        self.assertEqual(self.reg().recorded(raw['name']), additions.cells)
+        self.assertEqual(parent_before, self.blocks.read_many(self.base.cells))
+
+        import feature_reapply
+        run_process = feature_reapply.subprocess.run
+
+        def replay(command, **kwargs):
+            if command[0] == 'git':
+                return run_process(command, **kwargs)
+            if command[1].endswith('element_undo.py'):
+                self.assertEqual(element_undo.main([raw['name'], '--apply']), 0)
+            else:
+                self.assertTrue(command[1].endswith('railway_build.py'))
+                F.run(command[2], do_apply='--apply' in command, reg=self.reg())
+
+        with mock.patch.object(feature_reapply, 'activate_world_from_args'), \
+                mock.patch.object(feature_reapply.subprocess, 'run', side_effect=replay), \
+                mock.patch('world_discovery.require_running_world'), \
+                mock.patch('readiness_evidence.policy_for', return_value=policy), \
+                mock.patch('site_lock.check', lambda owner=None: None), \
+                mock.patch('site_lock.hold', return_value='held'), redirect_stdout(io.StringIO()):
+            self.assertEqual(feature_reapply.main([
+                '--world', 'unit-test', raw['name'], '--apply', '--locked']), 0)
+        self.assertEqual(self.reg().recorded(raw['name']), additions.cells)
+        self.assertEqual(parent_before, self.blocks.read_many(self.base.cells))
 
     def test_cli_amend_bypasses_covered_cell_and_saves_only_after_validation(self):
         import script_env
@@ -296,6 +347,12 @@ class TestAmendmentWorkflow(LiveApplyCase):
             self.assertEqual(survey['feature_evidence'], 'railway')
             jw.reg.build_policy = policy.enforce
             self.assertEqual(jw.reg.change(build, jw.apply).status, 'landed')
+            from readiness_evidence import require_feature_ready
+            with mock.patch('cell_registry.view_registry', return_value=jw.reg), \
+                    mock.patch('readiness_evidence.policy_for', return_value=policy):
+                self.assertEqual(require_feature_ready(name, lock=False), [])
+                jw.reg.change(Undo(name), jw.apply)
+                self.assertEqual(require_feature_ready(name, lock=False), [])
             self.assertNotIn(name, {n['ref'] for n in jw.reg.notes((0, 0), kinds=('plan_feature',))})
             # Stale parent metadata must not waive proposal or aerial requirements.
             stale = copy.deepcopy(meta)

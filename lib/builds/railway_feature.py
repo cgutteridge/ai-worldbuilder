@@ -625,9 +625,12 @@ def amendment_plan(spec, plan, reg):
     additions = {q: state for q, state in plan.cells.items() if q not in old}
     owned = reg.owned(additions, exclude=(spec['name'],), real_only=True)
     from block_store import block_id
-    entries = {e.plan: e for e in reg.entries() if e.kind == 'build' and not e.undone}
+    entries = {}
+    for entry in reg.entries():
+        if entry.kind == 'build' and not entry.undone:
+            entries.setdefault(entry.plan, []).append(entry)
     for q, (owner, _state) in owned.items():
-        entry = entries[owner]
+        entry = next(e for e in reversed(entries[owner]) if q in (reg.cells_at(e.seq) or {}))
         if (block_id(additions[q]) == 'minecraft:air' and entry.pass_ == 'feature'
                 and entry.status == 'landed' and entry.seq > parent.seq):
             additions.pop(q)  # later station/crossing clearance remains its own
