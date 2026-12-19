@@ -86,13 +86,13 @@
     {
       "id": 629,
       "title": "Road bridge recipe: surface, width and level come from the road and its ground, not recipe defaults",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From owner verdict 'needs changes' on structure_55_m39_2 (way 24299018, A335, #599 trial); issue I-099 with snags S-180, S-181, S-182 (world registry). Three causes in the tool that made the spec, all generic to road bridges: (1) SURFACE. The deck is the recipe default minecraft:stone with a stone_brick_wall parapet, though the way carries surface=asphalt and the ground layer already paints that road. A road-carrying bridge deck should use the same surface block as the road on either side (ground_sources.SURFACE_KIND), keeping stone only for piers, edges and parapet where the evidence says so. (2) LEVEL AND RAMPS. Deck top 21 was inferred from crossing clearance (abutment ground 15 plus headroom 5 over the crossed service road) because no lidar structure heights exist. Lidar bare earth along the way is 14 to 17 and the owner says the real carriageway is flat with no ramps, so the planner built squared 1-in-4 stepped approach ramps (run_per_rise 4) up to a deck 4 to 7 blocks above the road's own ground. Where the carriageway is continuous with the ground at both ends, the deck should follow the road's own ground levels and the crossed way should be the one lowered or cut (underpass), and any approach that is still needed should be a gentle road gradient in the road surface with slabs, not steep stepped stone. Decide the rule from evidence: road profile across the span versus the crossed way's level. (3) WIDTH. half_width default 2 gives a 5-column deck. The ghost ground shows a much wider carriageway and junction flare. The OSM tags give lanes=2 and width=4 (doubtful for a two-lane primary road). Take the deck width from the road's painted footprint in the ground layer (or lanes times lane width), not a recipe constant. Also check the same defaults against the other mapped road bridges (4605583, 153798212, 662178974 viaduct). Fixture tests per cause. After the fix: undo structure_55_m39_2 (owner go-ahead), redesign from the tool, re-apply, owner verdict. Log: worlds/southampton-build/site/task-599-structure-trial.md"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/629-road-bridge-from-road"}
   
     
   
