@@ -1179,6 +1179,21 @@ class RoadBridgeTests(unittest.TestCase):
         zs = {z for x, y, z, b in m['blocks'] if y == m['level']['top'] and 'concrete' in b and x == 40}
         self.assertEqual(len(zs), 7)
 
+    def test_a_diagonal_deck_keeps_its_parapet_on_the_edge_only(self):
+        m = self.plan_line([(20, 20), (60, 60)])
+        top = m['level']['top']
+        deck = {(x, z) for x, y, z, b in m['blocks'] if y == top and 'concrete' in b}
+        walls = {(x, z) for x, y, z, b in m['blocks'] if y == top + 1 and 'wall' in b}
+        self.assertTrue(walls)
+        inside = [c for c in walls if all(n in deck for n in ((c[0] + 1, c[1]), (c[0] - 1, c[1]),
+                                                              (c[0], c[1] + 1), (c[0], c[1] - 1)))]
+        self.assertEqual(inside, [])
+        boundary = {c for c in deck if any(n not in deck for n in ((c[0] + 1, c[1]), (c[0] - 1, c[1]),
+                                                                    (c[0], c[1] + 1), (c[0], c[1] - 1)))}
+        # the two open ends carry the road on: only the sides need a parapet
+        sides = {c for c in boundary if min(abs(c[0] - 20) + abs(c[1] - 20), abs(c[0] - 60) + abs(c[1] - 60)) > 4}
+        self.assertEqual(sorted(sides - walls), [], 'every side cell of the deck has its parapet')
+
     def test_a_diagonal_road_bridge_with_approaches_has_no_seam_holes(self):
         # a crossed road lifts the deck well above the ground, so approach strips run out from each end
         for points, under in (([(20, 20), (60, 60)], [(60, 20), (20, 60)]),

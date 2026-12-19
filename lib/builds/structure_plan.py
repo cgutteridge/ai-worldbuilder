@@ -296,8 +296,10 @@ def _sections(cols, half_width, close: bool = False) -> list:
 
     Each section is sampled across at half-block steps, and the sections of a diagonal centre line
     sit about 1.4 blocks apart, so whole-block samples left holes between them (#632). ``close``
-    gives every one-cell gap (deck on both sides, in x or in z) to the section beside it, so a
-    bridge deck is solid at any angle; tunnel sections keep their edge columns first and last.
+    gives every one-cell gap (deck on both sides, in x or in z, from sections within four of each
+    other) to the section beside it, inserted before its last cell so each row still starts and ends
+    on the deck edges (parapets and roofs are built there). Tunnel sections keep their edge columns
+    first and last.
     """
     out, n = [], len(cols)
     for i, (x, z) in enumerate(cols):
@@ -323,9 +325,11 @@ def _sections(cols, half_width, close: bool = False) -> list:
                 if (x, z) in owner:
                     continue
                 for a, b in (((x - 1, z), (x + 1, z)), ((x, z - 1), (x, z + 1))):
-                    if a in owner and b in owner:
-                        out[min(owner[a], owner[b])].append((x, z))
-                        owner[(x, z)] = min(owner[a], owner[b])
+                    if a in owner and b in owner and abs(owner[a] - owner[b]) <= 4:
+                        i = min(owner[a], owner[b])
+                        # before the last cell: the first and last cells of a row stay the deck edges
+                        out[i].insert(len(out[i]) - 1, (x, z))
+                        owner[(x, z)] = i
                         break
     return out
 
@@ -938,7 +942,7 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             elif gap <= p['fill_max']:
                 for y in range(g + 1, under_i):
                     d.put(col[0], y, col[1], p['fill_block'], override=False)
-        centre = sections[i][len(sections[i]) // 2]
+        centre = spine[i]
         g = terrain(*centre)
         if i in (0, n - 1) or (g is not None and under_i - 1 - g <= p['fill_max']):
             supported[i] = True
@@ -1030,7 +1034,7 @@ def _close_seams(d: _Draft, terrain) -> None:
                 if a in top and b in top and abs(top[a] - top[b]) <= 1:
                     y = min(top[a], top[b])
                     g = terrain(x, z)
-                    if g is None:
+                    if g is None or (x, y, z) in d.under:
                         break
                     d.put(x, y, z, p['deck_block'])
                     for yy in range(g + 1, y):
