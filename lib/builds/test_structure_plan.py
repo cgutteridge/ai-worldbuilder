@@ -1161,9 +1161,9 @@ class RoadBridgeTests(unittest.TestCase):
                 if (x, z) not in deck and ((x - 1, z) in deck and (x + 1, z) in deck
                                            or (x, z - 1) in deck and (x, z + 1) in deck)]
 
-    def plan_line(self, points, *others, **tags):
+    def plan_line(self, points, *others, params=None, **tags):
         bridge = way(1, points, highway='primary', bridge='yes', layer='1', lanes='2', surface='asphalt', **tags)
-        members = [{'structure': se.to_dict(structures([bridge, *others])['1']), 'params': {}}]
+        members = [{'structure': se.to_dict(structures([bridge, *others])['1']), 'params': dict(params or {})}]
         return only_member(sp.plan_structures(members, flat()), 'structure-1')
 
     def test_a_diagonal_deck_has_no_interior_holes(self):
@@ -1184,13 +1184,14 @@ class RoadBridgeTests(unittest.TestCase):
         return {(x, z) for x, y, z, b in m['blocks'] if y == top + 1 and ('iron_bars' in b or 'wall' in b)}
 
     def components(self, cells):
+        """Groups joined face to face: bars, fences and walls connect only to face neighbours (#635)."""
         left, groups = set(cells), 0
         while left:
             groups += 1
             todo = [left.pop()]
             while todo:
                 x, z = todo.pop()
-                for n in ((x + dx, z + dz) for dx in (-1, 0, 1) for dz in (-1, 0, 1)):
+                for n in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)):
                     if n in left:
                         left.discard(n)
                         todo.append(n)
@@ -1202,14 +1203,103 @@ class RoadBridgeTests(unittest.TestCase):
             with self.subTest(points=points):
                 m = self.plan_line(points)
                 top = m['level']['top']
-                deck = {(x, z) for x, y, z, b in m['blocks'] if y == top and 'concrete' in b}
+                bare = self.plan_line(points, params={'parapet': False})
+                deck = {(x, z) for x, y, z, b in bare['blocks'] if y == top and 'concrete' in b}
                 rail = self.rail_cells(m)
                 self.assertTrue(rail)
-                self.assertTrue(rail <= deck)
-                self.assertEqual(self.components(rail), 2, 'one joined rail per side')
+                ties = rail - deck
+                if points[0][0] != points[-1][0] and points[0][1] != points[-1][1]:
+                    self.assertTrue(ties, 'a diagonal deck needs ties')
+                self.assertEqual(self.components(rail), 2, 'one face-joined rail per side')
+                for x, z in ties:     # a tie sits outside the deck, beside rail on both sides of the step
+                    self.assertGreaterEqual(sum(n in rail - ties for n in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1))), 2)
                 inside = [c for c in rail if all(n in deck and n not in rail for n in
                                                  ((c[0] + 1, c[1]), (c[0] - 1, c[1]), (c[0], c[1] + 1), (c[0], c[1] - 1)))]
                 self.assertEqual(inside, [], 'no rail across the carriageway')
+
+    def test_no_rail_tie_stands_out_past_a_road_mouth_or_adds_deck(self):
+        for points in ([(20, 20), (60, 60)], [(60, 20), (30, 62)], [(20, 60), (50, 22)]):
+            with self.subTest(points=points):
+                m = self.plan_line(points)
+                bare = self.plan_line(points, params={'parapet': False})
+                self.assertEqual(m['level'], bare['level'])
+                top = m['level']['top']
+                ties = {(x, z) for x, y, z, b in m['blocks'] if 'iron_bars' in b} - \
+                       {(x, z) for x, y, z, b in bare['blocks'] if y == top and 'concrete' in b}
+                self.assertTrue(ties)
+                (x0, z0), (x1, z1) = points
+                spine = [(x0 + (x1 - x0) * i / 20, z0 + (z1 - z0) * i / 20) for i in range(21)]
+                for c in ties:
+                    for a, ux, uz, _near in sp._end_planes(spine):
+                        self.assertLessEqual((c[0] - a[0]) * ux + (c[1] - a[1]) * uz, 0.3, c)
+                old = {(x, y, z) for x, y, z, b in bare['blocks']}
+                for x, y, z, b in m['blocks']:
+                    if (x, y, z) not in old:
+                        self.assertTrue('iron_bars' in b or (x, z) in ties, (x, y, z, b))
+                    self.assertTrue(y <= top + 1 or (x, y, z) in old)
+
+    def test_rail_ties_do_not_grow_extra_deck_through_the_seam_closer(self):
+        for points in ([(20, 20), (40, 40), (60, 30)], [(20, 20), (30, 22), (40, 20), (50, 24)]):
+            with self.subTest(points=points):
+                m = self.plan_line(points)
+                bare = self.plan_line(points, params={'parapet': False})
+                ties = {(x, z) for x, y, z, b in m['blocks'] if 'iron_bars' in b} - \
+                       {(x, z) for x, y, z, b in bare['blocks'] if 'concrete' in b}
+                old = {(x, y, z) for x, y, z, b in bare['blocks']}
+                for x, y, z, b in m['blocks']:
+                    if (x, y, z) not in old:
+                        self.assertTrue('iron_bars' in b or (x, z) in ties, (x, y, z, b))
+
+    def test_rail_ties_stay_off_the_approach_strips_and_their_clearance(self):
+        # a crossed road lifts the deck, so approach strips run out from each end
+        for points, under in (([(20, 20), (60, 60)], [(60, 20), (20, 60)]),
+                              ([(20, 60), (60, 20)], [(20, 20), (60, 60)])):
+            with self.subTest(points=points):
+                m = self.plan_line(points, way(2, under, highway='primary'))
+                bare = self.plan_line(points, way(2, under, highway='primary'), params={'parapet': False})
+                self.assertTrue(any(j['approach'] > 0 for j in m['joins']))
+                top = m['level']['top']
+                bars = {(x, y, z) for x, y, z, b in m['blocks'] if 'iron_bars' in b}
+                bare_xz = {(x, z) for x, y, z, b in bare['blocks'] if y <= top}
+                deck = {(x, z) for x, y, z, b in bare['blocks'] if y == top and 'concrete' in b}
+                for x, y, z in bars:
+                    if (x, z) in deck:
+                        continue            # rail on the deck itself
+                    self.assertNotIn((x, z), bare_xz, (x, y, z))        # a tie: never on an approach column
+                    self.assertTrue(any(c in deck for c in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1))))
+                self.assertEqual(self.holes(m), [])
+                clear_bare = {tuple(c) for c in bare.get('clear', [])}
+                self.assertFalse(any((x, y, z) in clear_bare for x, y, z in bars if (x, z) not in deck))
+
+    def test_a_rail_tie_uses_the_other_cell_when_one_is_refused_and_none_when_both_are(self):
+        edge = {(0, 0), (1, 1)}               # a diagonal step; the deck lies to the +x, -z side
+        deck = {(0, 0), (1, 1), (1, 0)}
+        level = lambda c: 5                   # noqa: E731
+        self.assertEqual(sp._rail_links(edge, deck, level, lambda a, c: False), {(0, 1): 5})
+        self.assertEqual(sp._rail_links(edge, deck, level, lambda a, c: c == (0, 1)), {})
+        self.assertEqual(sp._rail_links(edge | {(0, 1)}, deck, level, lambda a, c: False), {})  # already face-joined
+        self.assertEqual(sp._rail_links(edge, deck, lambda c: c[0], lambda a, c: False), {})    # different levels
+
+    def test_a_rail_tie_never_goes_on_a_column_that_already_holds_a_block(self):
+        class Draft:
+            p = {'deck_block': 'minecraft:gray_concrete', 'parapet_block': 'minecraft:iron_bars'}
+
+            def __init__(self, blocks):
+                self.blocks, self.clear = dict(blocks), set()
+
+            def put(self, x, y, z, block, *, override=True):
+                if override or (x, y, z) not in self.blocks:
+                    self.blocks[(x, y, z)] = block
+        edge, deck = {(10, 10), (11, 11)}, {(10, 10), (11, 11), (11, 10)}
+        at = {(10, 10): 10, (11, 11): 11}
+        spine = [(10 + i, 10 + i) for i in range(21)]
+        free = Draft({})
+        sp._tie_rail(free, edge, deck, lambda c: 5, at, spine)
+        self.assertEqual({(x, z) for x, y, z in free.blocks}, {(10, 11)})
+        busy = Draft({(10, 4, 11): 'minecraft:gray_concrete'})      # an approach strip column
+        sp._tie_rail(busy, edge, deck, lambda c: 5, at, spine)
+        self.assertEqual({(x, z) for x, y, z in busy.blocks}, {(10, 11)})
+        self.assertNotIn('minecraft:iron_bars', busy.blocks.values())
 
     def test_a_bridge_that_doubles_back_past_its_start_keeps_its_rail_on_both_legs(self):
         # the return leg runs on past x=20, behind the start's end plane
