@@ -291,8 +291,16 @@ def _centre(points) -> list:
     return cols
 
 
-def _sections(cols, half_width) -> list:
-    """Per centre column, the columns across the deck from one edge to the other."""
+def _sections(cols, half_width, close: bool = False) -> list:
+    """Per centre column, the columns across the deck from one edge to the other.
+
+    Each section is sampled across at half-block steps, and the sections of a diagonal centre line
+    sit about 1.4 blocks apart, so whole-block samples left holes between them (#632). ``close``
+    gives every one-cell gap (deck on both sides, in x or in z, from sections within four of each
+    other) to the section beside it, inserted before its last cell so each row still starts and ends
+    on the deck edges (parapets and roofs are built there). Tunnel sections keep their edge columns
+    first and last.
+    """
     out, n = [], len(cols)
     for i, (x, z) in enumerate(cols):
         a, b = cols[max(i - 2, 0)], cols[min(i + 2, n - 1)]
@@ -300,11 +308,29 @@ def _sections(cols, half_width) -> list:
         length = math.hypot(dx, dz) or 1.0
         nx, nz = -dz / length, dx / length
         row = []
-        for k in range(-half_width, half_width + 1):
+        for k2 in range(-2 * half_width, 2 * half_width + 1):
+            k = k2 / 2
             c = (_floor(x + nx * k), _floor(z + nz * k))
             if c not in row:
                 row.append(c)
         out.append(row)
+    if close:
+        owner = {}
+        for i, row in enumerate(out):
+            for c in row:
+                owner.setdefault(c, i)
+        xs, zs = [c[0] for c in owner], [c[1] for c in owner]
+        for x in range(min(xs), max(xs) + 1):
+            for z in range(min(zs), max(zs) + 1):
+                if (x, z) in owner:
+                    continue
+                for a, b in (((x - 1, z), (x + 1, z)), ((x, z - 1), (x, z + 1))):
+                    if a in owner and b in owner and abs(owner[a] - owner[b]) <= 4:
+                        i = min(owner[a], owner[b])
+                        # before the last cell: the first and last cells of a row stay the deck edges
+                        out[i].insert(len(out[i]) - 1, (x, z))
+                        owner[(x, z)] = i
+                        break
     return out
 
 
@@ -732,7 +758,7 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         if len(spine) < 2:
             d.fail(st['start'], 'centre line has fewer than two columns')
             return 0
-        sections = _sections(spine, hw)
+        sections = _sections(spine, hw, close=True)
         deck = sorted({c for row in sections for c in row})
     n = len(spine)
     end_cols = (spine[0], spine[-1])
@@ -916,7 +942,7 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             elif gap <= p['fill_max']:
                 for y in range(g + 1, under_i):
                     d.put(col[0], y, col[1], p['fill_block'], override=False)
-        centre = sections[i][len(sections[i]) // 2]
+        centre = spine[i]
         g = terrain(*centre)
         if i in (0, n - 1) or (g is not None and under_i - 1 - g <= p['fill_max']):
             supported[i] = True
@@ -979,7 +1005,46 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         elif end_level > t_ends[which]:
             _approach(d, terrain, col, out, end_level, join)
         d.joins.append(join)
+    if st['carrier'] == 'road' and not slope:
+        _close_seams(d, terrain)
     return longest
+
+
+def _close_seams(d: _Draft, terrain) -> None:
+    """Fill one-column gaps between a level road deck and its approach strips (#632).
+
+    The deck follows the centre line and each approach is a strip straight out along an axis, so on
+    a diagonal bridge the two leave small wedges at the join. A column with the deck block at the
+    same height (within a block) on both sides, in x or in z, takes that surface, with its fill
+    below and clearance above, as its neighbours do.
+    """
+    p = d.p
+    top = {}
+    for (x, y, z), b in d.blocks.items():
+        if b == p['deck_block']:
+            top[(x, z)] = max(y, top.get((x, z), y))
+    if not top:
+        return
+    xs, zs = [c[0] for c in top], [c[1] for c in top]
+    for x in range(min(xs), max(xs) + 1):
+        for z in range(min(zs), max(zs) + 1):
+            if (x, z) in top:
+                continue
+            for a, b in (((x - 1, z), (x + 1, z)), ((x, z - 1), (x, z + 1))):
+                if a in top and b in top and abs(top[a] - top[b]) <= 1:
+                    y = min(top[a], top[b])
+                    g = terrain(x, z)
+                    if g is None or (x, y, z) in d.under:
+                        break
+                    d.put(x, y, z, p['deck_block'])
+                    for yy in range(g + 1, y):
+                        d.put(x, yy, z, p['fill_block'], override=False)
+                    for yy in range(y + 1, y + p['headroom'] + 1):
+                        d.clear.add((x, yy, z))
+                    for yy in range(y + 1, g + 1):
+                        d.clear.add((x, yy, z))
+                    top[(x, z)] = y
+                    break
 
 
 def _climb_facing(spine, slope: dict, i: int) -> str:
