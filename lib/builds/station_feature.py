@@ -218,14 +218,18 @@ def refusal(doc) -> str:
                      for f in doc['failures'])
 
 
-def write_candidate_spec(candidate, root, ground, *, railway_features=()) -> Path:
+def write_candidate_spec(candidate, root, ground, *, railway_features=(), reg=None) -> Path:
     """Plan a candidate and save its spec with the planned decks, idempotently.
+
+    Explicit overhead gaps bounded by the same railway may await these planned decks;
+    build-time readiness still requires every rail.
 
     @param candidate: a :func:`station_evidence.group_stations` candidate
     @param root: destination world checkout
     @param ground: lidar mosaic for planning the decks
     @param railway_features: names of the railway features that own the station tracks
-    @raises StationRefused: when the plan has a failure (nothing is saved)
+    @param reg: journal view (defaults to the explicit destination root); landed ownership wins over specs
+    @raises StationRefused: when the plan or railway coverage fails (nothing is saved)
     @raises ValueError: when a saved spec of that name differs
     """
     spec = {k: copy.deepcopy(candidate[k]) for k in ('kind', 'name', 'cell', 'n', 'stations', 'tracks',
@@ -240,6 +244,11 @@ def write_candidate_spec(candidate, root, ground, *, railway_features=()) -> Pat
     spec['planned_decks'] = {k: {'top': v['top'], 'underside': v['underside']}
                              for k, v in doc['planned_decks'].items()}
     spec['building_join_pins'] = building_pins(spec, doc)
+    if spec['railway_features']:
+        if reg is None:
+            from cell_registry import view_registry
+            reg = view_registry(root)
+        _require_railway_coverage(spec, reg, root=root, error=StationRefused)
     target = Path(root) / 'site' / 'builds' / (spec['name'] + '.json')
     if target.exists():
         if load_spec(target) == spec:
@@ -284,6 +293,91 @@ def landed_rails(reg, names, box=None) -> tuple:
     return rails, cols
 
 
+def _track_columns(spec) -> set:
+    """Snapped station tracks inside the same planning box as the railway planner."""
+    from railway_plan import PLANNER_BOX, snap_track
+    x0, z0, x1, z1 = cellmath.bounds(tuple(spec['cell']))
+    cx, cz = (x0 + x1 + 1) // 2, (z0 + z1 + 1) // 2
+    half = PLANNER_BOX // 2
+    return {col for line in station_plan.lines_for(spec['tracks'], spec['structures'])
+            for track in line.tracks for col in snap_track(track)
+            if cx - half <= col[0] < cx + half and cz - half <= col[1] < cz + half}
+
+
+def _deck_handoff_columns(spec, gaps, rails, excluded=()) -> set:
+    """Explicit station-deck gaps bounded by two rails of the same railway, only for saving."""
+    spans = {}
+    for line in station_plan.lines_for(spec['tracks'], spec['structures']):
+        for span in line.overhead:
+            if span.osm_id in spec['planned_decks']:
+                spans.setdefault(span.osm_id, set()).update(span.deck)
+    columns = set()
+    for gap in gaps:
+        sources = gap.get('source', '').split('+')
+        if gap.get('kind') != 'overhead' or not all(source in spans for source in sources):
+            continue
+        cols = {tuple(col) for col in gap.get('columns', ())}
+        ends = gap.get('ends', ())
+        if (cols and len(ends) == 2 and all(tuple(end['at']) in rails for end in ends)
+                and cols <= set().union(*(spans[source] for source in sources))):
+            columns.update((x, z) for x, z in cols
+                           if not any(a <= x <= c and b <= z <= d for a, b, c, d in excluded))
+    return columns
+
+
+def _require_railway_coverage(spec, reg, *, root=None, error=NotReady) -> None:
+    """Match track columns to journal rail owners, with unbuilt plans allowed only when saving.
+
+    Way ids and corridor boxes describe evidence and planning scope, never ownership.
+    Every named feature must contribute; together they must cover all track columns exactly once.
+    When saving, explicit overhead gaps can await the deck this spec hands to the railway.
+    """
+    from built_surface import BuiltSurface
+    import railway_feature
+    required = _track_columns(spec)
+    names = spec['railway_features']
+    columns = {}
+    for (x, _y, z), (owner, state) in BuiltSurface({}, reg, box=ground_box(spec)).positions.items():
+        if (x, z) in required and _is_rail(state) and railway_feature.feature_cell(owner) is not None:
+            columns.setdefault(owner, set()).add((x, z))
+    if root is not None:
+        # A current journal entry remains authoritative even after a clear or a failed re-apply.
+        journalled = {e.plan for e in reg.entries() if e.kind == 'build' and not e.undone}
+        owned = set().union(*columns.values()) if columns else set()
+        for entry in railway_feature.active_railways(reg):
+            rails = columns.get(entry.plan, set())
+            handoff = _deck_handoff_columns(spec, entry.meta.get('gaps', ()), rails)
+            if handoff:
+                columns.setdefault(entry.plan, set()).update((handoff & required) - owned)
+        owned = set().union(*columns.values()) if columns else set()
+        for path in sorted((Path(root) / 'site' / 'builds').glob('railway_*.json')):
+            if path.stem in journalled:
+                continue
+            planned = railway_feature.load_spec(path, root=root)
+            cols = {(x, z) for p in planned['plans'] for x, _y, z, _shape, _state in p['rails']
+                    if not any(a <= x <= c and b <= z <= d
+                               for a, b, c, d in planned.get('exclude_boxes', ()))}
+            gaps = [g for p in planned['plans'] for g in p['gaps']]
+            cols |= _deck_handoff_columns(spec, gaps, cols, planned.get('exclude_boxes', ()))
+            columns[planned['name']] = (cols & required) - owned
+    empty = [name for name in names if not columns.get(name)]
+    if empty:
+        raise error('railway features do not cover station track columns: ' + ', '.join(empty))
+    claims = {}
+    for name, cols in columns.items():
+        for col in cols:
+            claims.setdefault(col, set()).add(name)
+    ambiguous = sorted(col for col, owners in claims.items() if len(owners) > 1)
+    if ambiguous:
+        col = ambiguous[0]
+        raise error(f'ambiguous railway coverage at {col}: ' + ', '.join(sorted(claims[col])))
+    covered = set().union(*(columns[name] for name in names))
+    missing = required - covered
+    if missing:
+        raise error(f'railway features lack rails at {len(missing)} station track columns '
+                    f'(first {min(missing)}); check railway_features against journal ownership')
+
+
 def require_ready(spec, reg) -> tuple:
     """Refuse until the railway features that own the station tracks are landed.
 
@@ -299,6 +393,7 @@ def require_ready(spec, reg) -> tuple:
     missing = [n for n in names if not structure_feature.landed(reg, n)]
     if missing:
         raise NotReady('not ready: railway features missing (' + ', '.join(missing) + '); build them first')
+    _require_railway_coverage(spec, reg)
     return landed_rails(reg, names, ground_box(spec))
 
 

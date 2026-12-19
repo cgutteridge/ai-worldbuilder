@@ -22,7 +22,7 @@ import world_frame
 from cell_journal import Build, Note
 from cell_readiness import ReadinessPolicy, feature_evidence_kind, needs_aerial
 from journal_testkit import JournalWorld
-from station_fixtures import BUILDING, STATION_NODE, TRACKS, ground, station_ways, way
+from station_fixtures import BUILDING, STATION_NODE, TRACKS, ground, save_railway, station_ways, way
 
 
 class StationProposalTest(unittest.TestCase):
@@ -145,6 +145,7 @@ class StationProposalTest(unittest.TestCase):
     def test_recorded_station_saved_split_releases_bridge_despite_original_note(self):
         registry.record_feature_candidates(self.world.reg, '0,0', [self.station])
         hm = ground()
+        save_railway(self.world.root, self.station, hm)
         path = station_feature.write_candidate_spec(self.station, self.world.root, hm,
                                                     railway_features=['railway_0_0'])
         remainder, _bridge = station_feature.split_member(station_feature.load_spec(path), 'bridge', hm, n=2)
@@ -196,6 +197,7 @@ class StationProposalTest(unittest.TestCase):
             self.assertEqual(issue['severity'], registry_verify.SEVERITY_ERROR)
 
     def test_saved_spec_keeps_all_evidence_refs(self):
+        save_railway(self.world.root, self.station)
         path = station_feature.write_candidate_spec(self.station, self.world.root, ground(),
                                                     railway_features=['railway_0_0'])
         self.assertEqual(json.loads(path.read_text())['evidence']['refs'], self.station['evidence_refs'])

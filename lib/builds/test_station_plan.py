@@ -19,7 +19,7 @@ import structure_evidence as se
 import structure_feature
 from crossing_feature import NotReady
 from journal_testkit import JournalWorld
-from station_fixtures import GROUND_Y, candidate, ground
+from station_fixtures import GROUND_Y, candidate, ground, save_railway
 
 
 class PlanTests(unittest.TestCase):
@@ -130,6 +130,7 @@ class DeckEvidenceTests(unittest.TestCase):
 
 def saved_spec(railway=('railway_0_0',), bridge=True):
     with tempfile.TemporaryDirectory() as tmp:
+        save_railway(tmp, candidate(bridge))
         path = F.write_candidate_spec(candidate(bridge), tmp, ground(), railway_features=railway)
         return json.loads(Path(path).read_text())
 
@@ -185,7 +186,7 @@ class FeatureTests(unittest.TestCase):
     def test_a_railway_landed_without_rails_under_the_span_is_not_ready(self):
         with JournalWorld() as jw:
             land_railway(jw, self.spec, under=False)
-            with self.assertRaisesRegex(NotReady, 'lack rails .*structure-41'):
+            with self.assertRaisesRegex(NotReady, 'lack rails .*station track columns'):
                 F.build(self.spec, jw.reg, ground())
 
     def test_built_surface_keeps_the_flat_fixture_blocks_and_records_owners(self):
@@ -248,6 +249,7 @@ class FeatureTests(unittest.TestCase):
 
     def test_recorded_decks_feed_the_railway_build(self):
         with tempfile.TemporaryDirectory() as tmp:
+            save_railway(tmp)
             F.write_candidate_spec(candidate(), tmp, ground(), railway_features=['railway_0_0'])
             decks = F.recorded_decks(tmp)
         self.assertEqual(list(decks), ['41'])
@@ -255,11 +257,14 @@ class FeatureTests(unittest.TestCase):
 
     def test_saving_is_idempotent_and_refuses_a_different_spec(self):
         with tempfile.TemporaryDirectory() as tmp:
+            save_railway(tmp)
             a = F.write_candidate_spec(candidate(), tmp, ground(), railway_features=['railway_0_0'])
             b = F.write_candidate_spec(candidate(), tmp, ground(), railway_features=['railway_0_0'])
             self.assertEqual(a, b)
             with self.assertRaisesRegex(ValueError, 'differs'):
-                F.write_candidate_spec(candidate(), tmp, ground(), railway_features=['railway_9_9'])
+                other = candidate()
+                other['label'] = 'Changed label'
+                F.write_candidate_spec(other, tmp, ground(), railway_features=['railway_0_0'])
 
     def test_splitting_the_bridge_out_records_its_levels_and_it_builds_to_them_alone(self):
         rest, apart = F.split_member(self.spec, 'bridge', ground())
@@ -307,6 +312,207 @@ class FeatureTests(unittest.TestCase):
             jw.build(self.spec['name'], 'feature', site.cells, cell=(0, 0), meta=F.metadata(self.spec, doc))
             protected = structure_feature.protected_states(jw.reg, [(0, 0)])
         self.assertIn((80, 37, 0), protected)
+
+
+class DeckHandoffTests(unittest.TestCase):
+    """The ordinary railway planner leaves explicit gaps until the station saves its decks."""
+
+    @classmethod
+    def setUpClass(cls):
+        import railway_feature
+        cls.cand = candidate()
+        cls.lines = P.lines_for(cls.cand['tracks'], cls.cand['structures'])
+        cls.initial = railway_feature.plan_feature(cls.lines, ground(), (0, 0), structures={})
+
+    def save_initial(self, jw, initial):
+        path = jw.root / 'site/builds/railway_0_0.json'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(initial))
+
+    def test_ordinary_planned_and_landed_railways_can_receive_the_initial_station_deck(self):
+        import railway_feature
+        for landed in (False, True):
+            with self.subTest(landed=landed), JournalWorld() as jw:
+                self.save_initial(jw, self.initial)
+                if landed:
+                    jw.build('railway_0_0', 'feature', railway_feature.build(self.initial).cells,
+                             cell=(0, 0), meta=railway_feature.metadata(self.initial))
+                gaps = {tuple(c) for p in self.initial['plans'] for g in p['gaps'] for c in g['columns']}
+                self.assertEqual(len(gaps), 8)
+                path = F.write_candidate_spec(self.cand, jw.root, ground(), railway_features=['railway_0_0'])
+                spec = F.load_spec(path)
+                self.assertIn('41', spec['planned_decks'])
+                with self.assertRaises(NotReady):
+                    F.require_ready(spec, jw.reg)
+                replanned = railway_feature.plan_feature(self.lines, ground(), (0, 0),
+                                                        structures=F.recorded_decks(jw.root))
+                jw.build('railway_0_0', 'feature', railway_feature.build(replanned).cells,
+                         cell=(0, 0), meta=railway_feature.metadata(replanned))
+                rails, _columns = F.require_ready(spec, jw.reg)
+                self.assertTrue(gaps <= rails.keys())
+
+    def test_unrelated_gap_kinds_and_sources_cannot_authorize_a_deck_handoff(self):
+        import railway_feature
+        for landed in (False, True):
+            for key, value in (('kind', 'crossing'), ('source', 'other-bridge')):
+                with self.subTest(landed=landed, field=key), JournalWorld() as jw:
+                    initial = copy.deepcopy(self.initial)
+                    if landed:
+                        # The saved spec stays valid: landed proof must come from the journal.
+                        self.save_initial(jw, initial)
+                        meta = railway_feature.metadata(initial)
+                        for gap in meta['gaps']:
+                            gap[key] = value
+                        jw.build('railway_0_0', 'feature', railway_feature.build(initial).cells,
+                                 cell=(0, 0), meta=meta)
+                    else:
+                        for plan in initial['plans']:
+                            for gap in plan['gaps']:
+                                gap[key] = value
+                        self.save_initial(jw, initial)
+                    with self.assertRaisesRegex(F.StationRefused, 'lack rails.*station track columns'):
+                        F.write_candidate_spec(self.cand, jw.root, ground(), railway_features=['railway_0_0'])
+                    self.assertFalse((jw.root / 'site/builds/station_0_0_1.json').exists())
+
+    def test_missing_boundary_rails_and_unrelated_missing_rails_still_refuse_saving(self):
+        import railway_feature
+        for landed in (False, True):
+            for x in (20, 77):
+                with self.subTest(landed=landed, missing=x), JournalWorld() as jw:
+                    initial = copy.deepcopy(self.initial)
+                    if landed:
+                        self.save_initial(jw, initial)
+                        jw.build('railway_0_0', 'feature', railway_feature.build(initial).cells,
+                                 cell=(0, 0), meta=railway_feature.metadata(initial))
+                        jw.build('later_cut', 'feature', {(x, GROUND_Y + 1, 0): 'minecraft:air'},
+                                 cell=(0, 0), modifies=('railway_0_0',))
+                    else:
+                        initial['exclude_boxes'] = [[x, 0, x, 0]]
+                        self.save_initial(jw, initial)
+                    with self.assertRaisesRegex(F.StationRefused, 'lack rails.*station track columns'):
+                        F.write_candidate_spec(self.cand, jw.root, ground(), railway_features=['railway_0_0'])
+
+    def test_excluding_the_overhead_span_does_not_authorize_its_gap_columns(self):
+        with JournalWorld() as jw:
+            initial = copy.deepcopy(self.initial)
+            initial['exclude_boxes'] = [[78, 0, 81, 4]]
+            self.save_initial(jw, initial)
+            with self.assertRaisesRegex(F.StationRefused, 'lack rails.*station track columns'):
+                F.write_candidate_spec(self.cand, jw.root, ground(), railway_features=['railway_0_0'])
+
+    def test_ordinary_plans_with_duplicate_gap_claims_are_ambiguous(self):
+        with JournalWorld() as jw:
+            self.save_initial(jw, self.initial)
+            other = {**self.initial, 'name': 'railway_0_1', 'cell': [0, 1]}
+            (jw.root / 'site/builds/railway_0_1.json').write_text(json.dumps(other))
+            with self.assertRaisesRegex(F.StationRefused, 'ambiguous.*railway_0_0, railway_0_1'):
+                F.write_candidate_spec(self.cand, jw.root, ground(), railway_features=['railway_0_0'])
+
+
+class RailwayCoverageTests(unittest.TestCase):
+    """Rail ownership follows columns, including when neighbouring specs share way ids."""
+
+    def other_railway(self, root):
+        other = candidate(bridge=False)
+        other['cell'] = [0, 1]
+        for key in ('tracks', 'platforms', 'buildings'):
+            for row in other[key]:
+                row['points'] = [[x, z + 40] for x, z in row['points']]
+        return save_railway(root, other)
+
+    def test_writer_refuses_wrong_planned_feature_with_shared_way_ids_before_saving(self):
+        with JournalWorld() as jw:
+            right = save_railway(jw.root)
+            wrong = self.other_railway(jw.root)
+            self.assertEqual([p['track_way_ids'] for p in right['plans']],
+                             [p['track_way_ids'] for p in wrong['plans']])
+            with self.assertRaisesRegex(F.StationRefused, 'do not cover.*railway_0_1'):
+                F.write_candidate_spec(candidate(), jw.root, ground(), railway_features=[wrong['name']])
+            self.assertFalse((jw.root / 'site/builds/station_0_0_1.json').exists())
+            path = F.write_candidate_spec(candidate(), jw.root, ground(), railway_features=[right['name']])
+            self.assertEqual(F.load_spec(path)['railway_features'], [right['name']])
+            self.assertEqual(list(jw.reg.entries()), [])
+
+    def test_writer_uses_journal_ownership_when_saved_specs_claim_the_same_tracks(self):
+        import railway_feature
+        with JournalWorld() as jw:
+            right = save_railway(jw.root)
+            wrong = self.other_railway(jw.root)
+            jw.build(right['name'], 'feature', railway_feature.build(right).cells, cell=(0, 0))
+            jw.build(wrong['name'], 'feature', railway_feature.build(wrong).cells, cell=(0, 1))
+            # Stale spec text claims the right rails for the wrong feature.
+            stale = {**right, 'name': wrong['name'], 'cell': wrong['cell']}
+            (jw.root / 'site/builds' / (wrong['name'] + '.json')).write_text(json.dumps(stale))
+            with self.assertRaisesRegex(F.StationRefused, 'do not cover.*railway_0_1'):
+                F.write_candidate_spec(candidate(), jw.root, ground(), railway_features=[wrong['name']])
+            path = F.write_candidate_spec(candidate(), jw.root, ground(), railway_features=[right['name']])
+            rails, _cols = F.require_ready(F.load_spec(path), jw.reg)
+            self.assertIn((80, 0), rails)
+
+    def test_readiness_refuses_landed_feature_elsewhere_despite_shared_spec_way_ids(self):
+        import railway_feature
+        spec = saved_spec()
+        with JournalWorld() as jw:
+            right = save_railway(jw.root)
+            wrong = self.other_railway(jw.root)
+            jw.build(right['name'], 'feature', railway_feature.build(right).cells, cell=(0, 0))
+            jw.build(wrong['name'], 'feature', railway_feature.build(wrong).cells, cell=(0, 1))
+            spec['railway_features'] = [wrong['name']]
+            with self.assertRaisesRegex(NotReady, 'do not cover.*railway_0_1'):
+                F.require_ready(spec, jw.reg)
+            self.assertEqual(list(jw.reg.entries(plan=spec['name'])), [])
+
+    def test_readiness_checks_tracks_away_from_the_bridge_and_requires_each_named_feature(self):
+        spec = saved_spec()
+        with JournalWorld() as jw:
+            land_railway(jw, spec)
+            jw.build('later_cut', 'feature', {(20, GROUND_Y + 1, 0): 'minecraft:air'},
+                     cell=(0, 0), modifies=('railway_0_0',))
+            with self.assertRaisesRegex(NotReady, 'lack rails at 1 station track columns'):
+                F.require_ready(spec, jw.reg)
+        with JournalWorld() as jw:
+            land_railway(jw, spec)
+            jw.build('railway_0_1', 'feature', {(10, 31, 40): 'minecraft:rail'}, cell=(0, 0))
+            spec['railway_features'].append('railway_0_1')
+            with self.assertRaisesRegex(NotReady, 'do not cover.*railway_0_1'):
+                F.require_ready(spec, jw.reg)
+
+    def test_writer_does_not_count_rails_the_planned_feature_excludes(self):
+        with JournalWorld() as jw:
+            planned = save_railway(jw.root)
+            planned['exclude_boxes'] = [[0, -1, 200, 1]]
+            (jw.root / 'site/builds/railway_0_0.json').write_text(json.dumps(planned))
+            with self.assertRaisesRegex(F.StationRefused, 'lack rails.*station track columns'):
+                F.write_candidate_spec(candidate(), jw.root, ground(), railway_features=['railway_0_0'])
+            self.assertFalse((jw.root / 'site/builds/station_0_0_1.json').exists())
+
+    def test_writer_rejects_ambiguous_unbuilt_rail_columns(self):
+        with JournalWorld() as jw:
+            right = save_railway(jw.root)
+            other = {**right, 'name': 'railway_0_1', 'cell': [0, 1]}
+            (jw.root / 'site/builds/railway_0_1.json').write_text(json.dumps(other))
+            with self.assertRaisesRegex(F.StationRefused, 'ambiguous.*railway_0_0, railway_0_1'):
+                F.write_candidate_spec(candidate(), jw.root, ground(), railway_features=[right['name']])
+            self.assertFalse((jw.root / 'site/builds/station_0_0_1.json').exists())
+
+    def test_readiness_rejects_two_landed_owners_at_different_rail_levels(self):
+        spec = saved_spec()
+        with JournalWorld() as jw:
+            land_railway(jw, spec)
+            jw.build('railway_0_1', 'feature', {(80, GROUND_Y + 10, 0): 'minecraft:rail'}, cell=(0, 0))
+            with self.assertRaisesRegex(NotReady, 'ambiguous.*railway_0_0, railway_0_1'):
+                F.require_ready(spec, jw.reg)
+
+    def test_multiple_named_features_can_cover_disjoint_station_tracks(self):
+        spec = saved_spec()
+        with JournalWorld() as jw:
+            cells = land_railway(jw, spec)
+        with JournalWorld() as jw:
+            jw.build('railway_0_0', 'feature', {p: b for p, b in cells.items() if p[2] < 2}, cell=(0, 0))
+            jw.build('railway_0_1', 'feature', {p: b for p, b in cells.items() if p[2] >= 2}, cell=(0, 0))
+            spec['railway_features'] = ['railway_0_0', 'railway_0_1']
+            rails, _cols = F.require_ready(spec, jw.reg)
+            self.assertTrue({(80, 0), (80, 4)} <= rails.keys())
 
 
 def shifted(cells, dy):
