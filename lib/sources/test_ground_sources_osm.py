@@ -451,6 +451,53 @@ class WayLinesForFurnitureTest(unittest.TestCase):
         self.assertIsNone(paths['path']['lit'])                                        # absent stays None
 
 
+class RoadWidthTest(unittest.TestCase):
+    """#634: a primary road is drawn as wide as its lanes and the road it continues into."""
+
+    line = staticmethod(WayLinesForFurnitureTest.line)
+
+    def halves(self, features):
+        return sorted((w['points'][0], w['half'] * 2) for w in _ground_from_features(features).road_lines)
+
+    def test_a_mapped_width_below_the_lanes_does_not_narrow_a_road(self):
+        out = self.halves([self.line('1', {'highway': 'primary', 'width': '4', 'lanes': '2'},
+                                     [[10.0, 20.0], [60.0, 20.0]])])
+        self.assertEqual(out, [((10.0, 20.0), 6.0)])
+
+    def test_a_wider_mapped_width_still_wins_and_other_classes_keep_their_tag(self):
+        out = self.halves([self.line('1', {'highway': 'primary', 'width': '9', 'lanes': '2'},
+                                     [[10.0, 20.0], [60.0, 20.0]]),
+                           self.line('2', {'highway': 'service', 'width': '2'}, [[10.0, 50.0], [60.0, 50.0]])])
+        self.assertEqual(out, [((10.0, 20.0), 9.0), ((10.0, 50.0), 2.0)])
+
+    def test_a_narrow_stretch_takes_the_width_of_the_same_road_carrying_on(self):
+        a = self.line('1', {'highway': 'primary', 'ref': 'A1', 'width': '9'}, [[10.0, 20.0], [40.0, 20.0]])
+        b = self.line('2', {'highway': 'primary', 'ref': 'A1', 'width': '4', 'lanes': '2'}, [[40.0, 20.0], [60.0, 20.0]])
+        c = self.line('3', {'highway': 'primary', 'ref': 'A1', 'lanes': '2'}, [[60.0, 20.0], [90.0, 20.0]])
+        # one hop only: the stretch beside the wide one widens, the next one keeps its own lanes
+        self.assertEqual(self.halves([a, b, c]),
+                         [((10.0, 20.0), 9.0), ((40.0, 20.0), 9.0), ((60.0, 20.0), 6.0)])
+
+    def test_a_different_road_or_class_does_not_widen_it(self):
+        a = self.line('1', {'highway': 'primary', 'ref': 'A1', 'width': '9'}, [[10.0, 20.0], [40.0, 20.0]])
+        other = self.line('2', {'highway': 'primary', 'ref': 'B2', 'lanes': '2'}, [[40.0, 20.0], [60.0, 20.0]])
+        resid = self.line('3', {'highway': 'residential', 'ref': 'A1', 'lanes': '2'}, [[40.0, 20.0], [40.0, 50.0]])
+        got = dict(self.halves([a, other, resid]))
+        self.assertEqual(got[(40.0, 20.0)], 6.0)     # both ways start at the shared node: neither widens
+
+    def test_only_a_short_stretch_takes_its_neighbours_width(self):
+        a = self.line('1', {'highway': 'primary', 'ref': 'A1', 'width': '9'}, [[10.0, 20.0], [40.0, 20.0]])
+        long = self.line('2', {'highway': 'primary', 'ref': 'A1', 'lanes': '2'}, [[40.0, 20.0], [200.0, 20.0]])
+        self.assertEqual(dict(self.halves([a, long]))[(40.0, 20.0)], 6.0)
+
+    def test_a_road_with_a_mapped_width_and_no_lanes_keeps_that_width(self):
+        out = self.halves([self.line('1', {'highway': 'residential', 'width': '4'}, [[10.0, 20.0], [60.0, 20.0]]),
+                           self.line('2', {'highway': 'unclassified', 'width': '3', 'oneway': 'yes'},
+                                     [[10.0, 50.0], [60.0, 50.0]]),
+                           self.line('3', {'highway': 'primary', 'width': '4', 'lanes': '1'}, [[10.0, 80.0], [60.0, 80.0]])])
+        self.assertEqual(out, [((10.0, 20.0), 4.0), ((10.0, 50.0), 3.0), ((10.0, 80.0), 4.0)])
+
+
 # Carriageways the map clips omit. This is the table that used to live in ground_sources;
 # A world may keep the same rows in reference/supplement-roads.json.
 _MIGRATED_ROADS = [

@@ -54,6 +54,7 @@ LANE_WIDTH = 3.0                      # metres ≈ blocks, one traffic lane
 DEFAULT_LANES = 2
 SERVICE_WIDTH = {'driveway': 3.0, 'parking_aisle': 5.0, 'alley': 3.5}
 PATH_WIDTH = {'footway': 2.0, 'cycleway': 2.5, 'path': 1.6, 'pedestrian': 3.0, 'bridleway': 2.0, 'track': 3.0}
+MAX_CONTINUATION_LENGTH = 80.0        # blocks: only a short stretch takes its neighbour's width (#634)
 MARGIN = 4                            # columns of evidence kept outside the cell, for filters
 
 
@@ -326,13 +327,26 @@ def area_floor_pri(t: dict) -> int | None:
 
 
 def road_width(t: dict) -> float:
-    """Carriageway width in blocks from tags: width=*, else lanes (+ painted cycle lanes)."""
+    """Carriageway width in blocks from tags: width=*, else lanes (+ painted cycle lanes).
+
+    On a road class a mapped ``width`` is never narrower than an explicit ``lanes`` tag needs (a
+    primary road tagged ``width=4, lanes=2`` is 6 wide, not 4): the tag is often one lane or a
+    stretch's own measure (#634). With no ``lanes`` tag the mapped width stands: it is the only evidence.
+    """
+    hw = t.get('highway')
     if t.get('width'):
         try:
-            return float(t['width'].split()[0])
-        except ValueError:
+            mapped = float(str(t['width']).split()[0])
+        except (ValueError, IndexError):
             pass
-    hw = t.get('highway')
+        else:
+            if math.isfinite(mapped) and mapped > 0:
+                if hw in ROAD_CLASSES and t.get('lanes'):
+                    try:
+                        return max(mapped, LANE_WIDTH * int(str(t['lanes']).split(';')[0]))
+                    except ValueError:
+                        pass
+                return mapped
     if hw == 'service':
         return SERVICE_WIDTH.get(t.get('service'), 4.0)
     if hw == 'track':
@@ -403,10 +417,44 @@ class OSMGround:
                 else:
                     self.feat[q] = feat
 
+    @staticmethod
+    def _widen_continuations(feats) -> list:
+        """A road stretch takes the width of the same road carrying on from its end (#634).
+
+        Ways of one road class that share an end node and the same ``ref`` (else ``name``) are one
+        road: a short stretch tagged narrower than its neighbours, such as a bridge section, is
+        drawn as wide as the widest of them. Only the width is changed, on a copy of the tags.
+        Only a way up to ``MAX_CONTINUATION_LENGTH`` long is widened: the neighbour is only loaded
+        when its shared node is near the cell, so a long way would otherwise change width at a cell edge.
+        """
+        def key(t):
+            return (t.get('highway'), t.get('ref') or t.get('name')) if t.get('ref') or t.get('name') else None
+
+        def end(p):
+            return (round(float(p[0])), round(float(p[1])))
+
+        roads = {}
+        for i, (t, geom, g) in enumerate(feats):
+            if geom == 'line' and t.get('highway') in ROAD_CLASSES and key(t) and len(g) >= 2:
+                for p in (g[0], g[-1]):
+                    roads.setdefault((key(t), end(p)), []).append(i)
+        out = list(feats)
+        for i, (t, geom, g) in enumerate(feats):
+            if geom != 'line' or t.get('highway') not in ROAD_CLASSES or not key(t) or len(g) < 2:
+                continue
+            if sum(math.dist(a, b) for a, b in zip(g, g[1:])) > MAX_CONTINUATION_LENGTH:
+                continue
+            own = road_width(t)
+            wide = max((road_width(feats[j][0]) for p in (g[0], g[-1])
+                        for j in roads.get((key(t), end(p)), ()) if j != i), default=own)
+            if wide > own:
+                out[i] = ({**t, 'width': f'{wide:g}'}, geom, g)
+        return out
+
     def _load(self, feats) -> None:
         from street_furniture import classify
 
-        for t, geom, g in feats:
+        for t, geom, g in self._widen_continuations(feats):
             if geom == 'poly':
                 self._poly(t, g)
             elif geom == 'line':

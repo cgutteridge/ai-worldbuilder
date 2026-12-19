@@ -67,7 +67,8 @@ PASSES = ELEMENTS + GHOST_PASSES + NEUTRAL_PASSES
 # neighbour's evidence check, which validates no plans (task 292).
 NOTE_KINDS = ('marker', 'hold', 'coverage', 'coverage-dismiss', 'review', 'issue', 'close',
               'plan_feature', 'plan_feature-dismiss', 'clip_coverage-dismiss', 'readiness',
-              'readiness_evidence', 'builder_registration', 'approval', 'layer_inspected')
+              'readiness_evidence', 'builder_registration', 'approval', 'layer_inspected',
+              'ground_order-override')
 # Layers a cell approval can cover (#327). An approval says which of these the owner signed off;
 # it never stands in for the pass itself (ground-layer work needs a landed ground pass).
 # ``labels`` is optional road-name text (#341). It is not an Element and does not count
@@ -1374,6 +1375,7 @@ class CellRegistry:
         st: dict = {
             'marker': None, 'holds': {}, 'warn': {}, 'open': {}, 'cells': set(),
             'plan': {}, 'plan_dismissed': {}, 'clip_dismissed': set(), 'approved': {},
+            'ground_override': {},
         }
         for n in self._notes:
             cell, kind, ref, body = tuple(n['cell']), n['kind'], n.get('ref', ''), n.get('body', '')
@@ -1394,6 +1396,8 @@ class CellRegistry:
                 st['warn'].get(cell, {}).pop(ref, None)
             elif kind == 'clip_coverage-dismiss':
                 st['clip_dismissed'].add(cell)
+            elif kind == 'ground_order-override':       # latest note replaces: it names the features it covers
+                st['ground_override'][cell] = (frozenset(x.strip() for x in ref.split(',') if x.strip()), body, n['seq'])
             elif kind == 'approval':              # latest approval replaces: it names the layers now covered
                 st['approved'][cell] = frozenset(x for x in body.split(',') if x)
             elif kind == 'plan_feature':
@@ -1906,6 +1910,9 @@ class CellRegistry:
                 raise Refused(f'approval body must list layers from {list(APPROVAL_LAYERS)}, got {n.body!r}')
         if n.kind == 'clip_coverage-dismiss' and not n.body.strip():
             raise Refused('dismissing clip query coverage needs a reason')
+        if n.kind == 'ground_order-override' and (not n.body.strip() or not n.ref.strip()):
+            raise Refused('a ground-order override needs the owner authorisation and reason in its body '
+                          'and the planned feature ids it covers in its ref')
         if n.kind == 'builder_registration':
             self._check_builder_registration(n)
         seq = self._append({'op': 'note', 'cell': list(cell), 'kind': n.kind, 'ref': n.ref, 'body': n.body})
@@ -1944,6 +1951,16 @@ class CellRegistry:
         """
         self._sync()
         return self._note_state()['approved'].get(tuple(cell), frozenset())
+
+    def ground_order_override(self, cell: Cell) -> tuple[frozenset, str, int] | None:
+        """The owner's logged permission to write ground before planned features land (#631).
+
+        @param cell: (tx, tz)
+        @returns: ``(covered feature ids, authorisation and reason, journal seq)`` of the latest
+          override, or None
+        """
+        self._sync()
+        return self._note_state()['ground_override'].get(tuple(cell))
 
     def clip_coverage_dismissed(self, cell: Cell) -> bool:
         """Whether incomplete query coverage was deliberately accepted for this cell.

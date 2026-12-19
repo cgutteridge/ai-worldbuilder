@@ -860,6 +860,58 @@ class ReadinessTest(unittest.TestCase):
         self.assertTrue(policy.check((0, 0), 'feature')['ready'])
         self.assertEqual(before, self.world.reg.journal_path.read_bytes())
 
+    def test_owner_override_lets_ground_land_before_planned_features_but_only_ground(self):
+        from cell_readiness import ReadinessPolicy
+        self.world.seed((0, 0), ghost_ground=True)
+        for fid in ('hall', 'annex'):
+            self.world.reg.change(Note((0, 0), 'plan_feature', fid, fid))
+        policy = ReadinessPolicy(self.world.reg, self.evidence)
+        policy.validate((0, 0))
+        reason = 'planned features must land before ground: annex, hall'
+        self.assertIn(reason, policy.check((0, 0), 'ground')['blockers'])
+        with self.assertRaises(Refused):
+            self.world.reg.change(Note((0, 0), 'ground_order-override', '', 'annex,hall'))
+        with self.assertRaises(Refused):
+            self.world.reg.change(Note((0, 0), 'ground_order-override', 'owner said: yes', ''))
+        self.world.reg.change(Note((0, 0), 'ground_order-override', 'owner said: yes; bridge', 'annex,hall'))
+        ground = policy.check((0, 0), 'ground')
+        self.assertNotIn(reason, ground['blockers'])
+        self.assertTrue(ground['ready'])
+        self.assertTrue(any('owner override: owner said: yes; bridge' in w and 'annex, hall' in w
+                            for w in ground['warnings']), ground['warnings'])
+        for layer in ('trees', 'decor'):
+            blockers = policy.check((0, 0), layer)['blockers']
+            self.assertIn(f'planned features must land before {layer}: annex, hall', blockers)
+        self.world.reg.build_policy = policy.enforce
+        self.world.seed((0, 0), ground=True)
+
+    def test_the_override_covers_one_ground_write_and_a_redo_asks_again(self):
+        from cell_readiness import ReadinessPolicy
+        self.world.seed((0, 0), ghost_ground=True)
+        self.world.reg.change(Note((0, 0), 'plan_feature', 'hall', 'hall'))
+        policy = ReadinessPolicy(self.world.reg, self.evidence)
+        policy.validate((0, 0))
+        self.world.reg.change(Note((0, 0), 'ground_order-override', 'owner said: yes', 'hall'))
+        self.world.reg.build_policy = policy.enforce
+        self.assertTrue(policy.check((0, 0), 'ground')['ready'])
+        self.world.seed((0, 0), ground=True)
+        again = policy.check((0, 0), 'ground')
+        self.assertIn('planned features must land before ground: hall', again['blockers'])
+        self.world.reg.change(Note((0, 0), 'ground_order-override', 'owner said: again', 'hall'))
+        self.assertNotIn('planned features must land before ground: hall',
+                         policy.check((0, 0), 'ground')['blockers'])
+
+    def test_a_feature_planned_after_the_override_blocks_ground_again(self):
+        from cell_readiness import ReadinessPolicy
+        self.world.seed((0, 0), ghost_ground=True)
+        self.world.reg.change(Note((0, 0), 'plan_feature', 'hall', 'hall'))
+        self.world.reg.change(Note((0, 0), 'ground_order-override', 'owner said: yes', 'hall'))
+        self.world.reg.change(Note((0, 0), 'plan_feature', 'annex', 'annex'))
+        policy = ReadinessPolicy(self.world.reg, self.evidence)
+        policy.validate((0, 0))
+        self.assertIn('planned features must land before ground: annex, hall',
+                      policy.check((0, 0), 'ground')['blockers'])
+
     def test_ground_refuses_pending_features_then_lands_in_order(self):
         from cell_readiness import ReadinessPolicy
         self.world.seed((0, 0), ghost_ground=True)
