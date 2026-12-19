@@ -43,16 +43,7 @@
       "builderTask": true,
       "notes": "GOAL. For each street frontage in a cell, a model reads the Street View frames matched to that edge by task #607 into boundary role, type, material and height, with provenance (frame ids, confidence), and writes the street file or per-house override. Part b of the street-level boundaries work found in world review of cell 53,-41 (I-070, I-071, I-088); the cause and evidence are in task #607.\n\nSCOPE. Use the frame-to-edge matches and the coverage report from #607. Read only frames already on disk or fetched under the imagery plan-and-log rule (plan size and source before fetching; the owner's chat permission is required for downloads). Keep the existing street-file convention schema (per-house overrides keyed by number string; provenance source photo_read; explanations in a note key, never in unresolved_reason). A frontage with no usable frame stays unchecked in the file; never invent frame ids.\nFiles: lib/sources/garden_sources.py readers of the street files, the street-file writer or its documented flow, tests.\n\nACCEPTANCE. One representative dry run on 53,-41 (no world apply, no undo): the corner house along Welbeck Avenue is proposed as a stone wall then a close-boarded timber fence from the frames, positioned beside the photographed run and not 13 columns away; every other Welbeck, Somerset and Upper Grosvenor frontage is read or reported unchecked. Check line: the same decor dry-run command as #607 shows read frontages with their frame ids.\n\nNOT IN SCOPE. Rebuilding 53,-41 or undoing any layer (world work; I-070, I-071, I-088 stay held until this and #607 land), aerial hedges.\n\nBUILDER FLAG. true: a model interprets Street View frames into boundary specs and the acceptance dry run judges that result.\n"
     },
-    {
-      "id": 625,
-      "title": "Station spec writer: refuse a railway feature whose landed rails do not cover the station tracks",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Found in the #599 St Denys rerun (2026-12-19). The station spec was first written with railway_features naming railway_53_m32, chosen by matching track way ids, which appear in two railway specs. The real owner of the rails under the span was railway_54_m34 (journal build 3451). Nothing was undone or applied; the undo dry-run bounds (z -4032..-3777, spec box excludes the station) exposed it. FIX: in lib/builds/station_feature.py (write_candidate_spec and require_ready), check that each named railway feature's journalled or planned rail columns contain the station's track columns, take ownership from the journal rather than spec text, and refuse a named feature that does not cover them or when two features claim the same tracks. Fixture test: two railway specs sharing way ids, only one covering the track columns. Log: worlds/southampton-build/site/task-599-structure-trial.md"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/625-station-rail-coverage", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"},
+    
     {
       "id": 626,
       "title": "Footbridge complex: untagged junction stair takes a default rise and lifts the main deck about 2 blocks",
