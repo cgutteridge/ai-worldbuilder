@@ -430,7 +430,14 @@ class ReadinessPolicy:
         blockers += [f'coverage warning {n.ref}: {n.body}' for n in v.notes if n.kind == 'coverage']
         if operation in ('ground', 'trees', 'decor'):
             pending = sorted(f.id for f in v.features if f.status not in ('built', 'retired-candidate'))
-            if pending:
+            override = self.reg.ground_order_override(cell) if operation == 'ground' else None
+            if pending and override and set(pending) <= override[0]:
+                # The owner chose ground first (#631). Ground only: trees and decor never take this,
+                # and a feature planned later is not covered, so it blocks again until re-authorised.
+                # The ground goes stale when a listed feature lands, so the redo path stays open.
+                warnings.append('ground written before planned features land (owner override: '
+                                f'{override[1]}): ' + ', '.join(pending))
+            elif pending:
                 covered = sorted(f'{f.id} -> {f.covered_by}' for f in v.features if f.covered_by)
                 detail = '; covered by built plan: ' + ', '.join(covered) if covered else ''
                 blockers.append(f'planned features must land before {operation}: ' + ', '.join(pending) + detail)
