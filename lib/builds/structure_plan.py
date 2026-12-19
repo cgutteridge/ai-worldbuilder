@@ -1196,7 +1196,7 @@ def _continues(st: dict, c: dict) -> bool:
     A crossed road that meets an end of the member and shares its ``ref`` or ``name`` is the same road
     continuing at ground level, not a route passing under the deck.
     """
-    if c['carrier'] != 'road' or c['layer'] >= st['layer']:
+    if st['carrier'] != 'road' or c['carrier'] != 'road' or c['layer'] >= st['layer']:
         return False
     tags = st.get('tags') or {}
     same = any(c.get(k) and c[k] == tags.get(k) for k in ('ref', 'name'))

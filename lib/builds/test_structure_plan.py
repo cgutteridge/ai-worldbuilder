@@ -1254,6 +1254,16 @@ class RoadBridgeTests(unittest.TestCase):
         self.assertGreater(m['level']['top'], 10)
         self.assertEqual(sum('carrying on' in i for i in m['inferences']), 1, m['inferences'])
 
+    def test_a_rail_or_path_member_never_counts_a_same_named_road_as_its_continuation(self):
+        rail = way(1, [(20, 50), (60, 50)], railway='rail', bridge='yes', layer='1', name='Station Road')
+        road = way(2, [(20, 50), (10, 70)], highway='primary', name='Station Road')
+        out = sp.plan_structures(structures([rail, road]).values(), flat())
+        m = only_member(out, 'structure-1')
+        self.assertFalse(any('carrying on' in i for i in m['inferences']), m['inferences'])
+        foot = footpath(1, [(20, 50), (40, 50)], highway='footway', name='Station Road')
+        out, m = plan_one([foot, road])
+        self.assertFalse(any('carrying on' in i for i in m['inferences']), m['inferences'])
+
     def test_an_explicit_half_width_wins(self):
         m = self.plan({'lanes': '4'}, params={'half_width': 1})
         self.assertEqual(m['params']['half_width'], 1)
