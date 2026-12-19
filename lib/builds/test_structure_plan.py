@@ -860,6 +860,81 @@ class SlopingMemberTests(unittest.TestCase):
         for join in out['complexes'][0]['joins']:
             self.assertEqual(len(set(join['levels'].values())), 1, join)
 
+    def test_untagged_internal_stair_does_not_lift_equal_level_decks(self):
+        ways = [footpath(1, [(0, 0), (30, 0)], highway='footway'),
+                footpath(2, [(30, 0), (33, 0)], highway='steps'),
+                footpath(3, [(33, 0), (63, 0)], highway='footway')]
+        recs = list(structures(ways).values())
+        out = sp.plan_structures(recs, flat())
+        self.assertFalse(out['failures'], out['failures'])
+        for mid in ('structure-1', 'structure-2', 'structure-3'):
+            self.assertEqual(only_member(out, mid)['level']['top'], 10)
+        flight = only_member(out, 'structure-2')
+        self.assertEqual(flight['level']['rise'], 0)
+        self.assertTrue(any('joined neighbours set the rise to 0' in i for i in flight['inferences']))
+        self.assertFalse(any('stairs' in b[3] for b in flight['blocks']))
+        for join in out['complexes'][0]['joins']:
+            self.assertEqual(set(join['levels'].values()), {10})
+        self.assertEqual(out, sp.plan_structures(list(reversed(recs)), flat()))
+
+    def test_internal_stair_fits_unequal_decks_without_moving_them(self):
+        ways = [footpath(1, [(0, 0), (30, 0)], highway='footway'),
+                footpath(2, [(30, 0), (40, 0)], highway='steps'),
+                footpath(3, [(40, 0), (70, 0)], highway='footway'),
+                way(4, [(55, -10), (55, 10)], railway='rail')]
+        out = sp.plan_structures(structures(ways).values(), flat())
+        self.assertFalse(out['failures'], out['failures'])
+        self.assertEqual(only_member(out, 'structure-1')['level']['top'], 10)
+        self.assertEqual(only_member(out, 'structure-3')['level']['top'], 16)
+        flight = only_member(out, 'structure-2')
+        self.assertEqual([j['level'] for j in flight['joins']], [10, 16])
+        levels = [deck_y(flight, (x, 0)) for x in range(31, 40)]
+        self.assertTrue(all(a <= b <= a + 1 for a, b in zip(levels, levels[1:])), levels)
+        for join in out['complexes'][0]['joins']:
+            self.assertEqual(len(set(join['levels'].values())), 1, join)
+
+    def test_junction_landing_tracks_decks_raised_by_evidenced_approaches(self):
+        ways = [footpath(1, [(0, 0), (30, 0)], highway='footway'),
+                footpath(2, [(30, 0), (33, 0)], highway='steps'),
+                footpath(3, [(33, 0), (63, 0)], highway='footway'),
+                footpath(4, [(-10, 0), (0, 0)], highway='steps', step_count='30'),
+                footpath(5, [(73, 0), (63, 0)], highway='steps', step_count='30'),
+                footpath(6, [(33, 0), (33, 20)], highway='footway')]
+        recs = list(structures(ways).values())
+        out = sp.plan_structures(recs, flat())
+        self.assertFalse(out['failures'], out['failures'])
+        self.assertEqual(only_member(out, 'structure-2')['level']['rise'], 0)
+        for mid in ('structure-1', 'structure-2', 'structure-3', 'structure-6'):
+            self.assertEqual(only_member(out, mid)['level']['top'], 16)
+        for join in out['complexes'][0]['joins']:
+            self.assertEqual(len(set(join['levels'].values())), 1, join)
+        self.assertEqual(out, sp.plan_structures(list(reversed(recs)), flat()))
+
+    def test_internal_stair_preserves_explicit_evidence_and_open_stair_fallback(self):
+        for tags, anchors in (({'step_count': '10'}, {}), ({'incline': 'up'}, {}),
+                              ({'incline': 'down'}, {}), ({'incline': '20%'}, {}), ({'incline': '0%'}, {}),
+                              ({}, {'start_level': 10}), ({}, {'end_level': 15}),
+                              ({}, {'start_level': 10, 'end_level': 12})):
+            with self.subTest(tags=tags, anchors=anchors):
+                ways = [footpath(1, [(0, 0), (30, 0)], highway='footway'),
+                        footpath(2, [(30, 0), (33, 0)], highway='steps', **tags),
+                        footpath(3, [(33, 0), (63, 0)], highway='footway')]
+                recs = structures(ways)
+                members = [{'structure': recs[k], 'params': anchors if k == '2' else {}} for k in '123']
+                out = sp.plan_structures(members, flat())
+                flight = only_member(out, 'structure-2')
+                self.assertFalse(out['failures'], out['failures'])
+                self.assertGreater(flight['level']['rise'], 0)
+                self.assertFalse(any('joined neighbours' in i for i in flight['inferences']))
+        ways = [footpath(1, [(0, 0), (30, 0)], highway='footway'),
+                footpath(2, [(30, 0), (33, 0)], highway='steps')]
+        out = sp.plan_structures(structures(ways).values(), flat())
+        self.assertEqual(only_member(out, 'structure-2')['level']['rise'], 2)
+        # Equal explicit stair anchors remain an error; only inferred joins can make a landing.
+        rec = structures([ways[1]])['2']
+        out = sp.plan_structures([{'structure': rec, 'params': {'start_level': 12, 'end_level': 12}}], flat())
+        self.assertEqual(only_member(out)['status'], 'failed')
+
     def test_a_ramp_too_short_for_the_joined_levels_says_so_instead_of_failing_silently(self):
         ways = [footpath(1, [(0, 0), (30, 0)], highway='steps', step_count='6'),
                 footpath(2, [(30, 0), (50, 0)], highway='footway', ramp='yes'),
