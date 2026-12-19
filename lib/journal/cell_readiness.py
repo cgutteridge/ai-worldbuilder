@@ -431,8 +431,11 @@ class ReadinessPolicy:
         if operation in ('ground', 'trees', 'decor'):
             pending = sorted(f.id for f in v.features if f.status not in ('built', 'retired-candidate'))
             override = self.reg.ground_order_override(cell) if operation == 'ground' else None
+            if override and any(e.kind == 'build' and e.pass_ == 'ground' and not e.undone and e.seq > override[2]
+                                for e in self.reg.entries(cells=[cell])):
+                override = None     # one ground write per authorisation: a redo asks the owner again
             if pending and override and set(pending) <= override[0]:
-                # The owner chose ground first (#631). Ground only: trees and decor never take this,
+                # The owner chose ground first (#631), once: the ground it allowed ends it. Ground only: trees and decor never take this,
                 # and a feature planned later is not covered, so it blocks again until re-authorised.
                 # The ground goes stale when a listed feature lands, so the redo path stays open.
                 warnings.append('ground written before planned features land (owner override: '

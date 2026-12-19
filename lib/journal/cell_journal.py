@@ -1397,7 +1397,7 @@ class CellRegistry:
             elif kind == 'clip_coverage-dismiss':
                 st['clip_dismissed'].add(cell)
             elif kind == 'ground_order-override':       # latest note replaces: it names the features it covers
-                st['ground_override'][cell] = (frozenset(x for x in ref.split(',') if x), body)
+                st['ground_override'][cell] = (frozenset(x.strip() for x in ref.split(',') if x.strip()), body, n['seq'])
             elif kind == 'approval':              # latest approval replaces: it names the layers now covered
                 st['approved'][cell] = frozenset(x for x in body.split(',') if x)
             elif kind == 'plan_feature':
@@ -1926,11 +1926,12 @@ class CellRegistry:
         self._sync()
         return self._note_state()['approved'].get(tuple(cell), frozenset())
 
-    def ground_order_override(self, cell: Cell) -> tuple[frozenset, str] | None:
+    def ground_order_override(self, cell: Cell) -> tuple[frozenset, str, int] | None:
         """The owner's logged permission to write ground before planned features land (#631).
 
         @param cell: (tx, tz)
-        @returns: ``(covered feature ids, authorisation and reason)`` of the latest override, or None
+        @returns: ``(covered feature ids, authorisation and reason, journal seq)`` of the latest
+          override, or None
         """
         self._sync()
         return self._note_state()['ground_override'].get(tuple(cell))
