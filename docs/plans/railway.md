@@ -706,7 +706,8 @@ new positions only. Every recorded original position must still have its exact
 planned state. Missing positions, changed formation or rails, moved profiles and
 new solids colliding with another real owner refuse, including equal-state
 collisions. New clear air at positions belonging to a later landed station or
-crossing remains under that later owner's control. No original railway,
+crossing remains under that later owner's control, except that a solid inside
+the new rails' required headroom is a conflict and refuses the amendment. No original railway,
 station or crossing positions are rewritten. `--accept-shrink` cannot override
 an amendment's addition-only checks.
 
