@@ -382,6 +382,15 @@ class RailwayCoverageTests(unittest.TestCase):
             with self.assertRaisesRegex(NotReady, 'do not cover.*railway_0_1'):
                 F.require_ready(spec, jw.reg)
 
+    def test_writer_does_not_count_rails_the_planned_feature_excludes(self):
+        with JournalWorld() as jw:
+            planned = save_railway(jw.root)
+            planned['exclude_boxes'] = [[0, -1, 200, 1]]
+            (jw.root / 'site/builds/railway_0_0.json').write_text(json.dumps(planned))
+            with self.assertRaisesRegex(F.StationRefused, 'lack rails.*station track columns'):
+                F.write_candidate_spec(candidate(), jw.root, ground(), railway_features=['railway_0_0'])
+            self.assertFalse((jw.root / 'site/builds/station_0_0_1.json').exists())
+
     def test_writer_rejects_ambiguous_unbuilt_rail_columns(self):
         with JournalWorld() as jw:
             right = save_railway(jw.root)

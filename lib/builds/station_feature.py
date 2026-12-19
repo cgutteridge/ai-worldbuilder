@@ -323,7 +323,9 @@ def _require_railway_coverage(spec, reg, *, root=None, error=NotReady) -> None:
             if path.stem in journalled:
                 continue
             planned = railway_feature.load_spec(path, root=root)
-            cols = {(x, z) for p in planned['plans'] for x, _y, z, _shape, _state in p['rails']}
+            cols = {(x, z) for p in planned['plans'] for x, _y, z, _shape, _state in p['rails']
+                    if not any(a <= x <= c and b <= z <= d
+                               for a, b, c, d in planned.get('exclude_boxes', ()))}
             columns[planned['name']] = (cols & required) - owned
     empty = [name for name in names if not columns.get(name)]
     if empty:
