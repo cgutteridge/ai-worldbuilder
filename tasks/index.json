@@ -46,13 +46,13 @@
     {
       "id": 636,
       "title": "Landing strategy for road bridges: land flush on the continuing road's surface, fill a cutting, audit the join (I-099 S-184/S-188)",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Design: docs/plans/bridges-and-tunnels.md Follow-up F. Measured on structure_55_m39_2: deck 18, road beyond sits at 17 (north) and 19 (south) but the straight approach strip descends toward the lidar ground under it (15 to 16, a cutting), so the surface dips then climbs: the owner's 1 down then 2 up. IMPLEMENT in structure_plan._plan_bridge/_approach: (1) landing target per end = continuing way's lidar surface along its own centreline, columns 1..5 beyond the end, median over road width (fallback terrain under the strip); (2) deck end levels = the targets (may differ), grade between them at the carrier limit, crossing clearance as minimum, inferred level only as fallback; (3) target above the terrain under the landing: embankment fill (fill block, sloping shoulders) so the surface stays continuous, never descend into the dip; target below: ramp down; (4) landing follows the continuing way's alignment and width, not a straight axis strip; (5) join audit in the plan: step between last structure column and first road column, and any dip within 8 columns, reported with the column; plan states a failing audit. Fixture tests: cutting beside the end (the real shape), level ends at different heights, a diagonal continuation, a continuing way that bends, nothing continuing (fallback unchanged). Then rebuild structure_55_m39_2 and ask for the verdict."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/636-road-landing"},
     {
       "id": 637,
       "title": "Landing strategy for rail bridges and rail ramps: land on the recorded line join level, audit the join",
