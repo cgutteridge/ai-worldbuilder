@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 628,
+  "nextTaskId": 629,
   "tasks": [
     {
       "id": 599,
@@ -72,6 +72,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the #599 St Denys rerun. python3 scripts/ref_manifest.py add on worlds/southampton-build/reference/vector_map/rail_599_stdenys/... fails with 'file must live under reference/' because vector_map -> osm -> /Users/cjg/Projects/Southampton Refine/reference/osm is a symlink chain and lib/sources/ref_manifest.py cmd_add resolves the path before checking it is under REF (lines ~237-239). The extractor prints that add command as its next step, so the printed hint cannot work in this world. None of the rail_trial_384 or rail_599 extracts are in the manifest. FIX: compare the unresolved path (or resolve only the REF side consistently) so symlinked reference subfolders register; fixture test with a symlinked subfolder; then decide whether extractor extracts should be registered by default."
+    },
+    {
+      "id": 628,
+      "title": "Structure over a landed railway: recording its deck forces undoing later station and crossing builds",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in the #599 road bridge step (2026-12-19). A road bridge over a railway (way 153798212, spec structure_54_m36_1) needs the landed railway to carry deck_evidence for it (require_rails_under). Its spec predates planned_decks; --resave-decks gives top 25, underside 24. A read-only re-plan of railway_54_m34 against that deck adds 18 rails and 97 columns at the span and removes nothing, so applying it is a pure addition, but its dry run clashes with 9 station_53_m33_1 blocks and 8 crossing_54_m34_1 blocks built after the railway (those positions plan as air). The railway planner also refuses to plan a landed feature (covered), so the documented path is undo first. Net: stamping one new deck on a railway means undo crossing, undo station, undo railway (101k blocks), plan, apply railway, re-apply station and crossing. Same cascade hit the station trial. FIX OPTIONS: (a) let a railway re-plan treat a later build's positions as kept (like keep/modifies) when it only adds; (b) apply the additions as a small journalled amendment without undo; (c) have the structure and station builds apply the rails under their own span so the railway needs no re-plan. Also: planned_decks recorded after the railway landed should be detected at spec-save time. Dry-run evidence and scratch re-plan: worlds/southampton-build/site/task-599-structure-trial.md. Avoided in the trial by choosing a road bridge over a road only (structure_55_m39_2)."
     }
   
     
