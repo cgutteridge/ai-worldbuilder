@@ -910,6 +910,25 @@ class SlopingMemberTests(unittest.TestCase):
             self.assertEqual(len(set(join['levels'].values())), 1, join)
         self.assertEqual(out, sp.plan_structures(list(reversed(recs)), flat()))
 
+    def test_junction_landing_retries_after_one_approach_raises_a_deck(self):
+        for approach in ([(-10, 0), (0, 0)], [(73, 0), (63, 0)]):
+            with self.subTest(approach=approach):
+                ways = [footpath(1, [(0, 0), (30, 0)], highway='footway'),
+                        footpath(2, [(30, 0), (33, 0)], highway='steps'),
+                        footpath(3, [(33, 0), (63, 0)], highway='footway'),
+                        footpath(4, approach, highway='steps', step_count='30')]
+                recs = list(structures(ways).values())
+                out = sp.plan_structures(recs, flat())
+                self.assertFalse(out['failures'], out['failures'])
+                for mid in ('structure-1', 'structure-2', 'structure-3'):
+                    self.assertEqual(only_member(out, mid)['level']['top'], 16)
+                flight = only_member(out, 'structure-2')
+                self.assertEqual(flight['level']['rise'], 0)
+                self.assertFalse(any(f['what'] == 'ramp not fitted' for f in flight['fallbacks']))
+                for join in out['complexes'][0]['joins']:
+                    self.assertEqual(len(set(join['levels'].values())), 1, join)
+                self.assertEqual(out, sp.plan_structures(list(reversed(recs)), flat()))
+
     def test_internal_stair_preserves_explicit_evidence_and_open_stair_fallback(self):
         for tags, anchors in (({'step_count': '10'}, {}), ({'incline': 'up'}, {}),
                               ({'incline': 'down'}, {}), ({'incline': '20%'}, {}), ({'incline': '0%'}, {}),

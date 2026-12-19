@@ -1594,6 +1594,25 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
         # a ramp that cannot reach the joined levels at its grade goes back to its default rise
         unfit = [m for m in fits if plans[m]['status'] == 'failed']
         for mid in unfit:
+            target = max(fits[mid].values())
+            low = 0 if fits[mid]['start_level'] < fits[mid]['end_level'] else 1
+            lower = []
+            for neighbour, st in sorted(structures.items()):
+                if neighbour == mid:
+                    continue
+                met = _route_join(structures[mid], structures[mid], st, st)
+                if met and met[0] == low:
+                    lower.append(neighbour)
+            # An ordinary deck can still rise after an approach has lifted the other end.
+            # Equalise those provisional neighbours and retry before freezing a default stair rise.
+            if ((structures[mid].get('tags') or {}).get('highway') == 'steps'
+                    and len(set(fits[mid].values())) > 1 and lower
+                    and all(plans[n]['status'] == 'planned' and not plans[n]['level'].get('mode')
+                            and not _firm(plans[n], pins) for n in lower)):
+                for neighbour in lower:
+                    floors[neighbour] = max(floors.get(neighbour, -10 ** 9), target)
+                fits[mid] = {'start_level': target, 'end_level': target}
+                continue
             nofit[mid] = '; '.join(f['conflict'] for f in plans[mid]['failures'])
             del fits[mid]
         joins = _find_joins(plans, structures)
