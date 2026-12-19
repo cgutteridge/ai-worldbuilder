@@ -213,6 +213,9 @@ def resolve_params(recipe: str, carrier: str, overrides=None) -> dict:
     for key in ('landing_every', 'landing_len'):
         if key in p and (isinstance(p[key], bool) or not isinstance(p[key], int) or p[key] < 1):
             raise ValueError(f'{key} must be an integer of at least 1')
+    if isinstance(p['steps_per_metre'], bool) or not isinstance(p['steps_per_metre'], (int, float)) \
+            or p['steps_per_metre'] <= 0:
+        raise ValueError('steps_per_metre must be a positive number')
     for key in ('start_level', 'end_level'):
         if p.get(key) is not None and (isinstance(p[key], bool) or not isinstance(p[key], int)):
             raise ValueError(f'{key} must be an integer deck level')
@@ -612,7 +615,7 @@ def _slope(d: '_Draft', terrain, spine, t_ends) -> dict | None:
         else:
             climb, rise = _steps_profile(n, want, flat)
         if rise < want:
-            d.fallback('flight shortened', f'step_count {want} needs {want + 1} columns of way but it has '
+            d.fallback('flight shortened', f'a rise of {want} needs {want + 1} columns of way but it has '
                                            f'{n}, less any turn landings; {rise} risers built')
             if level_rise is not None:
                 d.fail(st['start'], f'start_level and end_level are {level_rise} apart but the way holds '
@@ -1170,13 +1173,15 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
     else:
         thickness = p['deck_thickness']
         longest = _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed, ceiling)
+        narrowed = None
         while _legs_clash(d) and p['half_width'] > 0 and 'half_width' not in (params or {}):
             # a hairpin whose legs are nearer than the deck is built narrower, and says so
             p = {**p, 'half_width': p['half_width'] - 1}
             d = _Draft(st, name, p)
             d.hint = hint
-            d.fallback('deck narrowed', 'the switchback legs are closer than the deck width: '
-                                        f"half_width {p['half_width']} ({2 * p['half_width'] + 1} columns wide)")
+            narrowed = ('the switchback legs are closer than the deck width: '
+                        f"half_width {p['half_width']} ({2 * p['half_width'] + 1} columns wide)")
+            d.fallback('deck narrowed', narrowed)
             longest = _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed, ceiling)
         long_span = longest > SPAN_LIMIT * p['max_span'] and not d.failed
         if long_span:
@@ -1188,6 +1193,8 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
             d.hint = hint
             d.fallback('deck thickened', f"unsupported span of {longest} columns exceeds max_span "
                                          f"{p['max_span']}; deck is {thickness} blocks deep")
+            if narrowed:
+                d.fallback('deck narrowed', narrowed)
             _plan_bridge(d, terr, rail_ends, levels or {}, floor, thickness, closed, ceiling)
         if name == BEAM_BRIDGE and (d.approach_exhausted or long_span):
             reason = (f"approach exceeds {p['approach_max']} columns" if d.approach_exhausted else

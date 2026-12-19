@@ -27,9 +27,11 @@ the levels they share.
 4. ``bridge``, owned by the station unless split out. The complex plans over the station surface:
    the journal-owned top solid of landed features, then planned platform and track levels, then
    lidar terrain. Landed embankment slopes keep their actual top instead of the nearest rail level. So a crossing's clearance is measured from the planned formation, and a stair or
-   approach that comes down onto a platform stops at the platform's level. A stair or ramp member
-   with an end on a platform is anchored there (``start_level`` / ``end_level`` at the platform top)
-   and, when its other end meets a level deck, at that deck's level as well; explicit member params
+   approach that comes down onto a platform stops at the platform's level. A stair or ramp end is
+   anchored (``start_level`` / ``end_level``), first, at the top of a level deck it meets, at either
+   end of the deck or anywhere along it; else it is left free where it meets another stair or ramp (a
+   junction is a landing whose level the joined members fit between them, not the platform polygon it
+   stands inside); else, as a lone end on a platform, at the platform top. Explicit member params
    win. Bridge blocks never replace a rail or the formation under it (a failure); where a stair foot
    overlaps a platform top the bridge's block is kept.
 

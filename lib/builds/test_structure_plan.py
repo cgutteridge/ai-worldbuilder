@@ -742,6 +742,12 @@ class SlopingMemberTests(unittest.TestCase):
         self.assertEqual([j['level'] for j in m['joins']], [12, 16])
         self.assertTrue(any('the anchored levels win' in i for i in m['inferences']), m['inferences'])
 
+    def test_steps_per_metre_must_be_a_positive_number(self):
+        for bad in (0, -5, True, 'five'):
+            with self.assertRaisesRegex(ValueError, 'steps_per_metre must be a positive number'):
+                sp.resolve_params(sp.FOOTBRIDGE, 'path', {'steps_per_metre': bad})
+        self.assertEqual(sp.resolve_params(sp.FOOTBRIDGE, 'path', {'steps_per_metre': 2.5})['steps_per_metre'], 2.5)
+
     def test_step_count_counts_treads_not_blocks(self):
         """OSM step_count is treads of about 0.2 m: 23 of them rise about 5 blocks, 12 about 2 (St Denys)."""
         for steps, rise in ((23, 5), (12, 2), (5, 1)):
