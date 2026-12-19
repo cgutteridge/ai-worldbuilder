@@ -64,17 +64,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the #599 road bridge step (2026-12-19). A road bridge over a railway (way 153798212, spec structure_54_m36_1) needs the landed railway to carry deck_evidence for it (require_rails_under). Its spec predates planned_decks; --resave-decks gives top 25, underside 24. A read-only re-plan of railway_54_m34 against that deck adds 18 rails and 97 columns at the span and removes nothing, so applying it is a pure addition, but its dry run clashes with 9 station_53_m33_1 blocks and 8 crossing_54_m34_1 blocks built after the railway (those positions plan as air). The railway planner also refuses to plan a landed feature (covered), so the documented path is undo first. Net: stamping one new deck on a railway means undo crossing, undo station, undo railway (101k blocks), plan, apply railway, re-apply station and crossing. Same cascade hit the station trial. FIX OPTIONS: (a) let a railway re-plan treat a later build's positions as kept (like keep/modifies) when it only adds; (b) apply the additions as a small journalled amendment without undo; (c) have the structure and station builds apply the rails under their own span so the railway needs no re-plan. Also: planned_decks recorded after the railway landed should be detected at spec-save time. Dry-run evidence and scratch re-plan: worlds/southampton-build/site/task-599-structure-trial.md. Avoided in the trial by choosing a road bridge over a road only (structure_55_m39_2)."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/628-railway-deck-amendments", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"},
-    {
-      "id": 631,
-      "title": "Owner override for the planned-features-before-ground rule, logged on the cell",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Owner asked (2026-12-19, #599 road bridge, I-101) to generate the ground layer for cells 55,-40 and 55,-39 bypassing the normal rules. cell_readiness.check refuses operation ground while planned features are not built ('planned features must land before ground'), and enforce refuses pass other bypasses. Add an owner-authorized, logged, ground-only override: a registry command that records a cell note (reason, who, time) and makes check() report those pending features as a warning instead of a blocker for operation ground only (never trees or decor). Planned features that land later already make the ground stale, so the redo path remains. Tests: blocked without the note, passes with it, trees and decor still blocked, note shows in readiness warnings, other blockers (aerial, hold, recovery) unaffected."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/631-ground-order-override"}
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/628-railway-deck-amendments", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"}
   
     
   
