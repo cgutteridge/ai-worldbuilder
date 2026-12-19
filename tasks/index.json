@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 636,
+  "nextTaskId": 639,
   "tasks": [
     {
       "id": 599,
@@ -42,6 +42,36 @@
       ],
       "builderTask": true,
       "notes": "GOAL. For each street frontage in a cell, a model reads the Street View frames matched to that edge by task #607 into boundary role, type, material and height, with provenance (frame ids, confidence), and writes the street file or per-house override. Part b of the street-level boundaries work found in world review of cell 53,-41 (I-070, I-071, I-088); the cause and evidence are in task #607.\n\nSCOPE. Use the frame-to-edge matches and the coverage report from #607. Read only frames already on disk or fetched under the imagery plan-and-log rule (plan size and source before fetching; the owner's chat permission is required for downloads). Keep the existing street-file convention schema (per-house overrides keyed by number string; provenance source photo_read; explanations in a note key, never in unresolved_reason). A frontage with no usable frame stays unchecked in the file; never invent frame ids.\nFiles: lib/sources/garden_sources.py readers of the street files, the street-file writer or its documented flow, tests.\n\nACCEPTANCE. One representative dry run on 53,-41 (no world apply, no undo): the corner house along Welbeck Avenue is proposed as a stone wall then a close-boarded timber fence from the frames, positioned beside the photographed run and not 13 columns away; every other Welbeck, Somerset and Upper Grosvenor frontage is read or reported unchecked. Check line: the same decor dry-run command as #607 shows read frontages with their frame ids.\n\nNOT IN SCOPE. Rebuilding 53,-41 or undoing any layer (world work; I-070, I-071, I-088 stay held until this and #607 land), aerial hedges.\n\nBUILDER FLAG. true: a model interprets Street View frames into boundary specs and the acceptance dry run judges that result.\n"
+    },
+    {
+      "id": 636,
+      "title": "Landing strategy for road bridges: land flush on the continuing road's surface, fill a cutting, audit the join (I-099 S-184/S-188)",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Design: docs/plans/bridges-and-tunnels.md Follow-up F. Measured on structure_55_m39_2: deck 18, road beyond sits at 17 (north) and 19 (south) but the straight approach strip descends toward the lidar ground under it (15 to 16, a cutting), so the surface dips then climbs: the owner's 1 down then 2 up. IMPLEMENT in structure_plan._plan_bridge/_approach: (1) landing target per end = continuing way's lidar surface along its own centreline, columns 1..5 beyond the end, median over road width (fallback terrain under the strip); (2) deck end levels = the targets (may differ), grade between them at the carrier limit, crossing clearance as minimum, inferred level only as fallback; (3) target above the terrain under the landing: embankment fill (fill block, sloping shoulders) so the surface stays continuous, never descend into the dip; target below: ramp down; (4) landing follows the continuing way's alignment and width, not a straight axis strip; (5) join audit in the plan: step between last structure column and first road column, and any dip within 8 columns, reported with the column; plan states a failing audit. Fixture tests: cutting beside the end (the real shape), level ends at different heights, a diagonal continuation, a continuing way that bends, nothing continuing (fallback unchanged). Then rebuild structure_55_m39_2 and ask for the verdict."
+    },
+    {
+      "id": 637,
+      "title": "Landing strategy for rail bridges and rail ramps: land on the recorded line join level, audit the join",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up F in docs/plans/bridges-and-tunnels.md. Reuse the road landing-target and join-audit helpers from the road task; rail uses recorded line-end levels and the line gradient limit. Blocked on the road landing task."
+    },
+    {
+      "id": 638,
+      "title": "Landing strategy for footbridge stairs, path bridges and station stairs: flush landing on the path or platform level, audit the join",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up F in docs/plans/bridges-and-tunnels.md. Stairs to a platform or path land flush at that level (a landing block, no dip); reuse the road landing task's audit helper. Blocked on the road landing task."
     }
   
     

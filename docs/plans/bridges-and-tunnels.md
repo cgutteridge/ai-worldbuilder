@@ -266,6 +266,6 @@ The planner builds a straight ramp strip from the deck end that descends until i
 
 Filed from the owner's verdict. Road first because it has the evidence; the others reuse its landing-target and audit helpers.
 
-- Landing target and audit helpers (road bridges first): see the tracker entry for this follow-up.
-- Rail bridges and rail ramps.
-- Footbridge stairs, path bridges and station stairs.
+- Landing target and audit helpers (road bridges first): task #636.
+- Rail bridges and rail ramps (#637).
+- Footbridge stairs, path bridges and station stairs (#638).
