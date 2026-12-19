@@ -481,11 +481,21 @@ class RoadWidthTest(unittest.TestCase):
     def test_a_different_road_or_class_does_not_widen_it(self):
         a = self.line('1', {'highway': 'primary', 'ref': 'A1', 'width': '9'}, [[10.0, 20.0], [40.0, 20.0]])
         other = self.line('2', {'highway': 'primary', 'ref': 'B2', 'lanes': '2'}, [[40.0, 20.0], [60.0, 20.0]])
-        resid = self.line('3', {'highway': 'residential', 'ref': 'A1', 'lanes': '2'}, [[10.0, 40.0], [40.0, 40.0]])
-        join = self.line('4', {'highway': 'residential', 'ref': 'A1', 'lanes': '2'}, [[40.0, 40.0], [60.0, 40.0]])
-        got = dict(self.halves([a, other, resid, join]))
-        self.assertEqual(got[(40.0, 20.0)], 6.0)
-        self.assertEqual(got[(10.0, 40.0)], 6.0)
+        resid = self.line('3', {'highway': 'residential', 'ref': 'A1', 'lanes': '2'}, [[40.0, 20.0], [40.0, 50.0]])
+        got = dict(self.halves([a, other, resid]))
+        self.assertEqual(got[(40.0, 20.0)], 6.0)     # both ways start at the shared node: neither widens
+
+    def test_only_a_short_stretch_takes_its_neighbours_width(self):
+        a = self.line('1', {'highway': 'primary', 'ref': 'A1', 'width': '9'}, [[10.0, 20.0], [40.0, 20.0]])
+        long = self.line('2', {'highway': 'primary', 'ref': 'A1', 'lanes': '2'}, [[40.0, 20.0], [200.0, 20.0]])
+        self.assertEqual(dict(self.halves([a, long]))[(40.0, 20.0)], 6.0)
+
+    def test_a_road_with_a_mapped_width_and_no_lanes_keeps_that_width(self):
+        out = self.halves([self.line('1', {'highway': 'residential', 'width': '4'}, [[10.0, 20.0], [60.0, 20.0]]),
+                           self.line('2', {'highway': 'unclassified', 'width': '3', 'oneway': 'yes'},
+                                     [[10.0, 50.0], [60.0, 50.0]]),
+                           self.line('3', {'highway': 'primary', 'width': '4', 'lanes': '1'}, [[10.0, 80.0], [60.0, 80.0]])])
+        self.assertEqual(out, [((10.0, 20.0), 4.0), ((10.0, 50.0), 3.0), ((10.0, 80.0), 4.0)])
 
 
 # Carriageways the map clips omit. This is the table that used to live in ground_sources;
