@@ -1104,8 +1104,8 @@ class RoadBridgeTests(unittest.TestCase):
         self.assertEqual(len({z for x, y, z, b in m['blocks'] if y == m['level']['top'] and x == 40
                               and 'concrete' in b}), 7)
 
-    def test_a_non_finite_or_junk_width_is_ignored(self):
-        for width in ('nan', 'inf', '-3', 'wide'):
+    def test_a_junk_width_is_ignored(self):
+        for width in ('-3', 'wide'):
             m = self.plan({'width': width})
             self.assertEqual(m['status'], 'planned', width)
             self.assertEqual(m['params']['half_width'], 3, width)
@@ -1152,10 +1152,16 @@ class RoadBridgeTests(unittest.TestCase):
 
 
 class RoadEvidenceTests(unittest.TestCase):
-    def test_a_mapped_width_does_not_move_the_evidence_deck(self):
-        plain = [way(1, [(0, 0), (30, 0)], highway='primary', bridge='yes', layer='1')]
-        tagged = [way(1, [(0, 0), (30, 0)], highway='primary', bridge='yes', layer='1', width='11', lanes='4')]
-        self.assertEqual(se.build_structures(plain)[0].deck, se.build_structures(tagged)[0].deck)
+    def test_a_posted_height_limit_never_raises_the_clearance(self):
+        for carrier_tags in ({'highway': 'service'}, {'highway': 'footway'}):
+            junk = way(2, [(40, 30), (40, 70)], maxheight='99', **carrier_tags)
+            plain = way(2, [(40, 30), (40, 70)], **carrier_tags)
+            T = RoadBridgeTests()
+            self.assertEqual(T.plan({}, junk)['level']['top'], T.plan({}, plain)['level']['top'])
+
+    def test_a_non_finite_width_falls_back_to_the_lanes(self):
+        for width in ('nan', 'inf', '-3', 'wide'):
+            self.assertEqual(se.road_carriageway({'highway': 'primary', 'width': width, 'lanes': '2'}), 6.0, width)
 
     def test_maxheight_parses_metres_and_feet(self):
         self.assertAlmostEqual(se.parse_maxheight("8'9\""), 2.667, places=3)

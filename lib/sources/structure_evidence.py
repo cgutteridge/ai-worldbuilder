@@ -78,9 +78,6 @@ WATER_HALF_WIDTH = 2.0
 DEFAULT_BRIDGE_LAYER = 1
 DEFAULT_TUNNEL_LAYER = -1
 # Map tags that say what a bridge or tunnel way is made of; copied to the record only when tagged.
-# Kept for the road planner (#629) but not read when the evidence deck footprint is taken, so a mapped
-# width or lanes never moves which columns a deck occupies.
-ROAD_TAGS = ('lanes', 'width', 'name', 'ref')
 TRAIT_TAGS = ('highway', 'ramp', 'incline', 'step_count', 'covered', 'surface', 'material',
               'handrail', 'handrail:material', 'railing', 'railing:material',
               'lanes', 'width', 'name', 'ref')
@@ -427,8 +424,7 @@ def _classify(way: dict) -> dict | None:
 def _columns(item: dict) -> frozenset[tuple[int, int]]:
     """Columns a structure covers: the overhead-deck rule for roads and paths."""
     if item['carrier'] in ('road', 'path'):
-        return _deck_columns({'highway': item['carrier_tag'],
-                          **{k: v for k, v in item['tags'].items() if k not in ROAD_TAGS}}, item['points'])
+        return _deck_columns({'highway': item['carrier_tag'], **item['tags']}, item['points'])
     from ground_sources import line_cells
     half = RAIL_HALF_WIDTH if item['carrier'] == 'rail' else WATER_HALF_WIDTH
     return frozenset(line_cells(item['points'], half))

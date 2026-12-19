@@ -430,7 +430,8 @@ def _clearance(p: dict, crossed: dict) -> int:
         return p['under_clearance']
     if crossed.get('maxheight') and crossed['carrier'] in ('road', 'path'):
         # a posted height limit is the headroom the crossed way is built for, not the 5-block default (#629)
-        return max(2, math.ceil(crossed['maxheight']))
+        # a posted limit only lowers the default; a bigger or junk figure never raises it
+        return min(max(2, math.ceil(crossed['maxheight'])), UNDER_CLEARANCE.get(crossed['carrier'], 3))
     return UNDER_CLEARANCE.get(crossed['carrier'], 3)
 
 # ---------------------------------------------------------------- sloping members (#602)

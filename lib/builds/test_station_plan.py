@@ -539,5 +539,14 @@ class AnchorTests(unittest.TestCase):
                              {'start_level': 27, 'end_level': 16})
 
 
+class OverheadTagTests(unittest.TestCase):
+    def test_a_road_bridge_span_carries_its_mapped_width_and_lanes(self):
+        """Structure tags now keep lanes and width (#629), so a station's road span is as wide as the map says."""
+        st = {'kind': 'bridge', 'carrier': 'road', 'carrier_tag': 'primary', 'style': 'yes', 'layer': 1,
+              'osm_id': '9', 'points': [(0, 0), (20, 0)], 'tags': {'highway': 'primary', 'lanes': '4', 'width': '11'}}
+        (way,) = P.overhead_ways([{'structure': st}])
+        self.assertEqual((way['tags']['lanes'], way['tags']['width']), ('4', '11'))
+
+
 if __name__ == '__main__':
     unittest.main()
