@@ -32,8 +32,13 @@ the levels they share.
    end of the deck or anywhere along it; else it is left free where it meets another stair or ramp (a
    junction is a landing whose level the joined members fit between them, not the platform polygon it
    stands inside); else, as a lone end on a platform, at the platform top. Explicit member params
-   win. Bridge blocks never replace a rail or the formation under it (a failure); where a stair foot
-   overlaps a platform top the bridge's block is kept.
+   win. A counted flight (``step_count``) whose rise contradicts its anchors drops its deck anchor
+   and keeps its mapped rise. A flight raising a deck moves the anchors, so the complex is planned
+   again on the planned deck tops until none moves (``ANCHOR_ROUNDS``).
+   Bridge blocks never replace a rail or the formation under it (a failure); where a stair foot
+   overlaps a platform top the bridge's block is kept. A way a footbridge member meets at one of its
+   ends is a landing, not a crossing, so no clearance is held over it there
+   (:func:`structure_plan._lands_on`).
 
 The tracks and the bridge depend on each other (the deck clears the formation, the rails clear the
 deck). The formation profile does not depend on the deck, so the planner plans the tracks with no
@@ -301,15 +306,50 @@ def _on_line(col: tuple, points) -> bool:
     return False
 
 
-def anchor_members(members, surface: _Surface, deck_tops: dict) -> tuple:
+def _tread_rise_wins(st: dict, params: dict, from_deck: set, from_platform: set, notes: list, extra: dict) -> None:
+    """A stair whose tread count contradicts the levels it is anchored to drops its deck anchor.
+
+    A deck level is an estimate, so a counted rise (``step_count``) is better evidence than the
+    difference between it and the platform (or a second deck). The deck end is left free (between two
+    decks, the high one), the flight keeps the rise it was mapped with, and the deck it joins is
+    raised to meet it.
+    """
+    tags = st.get('tags') or {}
+    if from_deck | from_platform != {'start_level', 'end_level'} or not from_deck \
+            or tags.get('highway') != 'steps' or not tags.get('step_count'):
+        return
+    try:
+        treads = int(str(tags['step_count']).strip())
+        per_metre = sp.resolve_params(sp.FOOTBRIDGE, 'path', {**extra, **params})['steps_per_metre']
+        rise = max(1, round(treads / per_metre))
+    except (ValueError, KeyError, TypeError):
+        return  # the planner reports a bad step_count or parameter with its own message
+    apart = abs(params['start_level'] - params['end_level'])
+    if abs(rise - apart) <= 1:
+        return
+    if len(from_deck) == 1:
+        high = next(iter(from_deck))
+    else:
+        incline = str(tags.get('incline') or '').strip().lower()
+        low = 'start_level' if incline == 'up' else 'end_level' if incline == 'down' else (
+            'start_level' if params['start_level'] <= params['end_level'] else 'end_level')
+        high = 'end_level' if low == 'start_level' else 'start_level'
+    del params[high]
+    notes.append(f"{st['id']} step_count {tags['step_count']} is about {rise} blocks but the decks it joins are "
+                 f'{apart} apart: its {high.split("_")[0]} end is left free to meet the rise')
+
+
+def anchor_members(members, surface: _Surface, deck_tops: dict, overrides=None) -> tuple:
     """Members with stair and ramp ends anchored at platform and deck levels; returns ``(rows, notes)``.
 
     A free end takes, in this order: the top of a level deck it meets (at either end of the deck or
     anywhere along it); no pin at all where it meets another stair or ramp (a junction is a landing
     whose level the joined members fit between them, never the platform polygon it stands inside);
-    else the platform top under it.
+    else the platform top under it. A counted stair whose rise contradicts its anchors then drops its
+    deck anchor (:func:`_tread_rise_wins`). ``overrides`` are the structure params of the station.
     """
     rows, notes = [], []
+    extra = overrides or {}
     levels = {m['structure']['id']: m for m in members if not is_sloped(m['structure'], m.get('recipe'))}
     sloped = {m['structure']['id']: m for m in members if is_sloped(m['structure'], m.get('recipe'))}
     for raw in members:
@@ -317,6 +357,7 @@ def anchor_members(members, surface: _Surface, deck_tops: dict) -> tuple:
         st = m['structure']
         params = m.setdefault('params', {})
         if is_sloped(st, m.get('recipe')):
+            from_deck, from_platform = set(), set()
             for which, key in ((0, 'start_level'), (1, 'end_level')):
                 if params.get(key) is not None:
                     continue
@@ -327,6 +368,7 @@ def anchor_members(members, surface: _Surface, deck_tops: dict) -> tuple:
                     if other_id in deck_tops and (any(_meets(col, _end_col(ost, e)) for e in (0, 1))
                                                   or _on_line(col, ost['points'])):
                         params[key] = deck_tops[other_id]
+                        from_deck.add(key)
                         notes.append(f"{st['id']} {key.split('_')[0]} end meets {other_id} at deck level "
                                      f'{params[key]}')
                         break
@@ -338,24 +380,43 @@ def anchor_members(members, surface: _Surface, deck_tops: dict) -> tuple:
                                      'its level is fitted, not taken from a platform')
                     elif col in surface.platforms:
                         params[key] = surface(*col)
+                        from_platform.add(key)
                         notes.append(f"{st['id']} {key.split('_')[0]} end lands on a platform at level "
                                      f'{params[key]}')
+            _tread_rise_wins(st, params, from_deck, from_platform, notes, extra)
             if not params:
                 del m['params']
         rows.append(m)
     return rows, notes
 
 
+ANCHOR_ROUNDS = 4
+
+
 def plan_bridge(members, surface: _Surface, params=None) -> tuple:
-    """Plan the complex over the station surface; returns ``(plan_structures doc, anchored members, notes)``."""
+    """Plan the complex over the station surface; returns ``(plan_structures doc, anchored members, notes)``.
+
+    Stair and ramp ends meeting a level deck are anchored at that deck's top. The first pass plans
+    the level decks alone; a joined flight can then raise a deck, so the anchors are re-taken from the
+    planned deck tops and the complex planned again until no deck moves (at most ``ANCHOR_ROUNDS``).
+    """
     level = [m for m in members if not is_sloped(m['structure'], m.get('recipe'))]
     tops = {}
     if level and len(level) < len(members):
         first = sp.plan_structures(level, surface, params=params)
         tops = {m['id']: m['level']['top'] for c in first['complexes'] for m in c['members']
                 if m['status'] == 'planned'}
-    anchored, notes = anchor_members(members, surface, tops)
-    return sp.plan_structures(anchored, surface, params=params), anchored, notes
+    anchored, notes = anchor_members(members, surface, tops, params)
+    doc = sp.plan_structures(anchored, surface, params=params)
+    for _ in range(ANCHOR_ROUNDS - 1):
+        final = {m['id']: m['level']['top'] for c in doc['complexes'] for m in c['members']
+                 if m['status'] == 'planned' and m['id'] in tops}
+        if not final or final == {k: tops[k] for k in final}:
+            break
+        tops = {**tops, **final}
+        anchored, notes = anchor_members(members, surface, tops, params)
+        doc = sp.plan_structures(anchored, surface, params=params)
+    return doc, anchored, notes
 
 
 def rails_under(track_plans, lines, members: dict, rails: dict) -> tuple:

@@ -748,6 +748,41 @@ class SlopingMemberTests(unittest.TestCase):
                 sp.resolve_params(sp.FOOTBRIDGE, 'path', {'steps_per_metre': bad})
         self.assertEqual(sp.resolve_params(sp.FOOTBRIDGE, 'path', {'steps_per_metre': 2.5})['steps_per_metre'], 2.5)
 
+    def test_a_stair_foot_on_the_path_it_meets_is_a_landing_not_a_crossing(self):
+        """St Denys: the foot of a footbridge stair shares a node with a ground path, one layer apart."""
+        stairs = footpath(1, [(20, 50), (27, 50)], highway='steps', step_count='5', incline='up')
+        path = way(2, [(20, 40), (20, 50), (20, 60)], highway='footway')
+        out, m = plan_one([stairs, path])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertTrue(any(c.osm_id == '2' for c in structures([stairs, path])['1'].crosses))
+        # the flight stands on the ground at its low end: it is not lifted to clear the path by its own rise
+        self.assertEqual((m['level']['base'], m['level']['top']), (10, 15))
+        self.assertFalse(any(f['what'] == 'deck raised' for f in m['fallbacks']), m['fallbacks'])
+        self.assertTrue(any('lands on it' in i for i in m['inferences']), m['inferences'])
+
+    def test_a_path_crossed_in_the_middle_of_a_stair_still_needs_clearance(self):
+        stairs = footpath(1, [(20, 50), (34, 50)], highway='steps', step_count='5', incline='up')
+        path = way(2, [(27, 40), (27, 50), (27, 60)], highway='footway')
+        out, m = plan_one([stairs, path])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertFalse(any('lands on it' in i for i in m['inferences']), m['inferences'])
+
+    def test_a_road_bridge_keeps_its_clearance_at_an_abutment_crossing(self):
+        """The landing rule is for footbridge paths: a road or water bridge is still cleared at its ends."""
+        bridge = way(1, [(20, 50), (30, 50)], highway='residential', bridge='yes', layer='1')
+        crossed = way(2, [(20, 40), (20, 50), (20, 60)], highway='residential')
+        out = sp.plan_structures(structures([bridge, crossed]).values(), flat())
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertFalse(any('lands on it' in i for i in m['inferences']), m['inferences'])
+        self.assertGreaterEqual(m['level']['top'], 10 + 5)
+
+    def test_a_very_short_footbridge_keeps_its_clearance(self):
+        bridge = footpath(1, [(20, 50), (22, 50)], highway='footway')
+        crossed = way(2, [(20, 40), (20, 50), (20, 60)], highway='footway')
+        _out, m = plan_one([bridge, crossed])
+        self.assertFalse(any('lands on it' in i for i in m['inferences']), m['inferences'])
+
     def test_step_count_counts_treads_not_blocks(self):
         """OSM step_count is treads of about 0.2 m: 23 of them rise about 5 blocks, 12 about 2 (St Denys)."""
         for steps, rise in ((23, 5), (12, 2), (5, 1)):
