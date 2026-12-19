@@ -63,16 +63,7 @@
       "builderTask": false,
       "notes": "Found in the #599 St Denys rerun, after #623 and #624. The main deck plans at 23 where the tread counts imply about 21, the west approach at 25 and stair feet at 17 to 18 over platforms at 16 (approach flights added). A short untagged stair (way 997542162) at the east junction gets the default rise of 2 and pushes the deck up with it. Owner judged the applied station 'looks good' in game, so this is polish, not a blocker. TO DO: decide whether an untagged stair between two decks should take its rise from the levels it joins (or from neighbours) instead of a default, with a fixture test on a junction stair.\n\nACCEPTANCE (non-builder): implement the generic planner rule and verify it with synthetic junction-stair/deck fixtures, including joined levels and continuity. No representative place build trial is required to complete this task.\n\nBUILDER FLAG: false. This scope is tool engineering and synthetic fixture tests only; no model interprets place evidence into a build design/spec or assesses a representative build. The St Denys re-plan and assessment of the main deck falling toward 21 without breaking the joins have moved to builder task #599, after this fix lands. Background and plan dump scripts: worlds/southampton-build/site/task-599-structure-trial.md"
     },
-    {
-      "id": 627,
-      "title": "ref_manifest add refuses files inside a symlinked reference folder",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Found in the #599 St Denys rerun. python3 scripts/ref_manifest.py add on worlds/southampton-build/reference/vector_map/rail_599_stdenys/... fails with 'file must live under reference/' because vector_map -> osm -> /Users/cjg/Projects/Southampton Refine/reference/osm is a symlink chain and lib/sources/ref_manifest.py cmd_add resolves the path before checking it is under REF (lines ~237-239). The extractor prints that add command as its next step, so the printed hint cannot work in this world. None of the rail_trial_384 or rail_599 extracts are in the manifest. FIX: compare the unresolved path (or resolve only the REF side consistently) so symlinked reference subfolders register; fixture test with a symlinked subfolder; then decide whether extractor extracts should be registered by default."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/627-reference-symlinks", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"},
+    
     {
       "id": 628,
       "title": "Structure over a landed railway: recording its deck forces undoing later station and crossing builds",

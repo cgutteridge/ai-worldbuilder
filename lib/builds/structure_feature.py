@@ -536,7 +536,9 @@ def ground_box(spec) -> tuple:
         for candidate in recipes:
             params = structure_plan.resolve_params(candidate, st['carrier'], overrides)
             if st['kind'] == 'bridge' and params['approach'] != 'none':
-                margin = max(margin, params['approach_max'] + params['half_width'] + 2)
+                # a road bridge's derived half width (#629) is read from evidence, so allow its largest
+                half = max(params['half_width'], structure_plan.MAX_ROAD_HALF_WIDTH if st['carrier'] == 'road' else 0)
+                margin = max(margin, params['approach_max'] + half + 2)
     return (int(min(xs)) - margin, int(min(zs)) - margin,
             int(max(xs)) + margin, int(max(zs)) + margin)
 
