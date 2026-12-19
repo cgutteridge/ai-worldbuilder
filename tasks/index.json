@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 630,
+  "nextTaskId": 631,
   "tasks": [
     {
       "id": 599,
@@ -74,16 +74,17 @@
       "builderTask": false,
       "notes": "Found in the #599 road bridge step (2026-12-19). A road bridge over a railway (way 153798212, spec structure_54_m36_1) needs the landed railway to carry deck_evidence for it (require_rails_under). Its spec predates planned_decks; --resave-decks gives top 25, underside 24. A read-only re-plan of railway_54_m34 against that deck adds 18 rails and 97 columns at the span and removes nothing, so applying it is a pure addition, but its dry run clashes with 9 station_53_m33_1 blocks and 8 crossing_54_m34_1 blocks built after the railway (those positions plan as air). The railway planner also refuses to plan a landed feature (covered), so the documented path is undo first. Net: stamping one new deck on a railway means undo crossing, undo station, undo railway (101k blocks), plan, apply railway, re-apply station and crossing. Same cascade hit the station trial. FIX OPTIONS: (a) let a railway re-plan treat a later build's positions as kept (like keep/modifies) when it only adds; (b) apply the additions as a small journalled amendment without undo; (c) have the structure and station builds apply the rails under their own span so the railway needs no re-plan. Also: planned_decks recorded after the railway landed should be detected at spec-save time. Dry-run evidence and scratch re-plan: worlds/southampton-build/site/task-599-structure-trial.md. Avoided in the trial by choosing a road bridge over a road only (structure_55_m39_2)."
     },
+    
     {
-      "id": 629,
-      "title": "Road bridge recipe: surface, width and level come from the road and its ground, not recipe defaults",
-      "status": "doing",
+      "id": 630,
+      "title": "Road bridge deck level and approach ramps: lidar surface over the deck is not read (I-099 S-181)",
+      "status": "todo",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "From owner verdict 'needs changes' on structure_55_m39_2 (way 24299018, A335, #599 trial); issue I-099 with snags S-180, S-181, S-182 (world registry). Three causes in the tool that made the spec, all generic to road bridges: (1) SURFACE. The deck is the recipe default minecraft:stone with a stone_brick_wall parapet, though the way carries surface=asphalt and the ground layer already paints that road. A road-carrying bridge deck should use the same surface block as the road on either side (ground_sources.SURFACE_KIND), keeping stone only for piers, edges and parapet where the evidence says so. (2) LEVEL AND RAMPS. Deck top 21 was inferred from crossing clearance (abutment ground 15 plus headroom 5 over the crossed service road) because no lidar structure heights exist. Lidar bare earth along the way is 14 to 17 and the owner says the real carriageway is flat with no ramps, so the planner built squared 1-in-4 stepped approach ramps (run_per_rise 4) up to a deck 4 to 7 blocks above the road's own ground. Where the carriageway is continuous with the ground at both ends, the deck should follow the road's own ground levels and the crossed way should be the one lowered or cut (underpass), and any approach that is still needed should be a gentle road gradient in the road surface with slabs, not steep stepped stone. Decide the rule from evidence: road profile across the span versus the crossed way's level. (3) WIDTH. half_width default 2 gives a 5-column deck. The ghost ground shows a much wider carriageway and junction flare. The OSM tags give lanes=2 and width=4 (doubtful for a two-lane primary road). Take the deck width from the road's painted footprint in the ground layer (or lanes times lane width), not a recipe constant. Also check the same defaults against the other mapped road bridges (4605583, 153798212, 662178974 viaduct). Fixture tests per cause. After the fix: undo structure_55_m39_2 (owner go-ahead), redesign from the tool, re-apply, owner verdict. Log: worlds/southampton-build/site/task-599-structure-trial.md"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/629-road-bridge-from-road"}
+      "notes": "Left from #629 (issue I-099, snag S-181: owner says the real road is flat so drivers would not notice a bridge, and the built ramps are squared off and do not match the road). #629 fixed surface, width and the clearance from a posted height limit, which lowers the deck by 2 for structure_55_m39_2, but the deck is still inferred from crossing clearance plus abutment ground and still builds full-block stepped approach ramps. Evidence found while diagnosing: over the 102 deck columns of way 24299018 the lidar surface h is 18 to 19 (class 2, roof) against bare-earth terrain 14 to 16; no kind 4 structure columns, so the planner reports 'unknown'. A bare-earth shortcut (deck follows the ground profile) was tried and REJECTED: it would put the deck below what the lidar sees and contradicts the evidence rules. Also found: write_candidate_spec was run without ground for the evidence step, so the evidence height read 'no lidar height columns supplied'. TO DO: (1) decide whether a consistent surface band (class 2 columns agreeing within 1 block, at least 2 above terrain) over a mapped bridge way's deck line, with no mapped building footprint there, may be read as an INFERRED deck height (labelled), and whether the owner agrees the road deck is at that level; (2) build road approaches as a gentle gradient in the road surface that blends into the road at the end, not full-block plateaus of ramp_run columns, and skip the approach when the road meets the bridge at its own level; (3) pass ground into the evidence step of structure candidate writing; (4) consider cutting the crossed way when the bridge is flush with the road. Needs the owner's reading of the real level at both ends. Dry-run and plan numbers: worlds/southampton-build/site/task-599-structure-trial.md"
+    }
   
     
   
