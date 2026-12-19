@@ -64,17 +64,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the #599 road bridge step (2026-12-19). A road bridge over a railway (way 153798212, spec structure_54_m36_1) needs the landed railway to carry deck_evidence for it (require_rails_under). Its spec predates planned_decks; --resave-decks gives top 25, underside 24. A read-only re-plan of railway_54_m34 against that deck adds 18 rails and 97 columns at the span and removes nothing, so applying it is a pure addition, but its dry run clashes with 9 station_53_m33_1 blocks and 8 crossing_54_m34_1 blocks built after the railway (those positions plan as air). The railway planner also refuses to plan a landed feature (covered), so the documented path is undo first. Net: stamping one new deck on a railway means undo crossing, undo station, undo railway (101k blocks), plan, apply railway, re-apply station and crossing. Same cascade hit the station trial. FIX OPTIONS: (a) let a railway re-plan treat a later build's positions as kept (like keep/modifies) when it only adds; (b) apply the additions as a small journalled amendment without undo; (c) have the structure and station builds apply the rails under their own span so the railway needs no re-plan. Also: planned_decks recorded after the railway landed should be detected at spec-save time. Dry-run evidence and scratch re-plan: worlds/southampton-build/site/task-599-structure-trial.md. Avoided in the trial by choosing a road bridge over a road only (structure_55_m39_2)."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/628-railway-deck-amendments", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"},
-    {
-      "id": 632,
-      "title": "Road bridge deck has holes on diagonal alignments (cross-section sampling skips cells)",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "I-101 / S-186: the rebuilt Thomas Lewis Way bridge (structure_55_m39_2, way 24299018) runs diagonally; the planned deck at top level 18 has 40 interior holes (cells with at least 3 of 4 neighbours in the deck but not in it), built exactly as planned (read-back 0 mismatches). Cause: structure_plan._sections samples each cross-section at whole-block steps k across the deck and floors the result, and consecutive sections are spaced about 1.4 blocks apart on a diagonal, so cells between samples are never claimed. Fix: sample across at half-block steps and close any one-cell gap (neighbours on both sides in x or in z) by giving it the section of a neighbour; fixture test with a diagonal 45 and a shallow-angle bridge asserting no interior holes and the same deck on axis-aligned bridges. Then redo the bridge from the fixed tool (undo, rebuild; owner yes)."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/632-bridge-deck-holes"}
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/628-railway-deck-amendments", "claimedChatId": "01a28e00-aeef-72c1-890c-c6293fe5bcec"}
   
     
   
