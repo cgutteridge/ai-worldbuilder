@@ -1210,7 +1210,6 @@ class RoadBridgeTests(unittest.TestCase):
                 ties = rail - deck
                 if points[0][0] != points[-1][0] and points[0][1] != points[-1][1]:
                     self.assertTrue(ties, 'a diagonal deck needs ties')
-                self.assertTrue(rail - ties <= deck)
                 self.assertEqual(self.components(rail), 2, 'one face-joined rail per side')
                 for x, z in ties:     # a tie sits outside the deck, beside rail on both sides of the step
                     self.assertGreaterEqual(sum(n in rail - ties for n in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1))), 2)
