@@ -1232,6 +1232,28 @@ class RoadBridgeTests(unittest.TestCase):
         plain = way(2, [(40, 30), (40, 70)], highway='footway')
         self.assertLess(self.plan({}, low)['level']['top'], self.plan({}, plain)['level']['top'])
 
+    def test_the_road_it_continues_into_holds_no_clearance(self):
+        # the same road carries on past both ends: it is not a route passing under the deck
+        before = way(2, [(20, 50), (10, 70)], highway='primary', ref='A1', name='Long Way')
+        after = way(3, [(60, 50), (80, 70)], highway='primary', ref='A1', name='Long Way')
+        m = self.plan({'ref': 'A1', 'name': 'Long Way'}, before, after)
+        self.assertEqual(m['level']['top'], 10)
+        self.assertEqual(m['level']['source'], 'ground at the ends')
+        self.assertEqual(sum('carrying on' in i for i in m['inferences']), 2, m['inferences'])
+        self.assertEqual([j['approach'] for j in m['joins']], [0, 0])
+
+    def test_a_different_road_at_an_end_still_holds_its_clearance(self):
+        other = way(2, [(20, 50), (10, 70)], highway='primary', ref='B2', name='Other Way')
+        m = self.plan({'ref': 'A1', 'name': 'Long Way'}, other)
+        self.assertGreater(m['level']['top'], 10)
+
+    def test_a_road_passing_under_the_middle_still_decides_the_level_beside_a_continuation(self):
+        after = way(3, [(60, 50), (80, 70)], highway='primary', ref='A1', name='Long Way')
+        under = way(2, [(40, 30), (40, 70)], highway='service', maxheight='3')
+        m = self.plan({'ref': 'A1', 'name': 'Long Way'}, after, under)
+        self.assertGreater(m['level']['top'], 10)
+        self.assertEqual(sum('carrying on' in i for i in m['inferences']), 1, m['inferences'])
+
     def test_an_explicit_half_width_wins(self):
         m = self.plan({'lanes': '4'}, params={'half_width': 1})
         self.assertEqual(m['params']['half_width'], 1)

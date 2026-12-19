@@ -756,6 +756,10 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             d.inferences.append(f"{c['carrier']} way {c['osm_id']} meets an end of the way at {list(c['at'])}: "
                                 'the member lands on it, so no clearance is held over it there')
             continue
+        if _continues(st, c):
+            d.inferences.append(f"road way {c['osm_id']} is this road carrying on at {list(c['at'])}: the deck "
+                                'meets it at its own level, so no clearance is held over it')
+            continue
         level = _crossed_level(c, terrain, levels, d)
         if level is None:
             continue
