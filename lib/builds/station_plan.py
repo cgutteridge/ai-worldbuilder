@@ -34,9 +34,11 @@ the levels they share.
    stands inside); else, as a lone end on a platform, at the platform top. Explicit member params
    win. A counted flight (``step_count``) whose rise contradicts its anchors drops its deck anchor
    and keeps its mapped rise. A flight raising a deck moves the anchors, so the complex is planned
-   again on the planned deck tops until none moves (``ANCHOR_ROUNDS``). A crossed way that meets an
-   end of a member is a landing, not a crossing (:func:`structure_plan._lands_on`). Bridge blocks never replace a rail or the formation under it (a failure); where a stair foot
-   overlaps a platform top the bridge's block is kept.
+   again on the planned deck tops until none moves (``ANCHOR_ROUNDS``).
+   Bridge blocks never replace a rail or the formation under it (a failure); where a stair foot
+   overlaps a platform top the bridge's block is kept. A way a footbridge member meets at one of its
+   ends is a landing, not a crossing, so no clearance is held over it there
+   (:func:`structure_plan._lands_on`).
 
 The tracks and the bridge depend on each other (the deck clears the formation, the rails clear the
 deck). The formation profile does not depend on the deck, so the planner plans the tracks with no
@@ -318,10 +320,10 @@ def _tread_rise_wins(st: dict, params: dict, from_deck: set, from_platform: set,
         return
     try:
         treads = int(str(tags['step_count']).strip())
-        per_metre = {**sp.resolve_params(sp.FOOTBRIDGE, 'path'), **extra, **params}['steps_per_metre']
-    except (ValueError, KeyError):
-        return
-    rise = max(1, round(treads / per_metre))
+        per_metre = sp.resolve_params(sp.FOOTBRIDGE, 'path', {**extra, **params})['steps_per_metre']
+        rise = max(1, round(treads / per_metre))
+    except (ValueError, KeyError, TypeError):
+        return  # the planner reports a bad step_count or parameter with its own message
     apart = abs(params['start_level'] - params['end_level'])
     if abs(rise - apart) <= 1:
         return
@@ -337,16 +339,17 @@ def _tread_rise_wins(st: dict, params: dict, from_deck: set, from_platform: set,
                  f'{apart} apart: its {high.split("_")[0]} end is left free to meet the rise')
 
 
-def anchor_members(members, surface: _Surface, deck_tops: dict, params=None) -> tuple:
+def anchor_members(members, surface: _Surface, deck_tops: dict, overrides=None) -> tuple:
     """Members with stair and ramp ends anchored at platform and deck levels; returns ``(rows, notes)``.
 
     A free end takes, in this order: the top of a level deck it meets (at either end of the deck or
     anywhere along it); no pin at all where it meets another stair or ramp (a junction is a landing
     whose level the joined members fit between them, never the platform polygon it stands inside);
-    else the platform top under it.
+    else the platform top under it. A counted stair whose rise contradicts its anchors then drops its
+    deck anchor (:func:`_tread_rise_wins`). ``overrides`` are the structure params of the station.
     """
     rows, notes = [], []
-    extra = params or {}
+    extra = overrides or {}
     levels = {m['structure']['id']: m for m in members if not is_sloped(m['structure'], m.get('recipe'))}
     sloped = {m['structure']['id']: m for m in members if is_sloped(m['structure'], m.get('recipe'))}
     for raw in members:

@@ -390,11 +390,15 @@ def _rail_level(d: _Draft, rail_ends) -> tuple:
 
 
 def _lands_on(st: dict, crossed: dict) -> bool:
-    """Whether a crossed way meets an end of the member: a shared end node is a landing, not a crossing.
+    """Whether a crossed way meets an end of a footbridge or stair: a shared end node is a landing.
 
     OSM puts the foot of a stair or the end of an approach on the path it lands on, one layer
-    apart. Clearing that path by the full rise would lift the whole flight off the ground.
+    apart. Clearing that path by the full rise would lift the whole flight off the ground. Only a
+    path member of at least three columns qualifies: a road, rail or water bridge keeps its
+    clearance at its abutments, and a very short member keeps it everywhere.
     """
+    if st['carrier'] != 'path' or math.hypot(st['end'][0] - st['start'][0], st['end'][1] - st['start'][1]) < 3:
+        return False
     at = crossed['at']
     return any(math.hypot(at[0] - end[0], at[1] - end[1]) <= 1.0 for end in (st['start'], st['end']))
 

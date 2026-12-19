@@ -767,6 +767,22 @@ class SlopingMemberTests(unittest.TestCase):
         self.assertEqual(m['status'], 'planned', out['failures'])
         self.assertFalse(any('lands on it' in i for i in m['inferences']), m['inferences'])
 
+    def test_a_road_bridge_keeps_its_clearance_at_an_abutment_crossing(self):
+        """The landing rule is for footbridge paths: a road or water bridge is still cleared at its ends."""
+        bridge = way(1, [(20, 50), (30, 50)], highway='residential', bridge='yes', layer='1')
+        crossed = way(2, [(20, 40), (20, 50), (20, 60)], highway='residential')
+        out = sp.plan_structures(structures([bridge, crossed]).values(), flat())
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertFalse(any('lands on it' in i for i in m['inferences']), m['inferences'])
+        self.assertGreaterEqual(m['level']['top'], 10 + 5)
+
+    def test_a_very_short_footbridge_keeps_its_clearance(self):
+        bridge = footpath(1, [(20, 50), (22, 50)], highway='footway')
+        crossed = way(2, [(20, 40), (20, 50), (20, 60)], highway='footway')
+        _out, m = plan_one([bridge, crossed])
+        self.assertFalse(any('lands on it' in i for i in m['inferences']), m['inferences'])
+
     def test_step_count_counts_treads_not_blocks(self):
         """OSM step_count is treads of about 0.2 m: 23 of them rise about 5 blocks, 12 about 2 (St Denys)."""
         for steps, rise in ((23, 5), (12, 2), (5, 1)):
