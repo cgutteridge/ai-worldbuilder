@@ -46,13 +46,13 @@
     {
       "id": 644,
       "title": "Railway planner: tunnel gap columns must not follow the overlying surface",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
       "notes": "Found by the #599 rail tunnel trial (Southampton railway tunnel, ways 5947658 and 192118490, west mouth about x 5468 z -2525, east mouth about x 5949 z -2479, start cell 44,-20 whose 512 box is the only one holding both portals). After #643 the railway proposals for cells 42 to 46 are no longer withheld, but the railway planner still cannot plan the line through the tunnel:\n\n`railway_build.py --cell 44,-20 --railway-extract ... --points-extract ... --roads-extract ...` (extracts under worlds/southampton-build/reference/vector_map/rail_599_tunnel/) refuses: \"unsolvable join/profile on track 0/1 within RAIL_MAX_DEVIATION=8\" at the box edge (5440).\n\nCause: `railway_plan.plan_line` builds `heights[ti]` from the lidar surface under every path column, including the columns of a tunnel gap, and `_solve` (and the later `abs(y - g) > max_deviation` check) holds the profile within 8 blocks of that surface. Under this tunnel the surface is a hill 24 to 27 high while the cutting floor at both portals is 14 (rails about 15), so a flat profile through the bore is 10 to 13 blocks from the surface and the solver finds nothing; the 100 column step spacing forbids climbing to the hill inside the 28 blocks of approach in the box. Underground columns of a tunnel gap are not terrain the rail follows.\n\nChecked offline in memory only: with the height of tunnel-gap columns replaced by the portal ground (14), the planner succeeds (8,649 positions planned, no earlier landed entry), track 1 pins flush at 14, and track 0 reports \"NOT pinned (banks_differ)\": banks at [14, 16], because the east portal sample sits on the cutting slope. The in-memory run also wrote a spec file by design of the CLI; it was deleted, nothing was recorded or applied.\n\nFix: for gaps of kind tunnel, give the solver the bank heights (interpolated between the first column outside the gap on each side) instead of the overlying surface, in both `_solve` targets and the final deviation check; keep bridge and crossing gaps as they are. Fixture tests: a synthetic tunnel under a 12-block hill plans flat at the portal level; the same hill without a tunnel still fails; banks that really differ by more than the solver can step still report banks_differ / unpinned; a bridge gap is unchanged. Then re-run the real tunnel dry run from 44,-20 and report the portal levels the rail tunnel would use. Check separately how the abutment ends are chosen when banks differ by one or two blocks (a flat bore needs one level).\n\nOut of scope: culverts and waterway tunnels (owner steer 2026-12-20), passages under buildings.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/644-tunnel-profile"}
   
     
   
