@@ -331,17 +331,94 @@ class RailwayPlannerTest(unittest.TestCase):
         return [c for c in columns
                 if any(math.hypot(c[0] - x, c[1] - z) <= reach for x, z in gap)]
 
-    def test_the_corridor_leaves_every_column_near_a_tunnel_gap_to_the_structure(self):
+    def test_the_corridor_leaves_the_columns_beside_a_tunnel_gap_to_the_structure(self):
         evidence, g = self.hill_over('tunnel')
         p = self.plan(evidence, g)
         self.assertEqual(p['failures'], [])
         plan = p['plans'][0] if 'plans' in p else p
+        gap = sorted(c[0] for c in plan['gaps'][0]['columns'])
+        first, last = gap[0], gap[-1]
         cols = [tuple(c[:2]) for c in plan['columns']]
-        self.assertEqual(self.near_gap(cols, plan), [])
-        self.assertEqual(self.near_gap([tuple(c[:2]) for c in plan['surfaces']], plan), [])
-        # the approaches keep their own bed right up to the reserve
-        self.assertTrue(any(x < 126 for x, z in cols))
-        self.assertTrue(any(x == 122 and abs(z) <= 2 for x, z in cols))
+        inside = [c for c in cols if first <= c[0] <= last and abs(c[1]) <= 4]
+        self.assertEqual(inside, [])
+        self.assertEqual([c for c in plan['surfaces'] if first <= c[0] <= last and abs(c[1]) <= 4], [])
+        # the approach keeps its own bed right up to the portal
+        for x in (first - 1, first - 4):
+            self.assertIn((x, 0), cols)
+            self.assertIn((x, 2), cols)
+
+    def test_every_rail_beside_a_tunnel_portal_keeps_a_cutting_on_a_sloping_approach(self):
+        evidence, g = self.hill_over('tunnel')
+        for x in range(100, 126):
+            g['terrain'][x - g['x0'], :] = 30 + (x - 100) * 7 // 25
+        g['h'] = g['terrain'].copy()
+        p = self.plan(evidence, g)
+        self.assertEqual(p['failures'], [])
+        plan = p['plans'][0] if 'plans' in p else p
+        cols = {tuple(c[:2]) for c in plan['columns']}
+        rails = [(r[0], r[2]) for r in plan['rails']]
+        self.assertTrue(any(x >= 120 for x, z in rails))
+        self.assertEqual([r for r in rails if r not in cols], [])
+
+    @staticmethod
+    def synthetic_tunnel(kind='tunnel', side_track=None):
+        gap_cols = [[x, 0] for x in range(10, 21)]
+        tracks = [{'track_index': 0, 'path': [(x, 0) for x in range(0, 31)],
+                   'gap': [10 <= x <= 20 for x in range(0, 31)]}]
+        if side_track:
+            tracks.append({'track_index': 1, 'path': [side_track], 'gap': [False]})
+        return {'gaps': [{'kind': kind, 'track_index': 0, 'columns': gap_cols,
+                          'ends': [{'at': (9, 0), 'direction': 'east'},
+                                   {'at': (21, 0), 'direction': 'west'}]}],
+                'tracks': tracks}
+
+    def test_the_tunnel_reserve_starts_at_the_portal_planes_and_spares_rail_neighbourhoods(self):
+        reserved = R._tunnel_reserve(self.synthetic_tunnel(side_track=(14, 4)))
+        for cell in ((10, 4), (15, -4), (20, 4), (10, 1), (12, 3), (10, -2)):
+            self.assertIn(cell, reserved)
+        for cell in ((9, 0), (9, 3), (8, 2), (21, 0), (21, -3), (22, 1), (10, 5), (15, 6)):
+            self.assertNotIn(cell, reserved)
+        # a rail keeps the columns around it, whichever track it belongs to
+        for cell in ((14, 4), (13, 3), (15, 5)):
+            self.assertNotIn(cell, reserved)
+        self.assertIn((16, 3), reserved)
+
+    def test_a_rail_keeps_its_own_column_beside_the_staggered_tunnel_gap_of_a_neighbouring_track(self):
+        plan = self.synthetic_tunnel()
+        plan['tracks'].append({'track_index': 1, 'path': [(x, 3) for x in range(0, 31)],
+                               'gap': [10 <= x <= 22 for x in range(0, 31)]})
+        plan['gaps'].append({'kind': 'tunnel', 'track_index': 1,
+                             'columns': [[x, 3] for x in range(10, 23)],
+                             'ends': [{'at': (9, 3), 'direction': 'east'},
+                                      {'at': (23, 3), 'direction': 'west'}]})
+        reserved = R._tunnel_reserve(plan)
+        self.assertNotIn((21, 0), reserved)
+        self.assertNotIn((22, 0), reserved)
+        self.assertIn((20, -3), reserved)
+
+    def test_only_tunnel_gaps_without_errors_reserve_columns(self):
+        self.assertEqual(R._tunnel_reserve(self.synthetic_tunnel('bridge')), set())
+        broken = self.synthetic_tunnel()
+        broken['gaps'][0]['error'] = 'x'
+        self.assertEqual(R._tunnel_reserve(broken), set())
+
+    def test_a_gap_end_without_a_direction_does_not_limit_the_reserve(self):
+        plan = self.synthetic_tunnel()
+        plan['gaps'][0]['ends'] = []
+        self.assertIn((9, 3), R._tunnel_reserve(plan))
+
+    def test_the_corridor_leaves_out_exactly_the_reserved_columns(self):
+        evidence, g = line(((0, 0), (300, 0))), ground()
+        keep = R._tunnel_reserve
+        try:
+            R._tunnel_reserve = lambda plan: {(60, 1), (61, 1)}
+            p = self.plan(evidence, g)
+        finally:
+            R._tunnel_reserve = keep
+        plan = p['plans'][0] if 'plans' in p else p
+        cols = {tuple(c[:2]) for c in plan['columns']}
+        self.assertTrue({(60, 0), (60, 2), (59, 1), (62, 1)} <= cols)
+        self.assertFalse({(60, 1), (61, 1)} & cols)
 
     def test_the_corridor_still_shoulders_the_ends_of_a_bridge_gap(self):
         g = ground()

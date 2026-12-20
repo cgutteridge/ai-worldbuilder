@@ -91,10 +91,10 @@ RAIL_STAGGER_SHIFT = 2.0
 # Windows are tried this many cells apart (they never overlap), earliest first.
 RAIL_STAGGER_STRIDE = RAIL_STAGGER_MOVES + 1
 BED_RADIUS = 2.3
-# A tunnel's bore and portal are built later by the structure, and its lining sits two columns either
-# side of the bore centre line, which can be a column off the track path: the railway leaves every
-# column within this distance of a tunnel gap to the structure (#646).
-GAP_RESERVE = 3.5
+# A tunnel's bore and portal are built later by the structure: its lining sits two columns either
+# side of a centre line that can be a column or two off the track path, more on a diagonal bore. The
+# railway leaves the columns within this distance of a tunnel gap, past the portal, to it (#646).
+GAP_RESERVE = 4.5
 SLOPE_RATIO = 2.0
 SLOPE_MAX = 40
 RAIL_CLEARANCE = 5
@@ -820,13 +820,37 @@ def bridge_profile(path, ends):
 
 
 def _tunnel_reserve(plan) -> set:
-    """Columns within GAP_RESERVE of a tunnel gap, which the later structure owns (#646)."""
+    """Columns the later structure owns beside a tunnel gap (#646).
+
+    A column within GAP_RESERVE of a tunnel gap column is left to the structure only when it lies
+    beyond both portal planes (past the last approach cell, along the recorded join direction), so
+    the approach keeps its own cutting right up to the portal. Every rail keeps its own column, and
+    a rail of a track that is not tunnelled the columns around it, whichever gap is beside it.
+    """
     reach = int(GAP_RESERVE)
     offsets = [(dx, dz) for dx in range(-reach, reach + 1) for dz in range(-reach, reach + 1)
                if math.hypot(dx, dz) <= GAP_RESERVE]
-    return {(x + dx, z + dz)
-            for gap in plan['gaps'] if gap.get('kind') == 'tunnel' and 'error' not in gap
-            for x, z in map(tuple, gap['columns']) for dx, dz in offsets}
+    reserved = set()
+    for gap in plan['gaps']:
+        if gap.get('kind') != 'tunnel' or 'error' in gap:
+            continue
+        planes = [(tuple(end['at']), cellmath.FACING[end['direction']])
+                  for end in gap.get('ends') or () if end.get('direction') in cellmath.FACING]
+        for x, z in map(tuple, gap['columns']):
+            for dx, dz in offsets:
+                q = x + dx, z + dz
+                if all((q[0] - a[0]) * v[0] + (q[1] - a[1]) * v[1] >= 1 for a, v in planes):
+                    reserved.add(q)
+    # The approach of a tunnelled track is protected by the portal planes; a rail of any other track
+    # keeps the columns around it.
+    tunnelled = {gap.get('track_index') for gap in plan['gaps'] if gap.get('kind') == 'tunnel'}
+    kept = set()
+    for track in plan['tracks']:
+        around = (-1, 0, 1) if track.get('track_index') not in tunnelled else (0,)
+        kept |= {(x + dx, z + dz)
+                 for (x, z), in_gap in zip(track['path'], track['gap']) if not in_gap
+                 for dx in around for dz in around}
+    return reserved - kept
 
 
 def _corridor(plan, ground, deck, supports, road_surfaces):
