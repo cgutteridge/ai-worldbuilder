@@ -45,7 +45,9 @@ drafts and must not be added to the tracker without the owner's instruction.
   through a structure span, builds nothing in that gap and records both ends
   (cell, level, direction, tracks). A rail-carrying structure builds after both
   abutting line features exist, refuses as not ready until then, and supplies
-  the connecting rails at those recorded levels.
+  the connecting rails at those recorded levels. The line feature keeps the span's ways
+  (its proposal is not withheld by the structure's claim on them), and the structure's
+  abutments are read from the landed line's gap records, one per end, never guessed (#643).
 - **Tree crowns follow the same volume rule.** Preserve crowns outside the
   structure and required clearance, including above tunnels. Clear intrusions
   through the normal feature/journal handling and existing neighbour follow-ups.
