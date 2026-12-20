@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 642,
+  "nextTaskId": 643,
   "tasks": [
     {
       "id": 599,
@@ -56,6 +56,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen three times on structure_55_m39_2 (#599): ground redone after a bridge, then a later undo+rebuild restores the journal's before-values (ghost) under the footprint and registry reports ground older than the feature. S-190 black blocks under the bridge came from this. Options: undo restores the live ground-layer value where a ground build entry is newer than the structure's own entry; or element_undo/rebuild offers the ground redo as one checked sequence (redo_layer with the ground-first override recorded for that step); or the planner writes the surface under the deck so ground need not. Decide with the owner: it changes undo semantics.\n\nUpdate 2026-12-20 (rebuild 5, #599): a rebuild whose landing changes shape also CLASHES with the ground drawn around the old bridge: structure_build refused with '5 cells belong to earlier builds' before writing. The working order was ground undo (both cells), structure apply, ground generate, each under the site lock. A checked rebuild-then-ground sequence in the tool should do this as one step, including the fresh ground-first override."
+    },
+    {
+      "id": 642,
+      "title": "Footbridge beside a road bridge yields the columns the road deck already owns",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in trial #599 (river bridge, Northam Bridge way 662178974 and footbridges 911600073, 911600078 in cell 54,-26). The planner now splits a road bridge and its parallel footbridges into separate specs (carrier differs), each planned alone. Footbridge 911600073 overlaps the road deck by about one column (191 positions: stone bricks over gray concrete, stone-brick wall over iron bars) and footbridge 911600078 by 56 positions. Applied second, the footbridge would refuse with 'cells belong to earlier builds'; applied first, it would sit under the road deck. Fix: when a member's deck or parapet columns are owned by a landed or sibling structure, the member yields them (drop or shift outward) and records an inference line; add a fixture test with a road bridge plus a parallel footbridge 1 block inside its edge. Also consider: lidar surface over a deck (classed tree) is usable deck-height evidence: over the river bridge it reads 17-19 against an inferred deck 17."
     }
   
     
