@@ -285,6 +285,14 @@ class _Surface:
             return self.track[col]
         return self.terrain(x, z)
 
+    def landing_surface(self, col, out):
+        """Audit a platform landing against platform tops, excluding terrain beyond its edge."""
+        dx, dz = sp.DIRS[out]
+        if any((col[0] + dx * i, col[1] + dz * i) in self.platforms
+               for i in range(sp.LANDING_WINDOW[1] + 1)):
+            return lambda x, z: self.platforms.get((x, z))
+        return self
+
 
 def _end_col(st: dict, which: int) -> tuple:
     p = st['start'] if which == 0 else st['end']
@@ -403,7 +411,9 @@ def plan_bridge(members, surface: _Surface, params=None) -> tuple:
     level = [m for m in members if not is_sloped(m['structure'], m.get('recipe'))]
     tops = {}
     if level and len(level) < len(members):
-        first = sp.plan_structures(level, surface, params=params)
+        # This pass establishes deck heights before the flights close their ends. Keep all
+        # surface heights, but defer platform landing targets until the combined pass knows joins.
+        first = sp.plan_structures(level, lambda x, z: surface(x, z), params=params)
         tops = {m['id']: m['level']['top'] for c in first['complexes'] for m in c['members']
                 if m['status'] == 'planned'}
     anchored, notes = anchor_members(members, surface, tops, params)
@@ -570,6 +580,8 @@ def plan_station(station, ground, *, params=None, skip=(), decks=None, landed=No
     out['tracks']['rails_under_span'] = rows_under
     out['failures'].extend(dict(f, ready=False) if landed is not None else f for f in ufails)
     if bridge is not None:
+        out['inferences'].extend(f"{i['member']}: {i['text']}" for c in bridge['complexes']
+                                 for i in c['inferences'] if i['text'].startswith('landing at'))
         out['failures'].extend(dict(f, stage='bridge') for f in bridge['failures'])
         out['failures'].extend(_clashes(rails, bridge))
         out['joins'].extend(_bridge_joins(bridge, anchored, surface, platform_levels))
@@ -667,8 +679,8 @@ def _bridge_joins(bridge, anchored, surface: _Surface, platform_levels: dict) ->
                 col = landing if landing in owner else _end_col(by_id[m['id']], which)
                 if col not in owner:
                     continue
-                level = j['level'] if j.get('approach', 0) == 0 else surface.platforms[col]
+                level = j.get('landing', {}).get('surface', j['level'])
                 out.append({'member': m['id'], 'kind': 'landing', 'end': ('start', 'end')[which],
                             'level': level, 'meets': owner[col], 'platform_level': surface.platforms[col],
-                            'at': list(col)})
+                            'at': list(col), **({'landing': j['landing']} if 'landing' in j else {})})
     return out

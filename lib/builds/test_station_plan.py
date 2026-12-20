@@ -75,6 +75,25 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(members[sid]['level']['top'], deck)
             self.assertEqual(members[sid]['level']['base'], GROUND_Y + 1)
 
+    def test_stair_landings_are_full_blocks_and_audited_on_the_platform(self):
+        members = {m['id']: m for c in self.doc['bridge']['complexes'] for m in c['members']}
+        for row in (j for j in self.doc['joins'] if j['kind'] == 'landing'):
+            m = members[row['member']]
+            j = next(j for j in m['joins'] if not j.get('joined'))
+            landing = j['landing']
+            self.assertEqual((landing['target'], landing['surface'], landing['step'], landing['dip']),
+                             (row['platform_level'], row['platform_level'], 0, 0))
+            x, z = j['meets']
+            self.assertIn([x, landing['surface'], z, m['params']['deck_block']], m['blocks'])
+            self.assertEqual(row['landing'], landing)
+        self.assertIn('landing at', F.report(self.doc))
+
+    def test_station_deck_preplanning_preserves_its_internal_flight_joins(self):
+        deck = next(m for c in self.doc['bridge']['complexes'] for m in c['members']
+                    if m['id'] == 'structure-41')
+        self.assertTrue(all(j.get('joined') and j['approach'] == 0 for j in deck['joins']))
+        self.assertTrue(all('landing' not in j for j in deck['joins']))
+
     def test_the_building_floor_meets_its_platform(self):
         (b,) = self.doc['buildings']
         self.assertEqual(b['join'], {'member': 'building-21', 'kind': 'floor', 'level': GROUND_Y + 1,
@@ -681,6 +700,78 @@ class AnchorTests(unittest.TestCase):
         got, notes = self.anchor([self.stair('s', (60, 0), (64, 4))], {(60, 0)})
         self.assertEqual(got['s'], {'start_level': 16})
         self.assertTrue(any('lands on a platform at level 16' in n for n in notes), notes)
+
+    def test_flat_footbridge_targets_a_finite_platform_and_refuses_if_it_cannot_land(self):
+        for length in (3, 7):
+            with self.subTest(platform_length=length):
+                st = copy.deepcopy(candidate()['structures'][0]['structure'])
+                st['points'], st['start'], st['end'] = [[20, 50], [40, 50]], [20, 50], [40, 50]
+                st['crosses'] = []
+                st['height'] = {'status': se.MEASURED, 'top': 20}
+                cols = {(x, z) for x in [*range(20 - length, 21), *range(40, 41 + length)]
+                        for z in range(49, 52)}
+                surface = self.surface(cols)
+                m = P.sp.plan_member(st, surface, params={'approach_max': 12})
+                if length == 3:
+                    self.assertEqual(m['status'], 'failed')
+                    self.assertTrue(any('platform target 16' in f['conflict'] for f in m['failures']))
+                    self.assertEqual(m['blocks'], [])
+                else:
+                    self.assertEqual(m['status'], 'planned', m['failures'])
+                    for j in m['joins']:
+                        self.assertEqual((j['target'], j['approach'], j['landing']['step'], j['landing']['dip']),
+                                         (16, 5, 0, 0))
+                        x, z = j['meets']
+                        self.assertIn([x, 16, z, m['params']['deck_block']], m['blocks'])
+
+    def test_a_narrow_platform_over_lower_terrain_keeps_the_explicit_landing_target(self):
+        stairs = candidate()['structures'][1]
+        stairs = copy.deepcopy(stairs)
+        st = stairs['structure']
+        st['points'], st['start'], st['end'] = [[0, 0], [8, 0]], [0, 0], [8, 0]
+        st['tags'] = {'highway': 'steps', 'step_count': '20', 'incline': 'down'}
+        stairs['params'] = {'start_level': 20}
+        surface = self.surface({(x, z) for x in range(7, 10) for z in range(-1, 2)})
+        doc, anchored, _notes = P.plan_bridge([stairs], surface)
+        self.assertEqual(doc['failures'], [])
+        (m,) = [m for c in doc['complexes'] for m in c['members']]
+        self.assertEqual((m['level']['top'], m['level']['base'], m['level']['rise']), (20, 16, 4))
+        j = m['joins'][1]
+        self.assertEqual((j['target'], j['approach'], j['landing']['surface'], j['landing']['dip']),
+                         (16, 0, 16, 0))
+        self.assertIn([8, 16, 0, m['params']['deck_block']], m['blocks'])
+        self.assertEqual(anchored[0]['params'], {'start_level': 20, 'end_level': 16})
+
+    def test_an_explicit_high_end_reports_a_known_platform_mismatch_without_moving_anchors(self):
+        for step in (1, 4):
+            with self.subTest(step=step):
+                stairs = copy.deepcopy(candidate()['structures'][1])
+                st = stairs['structure']
+                st['points'], st['start'], st['end'] = [[0, 0], [8, 0]], [0, 0], [8, 0]
+                st['tags'] = {'highway': 'steps', 'step_count': '20', 'incline': 'down'}
+                stairs['params'] = {'start_level': 20, 'end_level': 16}
+                surface = self.surface({(0, 0), (8, 0)})
+                surface.platforms[(0, 0)] = 20 - step
+                doc, anchored, _notes = P.plan_bridge([stairs], surface)
+                self.assertEqual(doc['failures'], [])
+                (m,) = [m for c in doc['complexes'] for m in c['members']]
+                j = m['joins'][0]
+                self.assertEqual((j['level'], j['landing']['target'], j['landing']['step']),
+                                 (20, 20 - step, step))
+                self.assertEqual(j['landing']['ground_at'], [0, 0])
+                self.assertIn([0, 20, 0, m['params']['deck_block']], m['blocks'])
+                self.assertTrue(any(f'{step} block step at [0, 0]' in line for line in m['inferences']))
+                self.assertEqual((m['level']['base'], m['level']['rise']), (16, 4))
+                self.assertEqual(anchored[0]['params'], {'start_level': 20, 'end_level': 16})
+
+    def test_station_join_reports_the_planned_approach_surface_instead_of_platform_height(self):
+        surface = self.surface({(8, 0)})
+        bridge = {'complexes': [{'members': [{'id': 's', 'status': 'planned', 'joins': [
+            {'at': [0, 0], 'level': 20, 'approach': 8, 'meets': [8, 0],
+             'landing': {'surface': 18, 'target': 16, 'step': 2, 'dip': 0}}]}]}]}
+        anchored = [self.stair('s', (0, 0), (8, 0))]
+        (j,) = P._bridge_joins(bridge, anchored, surface, {'platform': {(8, 0)}})
+        self.assertEqual((j['level'], j['platform_level'], j['landing']['step']), (18, 16, 2))
 
     def test_a_counted_stair_between_two_estimated_decks_keeps_its_rise(self):
         """St Denys 997542161: 12 treads between decks both estimated at 21 would be a 0-block stair."""
