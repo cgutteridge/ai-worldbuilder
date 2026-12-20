@@ -62,6 +62,11 @@ crossed route. A deck is raised, never lowered, when the underside leaves less
 than ``under_clearance`` air over a crossed route, and the raise is reported. A
 rail-carrying structure takes its level from the recorded join ends instead
 (a line plans its level continuously through the gap), and refuses without them.
+Its rails are powered every eight track columns from the first interior column.
+A scheduled corner moves to the nearest straight column (forward on a tie);
+coincident choices share one powered rail. Corners and intermediate rails stay
+plain. Each powered rail has a redstone block in the deck immediately below it,
+so powering adds nothing below a one-block-thick deck.
 
 **Fallbacks and failures.** Every simplification is listed in ``fallbacks`` with a
 reason and every inferred value in ``inferences``. A member that cannot be made
@@ -492,6 +497,20 @@ def _rail_level(d: _Draft, rail_ends) -> tuple:
     return levels.pop() - 1, paths
 
 
+def _structure_rails(d: _Draft, path: list, level: int) -> None:
+    """Lay sparse powered rails between recorded ends, with power inside the deck."""
+    rails, _torches, _supports = railway_plan.rail_rows(
+        path[1:-1], [level] * (len(path) - 2), before=path[0], after=path[-1])
+    straight = [i for i, row in enumerate(rails) if 'powered_rail' in row[4]]
+    powered = {min(straight, key=lambda i: (abs(i - target), i < target))
+               for target in range(0, len(rails), 8)} if straight else set()
+    for i, (x, y, z, shape, block) in enumerate(rails):
+        d.put(x, y, z, block if i in powered else f'minecraft:rail[shape={shape}]')
+        d.clear.discard((x, y, z))
+        if i in powered:
+            d.put(x, y - 1, z, 'minecraft:redstone_block')
+
+
 def _lands_on(st: dict, crossed: dict) -> bool:
     """Whether a crossed way meets an end of a footbridge or stair: a shared end node is a landing.
 
@@ -841,6 +860,13 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
     for i, row in enumerate(sections):
         for col in row:
             at.setdefault(col, i)
+    if rail:
+        # Parallel tracks share a flat deck, but its outline can extend beyond the first track's
+        # sections. Index those columns too, for deck levels and the parapet's open end test.
+        for col in deck:
+            if col not in at:
+                at[col] = min(range(n), key=lambda i: (spine[i][0] - col[0]) ** 2
+                              + (spine[i][1] - col[1]) ** 2)
     corridors = []
     need = None
     for c in st['crosses']:
@@ -1049,15 +1075,7 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
                 d.joins.append({'at': list(e['at']), 'level': e['level'], 'direction': e['direction'],
                                 'track_index': e['track_index'], 'source': 'recorded rail end'})
         for path in paths:
-            rails, torches, supports = railway_plan.rail_rows(
-                path[1:-1], [top] * (len(path) - 2), before=path[0], after=path[-1])
-            for x, y, z, _shape, block in rails:
-                d.put(x, y, z, block)
-                d.clear.discard((x, y, z))
-            for x, y, z in torches:
-                d.put(x, y, z, p['torch_block'])
-            for x, y, z in supports:
-                d.put(x, y, z, p['support_block'])
+            _structure_rails(d, path, top)
         return longest
     for which, (col, nxt) in enumerate(((spine[0], spine[1]), (spine[-1], spine[-2]))):
         out = _axis(col[0] - nxt[0], col[1] - nxt[1])
@@ -1346,15 +1364,7 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
     if rail:
         for pair in _pairs(rail_ends):
             path = _line(tuple(pair[0]['at']), tuple(pair[1]['at']))
-            rails, torches, supports = railway_plan.rail_rows(
-                path[1:-1], [level] * (len(path) - 2), before=path[0], after=path[-1])
-            for x, y, z, _s, block in rails:
-                d.put(x, y, z, block)
-                d.clear.discard((x, y, z))
-            for x, y, z in torches:
-                d.put(x, y, z, p['torch_block'])
-            for x, y, z in supports:
-                d.put(x, y, z, p['support_block'])
+            _structure_rails(d, path, level)
             for e in pair:
                 d.joins.append({'at': list(e['at']), 'level': e['level'], 'direction': e['direction'],
                                 'track_index': e['track_index'], 'source': 'recorded rail end'})

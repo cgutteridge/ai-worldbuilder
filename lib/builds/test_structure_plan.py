@@ -253,13 +253,42 @@ class RailTests(unittest.TestCase):
         rails = {(x, z): b for x, y, z, b in m['blocks'] if y == 19 and 'rail' in b}
         self.assertEqual(sorted(x for x, _ in rails), list(range(21, 30)))
         self.assertTrue(all(z == 50 for _, z in rails))
-        self.assertIn('powered_rail', rails[(25, 50)])
-        # torch two blocks under the rail, a support under it
-        self.assertEqual(blocks_at(m, x=25, y=17, z=50)[0][3], m['params']['torch_block'])
-        self.assertEqual(blocks_at(m, x=25, y=16, z=50)[0][3], m['params']['support_block'])
+        self.assertEqual(rails[(25, 50)], 'minecraft:rail[shape=east_west]')
+        self.assertEqual({x for (x, z), b in rails.items() if 'powered_rail' in b}, {21, 29})
+        for x in (21, 29):
+            self.assertEqual(blocks_at(m, x=x, y=18, z=50)[0][3], 'minecraft:redstone_block')
+        self.assertFalse(any(b == 'minecraft:redstone_torch' for x, y, z, b in m['blocks']))
         self.assertEqual([(j['at'], j['level'], j['direction']) for j in m['joins']],
                          [([20, 50], 19, 'east'), ([30, 50], 19, 'west')])
         self.assertTrue(all('approach' not in j for j in m['joins']))
+
+    def test_parallel_tracks_keep_recorded_ends_and_independent_power_spacing(self):
+        ways = [way(1, [(20, 50), (54, 50)], railway='rail', bridge='yes', layer='1')]
+        ends = [{'track_index': track, 'at': (x, z), 'level': 19, 'direction': direction}
+                for track, z in enumerate((50, 53))
+                for x, direction in ((20, 'east'), (54, 'west'))]
+        m = only_member(sp.plan_structures(structures(ways).values(), flat(), rail_ends={'structure-1': ends},
+                                           params={'max_span': 128, 'deck_thickness': 1, 'parapet': True}))
+        self.assertEqual(m['status'], 'planned', m['failures'])
+        cells = {(x, y, z): b for x, y, z, b in m['blocks']}
+        self.assertEqual((m['level']['top'], m['level']['underside']), (18, 18))
+        self.assertTrue(all(y >= 18 for x, y, z in cells))
+        self.assertIn(m['params']['parapet_block'], cells.values())
+        self.assertNotIn('minecraft:redstone_torch', cells.values())
+        for z in (50, 53):
+            self.assertEqual({x for (x, y, zz), b in cells.items() if zz == z and 'powered_rail' in b},
+                             {21, 29, 37, 45, 53})
+            for x in range(21, 54):
+                rail = cells[(x, 19, z)]
+                expected = ('minecraft:powered_rail[shape=east_west,powered=true]' if (x - 21) % 8 == 0
+                            else 'minecraft:rail[shape=east_west]')
+                self.assertEqual(rail, expected)
+                if 'powered_rail' in rail:
+                    self.assertEqual(cells[(x, 18, z)], 'minecraft:redstone_block')
+            self.assertNotIn((20, 19, z), cells)
+            self.assertNotIn((54, 19, z), cells)
+        self.assertEqual([(j['at'], j['level'], j['direction'], j['track_index']) for j in m['joins']],
+                         [(list(e['at']), e['level'], e['direction'], e['track_index']) for e in ends])
 
     def test_refuses_without_recorded_ends(self):
         out = self.plan(None)
@@ -291,6 +320,63 @@ class RailTests(unittest.TestCase):
         self.assertEqual(f['location'], [25.0, 50.0])
         self.assertIn('road way 2', f['conflict'])
         self.assertEqual(only_member(out)['blocks'], [])
+
+
+class StructureRailPowerTests(unittest.TestCase):
+    def lay(self, path):
+        draft = sp._Draft({}, sp.BEAM_BRIDGE, {})
+        for x, z in path[1:-1]:
+            draft.put(x, 18, z, 'minecraft:stone')
+            draft.clear.update((x, y, z) for y in range(19, 23))
+        sp._structure_rails(draft, path, 18)
+        self.assertFalse(any(y < 18 for x, y, z in draft.blocks))
+        self.assertFalse(any(b == 'minecraft:redstone_torch' for b in draft.blocks.values()))
+        for (x, y, z), block in draft.blocks.items():
+            if 'powered_rail' in block:
+                self.assertEqual(draft.blocks[(x, y - 1, z)], 'minecraft:redstone_block')
+            if 'rail[' in block:
+                self.assertNotIn((x, y, z), draft.clear)
+        for x, z in (path[0], path[-1]):
+            self.assertNotIn((x, 19, z), draft.blocks)
+        return draft.blocks
+
+    def test_long_straight_runs_in_both_axes_and_directions(self):
+        for dx, dz, shape in ((1, 0, 'east_west'), (-1, 0, 'east_west'),
+                              (0, 1, 'north_south'), (0, -1, 'north_south')):
+            with self.subTest(direction=(dx, dz)):
+                path = [(dx * i, dz * i) for i in range(-1, 34)]
+                cells = self.lay(path)
+                self.assertEqual(cells, self.lay(path))
+                for i, (x, z) in enumerate(path[1:-1]):
+                    block = (f'minecraft:powered_rail[shape={shape},powered=true]' if i % 8 == 0
+                             else f'minecraft:rail[shape={shape}]')
+                    self.assertEqual(cells[(x, 19, z)], block)
+                    self.assertEqual(cells[(x, 18, z)],
+                                     'minecraft:redstone_block' if i % 8 == 0 else 'minecraft:stone')
+
+    def test_short_runs_include_a_single_interior_rail(self):
+        for count in (1, 2, 7, 8):
+            with self.subTest(count=count):
+                cells = self.lay([(i, 0) for i in range(-1, count + 1)])
+                self.assertEqual({x for (x, y, z), b in cells.items() if 'powered_rail' in b}, {0})
+                self.assertEqual(sum('rail[' in b for b in cells.values()), count)
+
+    def test_scheduled_corner_moves_forward_on_a_tie_without_changing_shapes(self):
+        path = [(-1, 0)] + [(x, 0) for x in range(9)] + [(8, z) for z in range(1, 18)]
+        cells = self.lay(path)
+        self.assertEqual(cells[(8, 19, 0)], 'minecraft:rail[shape=south_west]')
+        self.assertEqual({(x, z) for (x, y, z), b in cells.items() if 'powered_rail' in b},
+                         {(0, 0), (8, 1), (8, 8), (8, 16)})
+        for x in range(1, 8):
+            self.assertEqual(cells[(x, 19, 0)], 'minecraft:rail[shape=east_west]')
+        for z in range(1, 17):
+            self.assertIn('shape=north_south', cells[(8, 19, z)])
+
+    def test_recorded_neighbours_keep_end_corners_plain(self):
+        cells = self.lay([(0, -1), (0, 0), (1, 0), (1, 1)])
+        self.assertEqual(cells[(0, 19, 0)], 'minecraft:rail[shape=north_east]')
+        self.assertEqual(cells[(1, 19, 0)], 'minecraft:rail[shape=south_west]')
+        self.assertNotIn('minecraft:redstone_block', cells.values())
 
 
 class FailureTests(unittest.TestCase):
@@ -431,7 +517,18 @@ class TunnelTests(unittest.TestCase):
         m = only_member(sp.plan_structures(structures(ways).values(), lambda x, z: 10 if x < 24 or x > 36 else 20,
                                            rail_ends=ends, params={'portal_len': 4, 'headroom': 4}))
         self.assertEqual((m['status'], m['level']['floor_start'], m['level']['rail']), ('planned', 9, 10))
-        self.assertTrue([b for b in m['blocks'] if b[1] == 10 and 'powered_rail' in b[3]])
+        cells = {(x, y, z): b for x, y, z, b in m['blocks']}
+        self.assertEqual({x for (x, y, z), b in cells.items() if 'powered_rail' in b}, {21, 29, 37})
+        for x in range(21, 40):
+            expected = ('minecraft:powered_rail[shape=east_west,powered=true]' if (x - 21) % 8 == 0
+                        else 'minecraft:rail[shape=east_west]')
+            self.assertEqual(cells[(x, 10, 50)], expected)
+            self.assertEqual(cells[(x, 9, 50)],
+                             'minecraft:redstone_block' if (x - 21) % 8 == 0 else m['params']['deck_block'])
+        self.assertFalse(any(y < 9 for x, y, z in cells))
+        self.assertFalse(any(b == 'minecraft:redstone_torch' for b in cells.values()))
+        self.assertEqual([(j['at'], j['level'], j['direction']) for j in m['joins']],
+                         [([20, 50], 10, 'east'), ([40, 50], 10, 'west')])
 
     def test_rail_tunnel_without_cover_at_the_recorded_level_fails(self):
         ways = [way(1, [(20, 50), (40, 50)], railway='rail', tunnel='yes', layer='-1')]
