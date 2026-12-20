@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import combined_features as CFE
+import crossing_feature as CF
 import feature_kinds as FK
 import structure_feature as S
 from journal_testkit import JournalWorld
@@ -76,6 +77,19 @@ class SharedRefs(unittest.TestCase):
         kept, withheld = CFE.proposal_claims([tunnel, railway_group('railway_x', '11', '8')])
         self.assertEqual([w['refs'] for w in withheld], [['w8']])
 
+    def test_a_group_that_owns_the_way_still_withholds_the_railway(self):
+        group = {'kind': 'group', 'id': 'g', 'refs': ['11', '12', '13']}
+        tunnel = proposal('structure_s1', member(11, BORE))
+        kept, withheld = CFE.proposal_claims([group, tunnel, railway_group('railway_r', '11')])
+        self.assertEqual([i['id'] for i in kept], ['g'])
+        self.assertEqual({w['id'] for w in withheld}, {'structure_s1', 'railway_r'})
+
+    def test_a_split_out_rail_member_shares_nothing(self):
+        row = {'id': 'm11', **member(11, BORE)}
+        split = {**proposal('structure_s', row), 'split': [{'member': 'm11'}]}
+        self.assertEqual(FK.rail_span_refs(split), set())
+        self.assertEqual(FK.rail_span_refs(proposal('structure_s', row)), {'w11'})
+
     def test_a_landed_railway_is_not_a_regroup_conflict_for_a_rail_span(self):
         tunnel = {**proposal('structure_44_m20_1', member(11, BORE)), 'claims': ['w11']}
         with JournalWorld() as jw:
@@ -134,6 +148,21 @@ class LandedAbutments(unittest.TestCase):
             self.land(jw, gap_meta('tunnel', [tie_a, east0]), gap_meta('tunnel', [tie_b, east0]))
             self.assertIsNone(S.landed_abutments(member(11, BORE), jw.reg))
 
+    def test_ends_on_two_different_tracks_are_never_paired(self):
+        west0 = {'track_index': 0, 'at': [20, 50], 'level': 14, 'direction': 'east'}
+        east1 = {'track_index': 1, 'at': [60, 52], 'level': 14, 'direction': 'west'}
+        with JournalWorld() as jw:
+            self.land(jw, gap_meta('tunnel', [west0, east1]))
+            self.assertIsNone(S.landed_abutments(member(11, BORE), jw.reg))
+
+    def test_a_gap_with_four_ends_on_two_tracks_takes_only_the_nearest_track(self):
+        ends = [{'track_index': t, 'at': [x, 50 + 4 * t], 'level': 14, 'direction': d}
+                for t in (0, 1) for x, d in ((20, 'east'), (60, 'west'))]
+        with JournalWorld() as jw:
+            self.land(jw, gap_meta('tunnel', ends))
+            rows = S.landed_abutments(member(11, BORE), jw.reg)
+        self.assertEqual({r['ends'][0]['track_index'] for r in rows}, {0})
+
     def test_refuses_without_a_landed_line_or_with_the_wrong_kind_or_place(self):
         with JournalWorld() as jw:
             self.assertIsNone(S.landed_abutments(member(), jw.reg))
@@ -154,6 +183,8 @@ class LandedAbutments(unittest.TestCase):
             self.land(jw, gap_meta('bridge', [END_A, END_B], source='span-1'))
             path = S.write_candidate_spec(candidate, Path(tmp), ground(), reg=jw.reg)
             spec = S.load_spec(path)
+            for row in spec['members'][0]['abutments']:  # the readiness check accepts what was derived
+                CF.require_ready({'kind': 'bridge', 'abutments': [row, row]}, jw.reg)
         self.assertEqual([a['feature'] for a in spec['members'][0]['abutments']], ['railway_0'] * 2)
 
     def test_the_candidate_writer_refuses_clearly_when_no_line_matches(self):

@@ -208,6 +208,8 @@ def landed_abutments(member, reg):
         rows.append(near[0])
     if rows[0][3]['at'] == rows[1][3]['at'] and rows[0][1] == rows[1][1]:
         return None
+    if rows[0][3]['track_index'] != rows[1][3]['track_index']:
+        return None  # one rail-carrying member runs on one track; never pair two tracks' ends
     keys = ('track_index', 'at', 'level', 'direction', 'source', 'min_step_run', 'run', 'continuation')
     return [{'feature': plan, 'line_id': str(gap['line_id']), 'source': str(gap.get('source') or ''),
              'ends': [{k: copy.deepcopy(end[k]) for k in keys if k in end}]}

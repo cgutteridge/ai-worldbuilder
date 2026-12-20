@@ -25,15 +25,17 @@ def proposal_claims(items, *, root=None):
         refs = refs if refs is not None else {norm_ref(r) for r in item.get('refs', [])}
         prepared.append((item, refs))
     owners, withheld, keep = {}, [], set()
-    # A railway proposal may hold the ways of a rail-carrying structure span: the line keeps
-    # them and the structure builds the span (#643). Structures still clash with each other.
-    shared = {norm_ref(r) for item, _refs in prepared if combined(item) for r in rail_span_refs(item)}
+    # A railway proposal may hold the ways of a rail-carrying structure span it sits beside: the
+    # line keeps them and the structure builds the span (#643). Only the kept structure that
+    # owns the way earns this; a group or station that owns it still withholds the railway.
+    rail_owned = {}
     order = sorted(range(len(prepared)), key=lambda i: (
         not combined(prepared[i][0]), -len(prepared[i][1]),
         str(prepared[i][0].get('id') or prepared[i][0].get('name') or min(prepared[i][1], default=''))))
     for i in order:
         item, refs = prepared[i]
-        free = shared if item.get('kind') == 'railway' else set()
+        free = {ref for ref in refs if item.get('kind') == 'railway' and ref in owners
+                and rail_owned.get(ref) == owners[ref]}
         hits = sorted({owners[ref] for ref in refs if ref in owners and ref not in free})
         name = str(item.get('id') or item.get('name') or min(refs, default=item.get('label', 'feature')))
         if hits:
@@ -43,6 +45,7 @@ def proposal_claims(items, *, root=None):
         keep.add(i)
         if combined(item):
             owners.update({ref: name for ref in refs})
+            rail_owned.update({ref: name for ref in map(norm_ref, rail_span_refs(item)) if ref in refs})
     return [item for i, (item, _refs) in enumerate(prepared) if i in keep], withheld
 
 

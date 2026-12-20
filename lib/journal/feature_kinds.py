@@ -74,7 +74,11 @@ def rail_span_refs(data):
     """
     refs = set()
     rows = data.get('members') if isinstance(data, dict) and data.get('kind') == 'structure' else None
+    splits = data.get('split') if isinstance(data, dict) else None
+    split = {row.get('member') for row in splits if isinstance(row, dict)} if isinstance(splits, list) else set()
     for row in rows if isinstance(rows, list) else []:
+        if isinstance(row, dict) and row.get('id') in split:
+            continue  # a split-out member belongs to another feature, as in member_refs
         st = row.get('structure') if isinstance(row, dict) else None
         if isinstance(st, dict) and st.get('carrier') == 'rail' and st.get('osm_id'):
             value = str(st['osm_id'])
