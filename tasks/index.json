@@ -46,16 +46,7 @@
     
     
     
-    {
-      "id": 639,
-      "title": "Road bridge landing strips follow the continuing road's alignment, not the world axes (I-099 S-191), and the deck profile climbs between two end levels",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Owner snag S-191 on the rebuilt A335 bridge (picture registry/issues/img/S-191.png): the flat area at each end is a rectangle along a world axis while the road runs diagonally, so the join is squared off and the surface drifts about 3 blocks out of line with the road at the ends. OWNER SCOPE (2026-12-20): alignment applies ONLY where there is a path or way to align with. When nothing continues past an end, the squared-off axis strip stays as it is today and is sometimes the right choice; do not change that fallback, and keep a test that pins it. Cause: _axis snaps the end direction to north/south/east/west and _approach lays a straight axis strip, and _landing_target samples the same axis. FIX: structure_evidence crossed records hold only the crossing point; add the continuing way's centreline for a way that _continues. Then, only for an end that has one: (a) the landing target samples ground along that centreline, columns 6..14 from the end; (b) the approach surface follows the centreline and its width is taken across it (a swept strip, not an axis rectangle), flush with the road's own ground layer drawing (same carriageway width as ground_sources.road_width); (c) a way that bends or runs diagonally lands along that heading. Tests: diagonal continuation at 45 and shallow angles, a bending continuation, an axis-aligned continuation unchanged, NO continuing way keeps the squared axis strip exactly as now, ends meeting the ground layer's road columns with no lateral offset. Also rule 2 of Follow-up F (docs/plans/bridges-and-tunnels.md): a flat deck with a ramp each end cannot climb between two levels. High value: owner called the result nearly there."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/639-landing-alignment"},
+    
     {
       "id": 641,
       "title": "Undoing a structure restores the pre-ground blocks under its footprint, so every rebuild leaves the cell ground stale (I-103)",
