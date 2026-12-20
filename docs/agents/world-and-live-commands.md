@@ -30,6 +30,19 @@ Choose the runner by command:
 | Other live writes (layers, ghost baseline) | Inside `site_lock.py run`, as described in [locked execution](../../rules/slow-commands.md#execution). |
 | `redo_layer.py --apply`, `reapply_feature.py --apply` | Bare; these commands own their sequence locks. |
 
+For a recorded `structure_build` builder, `reapply_feature.py` automatically includes
+generated ground under the old and proposed footprints. It checks the complete sequence,
+undoes those ground plans, undoes and rebuilds the structure, then regenerates ground.
+Success requires new landed ground entries after the structure, with no stale-ground report.
+The default preview describes this sequence without undoing or journalling anything.
+
+If other planned features still await building, the sequence emits
+`rebuild-structure-ground-first` before any undo. After the owner's answer, pass
+`--ground-first 'owner authorization and reason'` on that reapply invocation. It records a
+fresh one-use ground-order override after the structure lands; a previous override does not
+authorize this rebuild. Deferred groups still require their separate confirmation. A failure
+lists completed ground steps and cells still pending; inspect recovery before continuing.
+
 Recover an unfinished journal entry without claiming first:
 
 ```sh

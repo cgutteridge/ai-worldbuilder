@@ -607,12 +607,14 @@ def _runs(positions) -> list:
     return rows
 
 
-def build(raw, reg, ground) -> tuple:
+def build(raw, reg, ground, *, preview_modifies=()) -> tuple:
     """Plan a structure complex, or refuse when it is not ready or any member fails.
 
     @param raw: spec dict
     @param reg: cell journal to read abutments and neighbours from
     @param ground: lidar arrays (``x0``, ``z0``, ``terrain``)
+    @param preview_modifies: ground plans a checked reapply preview schedules for undo;
+        only affects planning, never authorizes live writes
     @returns: ``(site plan, planner result)``
     @raises NotReady: when an abutting or neighbouring feature is missing
     @raises StructureRefused: when the planner reports a failed member
@@ -632,7 +634,8 @@ def build(raw, reg, ground) -> tuple:
     # Refuse the whole passage before any writes rather than leave an obstructed, partial bore.
     tunnel_positions = {tuple(p[:3]) for c in doc['complexes'] for m in c['members']
                         if m['kind'] == 'tunnel' for key in ('blocks', 'clear') for p in m[key]}
-    owned = reg.owned(tunnel_positions, exclude=(spec['name'],), real_only=True) if tunnel_positions else {}
+    owned = reg.owned(tunnel_positions, exclude=(spec['name'], *preview_modifies),
+                      real_only=True) if tunnel_positions else {}
     if owned:
         pos = min(owned)
         owner, _state = owned[pos]
@@ -911,29 +914,32 @@ def protected_states(reg, cells, exclude=()) -> dict:
 # ---------------------------------------------------------------- run
 
 
-def run(path, *, do_apply=False, reg=None, ground=None) -> Plan:
+def run(path, *, do_apply=False, reg=None, ground=None, preview_modifies=()) -> Plan:
     """Build one saved spec. Apply journals it with a tiled backup and read-back.
 
     @param path: spec file
     @param do_apply: when False, dry-run through the normal apply path
     @param reg: journal to read; the active world registry when omitted
     @param ground: lidar arrays; the cached ground for the spec when omitted
+    @param preview_modifies: ground plans scheduled for undo by checked reapply; dry-run only
     @returns: the site plan
     @raises NotReady: when an abutting or neighbouring feature is not landed
     @raises StructureRefused: when a member cannot be planned
     """
+    if do_apply and preview_modifies:
+        raise ValueError('preview_modifies is only valid for a dry run')
     spec = load_spec(path)
     if reg is None:
         from cell_registry import view_registry
         reg = view_registry()
     if ground is None:
         ground = ground_for_spec(spec)
-    plan, doc = build(spec, reg, ground)
+    plan, doc = build(spec, reg, ground, preview_modifies=preview_modifies)
     print(report(doc))
     from builder_provenance import builder_record, provenance
     from site_kit import apply
     apply(plan, dry=not do_apply, stage='feature-' + spec['name'], cell=spec['cell'],
-          modifies=tuple(spec.get('modifies', ())), strict=True, readback_retries=2,
+          modifies=tuple(spec.get('modifies', ())) + tuple(preview_modifies), strict=True, readback_retries=2,
           meta={**metadata(spec, doc), 'builder': builder_record('spec', path), **provenance(BUILDER, path)})
     return plan
 

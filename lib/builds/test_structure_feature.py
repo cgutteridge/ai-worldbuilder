@@ -105,6 +105,21 @@ def stepped():
 
 
 class SpecTests(unittest.TestCase):
+    def test_ground_rebuild_preview_exclusions_cannot_authorize_live_overwrites(self):
+        with self.assertRaisesRegex(ValueError, 'only valid for a dry run'):
+            S.run('unused.json', do_apply=True, preview_modifies=('ground_0_0',))
+
+    def test_tunnel_rebuild_preview_can_plan_through_ground_scheduled_for_undo(self):
+        spec, hm = passage_fixture()
+        with JournalWorld() as jw:
+            plan, _ = S.build(spec, jw.reg, hm)
+            pos = min(plan.cells)
+            jw.build('ground_0_0', 'ground', {pos: 'minecraft:grass_block'}, cell=(0, 0))
+            with self.assertRaisesRegex(S.StructureRefused, 'owned position'):
+                S.build(spec, jw.reg, hm)
+            preview, _ = S.build(spec, jw.reg, hm, preview_modifies=('ground_0_0',))
+            self.assertEqual(preview.cells, plan.cells)
+
     def test_a_valid_spec_round_trips_through_json(self):
         spec = footbridge_spec()
         loaded = S.load_spec_dict(json.loads(json.dumps(spec)))

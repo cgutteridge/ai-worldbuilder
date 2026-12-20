@@ -1792,6 +1792,14 @@ class CellRegistry:
         return Ticket(self, seq, replace(prep.writes, seq=seq), prep.strict,
                       prep.observed if record['kind'] == 'build' else None)
 
+    def preview_undo(self, target: str | tuple[Cell, str]) -> Writes:
+        """Check an undo and return its erase plan without journalling or writing blocks.
+
+        Uses the live undo's target, in-flight and dependency checks. Callers must
+        still use ``begin(Undo(...))`` at apply time to recheck the current journal.
+        """
+        return self._prepare_undo(Undo(target)).writes
+
     def begin(self, intent: Build | Undo) -> Ticket:
         """Journal ``begun`` (fsynced) and return the ticket; no block has been written yet.
 
