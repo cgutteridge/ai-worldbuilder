@@ -163,6 +163,34 @@ def _sample(ground, key, p, default=None):
     return value.item() if isinstance(value, np.generic) else value
 
 
+def _under_tunnels(samples, gaps):
+    """Track heights with each tunnel gap following its banks instead of the ground above it.
+
+    The rails through a tunnel run below the overlying hill, so its surface is not terrain they
+    follow. Columns inside a ``tunnel`` gap take a straight line between the heights of the
+    columns just outside it (one bank alone when the gap meets the end of the path); every other
+    column, and every other gap kind, keeps its lidar height (#644).
+
+    @param samples: lidar ground block Y per path index
+    @param gaps: gap dicts of this track (``kind``, ``start``, ``end`` as path indices)
+    @returns: a new list of the same length
+    """
+    out = list(samples)
+    for gap in gaps:
+        if gap.get('kind') != 'tunnel' or 'error' in gap:
+            continue
+        a, b = gap['start'], gap['end']
+        lo = samples[a - 1] if a > 0 else None
+        hi = samples[b + 1] if b + 1 < len(samples) else None
+        if lo is None and hi is None:
+            continue
+        lo, hi = (hi if lo is None else lo), (lo if hi is None else hi)
+        span = b - a + 2
+        for k, i in enumerate(range(a, b + 1), 1):
+            out[i] = round(lo + (hi - lo) * k / span)
+    return out
+
+
 def _ground(ground, p):
     if not _sample(ground, 'have', p, True):
         return None
@@ -965,7 +993,7 @@ def plan_line(
             fail(missing[0], f'missing ground under track {ti} ({len(missing)} columns)')
             paths[ti] = []
             samples = []
-        heights.append(samples)
+        heights.append(_under_tunnels(samples, gaps[ti]) if samples else samples)
     valid = [ti for ti, p in enumerate(paths) if p]
     if not valid:
         return plan
