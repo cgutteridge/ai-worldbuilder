@@ -91,6 +91,10 @@ RAIL_STAGGER_SHIFT = 2.0
 # Windows are tried this many cells apart (they never overlap), earliest first.
 RAIL_STAGGER_STRIDE = RAIL_STAGGER_MOVES + 1
 BED_RADIUS = 2.3
+# A tunnel's bore and portal are built later by the structure, and its lining sits two columns either
+# side of the bore centre line, which can be a column off the track path: the railway leaves every
+# column within this distance of a tunnel gap to the structure (#646).
+GAP_RESERVE = 3.5
 SLOPE_RATIO = 2.0
 SLOPE_MAX = 40
 RAIL_CLEARANCE = 5
@@ -815,6 +819,16 @@ def bridge_profile(path, ends):
     return _solve(path, targets, targets, start, minimum, 1, forbidden, initial, pins=pins)
 
 
+def _tunnel_reserve(plan) -> set:
+    """Columns within GAP_RESERVE of a tunnel gap, which the later structure owns (#646)."""
+    reach = int(GAP_RESERVE)
+    offsets = [(dx, dz) for dx in range(-reach, reach + 1) for dz in range(-reach, reach + 1)
+               if math.hypot(dx, dz) <= GAP_RESERVE]
+    return {(x + dx, z + dz)
+            for gap in plan['gaps'] if gap.get('kind') == 'tunnel' and 'error' not in gap
+            for x, z in map(tuple, gap['columns']) for dx, dz in offsets}
+
+
 def _corridor(plan, ground, deck, supports, road_surfaces):
     """Raster bed, exact nearest-bed side slopes, and deterministic low bushes."""
     # Retain gap cells in the distance calculation. Their nearest-bed territory
@@ -850,9 +864,10 @@ def _corridor(plan, ground, deck, supports, road_surfaces):
         take = (ds < view) | ((ds == view) & ((level > lv) | ((level == lv) & gap)))
         view[take], lv[take] = ds[take], level
         gaps[take] = gap
+    reserved = _tunnel_reserve(plan)
     for i, j in np.argwhere(distances <= SLOPE_MAX):
         p = int(i) + x0, int(j) + z0
-        if gap_owned[i, j] or p in supports:
+        if gap_owned[i, j] or p in supports or p in reserved:
             continue
         g = _ground(ground, p)
         if g is None:

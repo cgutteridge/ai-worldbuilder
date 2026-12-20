@@ -325,6 +325,34 @@ class RailwayPlannerTest(unittest.TestCase):
         p = self.plan(evidence, g)
         self.assertTrue(p['failures'] or max(p['tracks'][0]['levels']) > 30)
 
+    @staticmethod
+    def near_gap(columns, plan, reach=3.5):
+        gap = [tuple(c) for g in plan['gaps'] for c in g['columns']]
+        return [c for c in columns
+                if any(math.hypot(c[0] - x, c[1] - z) <= reach for x, z in gap)]
+
+    def test_the_corridor_leaves_every_column_near_a_tunnel_gap_to_the_structure(self):
+        evidence, g = self.hill_over('tunnel')
+        p = self.plan(evidence, g)
+        self.assertEqual(p['failures'], [])
+        plan = p['plans'][0] if 'plans' in p else p
+        cols = [tuple(c[:2]) for c in plan['columns']]
+        self.assertEqual(self.near_gap(cols, plan), [])
+        self.assertEqual(self.near_gap([tuple(c[:2]) for c in plan['surfaces']], plan), [])
+        # the approaches keep their own bed right up to the reserve
+        self.assertTrue(any(x < 126 for x, z in cols))
+        self.assertTrue(any(x == 122 and abs(z) <= 2 for x, z in cols))
+
+    def test_the_corridor_still_shoulders_the_ends_of_a_bridge_gap(self):
+        g = ground()
+        evidence = line(((0, 0), (300, 0)), spans=(RailSpan(
+            'bridge', 'fixture-line', 'yes', None, None, 'b1',
+            (TrackSpan(0, 126, 200, (126, 0), (200, 0)),)),))
+        p = self.plan(evidence, g)
+        plan = p['plans'][0] if 'plans' in p else p
+        cols = [tuple(c[:2]) for c in plan['columns']]
+        self.assertTrue(self.near_gap(cols, plan, 2.3))
+
     def test_tunnel_columns_run_straight_between_the_banks_and_other_columns_are_untouched(self):
         samples = [10, 10, 40, 40, 40, 40, 20, 20]
         got = R._under_tunnels(samples, [{'kind': 'tunnel', 'start': 2, 'end': 5}])
