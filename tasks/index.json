@@ -48,13 +48,13 @@
     
     {
       "id": 639,
-      "title": "Landing target follows the continuing way's alignment, not the straight end axis; deck profile climbs between two different end levels (landing strategy rules 2 and 4)",
+      "title": "Road bridge landing strips follow the continuing road's alignment, not the world axes (I-099 S-191), and the deck profile climbs between two end levels",
       "status": "todo",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "Follow-up F in docs/plans/bridges-and-tunnels.md. From the #636 review: _landing_target samples the cardinal end axis columns 6..14, so a diagonal or bending continuing road samples neighbouring ground (yard, bank) and the target can be wrong by several blocks; evidence crossed records hold only the crossing point, so the continuing way's centreline must be added to structure_evidence. Also rule 2: a flat deck with a ramp each end cannot climb between targets 17 and 19; a sloped road deck would. Do after #637/#638 or when a bridge on a bend shows it."
+      "notes": "Owner snag S-191 on the rebuilt A335 bridge (picture registry/issues/img/S-191.png): the flat area at each end is a rectangle along a world axis while the road runs diagonally, so the join is squared off and the surface drifts about 3 blocks out of line with the road at the ends. Cause: _axis snaps the end direction to north/south/east/west and _approach lays a straight axis strip, and _landing_target samples the same axis. FIX: structure_evidence crossed records hold only the crossing point; add the continuing way's centreline for a way that _continues. Then (a) the landing target samples ground along that centreline, columns 6..14 from the end; (b) the approach surface follows the centreline and its width is taken across it (a swept strip, not an axis rectangle), flush with the road's own ground layer drawing (same carriageway width and lane lines as ground_sources.road_width); (c) a deck end whose way bends or runs diagonally lands along that heading. Tests: diagonal continuation at 45 and shallow angles, a bending continuation, an axis-aligned continuation unchanged, ends meeting the ground layer's road columns with no lateral offset. Also rule 2 of Follow-up F (docs/plans/bridges-and-tunnels.md): flat deck with a ramp each end cannot climb between two levels. High value: owner called the result nearly there."
     },
     {
       "id": 641,
