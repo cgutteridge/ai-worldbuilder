@@ -307,6 +307,51 @@ def _centre(points) -> list:
     return cols
 
 
+def _stairs(path) -> list:
+    """The same columns with every diagonal step split into two cardinal ones (#645).
+
+    Rails and the rail shape code only know north, south, east and west neighbours, so a path laid
+    along a skewed line must be a staircase. Of the two cells that can fill a corner, the one
+    nearer the local straight line through the neighbouring columns is taken, so the staircase
+    stays on the centre line and the first of two equal choices wins.
+    """
+    pts = [tuple(c) for c in path]
+    out = pts[:1]
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        if a == b:
+            continue
+        if a[0] != b[0] and a[1] != b[1]:
+            (x0, z0), (x1, z1) = pts[max(i - 6, 0)], pts[min(i + 7, len(pts) - 1)]
+            length = math.hypot(x1 - x0, z1 - z0) or 1.0
+
+            def off(c):
+                return abs((x1 - x0) * (z0 - c[1]) - (x0 - c[0]) * (z1 - z0)) / length
+            out.append(min(((b[0], a[1]), (a[0], b[1])), key=off))
+        out.append(b)
+    return out
+
+
+def _bore_rail_path(cols, pair) -> list:
+    """Rail columns for a tunnel track: the two recorded ends joined through the bore centre line.
+
+    The centre line is the one the lining is built around, so the rails always lie inside the
+    bore, which a straight line between the portals does not when the way bends (#645). The path
+    runs in the direction of the centre line whichever way round the ends were recorded.
+    """
+    head, tail = tuple(pair[0]['at']), tuple(pair[1]['at'])
+
+    def gap(a, b):
+        return abs(a[0] - b[0]) + abs(a[1] - b[1])
+    if gap(head, cols[0]) + gap(tail, cols[-1]) > gap(tail, cols[0]) + gap(head, cols[-1]):
+        head, tail = tail, head
+    seq = list(cols)
+    if seq[0] != head:
+        seq.insert(0, head)
+    if seq[-1] != tail:
+        seq.append(tail)
+    return _stairs(seq)
+
+
 def _sections(cols, half_width, close: bool = False) -> list:
     """Per centre column, the columns across the deck from one edge to the other.
 
@@ -498,7 +543,7 @@ def _rail_level(d: _Draft, rail_ends, *, graded=False) -> tuple:
                                   f" has {len(pair)}")
             return None, []
         levels |= {e['level'] for e in pair}
-        paths.append(_line(tuple(pair[0]['at']), tuple(pair[1]['at'])))
+        paths.append(_stairs(_line(tuple(pair[0]['at']), tuple(pair[1]['at']))))
     if len(levels) > 1 and not graded:
         d.fail(tracks[0][0]['at'], f'rail join levels disagree: {sorted(levels)}')
         return None, []
@@ -1589,8 +1634,10 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
             for y in range(fl, hi + 1):
                 d.put(x, y, z, p['lining_block'])
     if rail:
-        for pair in _pairs(rail_ends):
-            path = _line(tuple(pair[0]['at']), tuple(pair[1]['at']))
+        pairs = _pairs(rail_ends)
+        for pair in pairs:
+            path = (_bore_rail_path(cols, pair) if len(pairs) == 1
+                    else _stairs(_line(tuple(pair[0]['at']), tuple(pair[1]['at']))))
             _structure_rails(d, path, level)
             for e in pair:
                 d.joins.append({'at': list(e['at']), 'level': e['level'], 'direction': e['direction'],
