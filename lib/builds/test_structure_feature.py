@@ -117,6 +117,26 @@ def stepped():
 
 
 class SpecTests(unittest.TestCase):
+    def test_support_only_collision_refuses_instead_of_removing_usable_deck(self):
+        ways = [way(1, [(20, 50), (60, 50)], highway='footway', bridge='yes')]
+        st = record(ways, 1)
+        st['height'].update(status='measured', top=16, underside=16)
+        spec = spec_of([{'structure': st}])
+        with JournalWorld() as jw:
+            baseline, _ = S.build(spec, jw.reg, ground())
+            support = {(44, y, z) for y in range(11, 14) for z in range(49, 52)}
+            self.assertTrue(support <= set(baseline.cells))
+            self.assertTrue({(44, 16, z) for z in range(49, 52)} <= set(baseline.cells))
+            # Protected air collides with the pier without supplying a higher ground surface.
+            jw.build('structure_0_0_2', 'feature', {(0, 10, 0): 'minecraft:bricks'}, cell=(0, 0),
+                     meta={'kind': 'structure', 'protected_air': [[44, z, 11, 13] for z in range(49, 52)]})
+            before = list(jw.reg.entries())
+            with self.assertRaisesRegex(S.StructureRefused, 'sever the footbridge route.*structure_0_0_2'):
+                S.build(spec, jw.reg, ground())
+            self.assertEqual(list(jw.reg.entries()), before)
+            self.assertEqual(jw.blocks.read((0, 10, 0)), 'minecraft:bricks')
+            self.assertTrue(all(jw.blocks.read(pos) == 'minecraft:air' for pos in support))
+
     def test_parallel_footbridge_yields_landed_and_saved_road_volume(self):
         road, foot = parallel_bridges()
         for landed in (False, True):

@@ -2021,11 +2021,14 @@ def _dedupe(complex_plans) -> tuple:
     return sorted(shared), notes
 
 
-def _yield_footbridge_columns(plans, occupied):
+def _yield_footbridge_columns(plans, structures, occupied):
     """Yield colliding footbridge columns, including their supports and air writes.
 
     Three-dimensional collisions trigger the yield, so a deck above or below another
     structure keeps its columns. Non-path sibling bridges take precedence regardless of id.
+    The evidence centre line and the approaches through their landings must survive: even
+    a support-only collision must refuse the member if yielding its column would cut that
+    route. No alternative walking route or support relocation is inferred here.
     """
     owners = dict(occupied or {})
     for plan in plans.values():
@@ -2038,6 +2041,16 @@ def _yield_footbridge_columns(plans, occupied):
         clashes = {(row[0], row[2]): owners[tuple(row[:3])]
                    for key in ('blocks', 'clear') for row in plan[key] if tuple(row[:3]) in owners}
         if not clashes:
+            continue
+        route = set(_centre(structures[plan['id']]['points']))
+        for join in plan['joins']:
+            route.update(_line(tuple(join['at']), tuple(join['meets'])))
+        severed = sorted(route.intersection(clashes))
+        if severed:
+            col = severed[0]
+            _fail_member(plan, {'member': plan['id'], 'location': list(col),
+                                'conflict': 'yielding overlapping columns would sever the footbridge route '
+                                            f'to preserve {clashes[col]}: replan its deck or supports'})
             continue
         for key in ('blocks', 'clear', 'clear_under'):
             plan[key] = [row for row in plan[key] if (row[0], row[2]) not in clashes]
@@ -2125,7 +2138,7 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
                                             'built at its own rise and the joined levels moved to meet it'})
     for f in level_failures:
         _fail_member(plans[f['member']], f)
-    _yield_footbridge_columns(plans, occupied)
+    _yield_footbridge_columns(plans, structures, occupied)
     failed = sorted(i for i, p in plans.items() if p['status'] == 'failed')
     groups = _groups(sorted(structures), joins) if joins else [[i] for i in sorted(structures)]
     complexes = []

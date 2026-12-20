@@ -83,8 +83,29 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(only_member(together, 'structure-2')['blocks'], road['blocks'])
         road_columns = {(x, z) for x, y, z, _ in road['blocks'] if y in (16, 17)}
         self.assertTrue(positions(foot))
+        self.assertTrue({(x, 16, 54) for x in range(20, 61)} <= positions(foot))
         self.assertFalse({(x, z) for x, y, z in positions(foot)} & road_columns)
         self.assertTrue(any('yield' in line for line in foot['inferences']))
+
+    def test_footbridge_refuses_yield_that_severs_deck_or_approach(self):
+        st = se.to_dict(structures([
+            way(1, [(20, 50), (60, 50)], highway='footway', bridge='yes')])['1'])
+        st['height'].update(status='measured', top=16, underside=16)
+        baseline = only_member(sp.plan_structures([st], flat()))
+        # x=44 is a pier below the otherwise usable deck; x=18 lies on its approach.
+        for x, ys in ((44, range(11, 14)), (44, (16,)), (18, (14,))):
+            occupied = {(x, y, z): 'neighbour_structure' for y in ys for z in range(49, 52)}
+            with self.subTest(x=x, ys=list(ys)):
+                self.assertTrue(positions(baseline).intersection(occupied))
+                if max(ys) < 16 and x == 44:
+                    self.assertTrue({(x, 16, z) for z in range(49, 52)} <= positions(baseline))
+                out = sp.plan_structures([st], flat(), occupied=occupied)
+                member = only_member(out)
+                self.assertEqual(member['status'], 'failed')
+                self.assertEqual(out['complexes'][0]['status'], 'failed')
+                self.assertTrue(any('sever the footbridge route' in f['conflict'] for f in out['failures']))
+                for key in ('blocks', 'clear', 'clear_under'):
+                    self.assertEqual(member[key], [])
 
     def test_road_beam_bridge_clears_the_rail_and_ramps_down_to_the_ground(self):
         out = sp.plan_structures(structures(ROAD_OVER_RAIL).values(), flat())

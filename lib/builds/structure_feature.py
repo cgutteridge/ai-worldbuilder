@@ -54,6 +54,8 @@ from the volume is regrown by re-running the trees pass (the neighbour follow-up
 Path bridges yield columns that collide with landed structure volume or a saved non-path sibling
 bridge's blocks and clearance. The inference report names the owner; separate bridge specs can then
 be applied in either order without replacing the road deck or its parapet.
+Yielding must preserve the evidence centre line and approaches through their landings. A collision
+there, including one confined to supports below the deck, refuses the member for replanning.
 
   python3 scripts/structure_build.py --world WORLD PATH
   python3 scripts/structure_build.py --world WORLD PATH --apply
