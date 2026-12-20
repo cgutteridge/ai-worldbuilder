@@ -40,9 +40,9 @@ node scripts/tasks.mjs check-run <id> --tool claude-code --model <session model>
 
 Pick tasks that are not a [stretch](../../../docs/agents/model-and-effort.md#when-a-task-is-a-stretch) at the session's model and effort and pass `check-run`. Order: high priority first, then the task that unblocks the most others, then smaller complexity. Stretch tasks go to **Skipped (stretch)** with task, why, and the model/effort needed.
 
-- Two or more independent ready tasks (no shared files, no live-world apply): run them as a wave under `parallel-task-wave`. Otherwise one task at a time through `ship-branch`.
+- For tool-repository code changes, run two or more independent ready tasks (no shared files, no live-world apply) as a wave under `parallel-task-wave`; otherwise use `ship-branch` one task at a time. Pure build trials follow their build workflow under the [review scope](../../../docs/adr/005-branch-gate.md#review-scope-2026-12-20).
 - Live-world work serializes under the site lock; offline work (code, tests, design) may run alongside.
-- A task whose acceptance needs the owner's in-game verdict: do everything else, ship it, and put the verdict in **Needs owner eyes**. Do not hold the task or ask.
+- A task whose acceptance needs the owner's in-game verdict: finish the authorized work and put the verdict in **Needs owner eyes**. Ship any tool code separately; keep the trial's acceptance pending that verdict and continue to the next item.
 - A task blocked by a missing decision, credential or dataset: **Parked** with the named question (fields from [owner confirmation](../../../rules/owner-confirmation.md)), then next task.
 - When a task closes, append to **Rebuild queue**: task id, what it changed (planner, feature builder, ground, trees, decor, roofs, colour...), and the places it touches (feature ids, cells).
 

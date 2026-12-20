@@ -27,10 +27,12 @@ wave; the concrete model ID is optional and may be left unknown. A review never
 waits on model identity, and the reviewer need not match the builder's family.
 Going above the host default still follows the owner-present rule in model and effort.
 
-Each implementation gets a separate read-only reviewer with fresh context and
-the fixed ship-branch checklist. Record reviewed SHA and verdict. Re-review
+Each tool-repository code implementation gets a separate read-only reviewer with
+fresh context and the fixed ship-branch checklist. Record reviewed SHA and verdict. Re-review
 fixes against that SHA plus affected behavior. This changes no builder
 family, access or budget gate below.
+Apply the [review scope](../adr/005-branch-gate.md#review-scope-2026-12-20)
+before dispatching a reviewer for a task that also contains a build trial.
 
 ## Measurements
 

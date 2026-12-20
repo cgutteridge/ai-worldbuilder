@@ -42,6 +42,22 @@ clear merge ritual so “committed on a branch” is not mistaken for “on main
    `task/*` remain refused; main may edit `tasks/`. Verified against
    `scripts/pre_commit_checks.py` when accepting this policy.
 
+## Review scope (2026-12-20)
+
+Code review follows the diff in the main worldbuilder tool repository, regardless
+of the task's `builderTask` flag. Tool code and test changes use the gate above;
+docs-only and tracker-only changes keep their direct-to-main path.
+
+Pure world builds and trials use their build workflow: evidence checks, dry runs,
+apply/read-back checks and the owner's in-game verdict where required. World-local
+build scripts, specs, registry entries and run logs do not require code review or
+the ship-branch loop, even when the trial is tracked as a system task.
+
+When a build exposes a tool change, split the engineering work into a tool task
+under the tracker sizing rules. Review the tool-repository diff; assess the
+resulting build through the world workflow. A code-review approval never replaces
+the owner's visual verdict.
+
 ## Consequences
 
 - Merge is always via `ship_branch.py merge` (or an explicit owner opt-out), not

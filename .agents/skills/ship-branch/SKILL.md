@@ -1,15 +1,21 @@
 ---
 name: ship-branch
 description: >-
-  Finish a task/* code change: test, review, fix blockers, merge. Use when the
-  user says ship branch, merge my branch, finish this ticket, or wants the
-  build-review-merge loop after implementing on a task branch.
+  Finish a task/* tool-repository code change: test, review, fix blockers, merge.
+  Use when the user says ship branch, merge my branch, finish this ticket, or wants the
+  test-review-merge loop after implementing on a task branch. Pure world builds
+  follow their build workflow instead.
 ---
 
 Builder session on a `task/*` branch after the code change is written. Loop:
 test → review → fix blockers → re-review (cap 3) → merge. Workers never edit
 `tasks/index.json` or `tasks/done.json`. Merge only via
 `python3 scripts/ship_branch.py merge <branch>`.
+
+First check the [review scope](../../../docs/adr/005-branch-gate.md#review-scope-2026-12-20).
+Continue this loop for tool-repository code changes; route pure world builds and
+trials to their build checks and owner verdicts. The `builderTask` flag selects
+builder eligibility, not whether code review is needed.
 
 ## Opt-outs (owner words or ticket)
 
