@@ -91,6 +91,10 @@ RAIL_STAGGER_SHIFT = 2.0
 # Windows are tried this many cells apart (they never overlap), earliest first.
 RAIL_STAGGER_STRIDE = RAIL_STAGGER_MOVES + 1
 BED_RADIUS = 2.3
+# A tunnel's bore and portal are built later by the structure: its lining sits two columns either
+# side of a centre line that can be a column or two off the track path, more on a diagonal bore. The
+# railway leaves the columns within this distance of a tunnel gap, past the portal, to it (#646).
+GAP_RESERVE = 4.5
 SLOPE_RATIO = 2.0
 SLOPE_MAX = 40
 RAIL_CLEARANCE = 5
@@ -815,6 +819,40 @@ def bridge_profile(path, ends):
     return _solve(path, targets, targets, start, minimum, 1, forbidden, initial, pins=pins)
 
 
+def _tunnel_reserve(plan) -> set:
+    """Columns the later structure owns beside a tunnel gap (#646).
+
+    A column within GAP_RESERVE of a tunnel gap column is left to the structure only when it lies
+    beyond both portal planes (past the last approach cell, along the recorded join direction), so
+    the approach keeps its own cutting right up to the portal. Every rail keeps its own column, and
+    a rail of a track that is not tunnelled the columns around it, whichever gap is beside it.
+    """
+    reach = int(GAP_RESERVE)
+    offsets = [(dx, dz) for dx in range(-reach, reach + 1) for dz in range(-reach, reach + 1)
+               if math.hypot(dx, dz) <= GAP_RESERVE]
+    reserved = set()
+    for gap in plan['gaps']:
+        if gap.get('kind') != 'tunnel' or 'error' in gap:
+            continue
+        planes = [(tuple(end['at']), cellmath.FACING[end['direction']])
+                  for end in gap.get('ends') or () if end.get('direction') in cellmath.FACING]
+        for x, z in map(tuple, gap['columns']):
+            for dx, dz in offsets:
+                q = x + dx, z + dz
+                if all((q[0] - a[0]) * v[0] + (q[1] - a[1]) * v[1] >= 1 for a, v in planes):
+                    reserved.add(q)
+    # The approach of a tunnelled track is protected by the portal planes; a rail of any other track
+    # keeps the columns around it.
+    tunnelled = {gap.get('track_index') for gap in plan['gaps'] if gap.get('kind') == 'tunnel'}
+    kept = set()
+    for track in plan['tracks']:
+        around = (-1, 0, 1) if track.get('track_index') not in tunnelled else (0,)
+        kept |= {(x + dx, z + dz)
+                 for (x, z), in_gap in zip(track['path'], track['gap']) if not in_gap
+                 for dx in around for dz in around}
+    return reserved - kept
+
+
 def _corridor(plan, ground, deck, supports, road_surfaces):
     """Raster bed, exact nearest-bed side slopes, and deterministic low bushes."""
     # Retain gap cells in the distance calculation. Their nearest-bed territory
@@ -850,9 +888,10 @@ def _corridor(plan, ground, deck, supports, road_surfaces):
         take = (ds < view) | ((ds == view) & ((level > lv) | ((level == lv) & gap)))
         view[take], lv[take] = ds[take], level
         gaps[take] = gap
+    reserved = _tunnel_reserve(plan)
     for i, j in np.argwhere(distances <= SLOPE_MAX):
         p = int(i) + x0, int(j) + z0
-        if gap_owned[i, j] or p in supports:
+        if gap_owned[i, j] or p in supports or p in reserved:
             continue
         g = _ground(ground, p)
         if g is None:
