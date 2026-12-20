@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import json
 import os
 import shlex
 import subprocess
@@ -128,7 +129,8 @@ def relay_command(world: str, owner: str, feature: str, cmd: list[str]) -> str:
             f'{shlex.quote("re-lay " + feature)} -- {builder}')
 
 
-def preview_gate(feature, restored, base_owner, allow_run_split=None) -> int:
+def preview_gate(feature, restored, base_owner, allow_run_split=None, *, ground_first=None,
+                 extra_deferred=()) -> int:
     """Run the registry readiness gates of ``--apply`` read-only, for the no-apply preview (#586).
 
     Takes no lock, undoes nothing and writes no journal note. A blocked gate prints every blocking
@@ -167,9 +169,11 @@ def preview_gate(feature, restored, base_owner, allow_run_split=None) -> int:
               'propose-features --record or dismiss-feature per unaccounted group), then preview again.',
               file=sys.stderr)
         return 1
+    deferred = list({json.dumps(g, sort_keys=True): g for g in deferred + list(extra_deferred)}.values())
     if deferred:
         command = shlex.join(['python3', 'scripts/reapply_feature.py', '--world', '<world>', feature,
                               '--apply', '--owner', base_owner, '--confirm-deferred']
+                             + (['--ground-first', ground_first] if ground_first is not None else [])
                              + (['--allow-run-split', allow_run_split.strip()]
                                 if allow_run_split is not None else []))
         print(f'reapply {feature}: registry readiness gates pass; {len(deferred)} deferred group(s) '
@@ -206,10 +210,15 @@ def main(argv=None) -> int:
     ap.add_argument('--allow-run-split', default=None, metavar='REASON',
                     help='pass to a feature_build builder: let a plan smaller than its touching run '
                          'build (non-empty reason required; #567)')
+    ap.add_argument('--ground-first', default=None, metavar='REASON',
+                    help='owner authorization for this structure rebuild to regenerate ground '
+                         'while other planned features remain; records a fresh one-use override')
     ap.add_argument('--locked', action='store_true', help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     if args.allow_run_split is not None and not args.allow_run_split.strip():
         raise SystemExit('--allow-run-split needs a non-empty reason')
+    if args.ground_first is not None and not args.ground_first.strip():
+        raise SystemExit('--ground-first needs a non-empty owner authorization and reason')
     activate_world_from_args(args)
     base_owner = args.owner or 'reapply'
     if args.apply and not args.locked:
@@ -219,10 +228,12 @@ def main(argv=None) -> int:
             sys.executable, str(TOOL_ROOT / 'scripts/reapply_feature.py'), '--world', args.world,
             args.feature, '--apply', '--locked', '--owner', lock_owner]
             + (['--confirm-deferred'] if args.confirm_deferred else [])
+            + (['--ground-first', args.ground_first] if args.ground_first is not None else [])
             + (['--allow-run-split', args.allow_run_split] if args.allow_run_split is not None else []))
     stage = 'preflight'
     undone = False
     cmd = None
+    ground_rebuild = None
     from cell_journal import Refused
     try:
         if args.apply:
@@ -231,6 +242,8 @@ def main(argv=None) -> int:
             from world_discovery import require_running_world
             require_running_world()
         cmd = prepare(args.feature) + ['--world', args.world]
+        if args.ground_first is not None and Path(cmd[1]).stem != 'structure_build':
+            raise SystemExit('--ground-first is only supported for a recorded structure_build builder')
         if args.allow_run_split is not None:
             if Path(cmd[1]).stem != FEATURE_BUILDER:
                 raise SystemExit(f'--allow-run-split applies to the {FEATURE_BUILDER} builder only; '
@@ -244,10 +257,19 @@ def main(argv=None) -> int:
         # Full builder dry run happens before undo. Invalid/missing evidence or
         # a changed schema must not clear an existing feature.
         stage = 'builder validation'
-        subprocess.run(cmd, cwd=TOOL_ROOT, check=True)
+        from structure_ground_rebuild import GroundRebuild
+        ground_rebuild = GroundRebuild.prepare(args.feature, cmd, view_registry())
+        ground_deferred = []
+        if ground_rebuild:
+            stage = 'ground rebuild preflight'
+            ground_deferred = ground_rebuild.preflight(args)
+            ground_rebuild.preview()
+        else:
+            subprocess.run(cmd, cwd=TOOL_ROOT, check=True)
         if not args.apply:
             # The preview must predict --apply: same registry gates, read-only (#586).
-            return preview_gate(args.feature, restored, base_owner, args.allow_run_split)
+            return preview_gate(args.feature, restored, base_owner, args.allow_run_split,
+                                ground_first=args.ground_first, extra_deferred=ground_deferred)
         if args.apply:
             # A dry run reports evidence gaps without failing. Check the same
             # spec-derived gaps as feature_build before clearing the live feature.
@@ -262,6 +284,8 @@ def main(argv=None) -> int:
             from readiness_evidence import require_feature_ready
             stage = 'registry readiness gate (all required feature cells)'
             deferred = require_feature_ready(args.feature)
+            deferred = list({json.dumps(g, sort_keys=True): g
+                             for g in deferred + ground_deferred}.values())
             from run_mode import is_unattended
             if deferred and not is_unattended():
                 from deferred_confirmation import confirm_deferred
@@ -271,16 +295,24 @@ def main(argv=None) -> int:
                     confirmed=args.confirm_deferred,
                     command=shlex.join(['python3', 'scripts/reapply_feature.py', '--world', args.world,
                                         args.feature, '--apply', '--owner', base_owner, '--confirm-deferred']
+                                       + (['--ground-first', args.ground_first]
+                                          if args.ground_first is not None else [])
                                        + (['--allow-run-split', args.allow_run_split.strip()]
                                           if args.allow_run_split is not None else [])),
-                    undo='Nothing; the feature is already undone.' if restored else
-                         f'Undo feature {args.feature}, then rebuild it with its recorded builder.')
+                    undo=('Undo ground plans ' + ', '.join(ground_rebuild.plans)
+                          + f', rebuild {args.feature}, then regenerate ground.' if ground_rebuild else
+                          'Nothing; the feature is already undone.' if restored else
+                          f'Undo feature {args.feature}, then rebuild it with its recorded builder.'))
             # The same gate element_undo applies to every touched cell, run now so that a blocked
             # neighbouring cell (needs-prep, feature plans unaccounted) refuses before anything is undone.
             from element_undo import require_rebuild_ready
             stage = 'registry readiness gate (every touched cell, as undo requires)'
             if not restored:
                 require_rebuild_ready(args.feature)
+            if ground_rebuild:
+                stage = 'ground undo'
+                ground_rebuild.undo(args, lambda: _hold_lock(args.owner, args.feature))
+            if not restored:
                 stage = 'undo'
                 _hold_lock(args.owner, args.feature)
                 subprocess.run([sys.executable, str(TOOL_ROOT / 'scripts/element_undo.py'),
@@ -315,6 +347,9 @@ def main(argv=None) -> int:
                       and e.kind == 'build' and e.pass_ == 'feature']
             if not builds or any(e.status != 'landed' or e.undone or e.mismatches for e in builds):
                 raise RuntimeError('builder did not land a new feature entry with zero mismatches')
+            if ground_rebuild:
+                stage = 'ground regeneration'
+                ground_rebuild.regenerate(args, lambda: _hold_lock(args.owner, args.feature))
             for e in entries:
                 if e.status != 'begun':
                     continue
@@ -323,8 +358,10 @@ def main(argv=None) -> int:
                       f'owner {e.owner} since {e.ts}); this rebuild is unaffected',
                       file=sys.stderr)
         return 0
-    except (OSError, RuntimeError, Refused, subprocess.CalledProcessError, SystemExit, KeyboardInterrupt) as exc:
-        if undone:
+    except (OSError, ValueError, RuntimeError, Refused, subprocess.CalledProcessError, SystemExit, KeyboardInterrupt) as exc:
+        if ground_rebuild and ground_rebuild.started:
+            advice = ground_rebuild.failure_advice(args)
+        elif undone:
             advice = ('Undo completed; rebuild did not complete cleanly. The feature may remain undone or partly rebuilt. '
                       'Inspect site_recover status for an interrupted write, or reconcile for drift; no rollback attempted. '
                       f'To re-lay it (the plot is left undone until you do), run: '
