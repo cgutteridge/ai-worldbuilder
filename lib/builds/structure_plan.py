@@ -307,26 +307,38 @@ def _centre(points) -> list:
     return cols
 
 
-def _stairs(path) -> list:
+def _stairs(path, first=None, last=None) -> list:
     """The same columns with every diagonal step split into two cardinal ones (#645).
 
     Rails and the rail shape code only know north, south, east and west neighbours, so a path laid
     along a skewed line must be a staircase. Of the two cells that can fill a corner, the one
     nearer the local straight line through the neighbouring columns is taken, so the staircase
-    stays on the centre line and the first of two equal choices wins.
+    stays on the centre line and the first of two equal choices wins. ``first`` and ``last`` name
+    the direction a recorded rail end leads into the path (``'east'``): a diagonal first or last
+    step takes the corner that agrees with it, so the join direction still meets the built path.
     """
     pts = [tuple(c) for c in path]
     out = pts[:1]
+    n = len(pts) - 1
     for i, (a, b) in enumerate(zip(pts, pts[1:])):
         if a == b:
             continue
         if a[0] != b[0] and a[1] != b[1]:
-            (x0, z0), (x1, z1) = pts[max(i - 6, 0)], pts[min(i + 7, len(pts) - 1)]
-            length = math.hypot(x1 - x0, z1 - z0) or 1.0
+            options = ((b[0], a[1]), (a[0], b[1]))
+            hinted = None
+            if i == 0 and first in cellmath.FACING:
+                hinted = (a[0] + cellmath.FACING[first][0], a[1] + cellmath.FACING[first][1])
+            elif i == n - 1 and last in cellmath.FACING:
+                hinted = (b[0] + cellmath.FACING[last][0], b[1] + cellmath.FACING[last][1])
+            if hinted in options:
+                out.append(hinted)
+            else:
+                (x0, z0), (x1, z1) = pts[max(i - 6, 0)], pts[min(i + 7, n)]
+                length = math.hypot(x1 - x0, z1 - z0) or 1.0
 
-            def off(c):
-                return abs((x1 - x0) * (z0 - c[1]) - (x0 - c[0]) * (z1 - z0)) / length
-            out.append(min(((b[0], a[1]), (a[0], b[1])), key=off))
+                def off(c):
+                    return abs((x1 - x0) * (z0 - c[1]) - (x0 - c[0]) * (z1 - z0)) / length
+                out.append(min(options, key=off))
         out.append(b)
     return out
 
@@ -346,9 +358,9 @@ def _bore_rail_path(cols, pair) -> list:
         head, tail = tail, head
     seq = list(cols)
     if seq[0] != head:
-        seq.insert(0, head)
+        seq = _line(head, seq[0])[:-1] + seq
     if seq[-1] != tail:
-        seq.append(tail)
+        seq = seq + _line(seq[-1], tail)[1:]
     return _stairs(seq)
 
 
@@ -543,7 +555,8 @@ def _rail_level(d: _Draft, rail_ends, *, graded=False) -> tuple:
                                   f" has {len(pair)}")
             return None, []
         levels |= {e['level'] for e in pair}
-        paths.append(_stairs(_line(tuple(pair[0]['at']), tuple(pair[1]['at']))))
+        paths.append(_stairs(_line(tuple(pair[0]['at']), tuple(pair[1]['at'])),
+                             first=pair[0].get('direction'), last=pair[1].get('direction')))
     if len(levels) > 1 and not graded:
         d.fail(tracks[0][0]['at'], f'rail join levels disagree: {sorted(levels)}')
         return None, []

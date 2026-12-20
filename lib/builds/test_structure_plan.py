@@ -773,6 +773,48 @@ class SkewedRailTests(unittest.TestCase):
         # the staircase stays within a block of the straight line
         self.assertLessEqual(max(abs(z - x * 8 / 40) for x, z in line), 1.0)
 
+    def test_a_diagonal_first_or_last_step_takes_the_corner_the_recorded_end_points_along(self):
+        self.assertEqual(sp._stairs([(0, 0), (1, 1)], first='south'), [(0, 0), (0, 1), (1, 1)])
+        self.assertEqual(sp._stairs([(0, 0), (1, 1)], first='east'), [(0, 0), (1, 0), (1, 1)])
+        self.assertEqual(sp._stairs([(0, 0), (1, 1)], last='north'), [(0, 0), (1, 0), (1, 1)])
+        self.assertEqual(sp._stairs([(0, 0), (1, 1)], last='west'), [(0, 0), (0, 1), (1, 1)])
+        # a hint that is not one of the two corners is ignored
+        self.assertEqual(sp._stairs([(0, 0), (1, 1)], first='north'), sp._stairs([(0, 0), (1, 1)]))
+
+    def test_a_rail_bridge_recorded_with_a_north_south_join_on_a_45_degree_line_plans(self):
+        ways = [way(1, [(20, 50), (40, 70)], railway='rail', bridge='yes', layer='1')]
+        ends = {'structure-1': [{'track_index': 0, 'at': at, 'level': 19, 'direction': d}
+                                for at, d in (((20, 50), 'south'), ((40, 70), 'north'))]}
+        out = sp.plan_structures(structures(ways).values(), flat(), rail_ends=ends)
+        self.assertEqual(only_member(out)['status'], 'planned', out['failures'])
+
+    def test_recorded_ends_a_few_columns_outside_the_bore_are_joined_to_it(self):
+        out = self.tunnel([(20, 50), (60, 62)], [((16, 49), 'east'), ((64, 63), 'west')])
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        rails = self.rail_columns(m)
+        self.assertTrue(self.connected(rails))
+        self.assertTrue(any(x < 20 for x, z in rails) and any(x > 60 for x, z in rails))
+
+    def test_power_rails_stay_spread_along_a_realistic_skew(self):
+        out = self.tunnel([(20, 50), (140, 62)], [((19, 50), 'east'), ((141, 62), 'west')])
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        powered = sorted(x for x, y, z, b in m['blocks'] if y == 10 and 'powered_rail' in b)
+        self.assertGreaterEqual(len(powered), 12)
+        self.assertLessEqual(max(b - a for a, b in zip(powered, powered[1:])), 16)
+
+    def test_a_tunnel_member_with_two_tracks_lays_a_connected_staircase_for_each(self):
+        ways = [way(1, [(20, 50), (80, 66)], railway='rail', tunnel='yes', layer='-1')]
+        ends = {'structure-1': [{'track_index': t, 'at': at, 'level': 10, 'direction': d}
+                                for t, z0, z1 in ((0, 50, 66), (1, 56, 72))
+                                for at, d in (((19, z0), 'east'), ((81, z1), 'west'))]}
+        out = sp.plan_structures(structures(ways).values(), lambda x, z: 22, rail_ends=ends,
+                                 params={'portal_len': 2, 'headroom': 4})
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertGreater(len(self.rail_columns(m)), 120)
+
     def test_an_axis_aligned_span_keeps_its_straight_rails(self):
         out = self.tunnel([(20, 50), (40, 50)], [((20, 50), 'east'), ((40, 50), 'west')])
         m = only_member(out)

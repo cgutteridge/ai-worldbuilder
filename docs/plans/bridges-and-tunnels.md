@@ -53,6 +53,10 @@ drafts and must not be added to the tracker without the owner's instruction.
   Rails of a rail-carrying structure run on a 4-connected staircase: through a tunnel along the bore
   centre line (so they stay inside the bore when the way bends), over a bridge along the line
   between the recorded ends (#645).
+  A recorded end that sits a few columns off the bore is joined to it by a staircase, and a diagonal
+  first or last step takes the corner the end's direction points along. Powered rails sit on straight
+  cells, which a span near 45 degrees barely has, so such a span is mostly unpowered; spans count
+  staircase cells, so a skewed rail bridge reaches its span limits sooner than its chord suggests.
 - **Tree crowns follow the same volume rule.** Preserve crowns outside the
   structure and required clearance, including above tunnels. Clear intrusions
   through the normal feature/journal handling and existing neighbour follow-ups.
