@@ -46,13 +46,13 @@
     {
       "id": 643,
       "title": "Plan rail tunnels: keep railway groups beside the span and derive abutments from landed lines",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
       "notes": "Found by the #599 rail tunnel trial (Southampton railway tunnel, ways 5947658 and 192118490, cells 42 to 46 row -20, offline planning 2026-12-20). A rail-carrying structure has never run through the real registry flow; only unit fixtures with two hand-named line features exist. Two gaps stop it:\n\n1. Withheld railway groups. `railway_feature.proposal` lists the tunnel ways as `through` refs of every cell group they touch (railway_42_m20 holds 5947658, 192118490, 488307672, 488307674 and others; railway_43 to 45 hold only the tunnel ways; railway_46_m20 holds the tunnel ways plus 1359872165/6). `combined_features.proposal_claims` lets the combined structure proposals win and withholds any non-combined proposal that shares a ref, so railway_42 to 46 are all withheld (\"members claimed by structure_44_m20_1, structure_45_m20_1\"). That drops the approach tracks beside both mouths and leaves no line feature to abut. The design (docs/plans/bridges-and-tunnels.md, railway joins) says the line plans through the span, builds nothing in the gap and records both ends, so the railway should keep the span's ways while the structure owns only the gap blocks.\n2. No abutment derivation. `structure_feature.write_candidate_spec` takes `abutments` as an explicit argument and nothing in lib or scripts supplies it (only tests). A rail candidate refuses with \"rail-carrying member needs exactly two abutments\". The landed line's gap records (`crossing_feature.read_joins`: kind, line_id, source, ends with track index, at, level, direction) hold what is needed; a helper should read them after both lines land and fill the two abutments, one landed feature on each side of the span, and refuse as not ready until both exist.\n\nFix: (a) a railway proposal may share refs with a rail-carrying structure member without being withheld (structure claims rail-carrying refs only for the span; test with the real shape: tunnel ways inside cell groups 42 to 46); (b) derive abutments from the landed railway features' gap records and use them in the candidate flow and in the readiness report; (c) fixture tests: rail tunnel across several cells proposes railway groups for both mouths, the all-gap middle cells propose nothing to build, and the abutment helper returns exactly two ends matching `_end_matches`. Check afterwards that the real tunnel plans a flat bore from the join level with lidar cover, which no rail tunnel has yet exercised.\n\nOut of scope: culverts and waterway tunnels (owner steer 2026-12-20), passages under buildings.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/643-rail-tunnel-planning"}
   
     
   
