@@ -60,13 +60,13 @@
     {
       "id": 642,
       "title": "Footbridge beside a road bridge yields the columns the road deck already owns",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in trial #599 (river bridge, Northam Bridge way 662178974 and footbridges 911600073, 911600078 in cell 54,-26). The planner now splits a road bridge and its parallel footbridges into separate specs (carrier differs), each planned alone. Footbridge 911600073 overlaps the road deck by about one column (191 positions: stone bricks over gray concrete, stone-brick wall over iron bars) and footbridge 911600078 by 56 positions. Applied second, the footbridge would refuse with 'cells belong to earlier builds'; applied first, it would sit under the road deck. Fix: when a member's deck or parapet columns are owned by a landed or sibling structure, the member yields them (drop or shift outward) and records an inference line; add a fixture test with a road bridge plus a parallel footbridge 1 block inside its edge. Also consider: lidar surface over a deck (classed tree) is usable deck-height evidence: over the river bridge it reads 17-19 against an inferred deck 17."
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
   
     
   
