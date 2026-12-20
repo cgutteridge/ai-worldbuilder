@@ -65,6 +65,27 @@ def pair_meta(feature, end, source='n2'):
 
 
 class TestCrossingSpec(unittest.TestCase):
+    def test_recorded_landing_metadata_survives_spec_loading(self):
+        spec = spec_from(railway())
+        parsed = C.load_spec_dict(spec)
+        for a, b in zip(spec['abutments'], parsed['abutments']):
+            self.assertEqual(a['ends'], b['ends'])
+
+    def test_landing_metadata_is_validated_and_must_match_the_landed_line(self):
+        spec = spec_from(railway())
+        for key, value in (('min_step_run', 0), ('run', -1), ('run', True),
+                           ('continuation', [[1, 2, 3]])):
+            bad = json.loads(json.dumps(spec))
+            bad['abutments'][0]['ends'][0][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                C.load_spec_dict(bad)
+        abutment = spec['abutments'][0]
+        end = abutment['ends'][0]
+        gap = {'kind': 'crossing', 'line_id': abutment['line_id'], 'source': abutment['source'], 'ends': [end]}
+        self.assertTrue(C._end_matches(gap, end, abutment, 'crossing'))
+        changed = {**end, 'min_step_run': 1}
+        self.assertFalse(C._end_matches(gap, changed, abutment, 'crossing'))
+
     def test_unknown_block_and_disagreeing_flags_are_rejected(self):
         raw = railway()
         spec = spec_from(raw)

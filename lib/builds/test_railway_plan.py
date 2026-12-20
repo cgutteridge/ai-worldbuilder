@@ -145,6 +145,10 @@ class RailwayPlannerTest(unittest.TestCase):
         self.assertEqual([e['at'] for e in gap['ends']], [[45, 0], [55, 0]])
         self.assertEqual({e['level'] for e in gap['ends']}, {31})
         self.assertEqual({e['direction'] for e in gap['ends']}, {'east', 'west'})
+        for e, sign in zip(gap['ends'], (-1, 1)):
+            self.assertEqual(e['min_step_run'], R.RAIL_MIN_STEP_RUN)
+            self.assertEqual(e['run'], R.RAIL_MIN_STEP_RUN if sign == -1 else 45)
+            self.assertEqual(e['continuation'], [[e['at'][0] + sign * i, 0, 31] for i in range(9)])
         self.assertFalse(any(46 <= r[0] <= 54 for r in p['rails']))
         self.assertFalse(any(46 <= c[0] <= 54 for c in p['columns']))
         self.assertIn((45, 2), {(c[0], c[1]) for c in p['columns']})

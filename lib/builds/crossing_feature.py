@@ -14,6 +14,10 @@ Header (every kind):
   into the gap. Both ends may belong to one line feature. An end may carry its
   own ``source`` that overrides the abutment's: one road over two tracks has
   one map node per track, so one crossing spec lists both tracks.
+  Optional ``min_step_run``, ``run`` and ``continuation`` retain the line's
+  gradient limit, distance from the nearest step, and up to nine outward rail
+  samples [x, z, rail Y] for structure landing audits. Supplied values must
+  match the landed line record.
 * ``evidence.osm``: the map tags the equipment flags are checked against.
 * ``evidence.frames``: Street View frame ids (may be empty in a fixture).
 
@@ -208,6 +212,21 @@ def _parse_abutment(raw) -> dict:
         }
         if end_source:
             row['source'] = end_source
+        for key in ('min_step_run', 'run'):
+            if key in end:
+                value = _ints([end[key]], 1, f'join end {key} must be an integer')[0]
+                if value < (1 if key == 'min_step_run' else 0):
+                    raise ValueError(f'join end {key} is out of range')
+                row[key] = value
+        if 'continuation' in end:
+            samples = end['continuation']
+            if not isinstance(samples, list) or not 1 <= len(samples) <= 9:
+                raise ValueError('join end continuation needs one to nine rail samples')
+            samples = [_ints(s, 3, 'join end continuation needs integer x, z, level') for s in samples]
+            if samples[0] != [*row['at'], row['level']] or any(
+                    abs(a[0] - b[0]) + abs(a[1] - b[1]) != 1 for a, b in zip(samples, samples[1:])):
+                raise ValueError('join end continuation must start at the recorded end and stay adjacent')
+            row['continuation'] = samples
         parsed.append(row)
     if len({row['track_index'] for row in parsed}) != len(parsed):
         raise ValueError('an abutment repeats a track')
@@ -381,7 +400,8 @@ def _end_matches(gap, end, abutment, kind: str) -> bool:
                 and list(recorded.get('at')) == list(end['at'])
                 and recorded.get('level') == end['level']
                 and recorded.get('direction') == end['direction']):
-            return True
+            return all(end[key] == recorded.get(key) for key in ('min_step_run', 'run', 'continuation')
+                       if key in end)
     return False
 
 
