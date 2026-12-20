@@ -51,6 +51,9 @@ entry's ``protected_air`` meta and added to the layers' owned view (:func:`prote
 trees and decor read the journal's owned positions, so ground stays below a bridge and above a tunnel
 and crowns outside the volume are kept. Undo restores the entry's own prior state; a tree cleared
 from the volume is regrown by re-running the trees pass (the neighbour follow-up mechanism).
+Path bridges yield columns that collide with landed structure volume or a saved non-path sibling
+bridge's blocks and clearance. The inference report names the owner; separate bridge specs can then
+be applied in either order without replacing the road deck or its parapet.
 
   python3 scripts/structure_build.py --world WORLD PATH
   python3 scripts/structure_build.py --world WORLD PATH --apply
@@ -578,9 +581,51 @@ def plan_complex(spec, ground, reg=None) -> dict:
     terrain = terrain_for(spec, ground, reg)
     doc = structure_plan.plan_structures(
         members, terrain, rail_ends=rail_ends(spec),
-        params=spec.get('params'), pins=pins(spec))
+        params=spec.get('params'), pins=pins(spec),
+        occupied=neighbour_structure_volume(spec, ground, reg, terrain))
     doc['built_surface'] = terrain.provenance()
     return doc
+
+
+def neighbour_structure_volume(spec, ground, reg, terrain) -> dict:
+    """Landed structure ownership and saved sibling bridge plans for path bridges.
+
+    Landed volume always wins over a saved spec. Unbuilt non-path siblings reserve
+    their planned blocks and clearance, so saving both specs makes apply order immaterial.
+    """
+    if reg is None or not any(m['structure']['kind'] == 'bridge' and m['structure']['carrier'] == 'path'
+                              for m in spec['members']):
+        return {}
+    active = {e.plan: e for e in active_structures(reg) if e.plan != spec['name']}
+    volume = {pos: owner for pos, (owner, _state) in terrain.positions.items() if owner in active}
+    box = ground_box(spec)
+    for owner, entry in active.items():
+        for x, z, y0, y1 in entry.meta.get('protected_air', ()):
+            if box[0] <= x <= box[2] and box[1] <= z <= box[3]:
+                volume.update(((x, y, z), owner) for y in range(y0, y1 + 1))
+    own_ids = {m['structure']['id'] for m in spec['members']}
+    for path in sorted((Path(reg.root) / 'site' / 'builds').glob('structure_*.json')):
+        sibling = load_spec(path)
+        if sibling['name'] == spec['name'] or sibling['name'] in active:
+            continue
+        members = [m for m in sibling['members'] if m['structure']['kind'] == 'bridge'
+                   and m['structure']['carrier'] != 'path' and m['structure']['id'] not in own_ids]
+        if not members:
+            continue
+        other = ground_box(sibling)
+        if other[2] < box[0] or box[2] < other[0] or other[3] < box[1] or box[3] < other[1]:
+            continue
+        doc = structure_plan.plan_structures(members, terrain_for(sibling, ground, reg),
+                                             rail_ends=rail_ends(sibling), params=sibling.get('params'),
+                                             pins=pins(sibling))
+        if doc['failures']:
+            raise StructureRefused(f"refusing: sibling {sibling['name']} cannot reserve its volume: {refusal(doc)}")
+        for c in doc['complexes']:
+            for m in c['members']:
+                for key in ('blocks', 'clear'):
+                    for row in m[key]:
+                        volume.setdefault(tuple(row[:3]), sibling['name'])
+    return volume
 
 
 def refusal(plan_doc) -> str:

@@ -54,6 +54,38 @@ ROAD_OVER_RAIL = [way(1, [(40, 50), (60, 50)], highway='primary', bridge='yes', 
 
 
 class RecipeTests(unittest.TestCase):
+    def test_footbridge_retains_columns_over_a_lower_structure(self):
+        st = structures([way(1, [(20, 50), (60, 50)], highway='footway', bridge='yes')])['1']
+        baseline = sp.plan_structures([st], flat())
+        occupied = {(x, 5, 50): 'lower_bridge' for x in range(20, 61)}
+        self.assertEqual(sp.plan_structures([st], flat(), occupied=occupied), baseline)
+
+    def test_footbridge_yields_protected_air_and_refuses_if_nothing_remains(self):
+        st = structures([way(1, [(20, 50), (60, 50)], highway='footway', bridge='yes')])['1']
+        baseline = only_member(sp.plan_structures([st], flat()))
+        occupied = {tuple(row[:3]): 'neighbour_clearance' for row in baseline['blocks']}
+        out = sp.plan_structures([st], flat(), occupied=occupied)
+        self.assertTrue(out['failures'])
+        self.assertEqual(only_member(out)['blocks'], [])
+
+    def test_parallel_footbridge_yields_the_road_edge_columns(self):
+        ways = [way(2, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+                way(1, [(20, 54), (60, 54)], highway='footway', bridge='yes', layer='1')]
+        members = [{'structure': se.to_dict(s), 'params': {'half_width': 3 if s.carrier == 'road' else 1}}
+                   for s in structures(ways).values()]
+        for m in members:
+            m['structure']['height'] = {'status': 'measured', 'top': 16, 'reason': 'fixture'}
+        road_input = next(m for m in members if m['structure']['carrier'] == 'road')
+        road = only_member(sp.plan_structures([road_input], flat()))
+        together = sp.plan_structures(members, flat())
+        foot = only_member(together, 'structure-1')
+        self.assertFalse(together['failures'])
+        self.assertEqual(only_member(together, 'structure-2')['blocks'], road['blocks'])
+        road_columns = {(x, z) for x, y, z, _ in road['blocks'] if y in (16, 17)}
+        self.assertTrue(positions(foot))
+        self.assertFalse({(x, z) for x, y, z in positions(foot)} & road_columns)
+        self.assertTrue(any('yield' in line for line in foot['inferences']))
+
     def test_road_beam_bridge_clears_the_rail_and_ramps_down_to_the_ground(self):
         out = sp.plan_structures(structures(ROAD_OVER_RAIL).values(), flat())
         m = only_member(out, 'structure-1')

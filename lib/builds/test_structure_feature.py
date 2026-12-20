@@ -100,11 +100,40 @@ def two_road_bridges():
                    params={'max_span': 80})
 
 
+def parallel_bridges():
+    """A three-column footbridge with its inner column inside the road deck edge."""
+    ways = [way(2, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+            way(1, [(20, 54), (60, 54)], highway='footway', bridge='yes', layer='1')]
+    specs = []
+    for osm_id, half_width in ((2, 3), (1, 1)):
+        st = record(ways, osm_id)
+        st['height'].update(status='measured', top=16, underside=16)
+        specs.append(spec_of([{'structure': st, 'params': {'half_width': half_width}}], n=osm_id))
+    return specs
+
+
 def stepped():
     return ground(hill=lambda x: 10.0 if x <= 60 else 14.0)
 
 
 class SpecTests(unittest.TestCase):
+    def test_parallel_footbridge_yields_landed_and_saved_road_volume(self):
+        road, foot = parallel_bridges()
+        for landed in (False, True):
+            with self.subTest(landed=landed), JournalWorld() as jw:
+                road_plan, road_doc = S.build(road, jw.reg, ground())
+                if landed:
+                    jw.build(road['name'], 'feature', road_plan.cells, cell=(0, 0),
+                             meta=S.metadata(road, road_doc))
+                else:
+                    folder = jw.root / 'site' / 'builds'
+                    folder.mkdir(parents=True)
+                    (folder / (road['name'] + '.json')).write_text(json.dumps(road))
+                foot_plan, doc = S.build(foot, jw.reg, ground())
+                self.assertEqual(len(set(foot_plan.cells) & set(road_plan.cells)), 0)
+                self.assertTrue(foot_plan.cells)
+                self.assertTrue(any('yield' in i['text'] for c in doc['complexes'] for i in c['inferences']))
+
     def test_a_valid_spec_round_trips_through_json(self):
         spec = footbridge_spec()
         loaded = S.load_spec_dict(json.loads(json.dumps(spec)))
@@ -258,6 +287,19 @@ class ApplyTests(LiveApplyCase):
         import site_lock
         with mock.patch.object(site_lock, 'check', lambda owner=None: None), redirect_stdout(io.StringIO()):
             return S.run(path, do_apply=do_apply, reg=self.reg(), ground=ground_ or ground())
+
+    def test_footbridge_applied_before_road_can_be_undone_without_touching_road(self):
+        road, foot = parallel_bridges()
+        folder = self.t / 'site' / 'builds'
+        folder.mkdir(parents=True)
+        (folder / (road['name'] + '.json')).write_text(json.dumps(road))
+        foot_plan = self.apply(foot)
+        road_plan = self.apply(road)
+        self.assertEqual(len(set(foot_plan.cells) & set(road_plan.cells)), 0)
+        before = self.blocks.read_many(road_plan.cells)
+        with redirect_stdout(io.StringIO()):
+            self.run_undo(foot['name'])
+        self.assertEqual(self.blocks.read_many(road_plan.cells), before)
 
     def test_footbridge_across_a_cell_boundary_applies_and_undoes_exactly(self):
         spec = footbridge_spec()
