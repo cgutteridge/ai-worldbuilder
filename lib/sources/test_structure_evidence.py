@@ -66,6 +66,18 @@ class HeightTests(unittest.TestCase):
         self.assertAlmostEqual(s.crosses[0].at[0], 50)
         self.assertIn('osm:way/2', s.refs)
 
+    def test_a_road_meeting_an_end_of_a_road_bridge_carries_its_centreline_and_a_mid_deck_crossing_does_not(self):
+        ways = [way(1, [(20, 50), (80, 50)], highway='primary', bridge='yes', layer='1'),
+                way(2, [(20, 50), (5, 70), (0, 90)], highway='primary'),
+                way(3, [(50, 10), (50, 90)], highway='secondary')]
+        s = only(se.build_structures(ways, self.deck_ground()), 1)
+        by = {c.osm_id: c for c in s.crosses}
+        self.assertEqual(by['2'].points, ((20.0, 50.0), (5.0, 70.0), (0.0, 90.0)))
+        self.assertIsNone(by['3'].points)
+        d = se.to_dict(s)
+        self.assertEqual({c['osm_id']: c.get('points') for c in d['crosses']},
+                         {'2': [[20.0, 50.0], [5.0, 70.0], [0.0, 90.0]], '3': None})
+
     def test_underside_uses_the_lowest_column_and_the_deck_thickness(self):
         g = self.deck_ground(top=16, spread=1)
         ways = [way(1, [(20, 50), (80, 50)], highway='primary', bridge='yes')]

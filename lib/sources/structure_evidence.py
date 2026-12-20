@@ -107,6 +107,9 @@ class DeckHeight:
     reason: str
 
 
+END_REACH = 2.5   # a crossed road this close to an end of a road structure may be the road carrying on (#639)
+
+
 @dataclass(frozen=True)
 class Crossed:
     """A way a structure passes over (bridge) or under (tunnel).
@@ -120,6 +123,8 @@ class Crossed:
     @param ref: ``ref`` tag of a crossed road, or None
     @param width: carriageway width in blocks of a crossed road (``width`` tag, else lanes), or None
     @param maxheight: posted height limit in metres of a crossed road or path, or None
+    @param points: centreline of a crossed road that meets an end of the structure, so a bridge can land
+        along it (#639); None for any other crossing
     """
 
     carrier: str
@@ -131,6 +136,7 @@ class Crossed:
     ref: str | None = None
     width: float | None = None
     maxheight: float | None = None
+    points: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -322,7 +328,9 @@ def to_dict(structure: Structure) -> dict:
                      'at': list(c.at), 'structure_id': c.structure_id,
                      **{k: v for k, v in (('name', c.name), ('ref', c.ref), ('width', c.width),
                                           ('maxheight', c.maxheight))
-                        if v is not None}} for c in structure.crosses],
+                        if v is not None},
+                     **({'points': [list(p) for p in c.points]} if c.points else {})}
+                    for c in structure.crosses],
         'height': {'status': structure.height.status, 'top': structure.height.top,
                    'underside': structure.height.underside,
                    'uncertainty': structure.height.uncertainty,
@@ -454,6 +462,9 @@ def _crossings(item: dict, ways, layers: dict, ids: dict) -> tuple[Crossed, ...]
                          'width': road_carriageway(tags)}
             if carrier[0] in ('road', 'path') and (limit := parse_maxheight(tags.get('maxheight'))) is not None:
                 extra['maxheight'] = limit
+            if carrier[0] == 'road' and item['carrier'] == 'road' and any(
+                    math.hypot(at[0] - e[0], at[1] - e[1]) <= END_REACH for e in (item['points'][0], item['points'][-1])):
+                extra['points'] = tuple((float(p[0]), float(p[1])) for p in pts)
             found.append(Crossed(carrier[0], osm_id, other, at, ids.get(osm_id), **extra))
     found.sort(key=lambda c: (_id_key(c.osm_id), c.at))
     return tuple(found)
