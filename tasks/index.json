@@ -43,26 +43,17 @@
       "builderTask": true,
       "notes": "GOAL. For each street frontage in a cell, a model reads the Street View frames matched to that edge by task #607 into boundary role, type, material and height, with provenance (frame ids, confidence), and writes the street file or per-house override. Part b of the street-level boundaries work found in world review of cell 53,-41 (I-070, I-071, I-088); the cause and evidence are in task #607.\n\nSCOPE. Use the frame-to-edge matches and the coverage report from #607. Read only frames already on disk or fetched under the imagery plan-and-log rule (plan size and source before fetching; the owner's chat permission is required for downloads). Keep the existing street-file convention schema (per-house overrides keyed by number string; provenance source photo_read; explanations in a note key, never in unresolved_reason). A frontage with no usable frame stays unchecked in the file; never invent frame ids.\nARTEFACTS. Write only world-local street convention files/per-house overrides and the representative trial log, using the existing schema and documented flow. The generic readers, frame matching and coverage reporting already shipped in #607; tool-repository reader/writer changes and synthetic tests are outside this task.\n\nACCEPTANCE. One representative dry run on 53,-41 (no world apply, no undo): the corner house along Welbeck Avenue is proposed as a stone wall then a close-boarded timber fence from the frames, positioned beside the photographed run and not 13 columns away; every other Welbeck, Somerset and Upper Grosvenor frontage is read or reported unchecked. Check line: the same decor dry-run command as #607 shows read frontages with their frame ids.\n\nNOT IN SCOPE. Rebuilding 53,-41 or undoing any layer (world work; I-070, I-071, I-088 stay held until this and #607 land), aerial hedges.\n\nENGINEERING / BUILD BOUNDARY (owner request, 2026-12-20). #607 is the completed non-builder prerequisite. This task retains only interpreting matched photos into boundary observations, storing those observations in world-local files and assessing the representative dry run. If those steps expose a missing reusable reader/writer capability, file a separate non-builder task with synthetic fixtures and make the affected trial step wait for it. Keep the existing unchecked reporting for missing/unmatched frames. Pure photo-read and dry-run artefacts follow ADR 005 review scope without code review; any separate tool-repository change follows the normal code gate. Use the builder dispatch gate and configured roles, and record models/efforts, actual usage with its measurement method, elapsed time and the dry-run result in the world trial log.\\n\\nBUILDER FLAG. true: a model interprets Street View frames into boundary specs and the acceptance dry run judges that result.\n"
     },
+    
     {
-      "id": 645,
-      "title": "Rail-carrying structures: lay rails on a 4-connected path along the bore, not a diagonal line",
+      "id": 646,
+      "title": "Railway planner: leave a tunnel gap's end columns to the structure (no grading or bed inside the gap)",
       "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
-      "notes": "Found planning the Southampton rail tunnel for #599 (structure_44_m20_1 and structure_45_m20_1, ends about 481 columns east and 46 north apart). structure_plan._structure_rails lays rails along _line (Bresenham) between the two recorded rail ends. That path steps diagonally, and railway_plan._shape/_direction only know north, south, east and west neighbours, so any rail-carrying tunnel or bridge whose ends differ in both x and z raises StopIteration in structure_build (dry run). The same helper serves rail bridges (structure_plan.py near line 1166). Wanted: rails on a 4-connected staircase that follows the bore centre line (the columns the lining uses), so every rail lies inside the bore and consecutive rails are 4-adjacent; an axis-aligned span is unchanged. In-memory check: with a staircase path both bores plan. Tests: a skewed rail tunnel plans; consecutive rails adjacent; every rail inside the bore width; a rail bridge on a skew line; mutation check."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/645-rail-path-along-bore"},
-    {
-      "id": 646,
-      "title": "Railway planner: leave a tunnel gap's end columns to the structure (no grading or bed inside the gap)",
-      "status": "todo",
-      "priority": "high",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": true,
       "notes": "Found for #599 after landing railway_44_m20 (journal, 2026-12-20). The plan owns 80 graded columns inside the first and last columns of the 528-column tunnel gap: 78 slope and 2 bed (for example bed at 5468,-2527 and 5950,-2481 to -2478, level 14), the cutting walls running a few columns into the hill. The structure apply gate then refuses both bores: tunnel would write or clear owned position [5468, 14, -2527] (and [5950, 14, -2478]) belonging to railway_44_m20. The design says the line is planned through the span, builds nothing in the gap and records both ends. Wanted: columns, surfaces, clear_to and planting exclude gap columns (cutting stops at the portal), with fixture tests (gap with a cutting; ends unchanged). The landed railway_44_m20 then needs an owner-approved undo, re-plan and re-apply before the bores can land."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/646-railway-gap-ends"}
   
     
   
