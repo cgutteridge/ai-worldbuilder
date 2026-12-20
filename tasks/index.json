@@ -77,13 +77,13 @@
     {
       "id": 640,
       "title": "Rail-carrying structures: sparse powered rails with redstone blocks in the deck",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Extract the reusable rail-powering change from builder trial #599 so implementation and automated checks can ship independently on Codex. Specification/background: docs/plans/bridges-and-tunnels.md (follow-up D), ADR 009, and the owner's 2026-12-19 rail-carrying bridge power rule recorded in #599.\n\nSCOPE. In the rail-carrying structure recipes, use plain rail between powered rails spaced roughly every eight track columns. Corners stay plain rail; move a scheduled powered position to a valid straight position as needed and document the spacing rule. Power each powered rail with a minecraft:redstone_block directly under it, within the formation/deck, replacing the torch two blocks below the rail and its support. The intent is to permit a one-block-thick bridge deck where clearance needs it. Audit the structure callers of railway_plan.rail_rows in lib/builds/structure_plan.py; preserve valid rail shapes and recorded joins. Keep the existing ground-level railway line/crossing power behavior unchanged. A shared helper may gain an explicit structure option, but its current default remains unchanged.\n\nACCEPTANCE (non-builder).\n- Synthetic fixtures cover long straight spans in both axes, short spans, a bend at a scheduled powered position, and multiple tracks/recorded endpoints. Plain intermediate rails and plain corners have valid shapes; spacing is deterministic and roughly eight columns apart on straight runs.\n- Each powered structure rail has a redstone block immediately below it. The sparse power pattern adds no torch/support stack below a one-block-thick deck.\n- Regression fixtures prove ordinary ground-level line/crossing calls retain their existing torch pattern, rail shapes and joins.\n- Ship the generic planner/helper change with its focused tests and normal tool-repository code review. A real-place plan, world apply, ride or owner visual verdict is not required to complete this task.\n\nBUILDER FLAG. false: this task implements the owner's specified rule using synthetic fixtures and deterministic checks; no model interprets place evidence into a design or runs/assesses a representative build.\n\nFOLLOW-UP. #599 retains the representative rail-structure build and cart-speed trial, after this task lands. Keep its live-world authorization, configured builder roles, cost recording and owner-verdict requirements there. Pure world-trial artefacts follow ADR 005 review scope and do not enter the code-review loop. Other #599 work can continue independently.\n"
-    }
+    , "claimedBy": "codex", "workingIn": "/private/tmp/wb-nonbuilder-640-20261220T151733Z", "claimedChatId": "01a29406-e5ab-7de2-a4a2-cf41320e9a85"}
   
     
   
