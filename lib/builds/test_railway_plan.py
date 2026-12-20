@@ -291,6 +291,57 @@ class RailwayPlannerTest(unittest.TestCase):
             self.assertTrue(p['gaps'][0]['join_pinned'])
             self.assertEqual({e['level'] for e in p['gaps'][0]['ends']}, {32})
 
+    def hill_over(self, kind=None, height=44):
+        """Flat ground at 30 with a hill of ``height`` over columns 126 to 290, and an optional span under it."""
+        g = ground()
+        g['terrain'][126 - g['x0']:291 - g['x0'], :] = height
+        g['h'] = g['terrain'].copy()
+        spans = ()
+        if kind:
+            spans = (RailSpan(kind, 'fixture-line', 'yes' if kind == 'bridge' else None,
+                              'yes' if kind == 'tunnel' else None, None, None,
+                              (TrackSpan(0, 126, 290, (126, 0), (290, 0)),)),)
+        return line(((0, 0), (300, 0)), spans=spans), g
+
+    def test_rails_through_a_tunnel_stay_at_the_bank_level_under_a_high_hill(self):
+        evidence, g = self.hill_over('tunnel')
+        p = self.plan(evidence, g)
+        self.assertEqual(p['failures'], [])
+        self.assertEqual(p['gaps'][0]['kind'], 'tunnel')
+        self.assertEqual(set(p['tracks'][0]['levels']), {30})
+        self.assertTrue(p['gaps'][0]['join_pinned'])
+        self.assertEqual({e['level'] for e in p['gaps'][0]['ends']}, {31})
+
+    def test_the_same_hill_without_a_tunnel_still_fails_the_deviation_limit(self):
+        evidence, g = self.hill_over()
+        p = self.plan(evidence, g)
+        self.assertTrue(p['failures'])
+        self.assertTrue(any('RAIL_MAX_DEVIATION' in f['reason'] for f in p['failures']))
+
+    def test_a_bridge_gap_over_a_hill_keeps_following_the_surface(self):
+        evidence, g = self.hill_over('bridge')
+        self.assertEqual(R._under_tunnels([30, 44, 44, 30], [{'kind': 'bridge', 'start': 1, 'end': 2}]),
+                         [30, 44, 44, 30])
+        p = self.plan(evidence, g)
+        self.assertTrue(p['failures'] or max(p['tracks'][0]['levels']) > 30)
+
+    def test_tunnel_columns_run_straight_between_the_banks_and_other_columns_are_untouched(self):
+        samples = [10, 10, 40, 40, 40, 40, 20, 20]
+        got = R._under_tunnels(samples, [{'kind': 'tunnel', 'start': 2, 'end': 5}])
+        self.assertEqual(got[:2] + got[6:], [10, 10, 20, 20])
+        self.assertEqual(got[2:6], sorted(got[2:6]))
+        self.assertTrue(all(10 <= v <= 20 for v in got[2:6]))
+        self.assertEqual(samples, [10, 10, 40, 40, 40, 40, 20, 20])  # the input is not changed
+
+    def test_a_tunnel_gap_at_the_end_of_the_path_takes_the_one_bank_it_has(self):
+        self.assertEqual(R._under_tunnels([30, 30, 50, 50], [{'kind': 'tunnel', 'start': 2, 'end': 3}]),
+                         [30, 30, 30, 30])
+        self.assertEqual(R._under_tunnels([50, 50, 30, 30], [{'kind': 'tunnel', 'start': 0, 'end': 1}]),
+                         [30, 30, 30, 30])
+        self.assertEqual(R._under_tunnels([50, 50], [{'kind': 'tunnel', 'start': 0, 'end': 1}]), [50, 50])
+        self.assertEqual(R._under_tunnels([30, 50, 30], [{'kind': 'tunnel', 'where': [0, 0], 'error': 'x',
+                                                          'start': 1, 'end': 1}]), [30, 50, 30])
+
     def test_banks_at_different_heights_cannot_both_be_pinned_and_are_reported(self):
         g = ground()
         g['terrain'][150 - g['x0']:, :] = 32

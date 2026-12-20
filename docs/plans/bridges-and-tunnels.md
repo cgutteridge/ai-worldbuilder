@@ -48,6 +48,8 @@ drafts and must not be added to the tracker without the owner's instruction.
   the connecting rails at those recorded levels. The line feature keeps the span's ways
   (its proposal is not withheld by the structure's claim on them), and the structure's
   abutments are read from the landed line's gap records, one per end, never guessed (#643).
+  Inside a tunnel gap the profile follows the banks (a straight line between them), not the
+  hill above, so a bore can sit far below the surface the rails would otherwise be held to (#644).
 - **Tree crowns follow the same volume rule.** Preserve crowns outside the
   structure and required clearance, including above tunnels. Clear intrusions
   through the normal feature/journal handling and existing neighbour follow-ups.
