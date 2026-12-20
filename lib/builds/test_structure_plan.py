@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import json
+import math
 import unittest
 
 import numpy as np
 
+import cellmath
 import structure_evidence as se
 import structure_fixtures as fixtures
 import structure_plan as sp
@@ -1611,12 +1613,12 @@ class RoadBridgeTests(unittest.TestCase):
                     target = top + settle
                     self.assertEqual(j['target'], target)
                     land = j['landing']
-                    # a road one block above the deck's reach at the cutting edge is a one block kerb, no more
-                    self.assertEqual(land['step'], 0 if settle <= 0 else -1, land)
+                    # a road one block above the ramp is met with a one block rise, so the join is flush
+                    self.assertEqual(land['step'], 0, land)
                     self.assertEqual(land['dip'], 0, land)
                     ys = [y for y in self.surface_along(m, zs) if y is not None]
                     self.assertTrue(ys)
-                    self.assertEqual(ys[-1], min(top, target))
+                    self.assertEqual(ys[-1], target)
                     self.assertTrue(all(y >= min(top, target) for y in ys), ys)
                     for a, b in zip([top] + ys, ys):
                         self.assertLessEqual(abs(a - b), 1, ys)
@@ -1655,6 +1657,49 @@ class RoadBridgeTests(unittest.TestCase):
         self.assertEqual(sp._landing_target(lambda x, z: 12 if z < 14 else 30, col, north), 12)
         ragged = lambda x, z: [5, 16, 17, 17, 17, 40, 17, 17, 17][(20 - z) - 6] if 6 <= 20 - z <= 14 else None  # noqa: E731
         self.assertEqual(sp._landing_target(ragged, col, north), 17)
+
+    def aligned_plan(self, continuing=True):
+        """A bridge from (50, 20) to (50, 60) over a crossed road; the same road carries on diagonally at each end."""
+        tags = {'ref': 'A1', 'name': 'Long Way'}
+        under = way(2, [(30, 40), (70, 40)], highway='primary')
+        ways = [under]
+        if continuing:
+            ways += [way(3, [(50, 20), (20, -10)], highway='primary', **tags),
+                     way(4, [(50, 60), (80, 90)], highway='primary', **tags)]
+        return self.plan_line([(50, 20), (50, 60)], *ways, **tags)
+
+    def test_a_landing_is_laid_along_the_road_it_continues_into(self):
+        m = self.aligned_plan()
+        self.assertEqual([j.get('aligned') for j in m['joins']], [True, True])
+        hw = m['params']['half_width']
+        north, south = [(50, 20), (20, -10)], [(50, 60), (80, 90)]
+        top = m['level']['top']
+        for j, polyline in zip(m['joins'], (north, south)):
+            self.assertGreater(j['approach'], 3, j)
+            cols = {(x, z) for x, y, z, b in m['blocks'] if 'concrete' in b and y <= top
+                    and (z < 20 if polyline is north else z > 60)}
+            self.assertTrue(cols)
+            worst = max(min(cellmath.segment_distance((x + .5, z + .5), a, b)[0]
+                            for a, b in zip(polyline, polyline[1:])) for x, z in cols)
+            self.assertLessEqual(worst, hw + 1.5, worst)
+
+    def test_without_a_continuing_road_the_landing_stays_a_squared_strip_along_the_axis(self):
+        m = self.aligned_plan(continuing=False)
+        self.assertEqual([j.get('aligned') for j in m['joins']], [None, None])
+        hw = m['params']['half_width']
+        cols = {(x, z) for x, y, z, b in m['blocks'] if 'concrete' in b and (z < 20 or z > 60)}
+        self.assertTrue(cols)
+        self.assertTrue(all(abs(x - 50) <= hw for x, z in cols), sorted(cols)[:6])
+
+    def test_a_continuing_road_that_turns_back_toward_the_deck_is_not_followed(self):
+        st = {'crosses': [{'carrier': 'road', 'osm_id': '3', 'layer': 0, 'at': [50.0, 20.0], 'ref': 'A1',
+                           'points': [[50.0, 20.0], [50.0, 40.0]]}],
+              'carrier': 'road', 'layer': 1, 'start': [50, 20], 'end': [50, 60], 'tags': {'ref': 'A1'}}
+        self.assertIsNone(sp._continuing_path(st, (50, 20), (50, 21), 20))
+        away = {**st, 'crosses': [{**st['crosses'][0], 'points': [[50.0, 20.0], [50.0, 0.0]]}]}
+        path = sp._continuing_path(away, (50, 20), (50, 21), 20)
+        self.assertEqual(path[0], (50.0, 20.0))
+        self.assertAlmostEqual(path[5][1], 15.0)
 
     def test_a_rail_tie_uses_the_other_cell_when_one_is_refused_and_none_when_both_are(self):
         edge = {(0, 0), (1, 1)}               # a diagonal step; the deck lies to the +x, -z side

@@ -94,7 +94,7 @@ import lidar_heightmap
 import railway_plan
 import structure_evidence as se
 from ground_palette import MATERIAL as GROUND_MATERIAL
-from ground_sources import SURFACE_KIND
+from ground_sources import SURFACE_KIND, line_cells
 
 SCHEMA = 1
 
@@ -1186,8 +1186,10 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             d.inferences.append(f"high end of the {slope['mode']} (level {end_level}) meets nothing in "
                                 'this complex: it ends at that level')
         else:
+            road = st['carrier'] == 'road' and not slope
+            centreline = _continuing_path(st, col, spine[1] if which == 0 else spine[-2], p['approach_max'] + 2) if road else None
             target = landing_targets[which] if st['carrier'] == 'path' else (
-                _landing_target(terrain, col, out) if st['carrier'] == 'road' and not slope else None)
+                _landing_target(terrain, col, out, centreline) if road else None)
             if st['carrier'] == 'road' and target is not None and target - end_level > LANDING_MAX_RISE:
                 d.inferences.append(f"the road beyond {list(col)} settles at {target}, {target - end_level} blocks above "
                                     f"the deck ({end_level}): the deck level looks wrong, so no landing target is used")
@@ -1195,7 +1197,8 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             if target is not None:
                 join['target'] = target
             if end_level > t_ends[which] or (target is not None and target > end_level):
-                _approach(d, terrain, col, out, end_level, join, target, landing_surfaces[which])
+                _approach(d, terrain, col, out, end_level, join, target, landing_surfaces[which],
+                          centreline if st['carrier'] == 'road' else None, deck_set)
             elif st['carrier'] == 'path':
                 _audit_landing(d, landing_surfaces[which], col, out, 0, end_level, target, join)
         d.joins.append(join)
@@ -1280,29 +1283,91 @@ LANDING_DIP = 8            # columns beyond the landing checked for a dip (#636)
 LANDING_MAX_RISE = 4       # a road settling more than this above the deck says the deck level is wrong (#636)
 
 
-def _landing_target(terrain, col, out) -> int | None:
+def _walk(points: list, count: int) -> list:
+    """Points one block apart along a polyline from its first point, ``count`` + 1 of them.
+
+    A polyline that ends early is carried on straight along its last heading.
+    """
+    out = [tuple(points[0])]
+    p, remaining = tuple(points[0]), 1.0
+    for q in (tuple(v) for v in points[1:]):
+        while len(out) <= count:
+            d = math.dist(p, q)
+            if d < 1e-9:
+                break
+            if d >= remaining:
+                f = remaining / d
+                p = (p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f)
+                out.append(p)
+                remaining = 1.0
+            else:
+                remaining -= d
+                p = q
+                break
+    if len(out) > 1:
+        ux, uz = out[-1][0] - out[-2][0], out[-1][1] - out[-2][1]
+        while len(out) <= count:
+            out.append((out[-1][0] + ux, out[-1][1] + uz))
+    return out[:count + 1]
+
+
+def _continuing_path(st: dict, col, nxt, reach: int) -> list | None:
+    """Centreline of the road this bridge carries on into past the end at ``col``, from ``col`` outward.
+
+    The crossed road that ``_continues`` and meets this end, cut at the crossing and taken in the
+    direction leading away from the deck (#639). None when no such road is recorded, or it turns back.
+    """
+    out_x, out_z = col[0] - nxt[0], col[1] - nxt[1]
+    size = math.hypot(out_x, out_z) or 1.0
+    for c in st['crosses']:
+        pts = [tuple(q) for q in c.get('points') or ()]
+        if len(pts) < 2 or not _continues(st, c) or math.hypot(c['at'][0] - col[0], c['at'][1] - col[1]) > 2.5:
+            continue
+        at = tuple(c['at'])
+        j = min(range(len(pts) - 1), key=lambda k: cellmath.segment_distance(at, pts[k], pts[k + 1]))
+        best = None
+        for side in ([at] + pts[j + 1:], [at] + pts[:j + 1][::-1]):
+            step = next(((q[0] - side[0][0], q[1] - side[0][1]) for q in side[1:] if math.dist(q, side[0]) > 0.5), None)
+            if step is None:
+                continue
+            along = (step[0] * out_x + step[1] * out_z) / ((math.hypot(*step) or 1.0) * size)
+            if along > 0.3 and (best is None or along > best[0]):
+                best = (along, side)
+        if best is not None:
+            return _walk([(float(col[0]), float(col[1]))] + best[1], reach)
+    return None
+
+
+def _ray(col, out, centreline):
+    """Column ``k`` blocks out from a bridge end: along the road it continues into, else along its axis."""
+    if centreline is not None:
+        last = len(centreline) - 1
+        return lambda k: (math.floor(centreline[min(k, last)][0]), math.floor(centreline[min(k, last)][1]))
+    dx, dz = DIRS[out]
+    return lambda k: (col[0] + dx * k, col[1] + dz * k)
+
+
+def _landing_target(terrain, col, out, centreline=None) -> int | None:
     """Level a continuing road/path settles at: median surface over a window past the abutment.
 
     Ground right at an abutment is often a cutting, an embankment toe or a bare-earth artefact, so it
     is not where the road runs; a few columns out it is. None when too little ground is known.
     """
-    dx, dz = DIRS[out]
-    known = sorted(g for i in range(LANDING_WINDOW[0], LANDING_WINDOW[1] + 1)
-                   if (g := terrain(col[0] + dx * i, col[1] + dz * i)) is not None)
+    cell = _ray(col, out, centreline)
+    known = sorted(g for i in range(LANDING_WINDOW[0], LANDING_WINDOW[1] + 1) if (g := terrain(*cell(i))) is not None)
     return known[len(known) // 2] if len(known) >= 3 else None
 
 
-def _audit_landing(d: _Draft, terrain, col, out, i, y, target, join, *, continuation=None) -> None:
+def _audit_landing(d: _Draft, terrain, col, out, i, y, target, join, *, continuation=None, centreline=None) -> None:
     """Record the step and any dip where an approach meets the ground, and say so when they are bad (#636)."""
-    dx, dz = DIRS[out]
+    cell = _ray(col, out, centreline)
     ground_i = i
-    if d.st['carrier'] in ('path', 'rail') and terrain(col[0] + dx * (i + 1), col[1] + dz * (i + 1)) is not None:
+    if d.st['carrier'] in ('path', 'rail') and terrain(*cell(i + 1)) is not None:
         ground_i += 1  # the landing block replaces its own ground; audit the first untouched column
-    here = terrain(col[0] + dx * ground_i, col[1] + dz * ground_i)
-    ground_at = [col[0] + dx * ground_i, col[1] + dz * ground_i]
-    ahead = [(k, g) for k in range(i + 1, i + 1 + LANDING_DIP)
-             if (g := terrain(col[0] + dx * k, col[1] + dz * k)) is not None]
-    ahead = [([col[0] + dx * k, col[1] + dz * k], g) for k, g in ahead]
+    here = terrain(*cell(ground_i))
+    ground_at = list(cell(ground_i))
+    ahead = [(k, g) for k in range(i + 1, i + 1 + LANDING_DIP) if (g := terrain(*cell(k))) is not None]
+    ahead = [(list(cell(k)), g) for k, g in ahead]
     if continuation is not None:
         ground_at, here = list(continuation[0][0]), continuation[0][1]
         ahead = [(list(c), g) for c, g in continuation[1:1 + LANDING_DIP]]
@@ -1310,12 +1375,13 @@ def _audit_landing(d: _Draft, terrain, col, out, i, y, target, join, *, continua
     lowest = min(ahead, key=lambda row: row[1]) if ahead else None
     reference = min(y, target) if d.st['carrier'] == 'path' and target is not None else y
     dip = max(0, reference - lowest[1]) if lowest else 0
-    at = [col[0] + dx * i, col[1] + dz * i]
+    at = list(cell(i))
     dip_at = lowest[0] if dip else None
     join['landing'] = {'target': target, 'surface': y, 'ground': here, 'step': step, 'dip': dip,
                        'at': at, 'ground_at': ground_at, 'dip_at': dip_at}
     line = (f"landing at {at}: surface {y} meets ground {here} at {ground_at} (column {ground_i})"
-            + (f', target surface {target}' if target is not None else ''))
+            + (f', target surface {target}' if target is not None else '')
+            + (', laid along the road it continues into' if centreline is not None else ''))
     block = d.blocks.get((at[0], y, at[1]), '').split('[', 1)[0]
     # Full path landing blocks must be flush; a stair/slab may finish a one-block step.
     accept_step = 0 if d.st['carrier'] == 'rail' or (
@@ -1327,13 +1393,17 @@ def _audit_landing(d: _Draft, terrain, col, out, i, y, target, join, *, continua
     d.inferences.append(line)
 
 
-def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surface=None) -> None:
+def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surface=None,
+              centreline=None, deck=frozenset()) -> None:
     """Stairs or ramp from the deck end to the ground, appended to ``d``.
 
     With a ``target`` (the continuing path/platform or road level) the approach runs from the deck end
     to that level, up or down, and then stays level until the ground meets it, so it never dips
     into a cutting and climbs out (#636). Path stairs end with a full deck block at the target
     (#638). Without a target the approach descends to the ground under the strip.
+    With a ``centreline`` (the road the bridge continues into) the strip is swept along it, as wide as
+    the road, so the join meets the road's own line; without one it is the squared strip along the
+    world axis, which is right where there is nothing to align with (#639).
     """
     p = d.p
     hw = p['half_width']
@@ -1346,12 +1416,13 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
             d.fail(col, f"deck end is {step} blocks above the ground at {list(col)} and the recipe has no "
                         f"approach (accept_step {p['accept_step']})")
         return
-    dx, dz = DIRS[out]
+    cell = _ray(col, out, centreline)
+    swept = set(deck)
     rising = kind != 'stairs' and target is not None and target > top
     rising_stairs = path and kind == 'stairs' and target is not None and target > top
     ground = None
     for i in range(1, p['approach_max'] + 1):
-        c = (col[0] + dx * i, col[1] + dz * i)
+        c = cell(i)
         ground = terrain(*c)
         if ground is None:
             d.fail(c, f'no terrain along the approach at {list(c)}')
@@ -1362,6 +1433,8 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
                 y = min(target, top + i) if rising_stairs else max(y, target)
         elif rising:
             y = min(target, top + (i - 1) // p['ramp_run'])
+            if ground == y + 1 and ground <= target:
+                y = ground      # a road one block above the ramp is met with a one block rise, like any ramp step
         else:
             y = top - (i - 1) // p['ramp_run']
             if target is not None:
@@ -1369,7 +1442,13 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
         landing = path and target is not None and y == target and (
             not rising_stairs or i > target - top)
         stair = kind == 'stairs' and not landing
-        row = [(c[0] + _across(out, k)[0], c[1] + _across(out, k)[1]) for k in range(-hw, hw + 1)]
+        if centreline is None:
+            row = [(c[0] + _across(out, k)[0], c[1] + _across(out, k)[1]) for k in range(-hw, hw + 1)]
+        else:
+            last = len(centreline) - 1
+            row = sorted(q for q in line_cells([centreline[min(i - 1, last)], centreline[min(i, last)]], hw + 0.5)
+                         if q not in swept)
+            swept.update(row)
         for x, z in row:
             g = terrain(x, z)
             if g is None:
@@ -1387,13 +1466,15 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
             for yy in range(y + 1, g + 1):
                 d.clear.add((x, yy, z))
         join['approach'], join['meets'] = i, list(c)
+        if centreline is not None:
+            join['aligned'] = True
         # the ramp stops where the ground meets it, rising or not: it never cuts a trench through
         # ground already above it, and the audit names any step left there
         if y <= ground + (1 if kind == 'stairs' and not path else 0) and (
                 not path or target is None or landing) and (
                 not path or landing_surface(*c) is not None):
             if target is not None:
-                _audit_landing(d, landing_surface, col, out, i, y, target, join)
+                _audit_landing(d, landing_surface, col, out, i, y, target, join, centreline=centreline)
             return
     if path and landing_surface is not terrain:
         d.fail(c, f"approach from {list(col)} cannot land on platform target {target} "
