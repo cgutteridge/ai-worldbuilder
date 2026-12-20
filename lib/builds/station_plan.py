@@ -411,7 +411,9 @@ def plan_bridge(members, surface: _Surface, params=None) -> tuple:
     level = [m for m in members if not is_sloped(m['structure'], m.get('recipe'))]
     tops = {}
     if level and len(level) < len(members):
-        first = sp.plan_structures(level, surface, params=params)
+        # This pass establishes deck heights before the flights close their ends. Keep all
+        # surface heights, but defer platform landing targets until the combined pass knows joins.
+        first = sp.plan_structures(level, lambda x, z: surface(x, z), params=params)
         tops = {m['id']: m['level']['top'] for c in first['complexes'] for m in c['members']
                 if m['status'] == 'planned'}
     anchored, notes = anchor_members(members, surface, tops, params)

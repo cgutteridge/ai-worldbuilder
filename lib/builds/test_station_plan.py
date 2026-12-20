@@ -88,6 +88,12 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(row['landing'], landing)
         self.assertIn('landing at', F.report(self.doc))
 
+    def test_station_deck_preplanning_preserves_its_internal_flight_joins(self):
+        deck = next(m for c in self.doc['bridge']['complexes'] for m in c['members']
+                    if m['id'] == 'structure-41')
+        self.assertTrue(all(j.get('joined') and j['approach'] == 0 for j in deck['joins']))
+        self.assertTrue(all('landing' not in j for j in deck['joins']))
+
     def test_the_building_floor_meets_its_platform(self):
         (b,) = self.doc['buildings']
         self.assertEqual(b['join'], {'member': 'building-21', 'kind': 'floor', 'level': GROUND_Y + 1,
@@ -694,6 +700,29 @@ class AnchorTests(unittest.TestCase):
         got, notes = self.anchor([self.stair('s', (60, 0), (64, 4))], {(60, 0)})
         self.assertEqual(got['s'], {'start_level': 16})
         self.assertTrue(any('lands on a platform at level 16' in n for n in notes), notes)
+
+    def test_flat_footbridge_targets_a_finite_platform_and_refuses_if_it_cannot_land(self):
+        for length in (3, 7):
+            with self.subTest(platform_length=length):
+                st = copy.deepcopy(candidate()['structures'][0]['structure'])
+                st['points'], st['start'], st['end'] = [[20, 50], [40, 50]], [20, 50], [40, 50]
+                st['crosses'] = []
+                st['height'] = {'status': se.MEASURED, 'top': 20}
+                cols = {(x, z) for x in [*range(20 - length, 21), *range(40, 41 + length)]
+                        for z in range(49, 52)}
+                surface = self.surface(cols)
+                m = P.sp.plan_member(st, surface, params={'approach_max': 12})
+                if length == 3:
+                    self.assertEqual(m['status'], 'failed')
+                    self.assertTrue(any('platform target 16' in f['conflict'] for f in m['failures']))
+                    self.assertEqual(m['blocks'], [])
+                else:
+                    self.assertEqual(m['status'], 'planned', m['failures'])
+                    for j in m['joins']:
+                        self.assertEqual((j['target'], j['approach'], j['landing']['step'], j['landing']['dip']),
+                                         (16, 5, 0, 0))
+                        x, z = j['meets']
+                        self.assertIn([x, 16, z, m['params']['deck_block']], m['blocks'])
 
     def test_a_narrow_platform_over_lower_terrain_keeps_the_explicit_landing_target(self):
         stairs = candidate()['structures'][1]

@@ -262,6 +262,17 @@ class RailTests(unittest.TestCase):
                          [([20, 50], 19, 'east'), ([30, 50], 19, 'west')])
         self.assertTrue(all('approach' not in j for j in m['joins']))
 
+    def test_a_recorded_rail_span_with_one_interior_column_still_plans(self):
+        bridge = way(1, [(20, 50), (22, 50)], railway='rail', bridge='yes', layer='1')
+        ends = [{'track_index': 0, 'at': (x, 50), 'level': 19, 'direction': direction}
+                for x, direction in ((20, 'east'), (22, 'west'))]
+        doc = sp.plan_structures(structures([bridge]).values(), flat(), rail_ends={'structure-1': ends})
+        m = only_member(doc)
+        self.assertEqual(m['status'], 'planned', doc['failures'])
+        self.assertEqual([(x, y, z) for x, y, z, b in m['blocks'] if 'rail' in b], [(21, 19, 50)])
+        self.assertEqual([(j['at'], j['level']) for j in m['joins']], [([20, 50], 19), ([22, 50], 19)])
+        self.assertEqual(m['level']['top'], 18)
+
     def test_parallel_tracks_keep_recorded_ends_and_independent_power_spacing(self):
         ways = [way(1, [(20, 50), (54, 50)], railway='rail', bridge='yes', layer='1')]
         ends = [{'track_index': track, 'at': (x, z), 'level': 19, 'direction': direction}
@@ -1247,6 +1258,38 @@ class PathLandingTests(unittest.TestCase):
                     self.assertTrue(all(y >= 14 for y in ys), ys)
                     self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(ys, ys[1:])), ys)
                 self.assertFalse(any('JOIN AUDIT' in line for line in m['inferences']))
+
+    def test_stair_approaches_have_half_block_traversal_steps_and_a_full_landing(self):
+        for top in (10, 20):
+            with self.subTest(top=top):
+                m = self.member(top=top)
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                rising = top < 14
+                expected = [11, 12, 13, 14] if rising else [20, 19, 18, 17, 16, 15]
+                for which, j in enumerate(m['joins']):
+                    end, direction = (20, -1) if which == 0 else (40, 1)
+                    stairs = []
+                    heights = [top + 1.0]
+                    for i in range(1, j['approach'] + 1):
+                        col = end + direction * i
+                        (block,) = [b for b in m['blocks'] if b[0] == col and b[2] == 50 and (
+                            b[3] == m['params']['deck_block'] or 'stairs' in b[3])]
+                        if 'stairs' in block[3]:
+                            stairs.append(block[1])
+                            facing = ('west' if which == 0 else 'east') if rising else (
+                                'east' if which == 0 else 'west')
+                            self.assertIn(f'facing={facing}', block[3])
+                            heights.extend([block[1] + .5, block[1] + 1] if rising else
+                                           [block[1] + 1, block[1] + .5])
+                        else:
+                            heights.append(block[1] + 1.0)
+                    self.assertEqual(stairs, expected)
+                    self.assertEqual(heights[-1], 15.0)
+                    deltas = [b - a for a, b in zip(heights, heights[1:])]
+                    self.assertTrue(all(0 <= (delta if rising else -delta) <= .5 for delta in deltas), heights)
+                    self.assertIn([end + direction * (len(expected) + 1), 14, 50,
+                                   m['params']['deck_block']], m['blocks'])
+                    self.assertEqual((j['landing']['step'], j['landing']['dip']), (0, 0))
 
     def test_a_free_stair_keeps_its_tread_rise_but_stands_on_the_continuing_path(self):
         stairs = footpath(1, [(20, 50), (27, 50)], highway='steps', step_count='4', incline='up')
