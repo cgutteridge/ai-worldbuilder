@@ -175,11 +175,53 @@ def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> l
             if list(cell) in p['cells']]
 
 
+# Blocks between a rail member's end column and the landed line's last inside rail cell.
+END_REACH = 6.0
+
+
+def landed_abutments(member, reg):
+    """The two abutments of a rail-carrying member, read from landed line gap records.
+
+    A landed railway feature records each bridge or tunnel gap it leaves with its rail ends
+    (track, cell, level, direction into the gap). The landed end nearest each of the member's
+    two end columns (within :data:`END_REACH`) gives that end's abutment, naming the feature
+    that recorded it: one feature when the gap lies in one planning box. No match, or two ends
+    about equally near, gives None, so the caller refuses and nothing is guessed (#643).
+
+    @param member: validated member row of a rail-carrying structure
+    @param reg: cell journal
+    @returns: two abutment dicts in start, end order, or None
+    """
+    st = member['structure']
+    if reg is None or st['carrier'] != 'rail':
+        return None
+    from railway_feature import active_railways
+    landed = list(active_railways(reg))
+    rows = []
+    for point in (st['start'], st['end']):
+        near = sorted(((math.dist(end['at'], point), entry.plan, gap, end)
+                       for entry in landed for gap in entry.meta.get('gaps') or ()
+                       if gap.get('kind') == st['kind'] for end in gap.get('ends') or ()
+                       if math.dist(end['at'], point) <= END_REACH), key=lambda row: row[0])
+        if not near or (len(near) > 1 and near[1][0] - near[0][0] < 1.0):
+            return None
+        rows.append(near[0])
+    if rows[0][3]['at'] == rows[1][3]['at'] and rows[0][1] == rows[1][1]:
+        return None
+    if rows[0][3]['track_index'] != rows[1][3]['track_index']:
+        return None  # one rail-carrying member runs on one track; never pair two tracks' ends
+    keys = ('track_index', 'at', 'level', 'direction', 'source', 'min_step_run', 'run', 'continuation')
+    return [{'feature': plan, 'line_id': str(gap['line_id']), 'source': str(gap.get('source') or ''),
+             'ends': [{k: copy.deepcopy(end[k]) for k in keys if k in end}]}
+            for _dist, plan, gap, end in rows]
+
+
 def write_candidate_spec(candidate, root, ground=None, *, abutments=None, reg=None) -> Path:
     """Validate and save a candidate's complete evidence-derived spec, idempotently.
 
-    ``root`` is the destination world checkout. Rail members require explicit
-    abutments keyed by member id; missing joins refuse before creating a file.
+    ``root`` is the destination world checkout. Rail members take abutments keyed by member
+    id, or read them from the landed line gap records when ``reg`` is supplied
+    (:func:`landed_abutments`); missing joins refuse before creating a file.
     Over-rail decks are planned over the supplied ground (cached lidar when omitted)
     and current landed ground when ``reg`` is supplied. Existing differing specs
     are preserved and refused rather than overwritten.
@@ -193,6 +235,13 @@ def write_candidate_spec(candidate, root, ground=None, *, abutments=None, reg=No
             spec[key] = copy.deepcopy(candidate[key])
     for member in spec['members']:
         joins = (abutments or {}).get(member['structure']['id'])
+        if joins is None and reg is not None and member['structure']['carrier'] == 'rail':
+            joins = landed_abutments(member, reg)
+            if joins is None:
+                raise ValueError(
+                    f"rail-carrying member {member['structure']['id']}: no single landed railway "
+                    f"feature records a {member['structure']['kind']} gap with ends at its two "
+                    'end columns; land the line feature first')
         if joins is not None:
             member['abutments'] = copy.deepcopy(joins)
     spec = load_spec_dict(spec)

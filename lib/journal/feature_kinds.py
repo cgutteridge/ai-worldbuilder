@@ -65,6 +65,27 @@ def member_refs(data):
     return refs
 
 
+def rail_span_refs(data):
+    """Refs of the rail-carrying members of a structure spec or proposal, else an empty set.
+
+    The railway line plans through such a span and records both ends, so the line feature
+    keeps these ways while the structure owns only the span blocks (#643). They are not an
+    ownership clash between the railway and the structure.
+    """
+    refs = set()
+    rows = data.get('members') if isinstance(data, dict) and data.get('kind') == 'structure' else None
+    splits = data.get('split') if isinstance(data, dict) else None
+    split = {row.get('member') for row in splits if isinstance(row, dict)} if isinstance(splits, list) else set()
+    for row in rows if isinstance(rows, list) else []:
+        if isinstance(row, dict) and row.get('id') in split:
+            continue  # a split-out member belongs to another feature, as in member_refs
+        st = row.get('structure') if isinstance(row, dict) else None
+        if isinstance(st, dict) and st.get('carrier') == 'rail' and st.get('osm_id'):
+            value = str(st['osm_id'])
+            refs.add(value if value.startswith(('w', 'r')) else 'w' + value)
+    return refs
+
+
 def combined(item):
     """Whether proposals of this kind reserve members together."""
     return item.get('kind') == 'group' or bool(
