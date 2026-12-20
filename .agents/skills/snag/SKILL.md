@@ -23,7 +23,7 @@ Snags live only inside issues (live: `registry/issues.json` and `registry/issues
 1. `issues.py review I-nnn` gives the packet. Run `sherlock`'s grouping check first (see that skill); tell the owner if a snag looks misfiled.
 2. **Survey, one snag per stop.** The card is the whole message and the owner's answer is the next event. For the snag in front of the owner:
    1. `Read` its picture (`registry/issues/img/`) so it shows, plus any other image or data that bears on it. No picture: the card says so.
-   2. Move the player to where the picture was taken (stored `pos` and `facing`; `--facing` is a look-at point, so convert a stored yaw,pitch). A snag with no stored position (agent snags): pick a spot from the evidence; the card says where and why.
+   2. First read the owner's current position, yaw and pitch (`player_list_online`) so they can be put back ([owner communication](../../../rules/owner-communication.md)). Move the player to where the picture was taken (stored `pos` and `facing`; `--facing` is a look-at point, so convert a stored yaw,pitch). A snag with no stored position (agent snags): pick a spot from the evidence; the card says where and why.
 
       ```bash
       python3 scripts/mc_player.py --world <w> move --why "Showing <snag in plain words>" --pos x,y,z --facing x,y,z --gamemode spectator

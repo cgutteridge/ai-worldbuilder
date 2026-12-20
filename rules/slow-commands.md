@@ -26,6 +26,11 @@ success, failure or interrupt. A fresh lock held by another owner is a stop. A c
 
 `redo_layer.py --apply` and `reapply_feature.py --apply` own their sequence
 locks: call those wrappers directly, without another outer lock runner.
+Never write shell wait loops on `pgrep -f` (it matches the loop's own command line) or on
+`.git/ai-worldbuilder-full-suite.lock` existing (a persistent flock file, never deleted); both
+run forever. Retry the real command and match "lock busy|already running" with a cap, or use
+`run_tests.py --wait`.
+
 Both check deferred groups before any undo. An `OWNER_QUESTION` leaves the
 existing build intact: follow [owner confirmation](owner-confirmation.md), then
 rerun the printed command with `--confirm-deferred` only for the owner's real yes.

@@ -30,6 +30,7 @@ image leaves a gap; the provider and available files come from the cell's eviden
 | House | [house-builds.md](house-builds.md), [frontage-and-evidence.md](frontage-and-evidence.md), [craftsmanship.md](craftsmanship.md) |
 | Other feature | [feature-builds.md](feature-builds.md), [craftsmanship.md](craftsmanship.md); water features also use [water-body-builds.md](water-body-builds.md) |
 | Issue or snag | The `snag` or `sherlock` skill and `scripts/issues.py` |
+| Any owner question, review or stretch request | [owner-communication.md](owner-communication.md) |
 
 Designer and builder model choices are in [build-roles.md](build-roles.md).
 Read the configured entrance and building evidence on the footprint when planning

@@ -756,7 +756,13 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   With `roofs[label].kind == "flat"`, each zone is a flat deck. With
   `kind == "pitched"`, within each zone a lidar ridge becomes stair-slab
   slopes from the zone eave up to the ridge; flat plateaus stay flat.
-  Lidar heights are only a guide: the builder regularises them so
+  Slab support: the top course of a half-step is a bottom-type slab (`type=bottom`) on a solid block
+  or stair run. A `type=top` slab must never sit over air except for an intended overhang (eave,
+  awning, ledge) declared in the spec; roof tasks name the slab type explicitly. Note that
+  `site_kit.rewrite_bottom_slabs` turns bottom slabs into full blocks on apply unless
+  `plan.keep_bottom_slabs`.
+  Lidar heights are only a guide (a roof may be smoothed or snapped so stair facings and corners
+  join cleanly; building in Minecraft needs compromises, so never force a cell-for-cell match): the builder regularises them so
   neighbouring columns within each roof zone differ by at most one stair
   (2 half-blocks); intentional steps between distinct zone levels stay. It then
   caps a one-wide ridge or 1x1 hip apex with a bottom-half slab, backed by

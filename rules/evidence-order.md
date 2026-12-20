@@ -29,6 +29,9 @@ Provider ids for this place live in `reference/SOURCES.txt`, place-sources catal
 - Roof colour is read from sampled aerial data, not by eye: record the median rgb, sample count, ranked candidates
   and caveats with the choice (`rules/feature-builds.md`, roof colour evidence). No sample means `colour unsampled`.
   The printed hue check (R-G) is read beside the distance rank: a clay roof that reads neutral, or a slate that reads red, is looked at again.
+- Aerial imagery is stitched from different dates: a greener patch can be a different season, not
+  greener trees or a different species. Never infer species, density or health from aerial colour;
+  take tree presence and height from lidar (first return) and treat aerial colour as a weak hint.
 - Aerial lean: a tall roof sits a few blocks off its ground footprint. Judge a
   roof on the roof, a wall on streetlevel.
 - Lidar heights come from the active world's **composite** DTM + last-return DSM
@@ -45,6 +48,10 @@ Provider ids for this place live in `reference/SOURCES.txt`, place-sources catal
   a feature) but never the target height — a wrong ghost baseline must be raised
   to lidar, not repainted. Decor and features place objects that sit above the
   terrain (cars, planters, kiosks); ground must not raise dirt under them.
+  Decor and trees take heights from lidar, never from game-world heights. Under a roof overhang
+  build them on the true lidar terrain level beneath it; never drop them or skip the column
+  because the live top is higher. Treat any ground or build code that reads `surface_y` or live
+  blocks for a height as a bug unless it only picks a material or compares against lidar.
 - A portal gives the door's position and name, not its look (door type, awning_like, steps): read that from its photo or streetlevel
   into ``facade_plan`` entrances. A building with no portal can still have photo-read entrances.
 - Some aerial and streetlevel providers are look-only for *durable* evidence: download a

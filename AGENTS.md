@@ -12,7 +12,7 @@ Exactly one **active world** at a time (`active_world.py`; CLIs take required `-
 
 ## Always
 
-- **Owner questions:** when a command or skill needs confirmation, a choice or an owner decision, follow [owner confirmation](rules/owner-confirmation.md). Ask in chat directly or through the orchestrator; check before any undo. Visual/place judgements remain owner-only.
+- **Owner questions:** when a command or skill needs confirmation, a choice or an owner decision, follow [owner confirmation](rules/owner-confirmation.md); for wording, what to ask and what to decide, follow [owner communication](rules/owner-communication.md). Ask in chat directly or through the orchestrator; check before any undo. Visual/place judgements remain owner-only.
 - Platforms: tool commands and skills use POSIX shell + `python3` (macOS/Linux/WSL 2); native Windows is WSL-first. Setup and GDAL/PROJ requirements: [instance setup](docs/minecraft-instance-setup.md#tool-platforms-and-dependencies).
 - Place memory lives under the active world's `site/`, `registry/`, and `config/` (inside `worlds/`), not in the tool tracker. Progress SoT is `registry/` via `scripts/cell_registry.py`.
 - Tests: colocated `lib/<category>/test_*.py` and `scripts/test_*.py`. Run with `python3 scripts/run_tests.py` or `python3 scripts/run_tests.py --only <stem>`. The closed bake-off under `bakeoff/` is historical and stays out of that default suite; `python3 scripts/run_tests.py --bakeoff` opts in.
@@ -28,6 +28,7 @@ Exactly one **active world** at a time (`active_world.py`; CLIs take required `-
 - Reading, adding or changing a tool task, or being asked to publish or fetch a ticket: [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) (the system tracker is `tasks/index.json`; `scripts/tasks.mjs` lists, shows and updates status; mutate on `main` and commit immediately; `status doing` records `--app` and `--working-in` on the task row; never from a `task/*` worker).
 - Starting a session or subagent, or planning an overnight run: [docs/agents/model-and-effort.md](docs/agents/model-and-effort.md) (when a task is a stretch, ask before raising model or effort; overnight skips stretch tasks).
 - Spending spare token budget with nobody answering (tasks, then rebuild-tests, then fresh cells, parking every question): skill `burn`.
+- Drafting or reviewing a tool task or spec generator (generic over place and provider, fixes go in the tool, scope limits): [docs/agents/tool-principles.md](docs/agents/tool-principles.md).
 - Glossary or ADR work, or exploring an unfamiliar area: [docs/agents/domain.md](docs/agents/domain.md).
 - Adding or renaming a skill: skills live in `.agents/skills/`; `.claude/skills/` holds generated stubs. Run `node scripts/check-skill-stubs.mjs --write`, then `python3 scripts/run_tests.py --only test_skill_stubs`.
 - Review judgement: [CODING_STANDARDS.md](CODING_STANDARDS.md) (mechanical rules live in the hook).

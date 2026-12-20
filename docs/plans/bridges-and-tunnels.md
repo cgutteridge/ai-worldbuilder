@@ -98,6 +98,10 @@ stable identity, kind, carrier, crossed routes/water, layers, portal/span geomet
 touched cells, measured deck heights, uncertainty and evidence references. Keep
 missing or conflicting evidence explicit; choose no real-place build design.
 
+**Scope (owner, 2026-12-20):** no underground structures that are not for humans or cars. Culverts
+and waterway tunnels are out of scope for building; tunnel trials and portal-ramp work cover road,
+footway and cycle passages only. See [tool principles](../agents/tool-principles.md).
+
 **Checks:** synthetic/recorded fixtures cover a road over rail, rail over water,
 footbridge, culvert and tunnel; separate overlapping structures by layers; distinguish
 an overhead span from a rail-carried span; retain missing/ambiguous height evidence;

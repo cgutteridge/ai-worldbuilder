@@ -52,6 +52,11 @@ BUILT plan in place to “fix” the world.
     stays the undo for planned kit applies; `site_recover.py` uses it for an
     interrupted apply.
  2. Trees and decor undo: scripts/element_undo.py (the mask check stays in the library).
+    Prefer `element_undo.py --cell tx,tz --pass trees|decor` (or `redo_layer.py`). The plan-name route
+    archives the mask under `masks/undone/<plan>.mask.json` after a clean undo (task 570) but
+    an interrupted undo may leave it. After any undo, confirm no old mask remains
+    (`ls worlds/<w>/verification/site/masks | grep <cell>`) before reapplying: a stale mask makes the
+    next apply see every old crown as "trunk blocked" and collapse.
  3. Mess in a cell (blocks drifted from the journal): 
     `python3 scripts/cell_registry.py reconcile [tx,tz] [--fix]`.
  4. Interrupted apply (journal entry still `begun`):

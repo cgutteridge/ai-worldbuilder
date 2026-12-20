@@ -95,6 +95,10 @@ planting DECOR.
 
 ## Evidence and layout
 
+- The image identifies zones (hipped front, flat rear extension, bin store); lidar supplies highs,
+  lows and flats. A model reads the image per building and builders do the geometry. Keep it
+  general, with no street- or shop-specific code, and check ONE building in game before a row.
+  The owner's overhead reading of a property is the reference when judging read against build.
 - One build for the whole run on the street (shared frontage, roofs, party
   walls), not a separate apply per pair.
 - Party walls: squared columns, pitch 4 or 5 so the row keeps the real ~4.5 m
