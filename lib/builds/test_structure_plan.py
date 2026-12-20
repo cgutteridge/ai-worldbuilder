@@ -694,6 +694,134 @@ class TunnelTests(unittest.TestCase):
         self.assertIn('cover', out['failures'][0]['conflict'])
 
 
+class SkewedRailTests(unittest.TestCase):
+    """Rails run on a 4-connected path inside the bore, however the span is aligned (#645)."""
+
+    def tunnel(self, points, ends, terrain=None, **params):
+        ways = [way(1, points, railway='rail', tunnel='yes', layer='-1')]
+        ends = {'structure-1': [{'track_index': 0, 'at': at, 'level': 10, 'direction': d}
+                                for at, d in ends]}
+        ground = terrain or (lambda x, z: 22)
+        return sp.plan_structures(structures(ways).values(), ground, rail_ends=ends,
+                                  params={'portal_len': 2, 'headroom': 4, **params})
+
+    @staticmethod
+    def rail_columns(m):
+        return {(x, z) for x, y, z, b in m['blocks'] if y == 10 and 'rail' in b}
+
+    @staticmethod
+    def connected(columns):
+        todo, seen = [min(columns)], set()
+        while todo:
+            c = todo.pop()
+            if c in seen:
+                continue
+            seen.add(c)
+            todo += [n for n in ((c[0] + 1, c[1]), (c[0] - 1, c[1]), (c[0], c[1] + 1), (c[0], c[1] - 1))
+                     if n in columns]
+        return seen == columns
+
+    def test_a_tunnel_whose_ends_differ_in_both_axes_plans_with_adjacent_rails(self):
+        out = self.tunnel([(20, 50), (80, 66)], [((19, 50), 'east'), ((81, 66), 'west')])
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        rails = self.rail_columns(m)
+        self.assertGreater(len(rails), 70)
+        self.assertTrue(self.connected(rails))
+        self.assertEqual([(j['at'], j['level']) for j in m['joins']], [([19, 50], 10), ([81, 66], 10)])
+
+    def test_rails_follow_a_bend_in_the_bore_instead_of_the_chord(self):
+        points = [(20, 50), (50, 50), (80, 70)]
+        out = self.tunnel(points, [((19, 50), 'east'), ((81, 70), 'west')])
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        centre = set(sp._centre(points))
+        far = [c for c in self.rail_columns(m)
+               if min(max(abs(c[0] - x), abs(c[1] - z)) for x, z in centre) > 1]
+        self.assertEqual(far, [])
+        # the straight line between the portals would have left the bore here
+        chord_z = 50 + (50 - 20) * (70 - 50) / (80 - 20)
+        self.assertGreater(chord_z - 50, 3)
+        self.assertTrue(self.connected(self.rail_columns(m)))
+
+    def test_the_order_of_the_recorded_ends_does_not_matter(self):
+        a = self.tunnel([(20, 50), (60, 62)], [((19, 50), 'east'), ((61, 62), 'west')])
+        b = self.tunnel([(20, 50), (60, 62)], [((61, 62), 'west'), ((19, 50), 'east')])
+        self.assertEqual(self.rail_columns(only_member(a)), self.rail_columns(only_member(b)))
+
+    def test_a_rail_bridge_on_a_skewed_line_plans_with_adjacent_rails(self):
+        ways = [way(1, [(20, 50), (44, 62)], railway='rail', bridge='yes', layer='1')]
+        ends = {'structure-1': [{'track_index': 0, 'at': at, 'level': 19, 'direction': d}
+                                for at, d in (((20, 50), 'east'), ((44, 62), 'west'))]}
+        out = sp.plan_structures(structures(ways).values(), flat(), rail_ends=ends)
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        rails = {(x, z) for x, y, z, b in m['blocks'] if y == 19 and 'rail' in b}
+        self.assertGreater(len(rails), 24)
+        self.assertTrue(self.connected(rails))
+
+    def test_stairs_split_each_diagonal_step_and_keep_the_ends(self):
+        path = [(0, 0), (1, 1), (2, 1), (3, 2)]
+        out = sp._stairs(path)
+        self.assertEqual((out[0], out[-1]), ((0, 0), (3, 2)))
+        self.assertEqual(len(out), 6)
+        self.assertTrue(all(abs(a[0] - b[0]) + abs(a[1] - b[1]) == 1 for a, b in zip(out, out[1:])))
+        self.assertEqual(sp._stairs(out), out)
+        self.assertEqual(sp._stairs([(0, 0), (1, 0), (1, 0), (2, 0)]), [(0, 0), (1, 0), (2, 0)])
+        line = sp._stairs(sp._line((0, 0), (40, 8)))
+        self.assertEqual(len(line), 40 + 8 + 1)
+        # the staircase stays within a block of the straight line
+        self.assertLessEqual(max(abs(z - x * 8 / 40) for x, z in line), 1.0)
+
+    def test_a_diagonal_first_or_last_step_takes_the_corner_the_recorded_end_points_along(self):
+        self.assertEqual(sp._stairs([(0, 0), (1, 1)], first='south'), [(0, 0), (0, 1), (1, 1)])
+        self.assertEqual(sp._stairs([(0, 0), (1, 1)], first='east'), [(0, 0), (1, 0), (1, 1)])
+        self.assertEqual(sp._stairs([(0, 0), (1, 1)], last='north'), [(0, 0), (1, 0), (1, 1)])
+        self.assertEqual(sp._stairs([(0, 0), (1, 1)], last='west'), [(0, 0), (0, 1), (1, 1)])
+        # a hint that is not one of the two corners is ignored
+        self.assertEqual(sp._stairs([(0, 0), (1, 1)], first='north'), sp._stairs([(0, 0), (1, 1)]))
+
+    def test_a_rail_bridge_recorded_with_a_north_south_join_on_a_45_degree_line_plans(self):
+        ways = [way(1, [(20, 50), (40, 70)], railway='rail', bridge='yes', layer='1')]
+        ends = {'structure-1': [{'track_index': 0, 'at': at, 'level': 19, 'direction': d}
+                                for at, d in (((20, 50), 'south'), ((40, 70), 'north'))]}
+        out = sp.plan_structures(structures(ways).values(), flat(), rail_ends=ends)
+        self.assertEqual(only_member(out)['status'], 'planned', out['failures'])
+
+    def test_recorded_ends_a_few_columns_outside_the_bore_are_joined_to_it(self):
+        out = self.tunnel([(20, 50), (60, 62)], [((16, 49), 'east'), ((64, 63), 'west')])
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        rails = self.rail_columns(m)
+        self.assertTrue(self.connected(rails))
+        self.assertTrue(any(x < 20 for x, z in rails) and any(x > 60 for x, z in rails))
+
+    def test_power_rails_stay_spread_along_a_realistic_skew(self):
+        out = self.tunnel([(20, 50), (140, 62)], [((19, 50), 'east'), ((141, 62), 'west')])
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        powered = sorted(x for x, y, z, b in m['blocks'] if y == 10 and 'powered_rail' in b)
+        self.assertGreaterEqual(len(powered), 12)
+        self.assertLessEqual(max(b - a for a, b in zip(powered, powered[1:])), 16)
+
+    def test_a_tunnel_member_with_two_tracks_lays_a_connected_staircase_for_each(self):
+        ways = [way(1, [(20, 50), (80, 66)], railway='rail', tunnel='yes', layer='-1')]
+        ends = {'structure-1': [{'track_index': t, 'at': at, 'level': 10, 'direction': d}
+                                for t, z0, z1 in ((0, 50, 66), (1, 56, 72))
+                                for at, d in (((19, z0), 'east'), ((81, z1), 'west'))]}
+        out = sp.plan_structures(structures(ways).values(), lambda x, z: 22, rail_ends=ends,
+                                 params={'portal_len': 2, 'headroom': 4})
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertGreater(len(self.rail_columns(m)), 120)
+
+    def test_an_axis_aligned_span_keeps_its_straight_rails(self):
+        out = self.tunnel([(20, 50), (40, 50)], [((20, 50), 'east'), ((40, 50), 'west')])
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertEqual(sorted(self.rail_columns(m)), [(x, 50) for x in range(21, 40)])
+
+
 class CellBoundaryTests(unittest.TestCase):
     def test_bridge_and_tunnel_report_every_touched_cell(self):
         ways = [way(1, [(120, 50), (136, 50)], highway='footway', bridge='yes', layer='1'),
