@@ -54,16 +54,7 @@
       "builderTask": false,
       "notes": "Follow-up F in docs/plans/bridges-and-tunnels.md. Reuse the road landing-target and join-audit helpers from the road task; rail uses recorded line-end levels and the line gradient limit. Blocked on the road landing task."
     },
-    {
-      "id": 638,
-      "title": "Landing strategy for footbridge stairs, path bridges and station stairs: flush landing on the path or platform level, audit the join",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up F in docs/plans/bridges-and-tunnels.md. Stairs to a platform or path land flush at that level (a landing block, no dip); reuse the road landing task's audit helper. Blocked on the road landing task."
-    , "claimedBy": "codex", "workingIn": "/private/tmp/wb-nonbuilder-638-20261220T151733Z", "claimedChatId": "01a29406-e5ab-7de2-a4a2-cf41320e9a85"},
+    
     {
       "id": 639,
       "title": "Landing target follows the continuing way's alignment, not the straight end axis; deck profile climbs between two different end levels (landing strategy rules 2 and 4)",
