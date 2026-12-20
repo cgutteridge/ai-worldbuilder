@@ -411,7 +411,8 @@ class FailureTests(unittest.TestCase):
         footprint = [tuple(c) for c in out['complexes'][0]['footprint']]
         # a tree crown beside the deck or above its headroom is outside the plan
         self.assertTrue(all(49 <= z <= 51 for _x, _y, z in footprint))
-        self.assertTrue(all(11 <= y <= top + head for _x, y, _z in footprint))
+        self.assertTrue(all(10 <= y <= top + head for _x, y, _z in footprint))
+        self.assertEqual(min(y for _x, y, _z in footprint), 10)  # full landing block at ground level
 
 
 class TunnelTests(unittest.TestCase):
@@ -1212,6 +1213,70 @@ class SlopingMemberTests(unittest.TestCase):
         spec['members'][0]['structure']['tags'] = {'covered': 1}
         with self.assertRaises(ValueError):
             sf.load_spec_dict(spec)
+
+
+class PathLandingTests(unittest.TestCase):
+    """Path targets and full-block landings, using synthetic terrain only (#638)."""
+
+    @staticmethod
+    def member(recipe=sp.FOOTBRIDGE, terrain=None, top=20, **params):
+        bridge = footpath(1, [(20, 50), (40, 50)], highway='footway')
+        st = se.to_dict(structures([bridge])['1'])
+        st['height'] = {'status': se.MEASURED, 'top': top}
+        return sp.plan_member(st, terrain or PathLandingTests.ground, recipe=recipe, params=params)
+
+    @staticmethod
+    def ground(x, z):
+        beyond = max(20 - x, x - 40)
+        return 14 if beyond > 5 else 10
+
+    def test_footbridge_and_path_bridge_land_flush_without_following_a_dip(self):
+        for recipe in (sp.FOOTBRIDGE, sp.BEAM_BRIDGE):
+            with self.subTest(recipe=recipe):
+                m = self.member(recipe)
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                for j in m['joins']:
+                    landing = j['landing']
+                    self.assertEqual((j['target'], landing['surface'], landing['step'], landing['dip']),
+                                     (14, 14, 0, 0))
+                    x, z = j['meets']
+                    self.assertIn([x, 14, z, m['params']['deck_block']], m['blocks'])
+                    direction = -1 if x < 20 else 1
+                    end = 20 if x < 20 else 40
+                    ys = [deck_y(m, (xx, 50)) for xx in range(end, x + direction, direction)]
+                    self.assertTrue(all(y >= 14 for y in ys), ys)
+                    self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(ys, ys[1:])), ys)
+                self.assertFalse(any('JOIN AUDIT' in line for line in m['inferences']))
+
+    def test_a_free_stair_keeps_its_tread_rise_but_stands_on_the_continuing_path(self):
+        stairs = footpath(1, [(20, 50), (27, 50)], highway='steps', step_count='4', incline='up')
+        out, m = plan_one([stairs], terrain=lambda x, z: 14 if x < 15 else 10)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertEqual((m['level']['base'], m['level']['rise'], m['level']['top']), (14, 4, 18))
+        j = m['joins'][0]
+        self.assertEqual((j['landing']['surface'], j['landing']['step'], j['landing']['dip']), (14, 0, 0))
+        self.assertIn([j['meets'][0], 14, 50, m['params']['deck_block']], m['blocks'])
+        self.assertEqual(sum('stairs' in b for x, y, z, b in m['blocks'] if z == 50 and 20 <= x <= 27), 4)
+
+    def test_a_missing_settled_path_sample_falls_back_to_endpoint_ground(self):
+        terrain = lambda x, z: 10 if 17 <= x <= 43 else None
+        m = self.member(terrain=terrain, top=12, approach_max=12)
+        self.assertEqual([j['target'] for j in m['joins']], [10, 10])
+        self.assertTrue(all(j['landing']['surface'] == 10 for j in m['joins']))
+
+    def test_a_path_audit_reports_the_actual_step_and_dip_columns(self):
+        def changed_path(x, z):
+            return 17 if x == 12 else 10 if x == 10 else self.ground(x, z)
+
+        m = self.member(terrain=changed_path)
+        self.assertEqual(m['status'], 'planned', m['failures'])
+        j = m['joins'][0]
+        self.assertEqual(j['landing']['surface'], 14)
+        self.assertEqual((j['landing']['step'], j['landing']['dip']), (-3, 4))
+        self.assertEqual(j['landing']['ground_at'], [12, 50])
+        self.assertEqual(j['landing']['dip_at'], [10, 50])
+        self.assertTrue(any('3 block step at [12, 50]' in line for line in m['inferences']))
+        self.assertTrue(any('ground dips 4 blocks at [10, 50]' in line for line in m['inferences']))
 
 
 class RecordedFootbridgeTests(unittest.TestCase):
