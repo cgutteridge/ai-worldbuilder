@@ -767,6 +767,26 @@ def _solve(path, targets, terrain, start, minimum, deviation, forbidden, initial
     return result
 
 
+def bridge_profile(path, ends):
+    """Formation profile between recorded rail ends, flat at both joins.
+
+    Reuse the line solver's straight-step and spacing rules. Old records without
+    spacing history reserve a full run inside each end before permitting a step.
+    None means the recorded levels cannot be connected at the line's gradient.
+    """
+    minimum = max(e.get('min_step_run', RAIL_MIN_STEP_RUN) for e in ends)
+    start, finish = (e['level'] - 1 for e in ends)
+    if len(path) < 3 or (len(path) == 3 and start != finish) or abs(finish - start) * minimum > len(path) - 1:
+        return None
+    if start == finish:
+        return [start] * len(path)
+    initial, final = (min(minimum, e.get('run', 0)) for e in ends)
+    targets = np.linspace(start, finish, len(path)).tolist()
+    pins = {0: start, 1: start, len(path) - 2: finish, len(path) - 1: finish}
+    forbidden = set(range(max(1, len(path) - (minimum - final)), len(path)))
+    return _solve(path, targets, targets, start, minimum, 1, forbidden, initial, pins=pins)
+
+
 def _corridor(plan, ground, deck, supports, road_surfaces):
     """Raster bed, exact nearest-bed side slopes, and deterministic low bushes."""
     # Retain gap cells in the distance calculation. Their nearest-bed territory
@@ -1075,8 +1095,20 @@ def plan_line(
             for index, inward in ((gap['start'] - 1, 1), (gap['end'] + 1, -1)):
                 if 0 <= index < len(path):
                     neighbour = path[index + inward]
+                    previous_steps = [j for j in range(index, 0, -1)
+                                      if levels[j] != levels[j - 1]] if inward == 1 else [
+                        j for j in range(index + 1, len(path)) if levels[j] != levels[j - 1]]
+                    run = (index - previous_steps[0] if inward == 1 else previous_steps[0] - index - 1
+                           ) if previous_steps else (initial_run + index if inward == 1 else len(path) - index - 1)
+                    continuation = []
+                    for j in range(index, index - inward * 9, -inward):
+                        if not 0 <= j < len(path) or gap_mask[j]:
+                            break
+                        continuation.append([*path[j], levels[j] + 1])
                     ends.append({'track_index': ti, 'at': list(path[index]), 'level': levels[index] + 1,
-                                 'direction': _direction(path[index], neighbour)})
+                                 'direction': _direction(path[index], neighbour),
+                                 'min_step_run': min_step_run, 'run': min(min_step_run, run),
+                                 'continuation': continuation})
                 elif index == -1 and entry:
                     # The gap starts at the cut: its abutting rail is the earlier feature's last one.
                     ends.append({'track_index': ti, 'at': list(before), 'level': levels[0] + 1,

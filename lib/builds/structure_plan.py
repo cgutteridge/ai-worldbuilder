@@ -60,8 +60,12 @@ every explicit ``params`` (global and member); it is recorded in the plan only w
 are set from the ground at the abutments and the clearance needed over each
 crossed route. A deck is raised, never lowered, when the underside leaves less
 than ``under_clearance`` air over a crossed route, and the raise is reported. A
-rail-carrying structure takes its level from the recorded join ends instead
+rail-carrying structure takes its levels from the recorded join ends instead
 (a line plans its level continuously through the gap), and refuses without them.
+Rail bridges connect different recorded levels using the line's step spacing,
+with flat joins and steps only on straight track. The recorded continuation,
+when present, supplies the join audit's eight columns beyond the structure;
+old records report an unknown dip instead of auditing bare-earth terrain.
 Its rails are powered every eight track columns from the first interior column.
 A scheduled corner moves to the nearest straight column (forward on a tie);
 coincident choices share one powered rail. Corners and intermediate rails stay
@@ -476,11 +480,12 @@ def _pairs(rail_ends) -> list:
     return [tracks[k] for k in sorted(tracks)]
 
 
-def _rail_level(d: _Draft, rail_ends) -> tuple:
+def _rail_level(d: _Draft, rail_ends, *, graded=False) -> tuple:
     """Pinned formation level and per-track paths from the recorded line ends, or a failure.
 
     A recorded end ``level`` is the rail Y (the line records ``formation + 1``, as the crossing
-    builder reads it back), so the block under the rail is one lower.
+    builder reads it back), so the block under the rail is one lower. Graded bridges
+    receive the highest recorded formation level; tunnels still require one level.
     """
     tracks = _pairs(rail_ends)
     if not tracks:
@@ -494,19 +499,20 @@ def _rail_level(d: _Draft, rail_ends) -> tuple:
             return None, []
         levels |= {e['level'] for e in pair}
         paths.append(_line(tuple(pair[0]['at']), tuple(pair[1]['at'])))
-    if len(levels) > 1:
+    if len(levels) > 1 and not graded:
         d.fail(tracks[0][0]['at'], f'rail join levels disagree: {sorted(levels)}')
         return None, []
     if any(len(p) < 3 for p in paths):
         d.fail(tracks[0][0]['at'], 'rail join ends leave no gap to bridge')
         return None, []
-    return levels.pop() - 1, paths
+    return max(levels) - 1, paths
 
 
-def _structure_rails(d: _Draft, path: list, level: int) -> None:
+def _structure_rails(d: _Draft, path: list, level) -> None:
     """Lay sparse powered rails between recorded ends, with power inside the deck."""
+    profile = [level] * len(path) if isinstance(level, int) else level
     rails, _torches, _supports = railway_plan.rail_rows(
-        path[1:-1], [level] * (len(path) - 2), before=path[0], after=path[-1])
+        path[1:-1], profile[1:-1], before=path[0], after=path[-1])
     straight = [i for i, row in enumerate(rails) if 'powered_rail' in row[4]]
     powered = {min(straight, key=lambda i: (abs(i - target), i < target))
                for target in range(0, len(rails), 8)} if straight else set()
@@ -515,6 +521,29 @@ def _structure_rails(d: _Draft, path: list, level: int) -> None:
         d.clear.discard((x, y, z))
         if i in powered:
             d.put(x, y - 1, z, 'minecraft:redstone_block')
+
+
+def _rail_landing(d: _Draft, path, profile, end, which) -> dict:
+    """Audit the built rail against its recorded neighbour and continuation (#637)."""
+    inside = 1 if which == 0 else len(path) - 2
+    col, neighbour = path[inside], tuple(end['at'])
+    out = _axis(neighbour[0] - col[0], neighbour[1] - col[1])
+    samples = {tuple(s[:2]): s[2] - 1 for s in end.get('continuation', ())}
+    samples[neighbour] = end['level'] - 1
+    join = {'at': list(neighbour), 'level': end['level'], 'direction': end['direction'],
+            'track_index': end['track_index'], 'source': 'recorded rail end',
+            'target': end['level'] - 1}
+    continuation = [(tuple(s[:2]), s[2] - 1) for s in end.get('continuation', ())]
+    continuation = continuation or [(neighbour, end['level'] - 1)]
+    _audit_landing(d, lambda x, z: samples.get((x, z)), col, out, 0, profile[inside],
+                   end['level'] - 1, join, continuation=continuation)
+    join['landing']['source'] = 'recorded rail formation'
+    join['landing']['sampled_columns'] = len(continuation) - 1
+    join['landing']['dip_complete'] = len(continuation) == LANDING_DIP + 1
+    if len(samples) < 2:
+        join['landing']['dip'] = None
+        d.inferences.append(f'rail landing at {list(neighbour)}: continuation not recorded; dip audit unavailable')
+    return join
 
 
 def _lands_on(st: dict, crossed: dict) -> bool:
@@ -843,9 +872,30 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
     rail = st['carrier'] == 'rail'
     pinned = None
     if rail:
-        pinned, paths = _rail_level(d, rail_ends)
+        pinned, paths = _rail_level(d, rail_ends, graded=True)
         if d.failed:
             return 0
+        profiles, rail_levels, nearest = [], {}, {}
+        for ti, (path, pair) in enumerate(zip(paths, _pairs(rail_ends))):
+            if any(FACING[_axis(path[j][0] - path[i][0], path[j][1] - path[i][1])] != e['direction']
+                   for e, i, j in ((pair[0], 0, 1), (pair[1], -1, -2))):
+                d.fail(pair[0]['at'], 'rail join direction disagrees with the structure path')
+                return 0
+            profile = railway_plan.bridge_profile(path, pair)
+            if profile is None:
+                minimum = max(e.get('min_step_run', railway_plan.RAIL_MIN_STEP_RUN) for e in pair)
+                d.fail(pair[0]['at'], f'rail join levels disagree or cannot connect at gradient 1 in {minimum}')
+                return 0
+            profiles.append(profile)
+            for col, level in zip(path[1:-1], profile[1:-1]):
+                for c in _dilate(col, hw):
+                    distance = (c[0] - col[0]) ** 2 + (c[1] - col[1]) ** 2
+                    if c not in nearest or distance < nearest[c][0]:
+                        nearest[c] = (distance, ti)
+                        rail_levels[c] = level
+                    elif distance == nearest[c][0] and ti != nearest[c][1] and rail_levels[c] != level:
+                        d.fail(c, 'parallel rail decks meet at different recorded levels')
+                        return 0
         spine = paths[0][1:-1]
         deck = sorted({c for path in paths for col in path[1:-1] for c in _dilate(col, hw)})
         sections = [_dilate(col, hw) for col in spine]
@@ -884,7 +934,8 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
                 if target is None:
                     target = t_ends[which]
             landing_surfaces[which], landing_targets[which] = surface, target
-    drop = slope['drop'] if slope else [0] * n
+    drop = [pinned - level for level in profiles[0][1:-1]] if rail else (
+        slope['drop'] if slope else [0] * n)
     at = {}
     for i, row in enumerate(sections):
         for col in row:
@@ -975,8 +1026,10 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             d.fail(st['start'], f'deck needs level {top} but the recorded join level is {ceiling}: '
                                 'it cannot be lowered to meet the structure built beside it')
             return 0
-    if rail and need is not None and need > top:
-        short = [(c, level) for c, level, _ in corridors if level + _clearance(p, c) + thickness > top]
+    if rail:
+        short = [(c, level, col) for c, level, cols in corridors for col in cols
+                 if level + _clearance(p, c) + thickness > rail_levels[col]]
+    if rail and short:
         c = short[0][0]
         d.fail(c['at'], f"rail join level {top + 1} leaves less than {_clearance(p, c)} air over "
                         f"{c['carrier']} way {c['osm_id']}; needs {need + 1}")
@@ -985,6 +1038,9 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
     d.level = {'top': top, 'underside': underside, 'source': source, 'status': h['status']}
     if rail:
         d.level['rail'] = top + 1
+        d.level['end_tops'] = [profiles[0][1], profiles[0][-2]]
+        if math.dist(paths[0][0], st['start']) > math.dist(paths[0][-1], st['start']):
+            d.level['end_tops'].reverse()
     if slope:
         d.level.update(mode=slope['mode'], rise=slope['rise'], base=top - slope['rise'])
 
@@ -993,6 +1049,8 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         return top - drop[i]
 
     def lv_col(col) -> int:
+        if rail:
+            return rail_levels[col]
         return lv(at[col])
 
     corridor_cols = set().union(*[cols for _, _, cols in corridors]) if corridors else set()
@@ -1104,12 +1162,10 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         longest = max(longest, run)
     # -- approaches and joins
     if rail:
-        for pair in _pairs(rail_ends):
-            for e in pair:
-                d.joins.append({'at': list(e['at']), 'level': e['level'], 'direction': e['direction'],
-                                'track_index': e['track_index'], 'source': 'recorded rail end'})
-        for path in paths:
-            _structure_rails(d, path, top)
+        for path, profile, pair in zip(paths, profiles, _pairs(rail_ends)):
+            _structure_rails(d, path, profile)
+            for which, end in enumerate(pair):
+                d.joins.append(_rail_landing(d, path, profile, end, which))
         return longest
     for which, (col, nxt) in enumerate(((spine[0], spine[1]), (spine[-1], spine[-2]))):
         out = _axis(col[0] - nxt[0], col[1] - nxt[1])
@@ -1236,29 +1292,34 @@ def _landing_target(terrain, col, out) -> int | None:
     return known[len(known) // 2] if len(known) >= 3 else None
 
 
-def _audit_landing(d: _Draft, terrain, col, out, i, y, target, join) -> None:
+def _audit_landing(d: _Draft, terrain, col, out, i, y, target, join, *, continuation=None) -> None:
     """Record the step and any dip where an approach meets the ground, and say so when they are bad (#636)."""
     dx, dz = DIRS[out]
     ground_i = i
-    if d.st['carrier'] == 'path' and terrain(col[0] + dx * (i + 1), col[1] + dz * (i + 1)) is not None:
+    if d.st['carrier'] in ('path', 'rail') and terrain(col[0] + dx * (i + 1), col[1] + dz * (i + 1)) is not None:
         ground_i += 1  # the landing block replaces its own ground; audit the first untouched column
     here = terrain(col[0] + dx * ground_i, col[1] + dz * ground_i)
     ground_at = [col[0] + dx * ground_i, col[1] + dz * ground_i]
     ahead = [(k, g) for k in range(i + 1, i + 1 + LANDING_DIP)
              if (g := terrain(col[0] + dx * k, col[1] + dz * k)) is not None]
+    ahead = [([col[0] + dx * k, col[1] + dz * k], g) for k, g in ahead]
+    if continuation is not None:
+        ground_at, here = list(continuation[0][0]), continuation[0][1]
+        ahead = [(list(c), g) for c, g in continuation[1:1 + LANDING_DIP]]
     step = y - here if here is not None else None
     lowest = min(ahead, key=lambda row: row[1]) if ahead else None
     reference = min(y, target) if d.st['carrier'] == 'path' and target is not None else y
     dip = max(0, reference - lowest[1]) if lowest else 0
     at = [col[0] + dx * i, col[1] + dz * i]
-    dip_at = [col[0] + dx * lowest[0], col[1] + dz * lowest[0]] if dip else None
+    dip_at = lowest[0] if dip else None
     join['landing'] = {'target': target, 'surface': y, 'ground': here, 'step': step, 'dip': dip,
                        'at': at, 'ground_at': ground_at, 'dip_at': dip_at}
     line = (f"landing at {at}: surface {y} meets ground {here} at {ground_at} (column {ground_i})"
             + (f', target surface {target}' if target is not None else ''))
     block = d.blocks.get((at[0], y, at[1]), '').split('[', 1)[0]
     # Full path landing blocks must be flush; a stair/slab may finish a one-block step.
-    accept_step = 0 if d.st['carrier'] == 'path' and not block.endswith(('_stairs', '_slab')) else 1
+    accept_step = 0 if d.st['carrier'] == 'rail' or (
+        d.st['carrier'] == 'path' and not block.endswith(('_stairs', '_slab'))) else 1
     if step is not None and abs(step) > accept_step:
         line += f'; JOIN AUDIT: a {abs(step)} block step at {ground_at}'
     if dip > 1:
@@ -1800,6 +1861,8 @@ def _closed_ends(structures) -> dict:
 
 def _end_level(plan: dict, end: int):
     """Deck level where a member meets a join: its deck top, or the level at that end of a stair or ramp."""
+    if 'end_tops' in plan['level']:
+        return plan['level']['end_tops'][end]
     if plan['level'].get('mode') and end < len(plan['joins']):
         return plan['joins'][end]['level']
     return plan['level'].get('top')

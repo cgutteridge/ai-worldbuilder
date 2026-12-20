@@ -332,6 +332,93 @@ class RailTests(unittest.TestCase):
         self.assertIn('road way 2', f['conflict'])
         self.assertEqual(only_member(out)['blocks'], [])
 
+    def test_rail_landing_audits_recorded_formation_instead_of_cutting_ground(self):
+        ends = self.ends()
+        for e in ends['structure-1']:
+            sign = -1 if e['direction'] == 'east' else 1
+            e['continuation'] = [[e['at'][0] + sign * i, 50, 19] for i in range(9)]
+        m = only_member(self.plan(ends, flat(5)))
+        self.assertEqual(m['status'], 'planned', m['failures'])
+        for join in m['joins']:
+            audit = join['landing']
+            self.assertEqual((audit['target'], audit['surface'], audit['ground'], audit['step'], audit['dip']),
+                             (18, 18, 18, 0, 0))
+            self.assertEqual(audit['ground_at'], join['at'])
+            self.assertEqual(audit['sampled_columns'], 8)
+        self.assertFalse(any('JOIN AUDIT' in s for s in m['inferences']))
+
+    def test_missing_continuation_reports_an_unknown_dip_in_old_records(self):
+        m = only_member(self.plan(self.ends()))
+        self.assertTrue(all(j['landing']['step'] == 0 and j['landing']['dip'] is None for j in m['joins']))
+        self.assertTrue(any('dip audit unavailable' in s for s in m['inferences']))
+
+    def test_dip_audit_follows_a_bending_recorded_line(self):
+        ends = self.ends()
+        ends['structure-1'][0]['continuation'] = [[20, 50, 19], [20, 49, 19], [20, 48, 17]]
+        m = only_member(self.plan(ends))
+        self.assertEqual(m['joins'][0]['landing']['dip'], 2)
+        self.assertEqual(m['joins'][0]['landing']['dip_at'], [20, 48])
+        self.assertTrue(any('JOIN AUDIT' in s and '[20, 48]' in s for s in m['inferences']))
+
+    def test_a_one_block_rail_step_fails_the_shared_join_audit(self):
+        st = se.to_dict(structures(self.ways)['1'])
+        draft = sp._Draft(st, sp.BEAM_BRIDGE, sp.resolve_params(sp.BEAM_BRIDGE, 'rail'))
+        end = self.ends(level=20)['structure-1'][0]
+        join = sp._rail_landing(draft, [(20, 50), (21, 50), (22, 50)], [19, 18, 19], end, 0)
+        self.assertEqual(join['landing']['step'], -1)
+        self.assertTrue(any('JOIN AUDIT: a 1 block step' in s for s in draft.inferences))
+
+    def ramp(self, *, levels=(19, 21), minimum=12, length=80, reverse=False, crosses=()):
+        points = [(20, 50), (20 + length, 50)]
+        ends = [{'track_index': 0, 'at': p, 'level': level, 'direction': direction,
+                 'min_step_run': minimum, 'run': 0}
+                for p, level, direction in zip(points, levels, ('east', 'west'))]
+        if reverse:
+            ends.reverse()
+        ways = [way(1, points, railway='rail', bridge='yes', layer='1'), *crosses]
+        return only_member(sp.plan_structures(structures(ways).values(), flat(),
+                           rail_ends={'structure-1': ends}, params={'pier_spacing': 8}), 'structure-1')
+
+    def test_rail_ramps_land_flush_and_keep_line_step_spacing_in_both_directions(self):
+        for levels in ((19, 21), (21, 19)):
+            for reverse in (False, True):
+                with self.subTest(levels=levels, reverse=reverse):
+                    m = self.ramp(levels=levels, reverse=reverse)
+                    self.assertEqual(m['status'], 'planned', m['failures'])
+                    rails = sorted((x, y, b) for x, y, z, b in m['blocks'] if 'rail[' in b)
+                    self.assertEqual((rails[0][1], rails[-1][1]), levels)
+                    steps = [i for i in range(1, len(rails)) if rails[i][1] != rails[i - 1][1]]
+                    self.assertEqual(len(steps), 2)
+                    self.assertTrue(all(b - a >= 12 for a, b in zip(steps, steps[1:])))
+                    self.assertGreaterEqual(steps[0], 12)
+                    self.assertGreaterEqual(len(rails) - 1 - steps[-1], 12)
+                    self.assertTrue(all(j['landing']['step'] == 0 for j in m['joins']))
+                    cells = {(x, y, z): b for x, y, z, b in m['blocks']}
+                    for x, y, block in rails:
+                        self.assertIn((x, y - 1, 50), cells)
+                        if 'powered' in block:
+                            self.assertEqual(cells[x, y - 1, 50], 'minecraft:redstone_block')
+                    self.assertEqual(sp._end_level(m, 0), rails[0][1] - 1)
+                    self.assertEqual(sp._end_level(m, 1), rails[-1][1] - 1)
+
+    def test_a_rail_ramp_refuses_a_grade_that_cannot_fit(self):
+        m = self.ramp(minimum=100)
+        self.assertEqual((m['status'], m['blocks']), ('failed', []))
+        self.assertIn('gradient 1 in 100', m['failures'][0]['conflict'])
+
+    def test_rail_ramp_clearance_is_checked_at_the_local_deck_height(self):
+        m = self.ramp(levels=(17, 22), minimum=6, crosses=(
+            way(2, [(23, 40), (23, 60)], highway='residential'),))
+        self.assertEqual((m['status'], m['blocks']), ('failed', []))
+        self.assertIn('road way 2', m['failures'][0]['conflict'])
+
+    def test_rail_join_direction_must_meet_the_built_path(self):
+        ends = self.ends()
+        ends['structure-1'][0]['direction'] = 'north'
+        m = only_member(self.plan(ends))
+        self.assertEqual((m['status'], m['blocks']), ('failed', []))
+        self.assertIn('direction', m['failures'][0]['conflict'])
+
 
 class StructureRailPowerTests(unittest.TestCase):
     def lay(self, path):
