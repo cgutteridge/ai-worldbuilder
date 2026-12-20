@@ -713,6 +713,28 @@ class AnchorTests(unittest.TestCase):
         self.assertIn([8, 16, 0, m['params']['deck_block']], m['blocks'])
         self.assertEqual(anchored[0]['params'], {'start_level': 20, 'end_level': 16})
 
+    def test_an_explicit_high_end_reports_a_known_platform_mismatch_without_moving_anchors(self):
+        for step in (1, 4):
+            with self.subTest(step=step):
+                stairs = copy.deepcopy(candidate()['structures'][1])
+                st = stairs['structure']
+                st['points'], st['start'], st['end'] = [[0, 0], [8, 0]], [0, 0], [8, 0]
+                st['tags'] = {'highway': 'steps', 'step_count': '20', 'incline': 'down'}
+                stairs['params'] = {'start_level': 20, 'end_level': 16}
+                surface = self.surface({(0, 0), (8, 0)})
+                surface.platforms[(0, 0)] = 20 - step
+                doc, anchored, _notes = P.plan_bridge([stairs], surface)
+                self.assertEqual(doc['failures'], [])
+                (m,) = [m for c in doc['complexes'] for m in c['members']]
+                j = m['joins'][0]
+                self.assertEqual((j['level'], j['landing']['target'], j['landing']['step']),
+                                 (20, 20 - step, step))
+                self.assertEqual(j['landing']['ground_at'], [0, 0])
+                self.assertIn([0, 20, 0, m['params']['deck_block']], m['blocks'])
+                self.assertTrue(any(f'{step} block step at [0, 0]' in line for line in m['inferences']))
+                self.assertEqual((m['level']['base'], m['level']['rise']), (16, 4))
+                self.assertEqual(anchored[0]['params'], {'start_level': 20, 'end_level': 16})
+
     def test_station_join_reports_the_planned_approach_surface_instead_of_platform_height(self):
         surface = self.surface({(8, 0)})
         bridge = {'complexes': [{'members': [{'id': 's', 'status': 'planned', 'joins': [

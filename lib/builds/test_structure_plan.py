@@ -1264,6 +1264,28 @@ class PathLandingTests(unittest.TestCase):
         self.assertEqual([j['target'] for j in m['joins']], [10, 10])
         self.assertTrue(all(j['landing']['surface'] == 10 for j in m['joins']))
 
+    def test_a_high_end_audits_a_known_path_but_keeps_a_free_end_open(self):
+        stairs = footpath(1, [(20, 50), (27, 50)], highway='steps', step_count='5', incline='up')
+        _out, free = plan_one([stairs])
+        self.assertNotIn('landing', free['joins'][1])
+        path = way(2, [(27, 40), (27, 50), (27, 60)], highway='footway')
+        out, m = plan_one([stairs, path])
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        self.assertEqual((m['level']['top'], m['level']['base'], m['level']['rise']), (15, 10, 5))
+        self.assertEqual(m['joins'][1]['landing']['step'], 5)
+        self.assertTrue(any('5 block step at [28, 50]' in line for line in m['inferences']))
+
+    def test_a_one_block_path_step_requires_an_actual_stair_or_slab(self):
+        for block in ('minecraft:stone_bricks', 'minecraft:stone_brick_stairs[facing=east]',
+                      'minecraft:stone_brick_slab[type=bottom]'):
+            with self.subTest(block=block):
+                d = sp._Draft({'id': 'fixture', 'carrier': 'path'}, sp.FOOTBRIDGE, {})
+                d.put(0, 14, 0, block)
+                join = {}
+                sp._audit_landing(d, flat(13), (0, 0), 'W', 0, 14, 13, join)
+                self.assertEqual(join['landing']['step'], 1)
+                self.assertEqual(any('JOIN AUDIT' in line for line in d.inferences), block == 'minecraft:stone_bricks')
+
     def test_a_path_audit_reports_the_actual_step_and_dip_columns(self):
         def changed_path(x, z):
             return 17 if x == 12 else 10 if x == 10 else self.ground(x, z)

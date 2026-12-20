@@ -1120,9 +1120,13 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             join['joined'] = True
         elif slope and which != slope['low']:
             # the high end of a stair or ramp meets a deck, a platform or a path: no approach beyond it
-            if st['carrier'] == 'path' and end_level == t_ends[which]:
+            surface = landing_surfaces[which]
+            on_platform = surface is not terrain and surface(*col) is not None
+            on_path = any(_lands_on(st, c) and math.hypot(c['at'][0] - col[0], c['at'][1] - col[1]) <= 1
+                          for c in st['crosses'])
+            if st['carrier'] == 'path' and (end_level == t_ends[which] or on_platform or on_path):
                 join['target'] = landing_targets[which]
-                _audit_landing(d, landing_surfaces[which], col, out, 0, end_level, landing_targets[which], join)
+                _audit_landing(d, surface, col, out, 0, end_level, landing_targets[which], join)
             d.inferences.append(f"high end of the {slope['mode']} (level {end_level}) meets nothing in "
                                 'this complex: it ends at that level')
         else:
@@ -1252,7 +1256,10 @@ def _audit_landing(d: _Draft, terrain, col, out, i, y, target, join) -> None:
                        'at': at, 'ground_at': ground_at, 'dip_at': dip_at}
     line = (f"landing at {at}: surface {y} meets ground {here} at {ground_at} (column {ground_i})"
             + (f', target surface {target}' if target is not None else ''))
-    if step is not None and abs(step) > 1:
+    block = d.blocks.get((at[0], y, at[1]), '').split('[', 1)[0]
+    # Full path landing blocks must be flush; a stair/slab may finish a one-block step.
+    accept_step = 0 if d.st['carrier'] == 'path' and not block.endswith(('_stairs', '_slab')) else 1
+    if step is not None and abs(step) > accept_step:
         line += f'; JOIN AUDIT: a {abs(step)} block step at {ground_at}'
     if dip > 1:
         line += f'; JOIN AUDIT: the ground dips {dip} blocks at {dip_at} within {LANDING_DIP} columns beyond'
