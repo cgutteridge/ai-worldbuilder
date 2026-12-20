@@ -2021,7 +2021,48 @@ def _dedupe(complex_plans) -> tuple:
     return sorted(shared), notes
 
 
-def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=None, pins=None) -> dict:
+def _yield_footbridge_columns(plans, structures, occupied):
+    """Yield colliding footbridge columns, including their supports and air writes.
+
+    Three-dimensional collisions trigger the yield, so a deck above or below another
+    structure keeps its columns. Non-path sibling bridges take precedence regardless of id.
+    The evidence centre line and the approaches through their landings must survive: even
+    a support-only collision must refuse the member if yielding its column would cut that
+    route. No alternative walking route or support relocation is inferred here.
+    """
+    owners = dict(occupied or {})
+    for plan in plans.values():
+        if plan['status'] == 'planned' and plan['kind'] == 'bridge' and plan['carrier'] != 'path':
+            for key in ('blocks', 'clear'):
+                owners.update((tuple(row[:3]), plan['id']) for row in plan[key])
+    for plan in plans.values():
+        if plan['status'] != 'planned' or plan['kind'] != 'bridge' or plan['carrier'] != 'path':
+            continue
+        clashes = {(row[0], row[2]): owners[tuple(row[:3])]
+                   for key in ('blocks', 'clear') for row in plan[key] if tuple(row[:3]) in owners}
+        if not clashes:
+            continue
+        route = set(_centre(structures[plan['id']]['points']))
+        for join in plan['joins']:
+            route.update(_line(tuple(join['at']), tuple(join['meets'])))
+        severed = sorted(route.intersection(clashes))
+        if severed:
+            col = severed[0]
+            _fail_member(plan, {'member': plan['id'], 'location': list(col),
+                                'conflict': 'yielding overlapping columns would sever the footbridge route '
+                                            f'to preserve {clashes[col]}: replan its deck or supports'})
+            continue
+        for key in ('blocks', 'clear', 'clear_under'):
+            plan[key] = [row for row in plan[key] if (row[0], row[2]) not in clashes]
+        plan['inferences'].append(f"yielded {len(clashes)} overlapping columns to "
+                                  f"{', '.join(sorted(set(clashes.values())))}; kept that structure's blocks and clearance")
+        if not plan['blocks']:
+            _fail_member(plan, {'member': plan['id'], 'location': None,
+                                'conflict': 'no footbridge columns remain outside neighbouring structures'})
+
+
+def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=None, pins=None,
+                    occupied=None) -> dict:
     """Plan structures as complexes.
 
     @param members: structure records (:class:`structure_evidence.Structure`, its dict
@@ -2033,6 +2074,8 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
     @param cell_size: coverage-grid size for ``cells``
     @param pins: ``{bridge structure id: deck top}`` fixed by a recorded join with a structure built
         or to be built apart (a split-out member); the deck is built at exactly that level
+    @param occupied: ``{(x, y, z): structure name}`` landed or sibling structure volume
+        that path bridges yield, including protected air
     @returns: ``{'schema', 'complexes', 'failures'}``; each complex has ``id``, ``status``,
         ``members``, ``joins``, ``shared``, ``clear``, ``footprint``, ``cells``,
         ``fallbacks``, ``inferences`` and ``failures``
@@ -2095,6 +2138,7 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
                                             'built at its own rise and the joined levels moved to meet it'})
     for f in level_failures:
         _fail_member(plans[f['member']], f)
+    _yield_footbridge_columns(plans, structures, occupied)
     failed = sorted(i for i, p in plans.items() if p['status'] == 'failed')
     groups = _groups(sorted(structures), joins) if joins else [[i] for i in sorted(structures)]
     complexes = []
