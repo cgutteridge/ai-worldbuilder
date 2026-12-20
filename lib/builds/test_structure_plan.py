@@ -1683,6 +1683,16 @@ class RoadBridgeTests(unittest.TestCase):
                             for a, b in zip(polyline, polyline[1:])) for x, z in cols)
             self.assertLessEqual(worst, hw + 1.5, worst)
 
+    def test_an_aligned_landing_places_the_surface_the_audit_reports_at_the_meeting_cell(self):
+        # each strip cell takes the level of its own row, not of an earlier row whose round cap reached it
+        m = self.aligned_plan()
+        placed = {(x, z): y for x, y, z, b in m['blocks'] if 'concrete' in b}
+        for j in m['joins']:
+            land = j['landing']
+            self.assertEqual(placed[tuple(land['at'])], land['surface'], (land, j))
+            self.assertEqual(land['step'], land['surface'] - land['ground'])
+            self.assertLessEqual(abs(land['step']), 1, land)
+
     def test_without_a_continuing_road_the_landing_stays_a_squared_strip_along_the_axis(self):
         m = self.aligned_plan(continuing=False)
         self.assertEqual([j.get('aligned') for j in m['joins']], [None, None])

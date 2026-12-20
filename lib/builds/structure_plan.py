@@ -1187,7 +1187,8 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
                                 'this complex: it ends at that level')
         else:
             road = st['carrier'] == 'road' and not slope
-            centreline = _continuing_path(st, col, spine[1] if which == 0 else spine[-2], p['approach_max'] + 2) if road else None
+            centreline = _continuing_path(st, col, spine[min(3, n - 1)] if which == 0 else spine[max(n - 4, 0)],
+                                          p['approach_max'] + 2) if road else None
             target = landing_targets[which] if st['carrier'] == 'path' else (
                 _landing_target(terrain, col, out, centreline) if road else None)
             if st['carrier'] == 'road' and target is not None and target - end_level > LANDING_MAX_RISE:
@@ -1319,13 +1320,13 @@ def _continuing_path(st: dict, col, nxt, reach: int) -> list | None:
     """
     out_x, out_z = col[0] - nxt[0], col[1] - nxt[1]
     size = math.hypot(out_x, out_z) or 1.0
+    best = None
     for c in st['crosses']:
         pts = [tuple(q) for q in c.get('points') or ()]
         if len(pts) < 2 or not _continues(st, c) or math.hypot(c['at'][0] - col[0], c['at'][1] - col[1]) > 2.5:
             continue
         at = tuple(c['at'])
         j = min(range(len(pts) - 1), key=lambda k: cellmath.segment_distance(at, pts[k], pts[k + 1]))
-        best = None
         for side in ([at] + pts[j + 1:], [at] + pts[:j + 1][::-1]):
             step = next(((q[0] - side[0][0], q[1] - side[0][1]) for q in side[1:] if math.dist(q, side[0]) > 0.5), None)
             if step is None:
@@ -1333,9 +1334,9 @@ def _continuing_path(st: dict, col, nxt, reach: int) -> list | None:
             along = (step[0] * out_x + step[1] * out_z) / ((math.hypot(*step) or 1.0) * size)
             if along > 0.3 and (best is None or along > best[0]):
                 best = (along, side)
-        if best is not None:
-            return _walk([(float(col[0]), float(col[1]))] + best[1], reach)
-    return None
+    if best is None:
+        return None
+    return _walk([(float(col[0]), float(col[1]))] + best[1], reach)
 
 
 def _ray(col, out, centreline):
@@ -1393,6 +1394,21 @@ def _audit_landing(d: _Draft, terrain, col, out, i, y, target, join, *, continua
     d.inferences.append(line)
 
 
+def _road_rows(centreline: list, hw: int, deck, last: int) -> dict:
+    """Landing strip cells by row: each column of the road's footprint belongs to the row at its own position along it.
+
+    ``line_cells`` caps each segment with a half circle, so claiming a row's cells by distance from its
+    one-block segment would take the next rows' cells early and hold them at the wrong level (#639).
+    Row 1 also takes the cells beside the deck's end; cells already under the deck are left to it.
+    """
+    rows: dict = {}
+    top_row = min(last, len(centreline) - 1)
+    for q, (_, along) in line_cells(centreline[:top_row + 1], hw + 0.5).items():
+        if q not in deck:
+            rows.setdefault(max(1, min(top_row, int(along + 0.5))), []).append(q)
+    return {i: sorted(cells) for i, cells in rows.items()}
+
+
 def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surface=None,
               centreline=None, deck=frozenset()) -> None:
     """Stairs or ramp from the deck end to the ground, appended to ``d``.
@@ -1417,7 +1433,8 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
                         f"approach (accept_step {p['accept_step']})")
         return
     cell = _ray(col, out, centreline)
-    swept = set(deck)
+    rows = _road_rows(centreline, hw, deck, p['approach_max']) if centreline is not None else None
+    prev = top
     rising = kind != 'stairs' and target is not None and target > top
     rising_stairs = path and kind == 'stairs' and target is not None and target > top
     ground = None
@@ -1433,22 +1450,18 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
                 y = min(target, top + i) if rising_stairs else max(y, target)
         elif rising:
             y = min(target, top + (i - 1) // p['ramp_run'])
-            if ground == y + 1 and ground <= target:
+            if ground == y + 1 and ground <= target and ground <= prev + 1:
                 y = ground      # a road one block above the ramp is met with a one block rise, like any ramp step
         else:
             y = top - (i - 1) // p['ramp_run']
             if target is not None:
                 y = max(y, target)
+        prev = y
         landing = path and target is not None and y == target and (
             not rising_stairs or i > target - top)
         stair = kind == 'stairs' and not landing
-        if centreline is None:
-            row = [(c[0] + _across(out, k)[0], c[1] + _across(out, k)[1]) for k in range(-hw, hw + 1)]
-        else:
-            last = len(centreline) - 1
-            row = sorted(q for q in line_cells([centreline[min(i - 1, last)], centreline[min(i, last)]], hw + 0.5)
-                         if q not in swept)
-            swept.update(row)
+        row = ([(c[0] + _across(out, k)[0], c[1] + _across(out, k)[1]) for k in range(-hw, hw + 1)]
+               if centreline is None else rows.get(i, []))
         for x, z in row:
             g = terrain(x, z)
             if g is None:
