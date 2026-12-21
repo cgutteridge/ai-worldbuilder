@@ -1475,7 +1475,9 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
     With a ``target`` (the continuing path/platform or road level) the approach runs from the deck end
     to that level, up or down, and then stays level until the ground meets it, so it never dips
     into a cutting and climbs out (#636). Path stairs end with a full deck block at the target
-    (#638). Without a target the approach descends to the ground under the strip.
+    (#638). Past a platform edge, ground at exactly the target level can receive the landing;
+    the fallback is reported and the ground beyond is audited (#649).
+    Without a target the approach descends to the ground under the strip.
     With a ``centreline`` (the road the bridge continues into) the strip is swept along it, as wide as
     the road, so the join meets the road's own line; without one it is the squared strip along the
     world axis, which is right where there is nothing to align with (#639).
@@ -1540,13 +1542,22 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
         join['approach'], join['meets'] = i, list(c)
         if centreline is not None:
             join['aligned'] = True
+        on_surface = not path or landing_surface(*c) is not None
+        level_ground = path and target is not None and ground == target
         # the ramp stops where the ground meets it, rising or not: it never cuts a trench through
         # ground already above it, and the audit names any step left there
         if y <= ground + (1 if kind == 'stairs' and not path else 0) and (
-                not path or target is None or landing) and (
-                not path or landing_surface(*c) is not None):
+                not path or target is None or landing) and (on_surface or level_ground):
             if target is not None:
-                _audit_landing(d, landing_surface, col, out, i, y, target, join, centreline=centreline)
+                audit_surface = landing_surface
+                if not on_surface:
+                    audit_surface = terrain
+                    d.fallback('platform approach lands on ground',
+                               f'no platform at {list(c)}; ground meets platform target {target} exactly '
+                               'and receives the full landing')
+                _audit_landing(d, audit_surface, col, out, i, y, target, join, centreline=centreline)
+                if not on_surface:
+                    d.inferences[-1] += '; platform ends before the landing: ground at the same level is used'
             return
     if path and landing_surface is not terrain:
         d.fail(c, f"approach from {list(col)} cannot land on platform target {target} "
