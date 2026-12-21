@@ -504,6 +504,7 @@ class _Draft:
         self.blocks: dict = {}
         self.clear: set = set()
         self.under: set = set()
+        self.bore: set = set()
         self.fallbacks: list = []
         self.inferences: list = []
         self.failures: list = []
@@ -1635,8 +1636,10 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
         edges = (row[0], row[-1]) if len(row) > 2 else ()
         for x, z in inner:
             d.put(x, fl, z, p['deck_block'])
+            d.bore.add((x, fl, z))
             for y in range(fl + 1, fl + head + 1):
                 d.clear.add((x, y, z))
+                d.bore.add((x, y, z))
             if covered:
                 d.put(x, top_y, z, p['lining_block'])
             if st['carrier'] == 'water':
@@ -1841,6 +1844,8 @@ def _finish(d: _Draft) -> dict:
     }
     if d.hint:
         out['material_hint'] = dict(sorted(d.hint.items()))
+    if d.bore and not d.failed:
+        out['bore'] = [list(c) for c in sorted(d.bore)]
     return out
 
 
@@ -1993,6 +1998,7 @@ def _find_joins(plans, structures) -> list:
 def _fail_member(plan: dict, failure: dict) -> None:
     """Turn a planned member into a failed one: no blocks, the failure recorded."""
     plan.update(status='failed', blocks=[], clear=[], clear_under=[], joins=[])
+    plan.pop('bore', None)
     plan['failures'].append(failure)
 
 
@@ -2054,7 +2060,17 @@ def _equalise(plans, structures, joins, floors) -> tuple:
 
 
 def _dedupe(complex_plans) -> tuple:
-    """Remove duplicate support blocks from non-split members; one clearance envelope."""
+    """Remove duplicate support blocks from non-split members; one clearance envelope.
+
+    Tracks of a double-track tunnel share one interior: a position that is inside one
+    member's bore is not lining for another, so each member's walls give way to the
+    other's floor and air.
+    """
+    bores = {p['id']: {tuple(c) for c in p.get('bore', ())} for p in complex_plans}
+    for plan in complex_plans:
+        other = set().union(*(b for i, b in bores.items() if i != plan['id'])) - bores[plan['id']]
+        if other and not plan['split_out']:
+            plan['blocks'] = [row for row in plan['blocks'] if (row[0], row[1], row[2]) not in other]
     owner, shared, notes = {}, [], []
     members = sorted(complex_plans, key=lambda p: (not p['split_out'], _id_key(p['osm_id'])))
     for plan in members:
@@ -2138,7 +2154,8 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
         that path bridges yield, including protected air
     @returns: ``{'schema', 'complexes', 'failures'}``; each complex has ``id``, ``status``,
         ``members``, ``joins``, ``shared``, ``clear``, ``footprint``, ``cells``,
-        ``fallbacks``, ``inferences`` and ``failures``
+        ``fallbacks``, ``inferences`` and ``failures``; a tunnel member also has ``bore``,
+        the positions of its floor and air, which another member's lining never occupies
     """
     items = [_member(m) for m in members]
     structures = {m['structure']['id']: m['structure'] for m in items}

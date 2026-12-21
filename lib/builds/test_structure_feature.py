@@ -92,6 +92,35 @@ def land_lines(jw):
     jw.build('railway_b', 'feature', {(31, 18, 50): 'minecraft:stone'}, cell=(0, 0), meta=line_meta(END_B))
 
 
+TWIN_TUNNEL = [way(1, [(20, 50), (60, 50)], railway='rail', tunnel='yes', layer='-1'),
+               way(2, [(20, 53), (60, 53)], railway='rail', tunnel='yes', layer='-1')]
+
+
+def twin_tunnel_spec():
+    """A double-track tunnel mapped as one way per track: two members, two abutments each."""
+    members = []
+    for n, z in ((1, 50), (2, 53)):
+        west = {'track_index': 0, 'at': [20, z], 'level': 10, 'direction': 'east'}
+        east = {'track_index': 0, 'at': [60, z], 'level': 10, 'direction': 'west'}
+        abutments = [{'feature': 'railway_t', 'line_id': f'line-{n}', 'source': f'gap-{n}',
+                      'ends': [copy.deepcopy(end)]} for end in (west, east)]
+        members.append({'structure': record(TWIN_TUNNEL, n), 'abutments': abutments,
+                        'params': {'portal_len': 2, 'headroom': 4}})
+    return spec_of(members)
+
+
+def land_twin_tunnel(jw):
+    gaps = []
+    for n, z in ((1, 50), (2, 53)):
+        gaps.append({'kind': 'tunnel', 'source': f'gap-{n}', 'line_id': f'line-{n}', 'track_index': 0,
+                     'ends': [{'track_index': 0, 'at': [20, z], 'level': 10, 'direction': 'east'},
+                              {'track_index': 0, 'at': [60, z], 'level': 10, 'direction': 'west'}],
+                     'where': [20, z], 'columns': [[x, z] for x in range(21, 60)]})
+    jw.build('railway_t', 'feature', {(19, 8, 50): 'minecraft:stone'}, cell=(0, 0),
+             meta={'kind': 'railway', 'boxes': [[0, 0, 127, 127]], 'line_ids': ['line-1', 'line-2'],
+                   'joins': [], 'junctions': [], 'gaps': gaps})
+
+
 def two_road_bridges():
     """Two road bridges meeting end to end at x=60, on ground that is higher east of 60."""
     ways = [way(1, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
@@ -210,6 +239,27 @@ class SpecTests(unittest.TestCase):
         bad(lambda s: s['members'][0]['structure'].pop('height'), "needs 'height'")
         bad(lambda s: s.update(build_alone=' '), 'build_alone needs a reason')
         bad(lambda s: s.update(join_pins=[{'member': 'nope'}]), 'member this spec does not hold')
+
+    def test_a_double_track_tunnel_builds_as_one_bore_with_no_overlap(self):
+        spec = twin_tunnel_spec()
+        self.assertEqual(sorted(S.rail_ends(S.load_spec_dict(copy.deepcopy(spec)))),
+                         ['structure-1', 'structure-2'])
+        with JournalWorld() as jw:
+            land_twin_tunnel(jw)
+            plan, doc = S.build(copy.deepcopy(spec), jw.reg, ground(y=30.0))
+            members = doc['complexes'][0]['members']
+            self.assertEqual(len(doc['complexes']), 1)
+            self.assertEqual([m['status'] for m in members], ['planned', 'planned'])
+            written = [tuple(row[:3]) for m in members for row in m['blocks']]
+            self.assertEqual(len(written), len(set(written)))
+            lining = members[0]['params']['lining_block']
+            blocks = {tuple(row[:3]): row[3] for m in members for row in m['blocks']}
+            for m in members:
+                for pos in map(tuple, m['bore']):
+                    self.assertNotEqual(blocks.get(pos), lining, pos)
+            self.assertIn((40, 10, 50), plan.cells)
+            self.assertIn((40, 10, 53), plan.cells)
+            self.assertNotIn((40, 10, 51), {p for p, b in blocks.items() if b == lining})
 
     def test_rail_member_needs_two_abutments(self):
         spec = rail_spec()
