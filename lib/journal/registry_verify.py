@@ -245,8 +245,10 @@ def check_readiness(reg, *, policy=None):
                               f'cell {cellmath.cell_id(cell)} needs-prep: {blocker}'))
         for layer in ('trees', 'decor'):
             if getattr(view, layer) and not report.get(f'{layer}_done', report.get(f'{layer}_current')):
+                from cell_readiness import invalid_layer_text
                 out.append(_issue(f'layer-inputs:{cellmath.cell_id(cell)}:{layer}', SEVERITY_ERROR,
-                                  f'cell {cellmath.cell_id(cell)}: {layer} inputs stale or legacy unvalidated'))
+                                  f'cell {cellmath.cell_id(cell)}: '
+                                  + invalid_layer_text(layer, report.get('layer_states', {}).get(layer, {}))))
         for warning in report['warnings']:
             out.append(_issue(f'readiness-warning:{cellmath.cell_id(cell)}:{len(out)}', SEVERITY_WARN, warning))
     return out

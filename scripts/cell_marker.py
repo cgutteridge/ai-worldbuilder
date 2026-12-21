@@ -12,10 +12,14 @@ Focus is tracked as the cell journal marker note (ticket #31, ADR 004), written 
 script: raise sets it, clear releases it. Raise refuses if another cell holds the marker or the
 journal still records another cell_marker_* ring, so at most one ring exists.
 
-After a successful --raise / --adopt, the lidar ghost **frontier** is ensured
-(all worked cells seed a Chebyshev ring, default depth 2 via LIDAR_GHOST_RING;
-before any real work, neighbours of the focus cell are ghosted). Use --no-ghosts
-to skip; --ghost-ring N overrides the env default. Real applies also refresh ghosts.
+After --raise / --adopt, pending lidar ghost frontier terrain is previewed without
+voxel planning or block writes. Run the printed frontier_ghost command separately
+under the world lock to fill it. Use --no-ghosts to skip the preview;
+--ghost-ring N overrides LIDAR_GHOST_RING (default 2).
+
+Every live raise, clear and adopt requires an already-held world lock. Run via:
+  python3 scripts/site_lock.py --world WORLD run OWNER "cell marker" -- python3 scripts/cell_marker.py --world WORLD --raise TX,TZ
+Status and dry-run raise/clear need no lock. Adopt always records a journal note.
 
 Raise places one horizontal wool ring on the cell bbox at a single Y (~30 blocks
 above the highest sampled ground in the cell). Black and yellow wool alternate
@@ -468,7 +472,7 @@ def _ghost_ring_arg(cli_ring: int | None) -> int:
 def ensure_neighbour_ghosts(focus: tuple[int, int], *, dry: bool,
                             ring: int | None = None,
                             skip: bool = False) -> list[dict] | None:
-    """Idempotent lidar ghost frontier ensure for the active world.
+    """Preview deferred frontier terrain without making large ghost plans or writes.
 
     Called from ``--raise`` / ``--adopt`` (handoff CURRENT-CELL path). Skipped
     when ``skip`` is true (``--no-ghosts``).
@@ -477,27 +481,18 @@ def ensure_neighbour_ghosts(focus: tuple[int, int], *, dry: bool,
     @param dry: plan-only when True
     @param ring: override depth; None → env / default 2
     @param skip: do not run ghosts
-    @returns: per-target reports, or None when skipped
+    @returns: pending frontier rows, or None when skipped
     """
     if skip:
         return None
+    import cell_registry
     import lidar_ghost as lg
+    from frontier_ghost import preview_frontier, format_preview
     depth = _ghost_ring_arg(ring)
-    reports = lg.on_cell_focus(focus, ring=depth, dry=dry)
-    planned = sum(1 for r in reports if 'skipped' not in r)
-    skipped = sum(1 for r in reports if 'skipped' in r)
-    mode = 'dry-run' if dry else 'apply'
-    print(f'lidar ghosts ({mode}, ring={depth}): {planned} to ensure, {skipped} skipped '
-          f'({len(reports)} frontier cells)')
-    for r in reports:
-        cell = r.get('cell')
-        if 'skipped' in r:
-            print(f'  {cell[0]},{cell[1]}: skipped ({r["skipped"]})')
-        else:
-            g = r.get('ground', {}).get('blocks', 0)
-            f = r.get('features', {}).get('blocks', 0)
-            print(f'  {cell[0]},{cell[1]}: ground={g} features={f}')
-    return reports
+    registry = cell_registry.open_registry(ghosts=None, ring=depth, build_policy=None)
+    preview = preview_frontier(registry, cells=lg.targets_for(registry, focus, depth))
+    print(format_preview(preview))
+    return preview['cells']
 
 
 def cmd_adopt(cell: tuple[int, int], *, ghost_ring: int | None = None,
@@ -515,7 +510,7 @@ def cmd_adopt(cell: tuple[int, int], *, ghost_ring: int | None = None,
         return 1
     write_current(cell)
     print(f'current: {cell[0]},{cell[1]}')
-    # Adopt records focus without placing wool; still need neighbour skyline.
+    # Ghost terrain is a separate, explicitly bounded command.
     ensure_neighbour_ghosts(cell, dry=False, ring=ghost_ring, skip=no_ghosts)
     return 0
 
@@ -605,9 +600,9 @@ def main() -> int:
     p.add_argument('--y', type=int, help='with --clear/--stray-clear: also sweep this exact ring Y')
     p.add_argument('--dry-run', action='store_true', help='plan only, no MCP apply')
     p.add_argument('--ghost-ring', type=int, default=None, metavar='N',
-                   help='frontier lidar-ghost depth on raise/adopt (default: LIDAR_GHOST_RING or 2)')
+                   help='frontier lidar-ghost preview depth on raise/adopt (default: LIDAR_GHOST_RING or 2)')
     p.add_argument('--no-ghosts', action='store_true',
-                   help='skip lidar ghost frontier ensure on raise/adopt')
+                   help='skip deferred lidar ghost frontier preview on raise/adopt')
     add_world_arg(p)
     args = p.parse_args()
     root = activate_world_from_args(args)
@@ -618,6 +613,9 @@ def main() -> int:
 
 def _dispatch(args):
     """Execute parsed arguments; keep returned failures inside the log boundary."""
+    if not args.status and (args.adopt_cell or not args.dry_run):
+        import site_lock
+        site_lock.check()  # Refuse consistently before scans, plans or journal notes.
     if args.status:
         return cmd_status()
     if args.adopt_cell:

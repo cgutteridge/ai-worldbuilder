@@ -131,12 +131,40 @@ class TestFocusGhosts(unittest.TestCase):
     def test_ensure_neighbour_ghosts_skips_when_no_ghosts(self):
         self.assertIsNone(cm.ensure_neighbour_ghosts((48, -44), dry=True, skip=True))
 
-    def test_ensure_neighbour_ghosts_calls_on_cell_focus(self):
-        fake = [{'cell': [48, -43], 'ground': {'blocks': 1}, 'features': {'blocks': 0}}]
-        with mock.patch('lidar_ghost.on_cell_focus', return_value=fake) as fn:
-            out = cm.ensure_neighbour_ghosts((48, -44), dry=True, ring=1)
-        fn.assert_called_once_with((48, -44), ring=1, dry=True)
-        self.assertEqual(out, fake)
+    def test_raise_defers_large_ghost_plans_to_explicit_frontier_command(self):
+        preview = {'cells': [], 'cell_count': 0, 'estimated_blocks': 0,
+                   'known_estimated_blocks': 0, 'unknown_cells': 0, 'command': None}
+        with mock.patch('cell_registry.open_registry') as registry, \
+                mock.patch('lidar_ghost.on_cell_focus') as apply_ghosts, \
+                mock.patch('lidar_ghost.targets_for', return_value=[(48, -43)]), \
+                mock.patch('frontier_ghost.preview_frontier', return_value=preview) as pending:
+            cm.ensure_neighbour_ghosts((48, -44), dry=False, ring=1)
+        apply_ghosts.assert_not_called()
+        pending.assert_called_once_with(registry.return_value, cells=[(48, -43)])
+
+    def test_live_dispatch_checks_lock_before_planning_or_any_mutation(self):
+        for operation in ('raise_cell', 'clear_cell', 'stray_cell', 'adopt_cell'):
+            args = mock.Mock(status=False, dry_run=False, adopt_cell=None, stray_cell=None,
+                             raise_cell=None, clear_cell=None)
+            setattr(args, operation, '0,0')
+            with self.subTest(operation=operation), \
+                    mock.patch('site_lock.check', side_effect=SystemExit('World lock not held')), \
+                    mock.patch.object(cm, 'cmd_raise') as raise_marker, \
+                    mock.patch.object(cm, 'cmd_clear') as clear_marker, \
+                    mock.patch.object(cm, 'cmd_adopt') as adopt_marker:
+                with self.assertRaisesRegex(SystemExit, 'World lock not held'):
+                    cm._dispatch(args)
+            raise_marker.assert_not_called()
+            clear_marker.assert_not_called()
+            adopt_marker.assert_not_called()
+
+    def test_dry_preview_does_not_apply_ghosts(self):
+        with mock.patch('cell_registry.open_registry'), \
+                mock.patch('lidar_ghost.on_cell_focus') as apply_ghosts, \
+                mock.patch('frontier_ghost.preview_frontier', return_value={'cells': []}), \
+                mock.patch('frontier_ghost.format_preview', return_value='pending'):
+            self.assertEqual(cm.ensure_neighbour_ghosts((48, -44), dry=True, ring=1), [])
+        apply_ghosts.assert_not_called()
 
     def test_cmd_raise_dry_run_requests_ghosts(self):
         plan = cm.Plan('cell_marker_0_0')

@@ -42,4 +42,8 @@ report accounting rules.
 
 Long runs may request this preparation explicitly at a planning boundary. This change does
 not make absent required terrain acceptable or introduce an automatic long-run batching policy.
-Marker-focus and explicit cold-cell preparation retain their existing terrain behavior.
+Marker raise/adopt also preview this deferred work; they never apply frontier ghosts.
+Every live marker change (including adopt) requires the same world lock before scans or
+journal notes. Status and dry-run raise/clear are read-only. Before any worked frontier
+exists, prepare the chosen cold cell explicitly; raising a marker does not create terrain.
+Explicit cold-cell preparation retains its existing terrain behavior.
