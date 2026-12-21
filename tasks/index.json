@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 649,
+  "nextTaskId": 650,
   "tasks": [
     {
       "id": 599,
@@ -42,6 +42,16 @@
       ],
       "builderTask": true,
       "notes": "GOAL. For each street frontage in a cell, a model reads the Street View frames matched to that edge by task #607 into boundary role, type, material and height, with provenance (frame ids, confidence), and writes the street file or per-house override. Part b of the street-level boundaries work found in world review of cell 53,-41 (I-070, I-071, I-088); the cause and evidence are in task #607.\n\nSCOPE. Use the frame-to-edge matches and the coverage report from #607. Read only frames already on disk or fetched under the imagery plan-and-log rule (plan size and source before fetching; the owner's chat permission is required for downloads). Keep the existing street-file convention schema (per-house overrides keyed by number string; provenance source photo_read; explanations in a note key, never in unresolved_reason). A frontage with no usable frame stays unchecked in the file; never invent frame ids.\nARTEFACTS. Write only world-local street convention files/per-house overrides and the representative trial log, using the existing schema and documented flow. The generic readers, frame matching and coverage reporting already shipped in #607; tool-repository reader/writer changes and synthetic tests are outside this task.\n\nACCEPTANCE. One representative dry run on 53,-41 (no world apply, no undo): the corner house along Welbeck Avenue is proposed as a stone wall then a close-boarded timber fence from the frames, positioned beside the photographed run and not 13 columns away; every other Welbeck, Somerset and Upper Grosvenor frontage is read or reported unchecked. Check line: the same decor dry-run command as #607 shows read frontages with their frame ids.\n\nNOT IN SCOPE. Rebuilding 53,-41 or undoing any layer (world work; I-070, I-071, I-088 stay held until this and #607 land), aerial hedges.\n\nENGINEERING / BUILD BOUNDARY (owner request, 2026-12-20). #607 is the completed non-builder prerequisite. This task retains only interpreting matched photos into boundary observations, storing those observations in world-local files and assessing the representative dry run. If those steps expose a missing reusable reader/writer capability, file a separate non-builder task with synthetic fixtures and make the affected trial step wait for it. Keep the existing unchecked reporting for missing/unmatched frames. Pure photo-read and dry-run artefacts follow ADR 005 review scope without code review; any separate tool-repository change follows the normal code gate. Use the builder dispatch gate and configured roles, and record models/efforts, actual usage with its measurement method, elapsed time and the dry-run result in the world trial log.\\n\\nBUILDER FLAG. true: a model interprets Street View frames into boundary specs and the acceptance dry run judges that result.\n"
+    },
+    {
+      "id": 649,
+      "title": "St Denys station no longer re-plans since the #638 landing audit: footbridge approach cannot land on platform target 16 within 48 columns",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found preparing the #599 station undo check, after #648 (station coverage) merged. station_build.py on the saved, landed spec station_53_m33_1 now refuses: 'bridge structure-308257455: approach from [6880, -4186] cannot land on platform target 16 within 48 columns at [6880, -4138]'. Bisect (read-only dry runs in a scratch worktree, #648 fix cherry-picked onto each older commit): 8943ecc1 plans (10,217 cells in 1,115 boxes, no clashes), 8ee67cbe plans, 9a816c00 plans (10,245 cells in 1,127 boxes), aa410a81 plans, 9d0e9623 (fix: preserve rail spans and flush platform stair landings, #638) refuses, 4d4ff68e and HEAD refuse the same way. So the refusal comes from 9d0e9623, not from the #624/#632/#636/#639 changes. The owner accepted the station as built (applied 2026-12-19 03:02, 10,097 positions) with this approach as it then planned, so the station cannot be re-applied or re-checked with the current tool until the rule or the evidence is reconciled. To decide: whether the footbridge approach really needs more than 48 columns to land flush on the platform (the deck sits above the platform; look at the rise and the stair/ramp grade the audit allows), whether the audit should refuse or fall back to the old approach and say so (as #636 does for large rises), or whether the station spec's approach evidence is wrong. Tests: the real St Denys spec plans offline; a fixture with an approach that can land within the limit still passes; an approach that cannot still reports why. Blocks the #599 station undo and re-apply check (#648 is fixed)."
     }
   
     
