@@ -135,12 +135,13 @@ if script_env.world_bound():
 class Paced:
     """Rate-limited MCP world client."""
 
-    def __init__(self, port=8765, interval=1.1):
+    def __init__(self, port=8765, interval=1.1, *, client=None):
         """
         @param port: world (8765) or view (8766) MCP port
         @param interval: minimum seconds between calls
+        @param client: optional MCP Client sharing a deadline across calls
         """
-        self.client = Client(port, resume_stateless=True)
+        self.client = client if client is not None else Client(port, resume_stateless=True)
         self.interval = interval
         self.last = 0.0
 
@@ -151,7 +152,9 @@ class Paced:
         @param args: tool arguments
         @returns: MCP tools/call result
         """
-        time.sleep(max(0, self.interval - (time.monotonic() - self.last)))
+        delay = max(0, self.interval - (time.monotonic() - self.last))
+        remaining = self.client.remaining_seconds()
+        time.sleep(delay if remaining is None else min(delay, remaining))
         try:
             return self.client.call(name, args)
         finally:

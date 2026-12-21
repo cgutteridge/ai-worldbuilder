@@ -61,15 +61,16 @@ _TREE = ('leaves', '_log', '_wood')
 
 
 
-def column(world, x: int, z: int, top: int = TOP) -> tuple[int, int, int, int]:
+def column(world, x: int, z: int, top: int = TOP, *, prefetched: bool = False) -> tuple[int, int, int, int]:
     """Scan one column top-down.
 
     @param world: object with block(x, y, z) (and optionally uniform_air / prefetch)
+    @param prefetched: caller warmed Y 1..top; avoid rewarming or reading beyond that range
     @returns: (h, base, roof, kind); zeros when the column is empty
     """
-    skip = getattr(world, 'uniform_air', None)
+    skip = None if prefetched else getattr(world, 'uniform_air', None)
     # Batch MCP / BlockStore reads for the whole column when the world supports it.
-    warm = getattr(world, 'prefetch', None)
+    warm = None if prefetched else getattr(world, 'prefetch', None)
     if warm is not None:
         warm((x, y, z) for y in range(top, 0, -1))
     h = base = roof = 0

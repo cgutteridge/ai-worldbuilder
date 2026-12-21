@@ -21,6 +21,11 @@ blobs are not comparable). A lidar top and a live top within MATCH_R blocks are 
   python3 scripts/tree_review.py --zone ... --marks out.json         # colours for google_aerial.py sheet --marks
   python3 scripts/tree_review.py --zone ... --json
 
+Live reads use 16x16 horizontal chunks and a 180-second command budget, including
+rate-limit waits. Each request is capped at 15 seconds with at most 3 seconds of
+429 backoff; a timed-out chunk is retried once. Use --budget-seconds N for a larger
+review. Failure identifies the cell/chunk and produces no partial report or marks.
+
 Then look at the same area on the aerial sheet:
   python3 shims/google_aerial.py sheet --at X,Z --radius 60 --marks out.json    (red missing, blue invented, orange height)
 and decide per crown: keep, add (extra crown in reference/trees-extra-crowns.json or trees_layer re-run), or remove.
@@ -29,7 +34,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
+import time
 from pathlib import Path
 
 _TOOL = Path(__file__).resolve().parent.parent
@@ -49,6 +56,8 @@ MIN_PEAK = 3            # ignore tree tops lower than this above ground (shrubs,
 MATCH_R = 4             # a lidar crown and a live crown are the same tree when their tops are within this many blocks
 HEIGHT_TOL = 4          # blocks of top-height difference before LOW / HIGH (lidar crowns are noisy)
 COLOURS = {'MISSING': '#ff0000', 'INVENTED': '#0066ff', 'LOW': '#ff9900', 'HIGH': '#ff9900', 'ROOF': '#aa00ff'}
+SCAN_EDGE = 16          # 16x16x140 = 35,840 blocks, below the MCP scan/cache limits
+DEFAULT_BUDGET_SECONDS = 180.0
 
 
 def tree_mask(hm: dict) -> np.ndarray:
@@ -128,12 +137,56 @@ def cells_for_zone(x0: int, z0: int, x1: int, z1: int) -> list[tuple[int, int]]:
     return [(tx, tz) for tz in range(z0 // n, z1 // n + 1) for tx in range(x0 // n, x1 // n + 1)]
 
 
-def run(cells: list[tuple[int, int]], zone: tuple[int, int, int, int] | None = None) -> list[dict]:
+def live_heightmap(world, cell, deadline):
+    """Scan one chunk at a time; stop on the shared command budget or repeated timeout."""
+    x0, z0, x1, z1 = cellmath.bounds(cell)
+    n = cellmath.CELL
+    arrays = {key: np.zeros((n, n), dtype=np.int16) for key in ('h', 'base', 'roof')}
+    arrays['kind'] = np.zeros((n, n), dtype=np.uint8)
+    for x in range(x0, x1 + 1, SCAN_EDGE):
+        for z in range(z0, z1 + 1, SCAN_EDGE):
+            xx, zz = min(x + SCAN_EDGE, x1 + 1), min(z + SCAN_EDGE, z1 + 1)
+            for attempt in range(2):
+                try:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('command budget exhausted')
+                    world.prefetch((i, y, j) for i in range(x, xx)
+                                   for j in range(z, zz) for y in range(1, L.TOP + 1))
+                    break
+                except (OSError, RuntimeError) as exc:
+                    timed_out = isinstance(exc, TimeoutError) or 'timeout' in str(exc).lower() or 'timed out' in str(exc).lower()
+                    if attempt == 0 and timed_out and time.monotonic() < deadline:
+                        continue  # Read-only retry; no sleep can outlive the shared deadline.
+                    raise RuntimeError(f'tree review stopped at cell {cell[0]},{cell[1]}, '
+                                       f'chunk {x},{z}, attempt {attempt + 1}: {exc}; '
+                                       'retry this cell with --cell and, if needed, a larger --budget-seconds') from exc
+            for i in range(x, xx):
+                for j in range(z, zz):
+                    values = L.column(world, i, j, top=L.TOP, prefetched=True)
+                    for key, value in zip(('h', 'base', 'roof', 'kind'), values):
+                        arrays[key][i - x0, j - z0] = value
+    if time.monotonic() >= deadline:
+        raise TimeoutError(f'tree review command budget exhausted after cell {cell[0]},{cell[1]}')
+    return {'cell': cell, 'x0': x0, 'z0': z0, **arrays}
+
+
+def run(cells: list[tuple[int, int]], zone: tuple[int, int, int, int] | None = None,
+        *, budget_seconds: float = DEFAULT_BUDGET_SECONDS) -> list[dict]:
+    """Compare cells using a shared wall-clock budget, including MCP waits and retries."""
+    from block_store import LiveBlocks
+    from mc_paced import Paced
+    from mcp import Client
     from site_kit import World
-    live_w, pri_w = World(), L.reference_world()
+    if not math.isfinite(budget_seconds) or budget_seconds <= 0:
+        raise ValueError('--budget-seconds must be a positive finite number')
+    deadline = time.monotonic() + budget_seconds
+    client = Client(resume_stateless=True, deadline=deadline, request_timeout_s=15,
+                    rate_limit_retry_budget_s=3)
+    live_w = World(store=LiveBlocks.from_world_config(mcp=Paced(client=client)))
+    pri_w = L.reference_world()
     rows = []
     for cell in cells:
-        live, pri = L.heightmap(live_w, cell), L.heightmap(pri_w, cell)
+        live, pri = live_heightmap(live_w, cell, deadline), L.heightmap(pri_w, cell)
         for r in review_cell(live, pri):
             cx, cz = r['centre']
             if zone and not (zone[0] <= cx <= zone[2] and zone[1] <= cz <= zone[3]):
@@ -175,6 +228,8 @@ def main(argv=None) -> int:
     ap.add_argument('--all', action='store_true', help='list matching crowns too')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--marks', help='write colours for google_aerial.py sheet --marks to this file')
+    ap.add_argument('--budget-seconds', type=float, default=DEFAULT_BUDGET_SECONDS,
+                    help='total scan budget including retries (default: 180 seconds; no partial report on failure)')
     add_world_arg(ap)
     a = ap.parse_args(argv)
     activate_world_from_args(a)
@@ -185,7 +240,11 @@ def main(argv=None) -> int:
     else:
         zone = tuple(int(v) for v in a.zone.split(','))
         cells = cells_for_zone(*zone)
-    rows = run(cells, zone)
+    try:
+        rows = run(cells, zone, budget_seconds=a.budget_seconds)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     if a.marks:
         Path(a.marks).write_text(json.dumps(marks(rows)))
     print(json.dumps(rows, indent=1) if a.json else format_report(rows, a.all))

@@ -227,8 +227,35 @@ class DirtyLayersTest(unittest.TestCase):
         report = self.policy.check((0, 0))
         self.assertEqual(report['dirty_layers'], {})
         self.assertFalse(report['trees_done'] or report['decor_done'])
+        self.assertIn('evidence changed', '; '.join(report['layer_states']['trees']['causes']))
+        self.assertIn('--layers trees', report['layer_states']['trees']['redo'])
+        self.assertIn('trees invalid: evidence changed', format_readiness(report))
+        from registry_verify import check_readiness
+        self.assertTrue(any('trees invalid: evidence changed' in item['message']
+                            for item in check_readiness(self.world.reg, policy=self.policy)))
+        import cell_registry
+        with mock.patch('site_status.cell_footprint', return_value={}), \
+                mock.patch('build_evidence.status_lines', return_value=[]):
+            self.assertIn('trees invalid: evidence changed',
+                          cell_registry._format_status(self.world.reg, '0,0', policy=self.policy))
         with self.assertRaisesRegex(Refused, 'only dirty'):
             self.policy.clear_dirty((0, 0), ['trees'])
+
+    def test_new_stamps_name_changed_decor_veto_without_guessing_legacy_paths(self):
+        original_facts = self.evidence.facts
+        input_ids = [['reference/decor-furniture.json', 'before']]
+        self.evidence.facts = lambda cell: {**original_facts(cell), 'input_identities': input_ids}
+        self.policy.validate((0, 0))
+        self.world.seed((0, 0), trees=True)
+        built = self.policy.check((0, 0))
+        input_ids = [['reference/decor-furniture.json', 'after']]
+        self.evidence.revision = 'decor-veto-changed'
+        self.policy.validate((0, 0))
+        report = self.policy.check((0, 0))
+        self.assertIn('changed reference/decor-furniture.json',
+                      '; '.join(report['layer_states']['trees']['causes']))
+        self.assertFalse(report['trees_done'])
+        self.assertNotEqual(built['revision'], report['revision'])
 
     def test_changed_ground_heights_hard_invalidate_even_after_inspection(self):
         self.feature()
