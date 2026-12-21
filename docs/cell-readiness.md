@@ -1,9 +1,10 @@
 # Named-cell readiness and preparation
 
 Use `python3 scripts/cell_registry.py --world WORLD check --cell TX,TZ [--json]`
-for read-only checks outside queue order. `--operation ground|feature|trees|decor`
+for read-only checks outside queue order. `--operation ground|feature|trees|decor|labels`
 adds the requested operation's prerequisites. Finish all planned features before ground;
-trees/decor require generated, current ground and landed features. Run the operation check
+trees/decor require generated, current ground and landed features; labels additionally require
+fresh trees and decor. Run the operation check
 before dispatching a layer designer or builder; refusals name the pending feature ids.
 
 `prepare --cell TX,TZ` reports local repairs and costs. Explicit `--apply` claims
@@ -31,7 +32,7 @@ so `next` keeps this reason without generating candidates. Run `prepare --apply`
 again after auditing the legacy plans or supplying their handoff refs to refresh
 that list. The policy version change requires older validations to be prepared again.
 
-Before applying ground, features, trees or decor, the apply gate prints deferred
+Before applying ground, features, trees, decor or labels, the apply gate prints deferred
 groups and asks for an explicit `yes`; a missing answer cancels before journal
 begin or block writes. With the shared `UNATTENDED=1` run mode it proceeds without
 asking. The group list is retained in the build journal metadata and the command's

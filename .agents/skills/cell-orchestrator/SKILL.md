@@ -176,7 +176,7 @@ ground stale (task 285) until the ground is redone.
    before raising a marker, resolving roles or starting any designer/builder:
 
    ```bash
-   python3 scripts/cell_registry.py --world <world> check --cell <tx,tz> --operation <ground|trees|decor>
+   python3 scripts/cell_registry.py --world <world> check --cell <tx,tz> --operation <ground|trees|decor|labels>
    ```
 
    Exit 0 permits dispatch. On a refusal, report the registry blockers and their clearing
