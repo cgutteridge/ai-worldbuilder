@@ -694,6 +694,97 @@ class TunnelTests(unittest.TestCase):
         self.assertIn('cover', out['failures'][0]['conflict'])
 
 
+class TwinTrackTests(unittest.TestCase):
+    """Side-by-side rail tunnel ways share one interior instead of walling each other off (#647)."""
+
+    def tunnels(self, offsets=(0, 3), **params):
+        ways, ends = [], {}
+        for n, dz in enumerate(offsets, 1):
+            z = 50 + dz
+            ways.append(way(n, [(20, z), (60, z)], railway='rail', tunnel='yes', layer='-1'))
+            ends[f'structure-{n}'] = [
+                {'track_index': 0, 'at': (20, z), 'level': 10, 'direction': 'east'},
+                {'track_index': 0, 'at': (60, z), 'level': 10, 'direction': 'west'}]
+        return sp.plan_structures(structures(ways).values(), lambda x, z: 22, rail_ends=ends,
+                                  params={'portal_len': 2, 'headroom': 4, **params})
+
+    @staticmethod
+    def blocks(out):
+        rows = {}
+        for c in out['complexes']:
+            for m in c['members']:
+                for x, y, z, b in m['blocks']:
+                    rows.setdefault((x, y, z), []).append((m['id'], b))
+        return rows
+
+    def test_tracks_three_apart_are_one_candidate_with_both_members(self):
+        ways = [way(1, [(20, 50), (60, 50)], railway='rail', tunnel='yes', layer='-1'),
+                way(2, [(20, 53), (60, 53)], railway='rail', tunnel='yes', layer='-1')]
+        complexes = se.connected_complexes(structures(ways).values())
+        self.assertEqual([[s.osm_id for s in c] for c in complexes], [['1', '2']])
+
+    def test_tracks_far_apart_stay_separate(self):
+        ways = [way(1, [(20, 50), (60, 50)], railway='rail', tunnel='yes', layer='-1'),
+                way(2, [(20, 60), (60, 60)], railway='rail', tunnel='yes', layer='-1')]
+        complexes = se.connected_complexes(structures(ways).values())
+        self.assertEqual([[s.osm_id for s in c] for c in complexes], [['1'], ['2']])
+
+    def test_road_tunnels_side_by_side_are_not_grouped(self):
+        ways = [way(1, [(20, 50), (60, 50)], highway='residential', tunnel='yes', layer='-1'),
+                way(2, [(20, 53), (60, 53)], highway='residential', tunnel='yes', layer='-1')]
+        complexes = se.connected_complexes(structures(ways).values())
+        self.assertEqual(len(complexes), 2)
+
+    def test_the_two_bores_plan_as_one_complex_with_no_shared_positions(self):
+        out = self.tunnels()
+        self.assertEqual(len(out['complexes']), 1)
+        self.assertEqual(len(out['complexes'][0]['members']), 2)
+        self.assertEqual([k for k, v in self.blocks(out).items() if len(v) > 1], [])
+
+    def test_no_lining_stands_in_either_interior(self):
+        out = self.tunnels()
+        rows = self.blocks(out)
+        lining = out['complexes'][0]['members'][0]['params']['lining_block']
+        for m in out['complexes'][0]['members']:
+            for x, y, z in map(tuple, m['bore']):
+                for _who, b in rows.get((x, y, z), ()):
+                    self.assertNotEqual(b, lining, (x, y, z))
+
+    def test_the_wall_between_the_tracks_is_gone_but_the_outer_walls_stand(self):
+        out = self.tunnels(offsets=(0, 3))
+        rows = self.blocks(out)
+        lining = out['complexes'][0]['members'][0]['params']['lining_block']
+        self.assertNotIn((40, 10, 52), rows)
+        self.assertNotIn((40, 11, 52), rows)
+        self.assertEqual([b for _w, b in rows[(40, 10, 48)]], [lining])
+        self.assertEqual([b for _w, b in rows[(40, 10, 55)]], [lining])
+
+    def test_both_tracks_keep_their_rails(self):
+        out = self.tunnels()
+        rails = {(x, z) for (x, y, z), v in self.blocks(out).items() if y == 10 and any('rail' in b for _w, b in v)}
+        self.assertEqual({z for x, z in rails if 30 <= x <= 50}, {50, 53})
+        self.assertEqual({x for x, z in rails if z == 50}, set(range(21, 60)))
+        self.assertEqual({x for x, z in rails if z == 53}, set(range(21, 60)))
+
+    def test_overlapping_interiors_two_apart_share_floor_and_air(self):
+        out = self.tunnels(offsets=(0, 2))
+        rows = self.blocks(out)
+        self.assertEqual([k for k, v in rows.items() if len(v) > 1], [])
+        self.assertEqual({z for (x, y, z), v in rows.items() if x == 40 and y == 9}, {48, 49, 50, 51, 52, 53, 54})
+        self.assertEqual({z for (x, y, z), v in rows.items() if x == 40 and y == 11}, {48, 54})
+
+    def test_a_lone_tunnel_keeps_its_walls_and_has_a_bore_record(self):
+        ways = [way(1, [(20, 50), (60, 50)], railway='rail', tunnel='yes', layer='-1')]
+        ends = {'structure-1': [{'track_index': 0, 'at': (20, 50), 'level': 10, 'direction': 'east'},
+                                {'track_index': 0, 'at': (60, 50), 'level': 10, 'direction': 'west'}]}
+        m = only_member(sp.plan_structures(structures(ways).values(), lambda x, z: 22, rail_ends=ends,
+                                           params={'portal_len': 2, 'headroom': 4}))
+        cells = {(x, y, z) for x, y, z, b in m['blocks']}
+        self.assertIn((40, 10, 48), cells)
+        self.assertIn((40, 10, 52), cells)
+        self.assertEqual({z for x, y, z in map(tuple, m['bore']) if x == 40 and y == 10}, {49, 50, 51})
+
+
 class SkewedRailTests(unittest.TestCase):
     """Rails run on a 4-connected path inside the bore, however the span is aligned (#645)."""
 

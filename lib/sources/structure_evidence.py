@@ -274,12 +274,29 @@ def _measured_decks_touch(a: Structure, b: Structure) -> bool:
                for x, z in a.deck for dx in (-1, 0, 1) for dz in (-1, 0, 1))
 
 
+TWIN_GAP = 1
+
+
+def _twin_tracks(a: Structure, b: Structure) -> bool:
+    """Whether two rail tunnels run side by side so their linings would share or overlap a wall.
+
+    A double-track tunnel is mapped as one way per track. Planned alone each bore would
+    wall off the other, so tracks whose deck columns (which include the lining) overlap or
+    lie within ``TWIN_GAP`` column of each other are one complex and are given one interior.
+    """
+    if a.kind != 'tunnel' or a.carrier != 'rail':
+        return False
+    reach = range(-TWIN_GAP, TWIN_GAP + 1)
+    return any((x + dx, z + dz) in b.deck for x, z in a.deck for dx in reach for dz in reach)
+
+
 def connected_complexes(structures) -> tuple[tuple[Structure, ...], ...]:
     """Group connected structures of one kind, layer and carrier.
 
     Uses the planner's route-join rule: floored endpoint columns may differ by
     at most one in either axis. Path carriers include footways, steps and ramps.
     Measured decks also join where their volumes touch in three dimensions.
+    Rail tunnels side by side (a double-track tunnel mapped as one way per track) join too.
     Measured deck intervals that clearly differ vertically cannot join by route.
     Unknown heights establish no volume contact; mapped endpoint connections still count.
     Members and complexes are ordered by numeric OSM id, independent of input order.
@@ -297,7 +314,7 @@ def connected_complexes(structures) -> tuple[tuple[Structure, ...], ...]:
                 b = ordered[i]
                 if (a.kind, a.layer, a.carrier) != (b.kind, b.layer, b.carrier):
                     continue
-                volume_contact = _measured_decks_touch(a, b)
+                volume_contact = _measured_decks_touch(a, b) or _twin_tracks(a, b)
                 if (a.height.status == b.height.status == MEASURED
                         and a.height.top is not None and b.height.top is not None
                         and abs(a.height.top - b.height.top)
