@@ -20,6 +20,7 @@ def rate_limit_retry_delay_s(
     *,
     attempt: int,
     waited_s: float = 0.0,
+    budget_s: float = RATE_LIMIT_RETRY_BUDGET_S,
 ) -> float:
     """Seconds to wait after HTTP 429 before the next MCP retry.
 
@@ -33,7 +34,8 @@ def rate_limit_retry_delay_s(
     @param retry_after_header: raw ``Retry-After`` response header, or None
     @param attempt: zero-based retry index (0 = first sleep after a 429)
     @param waited_s: seconds already slept on earlier retries for this request
-    @returns: sleep seconds (>= 0.05)
+    @param budget_s: maximum cumulative retry sleep for this request
+    @returns: sleep seconds, zero when the budget is exhausted
     """
     try:
         header_s = (
@@ -43,16 +45,21 @@ def rate_limit_retry_delay_s(
         )
     except ValueError:
         header_s = RATE_LIMIT_RETRY_BUDGET_S
-    remaining = max(0.05, RATE_LIMIT_RETRY_BUDGET_S - waited_s)
+    remaining = max(0.0, budget_s - waited_s)
     backoff = RATE_LIMIT_RETRY_BASE_S * (RATE_LIMIT_RETRY_GROWTH ** attempt)
-    return max(0.05, min(backoff, header_s, remaining))
+    return min(remaining, max(0.05, min(backoff, header_s)))
 
 
 class Client:
-    def __init__(self, port=8765, resume_stateless=False):
+    def __init__(self, port=8765, resume_stateless=False, *, deadline=None,
+                 request_timeout_s=60.0, rate_limit_retry_budget_s=RATE_LIMIT_RETRY_BUDGET_S):
+        """Create a client, optionally sharing one monotonic deadline across all requests."""
         if port not in (8765, 8766):
             raise ValueError("Use the configured Minecraft world or view port")
         self.url = f"http://127.0.0.1:{port}/mcp"
+        self.deadline = deadline
+        self.request_timeout_s = request_timeout_s
+        self.rate_limit_retry_budget_s = rate_limit_retry_budget_s
         self.sequence = time.time_ns()
         self.headers = {
             "Content-Type": "application/json",
@@ -71,6 +78,15 @@ class Client:
         self.headers["MCP-Protocol-Version"] = result["protocolVersion"]
         self.request("notifications/initialized", {}, notification=True)
 
+    def remaining_seconds(self):
+        """Remaining command budget, or None when the caller supplied no deadline."""
+        if self.deadline is None:
+            return None
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Minecraft MCP command budget exhausted')
+        return remaining
+
     def request(self, method, params=None, notification=False):
         self.sequence += 1
         payload = {"jsonrpc": "2.0", "method": method, "params": params or {}}
@@ -81,7 +97,9 @@ class Client:
         waited_s = 0.0
         for attempt in range(4):
             try:
-                with self.opener.open(req, timeout=60) as response:
+                remaining = self.remaining_seconds()
+                timeout = self.request_timeout_s if remaining is None else min(self.request_timeout_s, remaining)
+                with self.opener.open(req, timeout=timeout) as response:
                     session = response.headers.get("Mcp-Session-Id")
                     if session:
                         self.headers["Mcp-Session-Id"] = session
@@ -94,7 +112,13 @@ class Client:
                     error.headers.get("Retry-After"),
                     attempt=attempt,
                     waited_s=waited_s,
+                    budget_s=self.rate_limit_retry_budget_s,
                 )
+                remaining = self.remaining_seconds()
+                if remaining is not None:
+                    delay = min(delay, remaining)
+                if delay <= 0:
+                    raise
                 print(f"Minecraft rate limit: retrying in {delay}s", file=__import__("sys").stderr, flush=True)
                 time.sleep(delay)
                 waited_s += delay
