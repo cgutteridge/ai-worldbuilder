@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 657,
+  "nextTaskId": 658,
   "tasks": [
     {
       "id": 599,
@@ -95,6 +95,16 @@
       ],
       "builderTask": false,
       "notes": "Hartley bench overlap (I-098 / S-179). See docs/specs/decor-placement-regressions.md. Preserve distinct mapped points and report cross-source associations, suppressed evidence and explicit conflicts. Synthetic tests complete the task. On landing, log the separately authorised Hartley decor-redo check from the specification. Independent review added the #652 dependency, explicit provenance reporting and wider fixture coverage."
+    },
+    {
+      "id": 657,
+      "title": "Check outbuilding interiors and reserve doorway clearance",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Blocked Ripstone Gardens garage door (I-104 / S-193). See docs/specs/decor-placement-regressions.md. Use synthetic fixtures to test hollow interior and doorway clearance and protect the accepted footprint and doorway from later barrier joins. After landing, log the separately authorised garage clearance check from the specification. Independent review identified the missing interior check and ruled out barrier joins as the source of the observed leaf."
     }
   
     
