@@ -806,6 +806,35 @@ class AnchorTests(unittest.TestCase):
         self.assertIn([8, 16, 0, m['params']['deck_block']], m['blocks'])
         self.assertEqual(anchored[0]['params'], {'start_level': 20, 'end_level': 16})
 
+    def test_a_raised_stair_at_a_platform_edge_can_land_on_ground_at_the_target_level(self):
+        stairs = copy.deepcopy(candidate()['structures'][1]['structure'])
+        stairs.update(points=[[0, 0], [8, 0]], start=[0, 0], end=[8, 0], crosses=[],
+                      tags={'highway': 'steps', 'incline': 'down'})
+        for ground_level, beyond in ((10, 10), (16, 16), (17, 17), (16, 14), (16, 17)):
+            with self.subTest(ground_level=ground_level, beyond=beyond):
+                surface = P._Surface(lambda x, z: ground_level if x <= 10 else beyond, {},
+                                     {(8, z): 16 for z in range(-1, 2)})
+                m = P.sp.plan_member(stairs, surface, params={'start_level': 20, 'end_level': 16},
+                                     floor=21, closed=(0,))
+                if ground_level != 16:
+                    self.assertEqual(m['status'], 'failed')
+                    self.assertTrue(any('platform target 16' in f['conflict'] for f in m['failures']))
+                    self.assertEqual(m['blocks'], [])
+                    continue
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                j = m['joins'][1]
+                self.assertEqual((j['level'], j['approach'], j['meets']), (17, 2, [10, 0]))
+                self.assertEqual((j['landing']['target'], j['landing']['surface'],
+                                  j['landing']['ground'], j['landing']['step'], j['landing']['dip']),
+                                 (16, 16, beyond, 16 - beyond, max(0, 16 - beyond)))
+                self.assertEqual(j['landing']['ground_at'], [11, 0])
+                self.assertIn([10, 16, 0, m['params']['deck_block']], m['blocks'])
+                self.assertTrue(any('platform' in f['what'] and 'ground' in f['what']
+                                    for f in m['fallbacks']), m['fallbacks'])
+                self.assertTrue(any(s.startswith('landing at [10, 0]') and 'platform ends' in s
+                                    for s in m['inferences']), m['inferences'])
+                self.assertEqual(any('JOIN AUDIT' in s for s in m['inferences']), beyond != 16)
+
     def test_an_explicit_high_end_reports_a_known_platform_mismatch_without_moving_anchors(self):
         for step in (1, 4):
             with self.subTest(step=step):
