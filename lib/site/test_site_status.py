@@ -38,10 +38,11 @@ class TestSiteStatus(unittest.TestCase):
                'ground-layer': {'status': 'applied-with-mismatches', 'readback': {'checked': '2026-10-15 10:00'}},
                'trees': {'status': 'verified'}, 'decor': {'status': 'undone'}}
         self.assertEqual(ss.layer_status(sts, 'ground'), 'applied-with-mismatches')
-        self.assertEqual(ss.layer_marks(sts), 'ground ⚠ trees ✓ decor –')
+        self.assertEqual(ss.layer_marks(sts), 'ground ⚠ trees ✓ decor – labels ·')
         self.assertFalse(ss.layers_applied(sts))
         sts['ground-layer'] = {'status': 'applied', 'readback': {'checked': '2026-10-16 10:00'}}
         sts['decor'] = {'status': 'applied'}
+        sts['labels'] = {'status': 'applied'}
         self.assertTrue(ss.layers_applied(sts))
 
     def test_journal_entries_become_stage_records(self):
@@ -68,7 +69,7 @@ class TestSiteStatus(unittest.TestCase):
                  '--problem', 'strip under Building 2 still paved'])
         text = ss.RUN_LOG.read_text()
         self.assertIn('— cell 47,-45', text)
-        self.assertIn('Layers now: ground ✓ trees ✓ decor ✓  (all applied)', text)
+        self.assertIn('Layers now: ground ✓ trees ✓ decor ✓ labels ✓  (all applied)', text)
         out = ss.cmd_morning(ss.load_stages(), datetime(2000, 1, 1))
         self.assertIn('NEEDS YOUR EYE:', out)
         self.assertIn('6139,-5742: oak', out)

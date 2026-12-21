@@ -63,13 +63,14 @@ class JournalWorld:
 
     def seed(self, cell: tuple[int, int], *, ground: bool = False, trees: bool = False, decor: bool = False,
              features: tuple[str, ...] = (), ghost_ground: bool = False, ghost_features: bool = False,
-             marker: bool = False, y: int = 60) -> None:
+             marker: bool = False, y: int = 60, labels: bool | None = None) -> None:
         """Land small layer / feature plans in a cell (one block row each).
 
         @param cell: (tx, tz)
         @param ground: generated ground (layer-style names are not needed)
         @param trees: trees pass (needs ground)
         @param decor: decor pass (needs ground)
+        @param labels: empty labels pass; defaults to True when both trees and decor are seeded
         @param features: feature plan ids to land in the cell
         @param ghost_ground: ghost ground (before any real ground)
         @param ghost_features: withdrawn — must stay False (task #68)
@@ -92,6 +93,8 @@ class JournalWorld:
             self.build(f'seed_{tag}_trees', 'trees', {(x0 + 1, y + 1, z0 + 8): 'minecraft:oak_log'}, cell=cell)
         if decor:
             self.build(f'seed_{tag}_decor', 'decor', {(x0 + 2, y + 1, z0 + 9): 'minecraft:poppy'}, cell=cell)
+        if labels is True or (labels is None and trees and decor):
+            self.build(f'seed_{tag}_labels', 'labels', {}, cell=cell, meta={'label_count': 0})
         if marker:
             self.reg.change(Note(tuple(cell), 'marker', 'up'))
 

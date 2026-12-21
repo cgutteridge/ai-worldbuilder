@@ -13,7 +13,14 @@ Progress is the **cell journal** (`registry/journal.jsonl` via `cell_registry.py
 python3 scripts/cell_registry.py --world <world> next
 ```
 
-That command is read-only and deterministic: the next undone item (marker cell if not DONE, else nearest undone non-held cell). Prepared-cell order: features (on the ghost ground) → ground once → ground-redo (only for an older stale ground) → trees → decor → marker-clear; a cell with no planned features gets ground first (task 286). Unprepared cells return `needs-prep` before a build. A trees/decor/ground redo that `redo_layer` would refuse (missing or drifted mask, readiness gap) is not offered: that cell is passed over, or `next` returns `blocked` with the refusal and its clearing step (task 592). `next` does **not** raise the marker; the build task does.
+That command is read-only and deterministic: the next undone item (marker cell if not DONE, else nearest undone non-held cell). Prepared-cell order: features (on the ghost ground) → ground once → ground-redo (only for an older stale ground) → trees → decor → labels → marker-clear; a cell with no planned features gets ground first (task 286). Unprepared cells return `needs-prep` before a build. A trees/decor/ground redo that `redo_layer` would refuse (missing or drifted mask, readiness gap) is not offered: that cell is passed over, or `next` returns `blocked` with the refusal and its clearing step (task 592). `next` does **not** raise the marker; the build task does.
+
+Labels are a required entity layer, separate from the four physical Elements. For a `labels`
+work item, run `scripts/road_labels.py --world <world> --cell <tx,tz>` to inspect its deterministic
+vector-map plan, then `--apply` under the normal world lock. No designer model is needed. A pass
+with zero labels must still land in the journal. Completion requires that recorded pass;
+owner approval alone cannot replace it. Existing finished cells are previewed without cost by
+`road_labels.py --world <world> --backfill`; its explicit `--apply` runs normal passes.
 
 Use the cell registry journal for progress; retired queue / aerial-review / focus files, coverage sign-offs and `site/ISSUES.txt` lines are not progress sources. A handoff is just a fresh session that runs `next` again. Mess in a cell → `python3 scripts/cell_registry.py --world <world> reconcile [--fix]`.
 
@@ -142,16 +149,18 @@ at build start. Marker raising can ensure a ghost frontier; report that separate
 ## Cell completion gate
 
 Use `check`/`status`/`verify` for effective completion, rather than the journal's map-free `done`
-flag. A cell needs current validated evidence, landed features and fresh trees/decor, marker down,
+flag. A cell needs current validated evidence, landed features and fresh trees/decor/labels, marker down,
 and resolved in-flight work. Legacy validation/layers require preparation/review. Ground redo
-preserves trees/decor completion; successful trees generation requires decor again. Newly landed
-or rebuilt features invalidate trees/decor across their touched cells, and make those cells'
+preserves trees/decor completion; successful trees generation flags decor for inspection.
+Earlier layer changes reopen labels; re-run them after that work. Newly landed or rebuilt
+features flag trees/decor in their layout cells, invalidate labels, and make those cells'
 ground stale (task 285) until the ground is redone.
 
 ## Per task
 
 0. Take the JSON from `next`. Handle `needs-prep` and `blocked` as above. Kinds `layer`
-   (ground|trees|decor) and `feature` are build work. `ground-redo` is offered, not build work:
+   (ground|trees|decor|labels) and `feature` are build work. Labels use the mechanical tool above.
+   `ground-redo` is offered, not build work:
    log its `ground stale:` cause and `clear:` command, exclude the cell for this run like
    `needs-prep`, and put the redo to the owner; never run it unattended.
    `marker-clear` means content is finished:

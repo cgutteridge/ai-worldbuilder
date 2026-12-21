@@ -54,7 +54,7 @@ class CellGapsTest(unittest.TestCase):
         with mock.patch('cell_features.footprint_progress', side_effect=AssertionError('no evidence scan')), \
                 mock.patch.object(gaps, 'lidar_lumps', side_effect=AssertionError('no lidar scan')):
             result = gaps.cell_gaps(CELL, features=False)
-        self.assertEqual(result['layers'], ['trees', 'decor'])
+        self.assertEqual(result['layers'], ['trees', 'decor', 'labels'])
 
     def test_outdated_trees_mask_is_reported(self):
         self.seed()
@@ -66,7 +66,7 @@ class CellGapsTest(unittest.TestCase):
         self.world.reg.begin(Build('interrupted_decor', 'decor', {(140, 61, 140): 'minecraft:poppy'}, cell=CELL))
         result = gaps.cell_gaps(CELL, features=False)
         self.assertEqual(result['in_flight'], ['in-flight: interrupted_decor'])
-        self.assertEqual(result['layers'], ['decor'])
+        self.assertEqual(result['layers'], ['decor', 'labels'])
 
     def test_unbuilt_footprints_keep_their_names_and_evidence(self):
         self.seed()
@@ -89,7 +89,7 @@ class CellGapsTest(unittest.TestCase):
 
     def test_feature_status_and_hold_survive_the_completion_report(self):
         view = SimpleNamespace(
-            ground='generated', trees=True, decor=True, in_flight=[], notes=[], done=False,
+            ground='generated', trees=True, decor=True, labels=True, in_flight=[], notes=[], done=False,
             hold='review needed', features=[SimpleNamespace(id='railway_1_1', status='proposed'),
                                           SimpleNamespace(id='house', status='built')],
         )

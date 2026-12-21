@@ -66,6 +66,8 @@ def _undone_work_in_cell(v: CellView, report: dict[str, Any] | None = None) -> l
         out.append({'kind': 'layer', 'cell': cid, 'layer': 'trees'})
     if not v.decor:
         out.append({'kind': 'layer', 'cell': cid, 'layer': 'decor'})
+    if not v.labels:
+        out.append({'kind': 'layer', 'cell': cid, 'layer': 'labels'})
     return out
 
 
@@ -245,7 +247,8 @@ def check_redo_refusals(reg: CellRegistry, policy, cell: tuple[int, int],
         return []
     v = reg.cell(cell)
     work = _undone_work_in_cell(replace(v, trees=report.get('trees_done', report['trees_current']),
-                                          decor=report.get('decor_done', report['decor_current'])), report)
+                                          decor=report.get('decor_done', report['decor_current']),
+                                          labels=report.get('labels_done', v.labels)), report)
     return redo_refusals(reg, policy, cell, work, v, saved_world_getter())
 
 
@@ -360,7 +363,8 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
             continue
         if report['ready']:
             work = _undone_work_in_cell(replace(views[candidate], trees=report.get('trees_done', report['trees_current']),
-                                                decor=report.get('decor_done', report['decor_current'])), report)
+                                                decor=report.get('decor_done', report['decor_current']),
+                                                labels=report.get('labels_done', views[candidate].labels)), report)
             work, stuck = _drop_overlapping(reg, candidate, work, overlap_cache)
             skipped += stuck
             if stuck and not any(w['kind'] == 'feature' for w in work):

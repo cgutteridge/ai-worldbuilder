@@ -105,6 +105,8 @@ def cell_gaps(cell, features=True):
         layers.append('trees')
     if v.ground == 'generated' and not v.decor:
         layers.append('decor')
+    if v.ground == 'generated' and not v.labels:
+        layers.append('labels')
     feature_gaps = [f'{f.id}={f.status}' for f in v.features if f.status != 'built']
     in_flight = [f'in-flight: {f.plan}' for f in v.in_flight]
     stale = False

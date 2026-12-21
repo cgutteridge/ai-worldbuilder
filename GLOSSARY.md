@@ -69,7 +69,7 @@ The one real seam under the journal, with `LiveBlocks` (MCP `block_scan_region`)
 _Avoid_: region backup, snapshot, writing or restoring region files; parsing `.mca` for live apply readback
 
 **Element**:
-One of the lasting kinds of place content a finished cell must cover: **feature**, **ground**, **trees**, or **decor**. The concept (not a journal `Build` intent). Journal wire values stay those four strings; code may keep `REAL_PASSES` as the same tuple. Excludes **lidar ghost** (placeholder), `other` / neutral ownership and the optional **road-name label**.
+One of the lasting kinds of physical place content a finished cell must cover: **feature**, **ground**, **trees**, or **decor**. Excludes **lidar ghost** (placeholder), neutral ownership and the required **road-name label** entity layer.
 _Avoid_: aspect, strand, real pass (as the concept name), layer (as the superclass — features are not layers), build (the apply intent)
 
 **Feature** (registry):
@@ -105,8 +105,8 @@ A recorded connection between route features at a shared position and level, wit
 _Avoid_: guessed connection, visual-only join
 
 **Road-name label**:
-An optional floating `text_display` entity naming a mapped road (#341), placed after decor from the vector map's `name` tags. Not an **Element**: it writes no blocks, has no mask, never appears in the journal as a `Build` intent, and never keeps a cell open. Tagged `wb_label` and `wb_cell_<tx>_<tz>`; undo is `kill @e[tag=wb_label]` (add the cell tag to limit it to one cell). `cell_registry.py approve` can still sign off `labels` as a layer. Spec: [road-name-labels](docs/specs/road-name-labels.md).
-_Avoid_: sign, road sign (blocks), decor (labels are entities, not decor props), layer (as the concept name)
+A floating road name taken from the vector map and placed after decor. The required **labels layer** is separate from the four physical **Elements**: it contains entities rather than blocks. A cell with no named roads can have a recorded zero-item result; an unrun or invalid label layer keeps the cell open. Approval records an owner's verdict and cannot substitute for a run. Spec: [road-name-labels](docs/specs/road-name-labels.md).
+_Avoid_: sign, road sign (blocks), decor (labels are entities, not decor props), fifth Element
 
 **Registry marker**:
 At most one cell may have `marker=up`. That cell is the focus ring (`cell_marker.py --raise` / `--clear`).

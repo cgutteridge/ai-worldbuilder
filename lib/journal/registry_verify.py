@@ -243,10 +243,14 @@ def check_readiness(reg, *, policy=None):
         for blocker in report['blockers']:
             out.append(_issue(f'readiness:{cellmath.cell_id(cell)}:{len(out)}', SEVERITY_ERROR,
                               f'cell {cellmath.cell_id(cell)} needs-prep: {blocker}'))
-        for layer in ('trees', 'decor'):
+        for layer in ('trees', 'decor', 'labels'):
             if getattr(view, layer) and not report.get(f'{layer}_done', report.get(f'{layer}_current')):
                 out.append(_issue(f'layer-inputs:{cellmath.cell_id(cell)}:{layer}', SEVERITY_ERROR,
                                   f'cell {cellmath.cell_id(cell)}: {layer} inputs stale or legacy unvalidated'))
+        if view.ground == 'generated' and view.trees and view.decor and not view.labels:
+            out.append(_issue(f'needs-labels:{cellmath.cell_id(cell)}', SEVERITY_ERROR,
+                              f'cell {cellmath.cell_id(cell)} needs labels; run road_labels.py --world <world> '
+                              f'--cell {cellmath.cell_id(cell)} --apply (zero labels is valid)'))
         for warning in report['warnings']:
             out.append(_issue(f'readiness-warning:{cellmath.cell_id(cell)}:{len(out)}', SEVERITY_WARN, warning))
     return out

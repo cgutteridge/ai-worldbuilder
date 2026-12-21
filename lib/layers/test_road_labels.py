@@ -199,14 +199,14 @@ class TestApplyWritesNoBlocks(unittest.TestCase):
             hops.append((lo, hi, why))
             return lambda: restored.append(cellmath.cell_of(0, 0))
 
-        texts = rl.apply_labels(paced, result.labels, [(0, 0)], hop=hop)
+        texts = rl._refresh(paced, result.labels, [(0, 0)], hop=hop)
         names = [name for name, _args in paced.calls]
         self.assertEqual(names, ['entity_query', 'entity_summon'])
         self.assertEqual(paced.calls[0][1]['selector'], '@e[tag=wb_label]')
         self.assertEqual(paced.calls[1][1]['entity_type'], 'minecraft:text_display')
         self.assertNotIn('{"text"', paced.calls[1][1]['nbt'])
         self.assertEqual(len(hops), 1)
-        self.assertIn('I will put you back', hops[0][2])
+        self.assertIn('restoring the position', hops[0][2])
         self.assertEqual(restored, [(0, 0)])
         self.assertEqual(len(texts), 1)   # no old labels to kill, one summon
         self.assertFalse(any(name.startswith('block_') for name, _args in paced.calls))
@@ -218,7 +218,7 @@ class TestApplyWritesNoBlocks(unittest.TestCase):
             ('bbb', ('wb_label', 'wb_cell_1_0')),
             ('ccc', ('wb_cell_0_0',)),
         ))
-        rl.apply_labels(paced, result.labels, [(0, 0)])
+        rl._refresh(paced, result.labels, [(0, 0)])
         self.assertEqual(
             [name for name, _args in paced.calls],
             ['entity_query', 'entity_kill', 'entity_summon'],
@@ -228,13 +228,13 @@ class TestApplyWritesNoBlocks(unittest.TestCase):
     def test_never_calls_command_execute(self):
         result = plan([way('1', 'Lane', [(0, 0), (40, 0)])])
         paced = _FakePaced()
-        rl.apply_labels(paced, result.labels, [(0, 0)])
-        rl.undo_labels(paced, [(0, 0)])
+        rl._refresh(paced, result.labels, [(0, 0)])
+        rl._refresh(paced, (), [(0, 0)])
         self.assertNotIn('command_execute', [name for name, _args in paced.calls])
 
     def test_undo_only_kills(self):
         paced = _FakePaced(listing=_listing(('aaa', ('wb_label', 'wb_cell_1_-1'))))
-        rl.undo_labels(paced, [(1, -1)])
+        rl._refresh(paced, (), [(1, -1)])
         self.assertEqual(
             [name for name, _args in paced.calls],
             ['entity_query', 'entity_kill'],
@@ -257,7 +257,7 @@ class TestApplyWritesNoBlocks(unittest.TestCase):
         paced = _FakePaced(fail_on='entity_summon')
         restored = []
         with self.assertRaises(RuntimeError):
-            rl.apply_labels(
+            rl._refresh(
                 paced, result.labels, [(0, 0)],
                 hop=lambda lo, hi, why: (lambda: restored.append(True)),
             )
@@ -271,7 +271,7 @@ class TestApplyWritesNoBlocks(unittest.TestCase):
         )
         restored = []
         with self.assertRaises(RuntimeError):
-            rl.apply_labels(
+            rl._refresh(
                 paced, result.labels, [(0, 0)],
                 hop=lambda lo, hi, why: (lambda: restored.append(True)),
             )
@@ -282,13 +282,13 @@ class TestApplyWritesNoBlocks(unittest.TestCase):
         result = plan([way('1', 'Lane', [(0, 0), (40, 0)])])
         paced = _FakePaced(listing=f'[{rl._QUERY_LIMIT}]:\n  - uuid: aaa\n    tags[2]: wb_label,wb_cell_5_5')
         with self.assertRaises(RuntimeError):
-            rl.apply_labels(paced, result.labels, [(0, 0)])
+            rl._refresh(paced, result.labels, [(0, 0)])
         self.assertNotIn('entity_summon', [name for name, _args in paced.calls])
 
     def test_an_unreadable_listing_refuses_rather_than_stack_duplicates(self):
         paced = _FakePaced(listing='[2]:\n  - id: aaa\n  - id: bbb')
         with self.assertRaises(RuntimeError):
-            rl.undo_labels(paced, [(0, 0)])
+            rl._refresh(paced, (), [(0, 0)])
 
 
 class TestMapRows(unittest.TestCase):
@@ -331,6 +331,95 @@ def _listing(*entries):
         for uuid, tags in entries
     ]
     return f'[{len(rows)}]:\n' + '\n'.join(rows)
+
+
+class TestJournalledLabels(unittest.TestCase):
+    def setUp(self):
+        from journal_testkit import JournalWorld
+        self.world = JournalWorld()
+        self.world.__enter__()
+        self.addCleanup(self.world.__exit__)
+        self.world.seed((0, 0), ground=True, trees=True, decor=True, labels=False)
+
+    def test_explicit_zero_result_finishes_and_undo_reopens_cell(self):
+        paced = _FakePaced()
+        self.assertFalse(self.world.reg.cell((0, 0)).done)
+        rl.apply_labels(paced, (), [(0, 0)], registry=self.world.reg)
+        entry = self.world.reg.entries()[-1]
+        self.assertEqual((entry.pass_, entry.status, entry.n, entry.meta['label_count']),
+                         ('labels', 'landed', 0, 0))
+        self.assertTrue(self.world.reg.cell((0, 0)).done)
+        rl.undo_labels(paced, [(0, 0)], registry=self.world.reg)
+        self.assertFalse(self.world.reg.cell((0, 0)).labels)
+        self.assertFalse(any(name.startswith('block_') for name, _ in paced.calls))
+
+    def test_nonempty_pass_records_entities_and_checks_entity_readback(self):
+        result = plan([way('1', 'Lane', [(0, 0), (40, 0)])])
+        paced = _FakePaced()
+        old_text = paced.text
+
+        def text(name, args):
+            answer = old_text(name, args)
+            if name == 'entity_summon':
+                paced.listing = _listing(('label-1', ('wb_label', 'wb_cell_0_0')))
+            return answer
+
+        paced.text = text
+        rl.apply_labels(paced, result.labels, [(0, 0)], registry=self.world.reg)
+        entry = self.world.reg.entries()[-1]
+        self.assertEqual(entry.meta['label_count'], 1)
+        self.assertTrue(self.world.reg.cell((0, 0)).done)
+        self.assertIn('text_display', self.world.reg.journal_path.read_text())
+
+    def test_failed_entity_readback_stays_begun_and_retry_clears_it(self):
+        result = plan([way('1', 'Lane', [(0, 0), (40, 0)])])
+        paced = _FakePaced()
+        with self.assertRaisesRegex(RuntimeError, 'labels readback'):
+            rl.apply_labels(paced, result.labels, [(0, 0)], registry=self.world.reg)
+        self.assertFalse(self.world.reg.cell((0, 0)).labels)
+        self.assertTrue(self.world.reg.cell((0, 0)).in_flight)
+        drift = self.world.reg.reconcile([(0, 0)], fix=True, apply=lambda w: None)
+        self.assertFalse(drift.clean)
+        self.assertTrue(self.world.reg.cell((0, 0)).in_flight)
+        rl.apply_labels(paced, (), [(0, 0)], registry=self.world.reg)
+        labels = [e for e in self.world.reg.entries() if e.pass_ == 'labels']
+        self.assertEqual([e.status for e in labels], ['abandoned', 'landed'])
+        self.assertTrue(self.world.reg.cell((0, 0)).done)
+
+    def test_incomplete_entity_listing_cannot_record_a_zero_result(self):
+        paced = _FakePaced(listing='[2]:\n- uuid: visible\n  tags[2]: wb_label, wb_cell_1_0')
+        with self.assertRaisesRegex(RuntimeError, 'incomplete'):
+            rl.apply_labels(paced, (), [(0, 0)], registry=self.world.reg)
+        self.assertTrue(self.world.reg.cell((0, 0)).in_flight)
+        self.assertFalse(self.world.reg.cell((0, 0)).labels)
+
+    def test_earlier_layer_writes_invalidate_labels(self):
+        from cell_journal import Build
+        for layer in ('feature', 'ground', 'trees', 'decor'):
+            with self.subTest(layer=layer):
+                rl.apply_labels(_FakePaced(), (), [(0, 0)], registry=self.world.reg)
+                cells = {(5, 65, 5): 'minecraft:stone'} if layer in ('feature', 'ground') else {}
+                self.world.reg.change(Build('change_' + layer, layer, cells, cell=(0, 0)), self.world.apply)
+                self.assertFalse(self.world.reg.cell((0, 0)).labels)
+
+    def test_feature_undo_invalidates_labels_that_landed_after_it(self):
+        from cell_journal import Build, Undo
+        self.world.reg.change(Build('house', 'feature', {(5, 65, 5): 'minecraft:stone'}, cell=(0, 0)),
+                              self.world.apply)
+        rl.apply_labels(_FakePaced(), (), [(0, 0)], registry=self.world.reg)
+        self.assertTrue(self.world.reg.cell((0, 0)).labels)
+        self.world.reg.change(Undo('house'), self.world.apply)
+        self.assertFalse(self.world.reg.cell((0, 0)).labels)
+
+    def test_backfill_preview_reads_only_journal_and_never_grandfathers_labels(self):
+        from unittest import mock
+        before = self.world.reg.journal_path.read_bytes()
+        with mock.patch.object(rl, '_load_ways', side_effect=AssertionError('no map reads')), \
+                mock.patch.object(rl, '_live_callbacks', side_effect=AssertionError('no world reads')):
+            self.assertEqual(rl.backfill_cells(self.world.reg), ((0, 0),))
+            self.assertEqual(rl.main(['--backfill']), 0)
+        self.assertEqual(before, self.world.reg.journal_path.read_bytes())
+        self.assertFalse(self.world.reg.cell((0, 0)).done)
 
 
 class _FakePaced:

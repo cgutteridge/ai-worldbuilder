@@ -13,10 +13,10 @@ they never block a cell and never steer ``next`` (ticket #121). The old ``add-is
 Per-cell view (folded, never stored)::
 
     ground: none | ghost | generated
-    trees, decor: bool
+    trees, decor, labels: bool
     features: (id, planned | in-progress | built) for every feature on the cell plan
     marker: bool (single marker)   hold: reason | None   notes: coverage warnings, reviews
-    done / left: ground generated + trees + decor + every planned feature built + no marker + no open
+    done / left: ground generated + trees + decor + labels + every planned feature built + no marker + no open
                  coverage warning + nothing in flight
 
   python3 scripts/cell_registry.py status [--cell tx,tz]
@@ -154,7 +154,7 @@ def is_empty(v: CellView) -> bool:
     @param v: CellView
     @returns: True when nothing is recorded for the cell
     """
-    return (v.ground == 'none' and not v.trees and not v.decor and not v.marker and not v.hold
+    return (v.ground == 'none' and not v.trees and not v.decor and not v.labels and not v.marker and not v.hold
             and not any(n.kind == 'coverage' for n in v.notes) and not v.features and not v.in_flight)
 
 
@@ -407,7 +407,7 @@ def _format_status(reg: CellRegistry, cid: str | None, *, policy=None) -> str:
         return '\n'.join(lines)
     v = reg.cell(cellmath.parse_cell(cid))
     lines.append(f'cell {cid}:')
-    lines.append(f'  ground={v.ground} trees={v.trees} decor={v.decor} '
+    lines.append(f'  ground={v.ground} trees={v.trees} decor={v.decor} labels={v.labels} '
                  f'marker={"up" if v.marker else "none"} hold={v.hold!r}')
     if policy is None:
         from readiness_evidence import policy_for
@@ -423,7 +423,7 @@ def _format_status(reg: CellRegistry, cid: str | None, *, policy=None) -> str:
         lines.append(f'  not complete: {line}')
     for warning in readiness.get('warnings', []):
         lines.append(f'  warning: {warning}')
-    for layer in ('trees', 'decor'):
+    for layer in ('trees', 'decor', 'labels'):
         if getattr(v, layer) and not readiness.get(f'{layer}_done', readiness.get(f'{layer}_current')):
             lines.append(f'  not complete: {layer} inputs stale or legacy unvalidated')
     lines.append(f'  left: {", ".join(v.left) if v.left else "(nothing)"}')
@@ -1086,7 +1086,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument('--cell', required=True, help='tx,tz; independent of queue order')
         p.add_argument('--json', action='store_true')
         if command == 'check':
-            p.add_argument('--operation', choices=('build', 'ground', 'feature', 'trees', 'decor'), default='build')
+            p.add_argument('--operation', choices=('build', 'ground', 'feature', 'trees', 'decor', 'labels'), default='build')
         else:
             p.add_argument('--apply', action='store_true')
             p.add_argument('--owner', default=None, help='lock owner (default: prepare-<pid>)')

@@ -50,6 +50,38 @@ class ReadinessTest(unittest.TestCase):
         self.world.__enter__()
         self.evidence = Evidence()
 
+    def test_labels_are_required_after_decor_and_carry_current_input_identity(self):
+        from cell_readiness import ReadinessPolicy
+        from registry_next import _undone_work_in_cell
+        self.world.seed((0, 0), ground=True)
+        policy = ReadinessPolicy(self.world.reg, self.evidence)
+        policy.validate((0, 0))
+        self.world.reg.build_policy = policy.enforce
+        self.assertIn('current trees required before labels', policy.check((0, 0), 'labels')['blockers'])
+        self.world.seed((0, 0), trees=True, decor=True, labels=False)
+        before = policy.check((0, 0))
+        self.assertTrue(before['ready'])
+        self.assertFalse(before['complete'] or before['labels_done'])
+        self.assertEqual(_undone_work_in_cell(self.world.reg.cell((0, 0))),
+                         [{'kind': 'layer', 'cell': '0,0', 'layer': 'labels'}])
+        self.world.seed((0, 0), labels=True)
+        self.assertTrue(policy.check((0, 0), 'labels')['complete'])
+        self.evidence.revision = 'renamed-road-map'
+        self.assertFalse(policy.check((0, 0))['labels_done'])
+
+    def test_missing_labels_are_reported_by_verify_and_gaps(self):
+        from cell_readiness import ReadinessPolicy
+        from registry_verify import check_readiness
+        from cell_gaps import cell_gaps
+        from unittest import mock
+        self.world.seed((0, 0), ground=True, trees=True, decor=True, labels=False)
+        policy = ReadinessPolicy(self.world.reg, self.evidence)
+        policy.validate((0, 0))
+        findings = check_readiness(self.world.reg, policy=policy)
+        self.assertIn('needs-labels:0,0', [item['id'] for item in findings])
+        with mock.patch('pass_mask.trees_rule_current', return_value=True):
+            self.assertEqual(cell_gaps((0, 0), features=False)['layers'], ['labels'])
+
     def test_named_unregistered_cell_reports_partial_coverage_without_writing(self):
         from cell_readiness import ReadinessPolicy
         self.evidence.fraction = 0.125
@@ -610,6 +642,8 @@ class ReadinessTest(unittest.TestCase):
                       meta={'evidence_revision': 'evidence-1', 'journal_revision': report['journal_revision']})
         self.assertTrue(report['complete'])
         self.world.seed((0, 0), ground=True)
+        self.assertFalse(policy.check((0, 0))['labels_done'])
+        self.world.seed((0, 0), labels=True)
         self.assertTrue(policy.check((0, 0))['complete'])
         with self.assertRaisesRegex(Refused, 'stale plan.*journal'):
             self.world.reg.begin(trees)

@@ -1,8 +1,9 @@
 # Road-name labels (task #341)
 
-Optional dressing after decor. Generic tool behaviour (any UK place), not world work.
-A cell is done without these labels. They are not an Element, they write no blocks, and
-they do not change an earlier pass's ownership.
+Required entity layer after decor. Generic tool behaviour (any UK place), not world work.
+A cell is done only after its labels pass lands, including a recorded zero-item result.
+Labels are separate from the four physical Elements, write no blocks or mask, and
+preserve earlier block ownership.
 
 ## What a label is
 
@@ -59,11 +60,15 @@ spacing.
 
 ## Apply and undo
 
-`python3 scripts/road_labels.py --cell tx,tz` prints the plan. It does not summon.
+`python3 scripts/road_labels.py --world <world> --cell tx,tz` prints the plan. It does not summon
+or count as a completed pass. `cell_registry.py --world <world> check --cell tx,tz --operation labels`
+checks preparation, landed features, current ground, trees and decor before applying.
 
-`--apply` (world lock held) kills this cell's existing `wb_label` entities, then
-summons the plan. Running it again replaces the cell's labels rather than stacking
-copies. `--undo` only kills. The tool kills through `entity_query` (`@e[tag=wb_label]`,
+`--apply` (world lock held) journals `begun` with pass `labels`, item count and entity plan,
+kills this cell's existing `wb_label` entities, then summons the plan. An entity query verifies
+the resulting count before `landed`, also for zero items. Running it again replaces the cell's
+labels rather than stacking copies. `--undo` journals the undo as well as clearing entities.
+The tool kills through `entity_query` (`@e[tag=wb_label]`,
 then keeps entries whose own tags include the cell tag) and one `entity_kill` per UUID,
 because the world server does not always register `command_execute`. The same kill by
 hand is:
@@ -72,6 +77,30 @@ hand is:
 kill @e[tag=wb_label,tag=wb_cell_<tx>_<tz>]
 ```
 
-No block fill, no mask, no journal build entry. The owner can record a sign-off with
-`cell_registry.py approve tx,tz --layers labels`. That approval does not stand in for
-ground, trees, or decor, and `labels` is not part of the definition of done.
+Failed refreshes stay `begun`. Retry the cell's `--apply` under the lock: partial entities
+are cleared and verified absent before abandoning the old attempt and beginning the replacement.
+Generic block reconciliation/recovery cannot complete an entity-only label attempt.
+
+A feature landing in a layout cell (including its prior footprint), ground, trees or decor
+regeneration, or their undo invalidates labels there. Feature roof-only overhang retains the
+existing neighbour exemption. Invalidation is conservative because clearance and named-road
+placement can change. Evidence changes, including vector-map road names, invalidate the readiness
+stamp. Re-run labels after the earlier work. The owner can record a sign-off with
+`cell_registry.py approve tx,tz --layers labels`; approval cannot substitute for a pass.
+
+## Existing cells and backfill
+
+Old journal lines need no rewrite. Cells with finished physical Elements and no labels pass
+become `needs-labels`; `next` offers the labels layer after decor. First run:
+
+```sh
+python3 scripts/road_labels.py --world <world> --backfill
+```
+
+This preview lists affected, otherwise finished cells using only the journal: no model,
+provider, Minecraft or journal writes. Held cells and raised markers remain in normal queue work.
+Then apply explicitly under the world lock with `--backfill --apply`, or use repeated
+`--cell tx,tz --apply` for selected cells. Actual backfill reads vector-map names and terrain,
+uses ordinary readiness and entity readback, and records each cell separately. Existing unjournalled
+entities are replaced. Empty plans are recorded only after the actual pass; preview never
+grandfathers a cell or invents zero results.

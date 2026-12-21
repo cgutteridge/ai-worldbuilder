@@ -147,7 +147,7 @@ def classify(cell, sts, gaps: dict | None, here, lock_task: str) -> str:
         return 'In progress'
     if gaps is not None:
         # Ignore footprint: always a non-empty dict; unbuilt_footprint is the gate (#142).
-        if not any(v for k, v in gaps.items() if v and k != 'footprint'):
+        if ss.layers_applied(sts) and not any(v for k, v in gaps.items() if v and k != 'footprint'):
             return 'Completed'
         return 'Built, items remaining' if ss.layers_applied(sts) else 'Layers incomplete'
     return 'Built, items remaining' if ss.layers_applied(sts) else 'Layers incomplete'
@@ -328,7 +328,7 @@ def index_page(infos: dict, not_started: list, here, lock: str) -> str:
             f'{f"{here[0]},{here[1]}" if here else "none"} · Lock: {e(lock)}</p>'
             f'<p class="muted"><strong>Completed</strong> means <code>cell_gaps.cell_gaps</code> is empty (including no unbuilt '
             f'vector-map footprint). <strong>In progress</strong> means the marker is on it, '
-            f'a stage is in flight, or the lock names it. <strong>Built, items remaining</strong> means ground, trees and decor are applied but cell_gaps still lists work '
+            f'a stage is in flight, or the lock names it. <strong>Built, items remaining</strong> means ground, trees, decor and labels are applied but cell_gaps still lists work '
             f'(houses, unbuilt footprint, lumps, stale trees). Thumbnails are the cell\'s existing ground preview.</p>{secs}')
     return page('Cells overview', body)
 

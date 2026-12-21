@@ -55,7 +55,7 @@ class RegistryCliTest(unittest.TestCase):
     def test_status_and_query_read_the_journal(self):
         code, out = run('--root', self.root, 'status', '--cell', '48,-44')
         self.assertEqual(code, 0)
-        self.assertIn('ground=generated trees=False decor=False marker=none', out)
+        self.assertIn('ground=generated trees=False decor=False labels=False marker=none', out)
         self.assertIn('feature q001_x: built', out)
         code, out = run('--root', self.root, 'query', '--feature', 'q001_x')
         self.assertEqual(code, 0)

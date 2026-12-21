@@ -87,6 +87,8 @@ def reapply_command(plan, layer, cell, *, registry):
         return f'python3 scripts/reapply_feature.py --world <world> {plan} --apply'
     if layer in ('ground', 'trees', 'decor'):
         return f'python3 scripts/redo_layer.py --world <world> --cell {cell[0]},{cell[1]} --layers {layer} --apply'
+    if layer == 'labels':
+        return f'python3 scripts/road_labels.py --world <world> --cell {cell[0]},{cell[1]} --apply'
     return f'python3 scripts/element_undo.py --world <world> {plan} --apply, then rebuild it'
 
 
@@ -428,7 +430,7 @@ class ReadinessPolicy:
                  and self.reg.owns_any(e.seq, first=cell)]
         blockers += [f'recovery: mismatched apply {e.plan}' for e in stuck]
         blockers += [f'coverage warning {n.ref}: {n.body}' for n in v.notes if n.kind == 'coverage']
-        if operation in ('ground', 'trees', 'decor'):
+        if operation in ('ground', 'trees', 'decor', 'labels'):
             pending = sorted(f.id for f in v.features if f.status not in ('built', 'retired-candidate'))
             override = self.reg.ground_order_override(cell) if operation == 'ground' else None
             if override and any(e.kind == 'build' and e.pass_ == 'ground' and not e.undone and e.seq > override[2]
@@ -444,16 +446,20 @@ class ReadinessPolicy:
                 covered = sorted(f'{f.id} -> {f.covered_by}' for f in v.features if f.covered_by)
                 detail = '; covered by built plan: ' + ', '.join(covered) if covered else ''
                 blockers.append(f'planned features must land before {operation}: ' + ', '.join(pending) + detail)
-        if operation in ('trees', 'decor'):
+        if operation in ('trees', 'decor', 'labels'):
             if v.ground != 'generated':
                 blockers.append('generated ground required')
         stale = stale_ground(self.reg, cell)
-        if stale and operation in ('trees', 'decor') and stale['plan'] not in redoing:
+        if stale and operation in ('trees', 'decor', 'labels') and stale['plan'] not in redoing:
             blockers += [f'ground stale: {cause}' for cause in stale['causes']]
-        states = {layer: self.layer_state(cell, layer, revision, parts) for layer in ('trees', 'decor')}
+        states = {layer: self.layer_state(cell, layer, revision, parts) for layer in ('trees', 'decor', 'labels')}
         current = {layer: state['status'] == 'current' for layer, state in states.items()}
         done = {layer: state['status'] in ('current', 'dirty') for layer, state in states.items()}
         dirty = {layer: state for layer, state in states.items() if state['status'] == 'dirty'}
+        if operation == 'labels':
+            for layer in ('trees', 'decor'):
+                if not done[layer]:
+                    blockers.append(f'current {layer} required before labels')
         dirty_warnings = [dirty_layer_text(layer, state) for layer, state in dirty.items()]
         warnings += dirty_warnings
         if neighbour:
@@ -491,12 +497,13 @@ class ReadinessPolicy:
                 'candidates': candidates, 'deferred': deferred, 'next_actions': actions,
                 'trees_current': current['trees'], 'decor_current': current['decor'],
                 'trees_done': done['trees'], 'decor_done': done['decor'], 'dirty_layers': dirty,
+                'labels_current': current['labels'], 'labels_done': done['labels'],
                 'layer_states': states, 'dirty_warnings': dirty_warnings,
                 'blockers': blockers, 'clear_with': clear_with, 'warnings': warnings,
                 'ground_stale': stale['causes'] if stale else [], 'ground_redo': redo,
                 'ready': not blockers,
                 'complete': (validated and v.done and not blockers and not stale and not deferred
-                             and done['trees'] and done['decor'])}
+                             and done['trees'] and done['decor'] and done['labels'])}
 
     def layer_state(self, cell, layer, revision, parts):
         """Fold landed input identity, hard support changes and owner inspection notes."""

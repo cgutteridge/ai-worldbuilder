@@ -23,7 +23,7 @@ class TestSitePages(unittest.TestCase):
             self.assertEqual(sp.find_media((47, -45), sts, d / 'missing'), [])
 
     def test_classify(self):
-        done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor')}
+        done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor', 'labels')}
         # cell_gaps always sets footprint to a dict (even all zeros) — must still classify Completed.
         none = {'in_flight': [], 'layers': [], 'trees_stale': False, 'features': [],
                 'unbuilt_footprint': [],
@@ -37,7 +37,7 @@ class TestSitePages(unittest.TestCase):
 
     def test_classify_completed_with_built_only_footprint(self):
         """#142: footprint summary dict is always truthy; zero unbuilt must still be Completed."""
-        done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor')}
+        done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor', 'labels')}
         gaps = {
             'in_flight': [], 'layers': [], 'trees_stale': False, 'features': [],
             'unbuilt_footprint': [],
@@ -49,7 +49,7 @@ class TestSitePages(unittest.TestCase):
 
     def test_classify_refuses_completed_when_unbuilt_footprint(self):
         """#142: empty layers/features still cannot read Completed while unbuilt footprint remains."""
-        done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor')}
+        done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor', 'labels')}
         gaps = {
             'in_flight': [], 'layers': [], 'trees_stale': False, 'features': [],
             'unbuilt_footprint': ['Fixture Hall'],

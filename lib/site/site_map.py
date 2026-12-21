@@ -83,7 +83,7 @@ GUIDE_SECTIONS = (
         ('undone / rolled-back', 'Removed or restored to an earlier state; not a completed layer.'),
         ('none / not generated', 'No generated layer is recorded.'),
         ('ghost', 'Temporary placeholder ground, not finished terrain.'),
-        ('not recorded', 'No saved status is available. In particular, labels may exist without a progress record.'),
+        ('not recorded', 'No saved status is available. Required labels need a journalled pass, including zero items.'),
     )),
     ('Map colours', (
         ('Completed', 'The last completion check found no remaining work.'),
@@ -98,7 +98,7 @@ GUIDE_SECTIONS = (
         ('Ring / home', 'The home point is the centre of the area. Higher ring numbers mean cells farther from home.'),
         ('Feature', 'A planned item such as a building, road or bridge. It can cross several cells.'),
         ('Plan', 'A recorded intention to build something; it does not mean it has been placed.'),
-        ('Layer', 'Cell-wide ground, trees or decor. Labels are optional floating road names.'),
+        ('Layer', 'Required cell-wide ground, trees, decor or floating road-name labels. Zero labels is valid when recorded.'),
         ('Inputs / readiness', 'The evidence and plans used for a build, and checks that they still match.'),
         ('Registry / journal', 'The saved progress record used by this page.'),
         ('Marker', 'The black outline shows the cell where work is focused.'),
@@ -158,24 +158,18 @@ def load_details(stages: dict) -> dict:
         report = policy.check(cell, inspect_candidates=False) if view.ground == 'generated' else {}
         layers = []
         for layer in ('decor', 'trees', 'labels', 'ground'):
-            if layer == 'labels':
-                records = [v for k, v in sts.items()
-                           if k == 'labels' or (k.startswith('labels-') and k != 'labels-undo')]
-                latest = max(records, key=lambda v: ss.stage_time(v) or datetime.min, default={})
-                status = latest.get('status') or 'not recorded'
-            else:
-                status = ss.layer_status(sts, layer)
-                if status is None or status in ss.GOOD:
-                    if layer == 'ground':
-                        status = 'stale' if report.get('ground_stale') else view.ground
-                    elif layer in report.get('dirty_layers', {}):
-                        status = 'dirty'
-                    elif not getattr(view, layer):
-                        status = 'invalidated' if status in ss.GOOD else 'not generated'
-                    elif f'{layer}_current' not in report:
-                        status = 'applied (inputs not checked)'
-                    else:
-                        status = 'current' if report[f'{layer}_current'] else 'stale inputs'
+            status = ss.layer_status(sts, layer)
+            if status is None or status in ss.GOOD:
+                if layer == 'ground':
+                    status = 'stale' if report.get('ground_stale') else view.ground
+                elif layer in report.get('dirty_layers', {}):
+                    status = 'dirty'
+                elif not getattr(view, layer):
+                    status = 'invalidated' if status in ss.GOOD else 'not generated'
+                elif f'{layer}_current' not in report:
+                    status = 'applied (inputs not checked)'
+                else:
+                    status = 'current' if report[f'{layer}_current'] else 'stale inputs'
             layers.append({'name': layer, 'status': status})
         details[cell] = {'features': [{'id': f.id, 'status': f.status} for f in view.features],
                          'layers': layers}
