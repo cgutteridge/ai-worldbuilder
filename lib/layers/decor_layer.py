@@ -1341,11 +1341,6 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
             outbuilding_footprints=ob.mapped_outbuilding_footprints(idx, cellmath.bounds(cell)),
             lidar_rise=ob.lidar_rise(cell),
             building_columns=set(fp),
-            road_lines=vmap.road_lines,
-            path_lines=vmap.path_lines,
-            land_classes=land_classes,
-            carriageway=set(vmap.road) | set(vmap.marks),
-            furniture_avoid=way | near1,
             water=set(vmap.water) | set(vmap.water_line),
             rejected_items=rejected,
         )
@@ -1448,8 +1443,6 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
     stats['woodland_decor_items'] = woodland_report.get('items') or []
     furniture_unplaced = list(furniture_unplaced)
     stats['furniture_by_provenance'] = furniture_by_provenance(decor, furniture_report, furniture_unplaced)
-    if decor.get('furniture_inference') is not None:
-        stats['furniture_inference'] = decor['furniture_inference']
     stats['unplaced'] = len(barrier_unplaced) + len(furniture_unplaced) + len(outbuilding_unplaced)
 
     # Joins may enter near1 only for materials already placed with allow_against_build.
@@ -1581,7 +1574,6 @@ def run(cell: tuple[int, int], overrides: dov.HedgeOverrides | None = None) -> i
     stats.pop('woodland_decor_items', None)
     kinds = Counter(placed.values())
     by_provenance = stats.pop('furniture_by_provenance', None)
-    inference = stats.pop('furniture_inference', None)
     woodland = stats.pop('woodland_decor', None)
     hedge_evidence = stats.pop('hedge_evidence', None)
     hedge_overrides = stats.pop('hedge_overrides', None)
@@ -1591,8 +1583,6 @@ def run(cell: tuple[int, int], overrides: dov.HedgeOverrides | None = None) -> i
     _print_hedge_evidence(hedge_evidence, hedge_overrides)
     if by_provenance is not None:
         print(f'  furniture by provenance: {by_provenance}')
-    if inference is not None:
-        print(f'  furniture inference: {inference}')
     if woodland is not None:
         print(f'  woodland decor: {woodland}')
     print(f'  by block: {dict(kinds)}')
