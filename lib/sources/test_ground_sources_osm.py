@@ -425,7 +425,7 @@ class SurfaceCarParkTest(unittest.TestCase):
 
 
 class WayLinesForFurnitureTest(unittest.TestCase):
-    """#260: OSMGround keeps each mapped carriageway and path as a line for lamp and bench inference."""
+    """#260: OSMGround keeps each mapped carriageway and path as a line."""
 
     @staticmethod
     def line(osm_id, props, pts):
