@@ -79,7 +79,7 @@ def load_district(cell: tuple[int, int], directory: Path | None = None) -> dict 
 
 def lamp_spacing(cell: tuple[int, int], cls: str, highway: str, conv: dict | None = None,
                  number: str = '', *, profile: dict | None = None) -> dict:
-    """Resolve lamp spacing for #260 (no lamp placement here); null means no inference.
+    """Read legacy #260 lamp spacing; decor no longer uses spacing to place furniture (#652).
 
     @param cell: world-grid cell; profile is loaded here unless supplied by the caller
     @param cls: adjoining land-use class id
@@ -103,7 +103,7 @@ def lamp_spacing(cell: tuple[int, int], cls: str, highway: str, conv: dict | Non
 
 def bench_density(cell: tuple[int, int], cls: str, conv: dict | None = None, number: str = '', *,
                   profile: dict | None = None) -> dict:
-    """Resolve bench density (per 100 blocks of path) for #260; null means no bench inference.
+    """Read legacy #260 bench density; decor no longer uses density to place furniture (#652).
 
     Same ladder as :func:`lamp_spacing`: per-house override, street convention, district profile,
     then the class row's ``furniture`` section (shipped for ``park`` only).

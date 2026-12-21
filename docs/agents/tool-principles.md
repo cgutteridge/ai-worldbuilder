@@ -11,6 +11,8 @@ Read when drafting or reviewing a tool task, a spec generator or a planner chang
 - Key behaviour by land-use class with a default for unknown; make residential the first instance;
   test with synthetic inputs, not one cell's data. Keep the evidence ladder (observed, then street
   or area evidence, then labelled inference); an unknown class never invents fences.
+  Street furniture requires an observed mapped point, imagery or street-view read;
+  labelled inference, road lighting tags and area conventions never authorize furniture.
 - Other people install their own lidar, aerial, vector map and street imagery providers. Never
   assume one country's lidar programme or any named vendor in tool code, tasks or plans. Phrase work by
   reference type (lidar, aerial, vector map). Height data goes through

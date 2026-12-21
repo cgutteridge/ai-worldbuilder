@@ -112,9 +112,11 @@ validation, precedence in section 4). Row shape:
 | `planting.flowers` | null, or `{share, kinds}` | `0 < share <= 0.2`; `kinds` is a list of 1-2 names from `foliage.REFINE_PLANTS` |
 | `planting.cover` | null, or `{share, kinds}` | `0 < share <= 0.3`; `kinds` is a list of 1-3 different names from `foliage.REFINE_PLANTS` (#339) |
 | `planting.pond` | null | reserved until #252 decides a rule |
-| `furniture` (#260) | null, or `{bench_per_100m}` | null means none inferred |
+| `furniture` (#260) | null, or `{bench_per_100m}` | legacy compatibility field; no furniture placement consumer after #652 |
 
-The file also has a top-level `highways` map (lamp spacing per `highway` value) owned by #260.
+The file also retains the legacy top-level `highways` map (lamp spacing per `highway` value)
+from #260. Since #652, neither spacing nor bench density authorizes furniture: decor uses only
+mapped points or imagery/street-view observations. The schema remains readable for existing profiles.
 
 Only residential ships planting rules: shrubs `per_columns: 6`, flowers `share: 0.08` with
 `[poppy, dandelion]`, cover `share: 0.12` with `[short_grass, fern]`. These are low-confidence starting guesses for the owner to tune. Other rows,
