@@ -76,7 +76,8 @@ def aerial_download_action(cell, *, registry):
     size = registry.cell_size or cellmath.cell_size()
     x, z = (axis * size + size // 2 for axis in cell)
     command = (f'python3 shims/aerial_mosaic.py --world <world> --at={x},{z} '
-               f'--zoom 19 --size 5 --dir aerial/cell-{cell[0]}-{cell[1]}-z19 --add')
+               f'--zoom 19 --size 5 --dir aerial/cell-{cell[0]}-{cell[1]}-z19 '
+               f'--place cell-{cell[0]}-{cell[1]} --add')
     return f'{command} --dry-run, then {command}'
 
 

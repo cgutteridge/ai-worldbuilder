@@ -1606,7 +1606,8 @@ class ClearingCommandPreflightTest(unittest.TestCase):
         report = self.policy.check((0, 0))
         command = self.command('aerial coverage')
         self.assertIn('python3 shims/aerial_mosaic.py --world <world> --at=64,64', command)
-        self.assertIn('--zoom 19 --size 5 --dir aerial/cell-0-0-z19 --add --dry-run, then ', command)
+        self.assertIn('--zoom 19 --size 5 --dir aerial/cell-0-0-z19 '
+                      '--place cell-0-0 --add --dry-run, then ', command)
         self.assertEqual(command.count('python3 shims/aerial_mosaic.py'), 2)
         self.assertIn('then python3 scripts/cell_registry.py --world <world> prepare --cell 0,0 --apply', command)
         self.assertTrue(any(action in command for action in report['next_actions']
@@ -1620,6 +1621,57 @@ class ClearingCommandPreflightTest(unittest.TestCase):
         command = aerial_download_action((-2, 3), registry=SimpleNamespace(cell_size=64))
         self.assertIn('--at=-96,224', command)
         self.assertIn('--dir aerial/cell--2-3-z19', command)
+
+    def test_aerial_guidance_commands_satisfy_download_and_registration_contract(self):
+        import argparse
+        import contextlib
+        import io
+        import json
+        import shlex
+        from types import SimpleNamespace
+        from unittest import mock
+        from cell_readiness import aerial_download_action
+        import ref_manifest
+
+        # Synthetic provider CLI: no selected world, provider package or network.
+        parser = argparse.ArgumentParser()
+        for flag in ('--world', '--at', '--dir', '--place'):
+            parser.add_argument(flag, required=True)
+        for flag in ('--zoom', '--size'):
+            parser.add_argument(flag, type=int, required=True)
+        parser.add_argument('--add', action='store_true', required=True)
+        parser.add_argument('--dry-run', action='store_true')
+        action = aerial_download_action((-2, 3), registry=SimpleNamespace(cell_size=64))
+        reference = self.world.root / 'reference'
+        manifest = reference / 'manifest.jsonl'
+        load, append = ref_manifest.load_manifest, ref_manifest.append_manifest
+        with mock.patch.object(ref_manifest, 'REF', reference), \
+                mock.patch.object(ref_manifest, 'load_manifest', side_effect=lambda: load(manifest)), \
+                mock.patch.object(ref_manifest, 'append_manifest', side_effect=lambda row: append(row, manifest)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            for index, command in enumerate(action.split(', then ')):
+                argv = shlex.split(command.replace('<world>', 'unit-test'))
+                self.assertEqual(argv[:2], ['python3', 'shims/aerial_mosaic.py'])
+                args = parser.parse_args(argv[2:])
+                self.assertEqual((args.world, args.at, args.zoom, args.size), ('unit-test', '-96,224', 19, 5))
+                self.assertEqual(args.place, 'cell--2-3')
+                self.assertRegex(args.place, r'^[a-z0-9][a-z0-9-]*$')
+                self.assertEqual(args.dry_run, index == 0)
+                if args.dry_run:
+                    self.assertFalse(manifest.exists())
+                    continue
+                image = reference / args.dir / 'fixture.png'
+                image.parent.mkdir(parents=True)
+                image.write_bytes(b'synthetic mosaic')
+                self.assertEqual(ref_manifest.main([
+                    'add', str(image), '--place', args.place, '--kind', 'aerial',
+                    '--source', 'fixture-aerial', '--useful', 'yes', f'--at={args.at}',
+                ]), 0)
+        row = json.loads(manifest.read_text())
+        self.assertEqual(row['place'], 'cell--2-3')
+        self.assertEqual(row['path'], 'aerial/cell--2-3-z19/fixture.png')
+        self.assertEqual(row['kind'], 'aerial')
+        self.assertEqual(row['bbox_mc'], [-96, 224, -96, 224])
 
     def test_missing_lidar_names_local_acquisition_without_permission_request(self):
         self.evidence.missing = ['tile.tif']
