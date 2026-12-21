@@ -310,6 +310,18 @@ def evidence_staleness(previous, parts):
     return 'evidence validation stale (' + '; '.join(causes or ['cause unknown']) + ')'
 
 
+def changed_evidence_inputs(previous, current):
+    """Bounded changed-file explanation; older stamps never imply a known filename."""
+    if 'evidence_inputs' not in previous or 'evidence_inputs' not in current:
+        return 'source paths were not recorded in this build stamp'
+    old, new = dict(previous['evidence_inputs']), dict(current['evidence_inputs'])
+    changes = [f'{"added" if path not in old else "removed" if path not in new else "changed"} {path}'
+               for path in sorted(old.keys() | new.keys()) if old.get(path) != new.get(path)]
+    if len(changes) > 8:
+        changes = changes[:8] + [f'{len(changes) - 8} more changed inputs']
+    return '; '.join(changes) if changes else 'evidence facts changed; recorded source files are unchanged'
+
+
 class ReadinessPolicy:
     """Evaluate one named cell against provider facts and journal prerequisites."""
 
@@ -362,6 +374,8 @@ class ReadinessPolicy:
                                    '(fix the named input; no command applies)'},
                     'ready': False, 'complete': False, 'validated': False}
         parts = {'policy': POLICY_VERSION, 'evidence': facts['revision'], 'plans': self.plan_identity(cell)}
+        if 'input_identities' in facts:
+            parts['evidence_inputs'] = facts['input_identities']  # Diagnostics only; combined identity stays unchanged.
         revision = content_id([parts['policy'], parts['evidence'], parts['plans']])
         validations = self.reg.notes(cell, kinds=('readiness',))
         accepted = json.loads(validations[-1]['body']) if validations else None
@@ -510,12 +524,14 @@ class ReadinessPolicy:
         entries = [e for e in self.reg.entries(cells=[cell]) if e.kind == 'build'
                    and e.pass_ == layer and e.cell == cell and not e.undone and e.status != 'abandoned']
         latest = max(entries, key=lambda e: e.seq, default=None)
-        invalid = {'status': 'invalid'}
+        invalid = {'status': 'invalid', 'causes': [f'no landed {layer} build']}
         if not latest or latest.status != 'landed' or not getattr(self.reg.cell(cell), layer):
             return invalid
         original = latest.meta.get('readiness_revision')
         if not original:
-            return invalid  # No identity cannot be softened by later activity or inspection.
+            return {**invalid, 'entry_seq': latest.seq,
+                    'causes': [f'legacy build {latest.plan} has no readiness stamp'],
+                    'redo': reapply_command(latest.plan, layer, cell, registry=self.reg)}
         stamp = latest.meta.get('readiness_parts')
         if stamp is None:
             # Existing stamped journals need no migration: recover the matching validation.
@@ -531,17 +547,26 @@ class ReadinessPolicy:
                 stamp, stamped_revision, since = body['revision_parts'], body['revision'], note['seq']
         changes = self.reg.layer_changes(cell, latest.seq, since)
         state = {'status': 'invalid', 'entry_seq': latest.seq, 'built_revision': original,
-                 'accepted_revision': stamped_revision, 'changes': changes}
+                 'accepted_revision': stamped_revision, 'changes': changes,
+                 'causes': [], 'redo': reapply_command(latest.plan, layer, cell, registry=self.reg)}
         if any(c['kind'] == 'ground' for c in changes):
+            state['causes'] = [c['cause'] for c in changes if c['kind'] == 'ground']
             return state
         if stamp and (stamp.get('policy'), stamp.get('evidence')) != (parts['policy'], parts['evidence']):
+            if stamp.get('policy') != parts['policy']:
+                state['causes'].append(f"policy changed after build: {stamp.get('policy')} -> {parts['policy']}")
+            if stamp.get('evidence') != parts['evidence']:
+                state['causes'].append('evidence changed after build: ' + changed_evidence_inputs(stamp, parts))
             return state
         # Equal combined revisions are sufficient for existing journals with no recoverable parts.
         # A revision mismatch needs a known unchanged evidence identity before softening.
         if stamped_revision != revision and (not stamp or not changes):
+            state['causes'] = [('readiness identity changed; legacy stamp cannot identify which evidence changed'
+                                if not stamp else 'plan identity changed after build')]
             return state
         if changes:
             if not stamp:
+                state['causes'] = ['legacy stamp cannot establish unchanged evidence after later writes']
                 return state
             state.update(status='dirty', causes=[c['cause'] for c in changes],
                          redo=reapply_command(latest.plan, layer, cell, registry=self.reg))
@@ -1014,6 +1039,14 @@ def dirty_layer_text(layer, state):
             f"{state['built_revision']}; {overlaps}; owner redo: {state['redo']}")
 
 
+def invalid_layer_text(layer, state):
+    """Explain hard invalidation and its explicit redo without guessing historical causes."""
+    text = f"{layer} invalid: {'; '.join(state.get('causes') or ['input cause unavailable in legacy stamp'])}"
+    if state.get('redo'):
+        text += f"; redo: {state['redo']}"
+    return text
+
+
 def format_readiness(report):
     """Concise named-cell report with actionable blockers and input fractions."""
     lines = [f"cell {report['cell']}: {'ready' if report['ready'] else 'needs-prep'} "
@@ -1038,6 +1071,9 @@ def format_readiness(report):
         lines += [f'  {key}: {item}' for item in report.get(key, [])]
     lines += [f'  clear: {b} -> {cmd}' for b, cmd in report.get('clear_with', {}).items()]
     lines += [f'  ground_stale: {cause}' for cause in report.get('ground_stale', [])]
+    lines += [f'  not complete: {invalid_layer_text(layer, state)}'
+              for layer, state in report.get('layer_states', {}).items()
+              if state['status'] == 'invalid' and state.get('entry_seq')]
     if report.get('ground_redo') and not any(b.startswith('ground stale:') for b in report.get('blockers', [])):
         lines.append(f"  clear: ground stale -> {report['ground_redo']}")
     if report.get('overlaps'):

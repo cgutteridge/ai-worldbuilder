@@ -43,6 +43,66 @@ class TestRateLimitRetryDelay(unittest.TestCase):
 
 
 class TestClientRetries429(unittest.TestCase):
+    def test_deadline_caps_request_timeout_and_refuses_a_later_request(self):
+        client = mcp.Client(resume_stateless=True, deadline=12.0, request_timeout_s=15)
+        response = mock.MagicMock()
+        response.headers = {}
+        response.read.return_value = b'{"result": {"ok": true}}'
+        response.__enter__.return_value = response
+        with mock.patch('mcp.time.monotonic', return_value=10.0), \
+                mock.patch.object(client.opener, 'open', return_value=response) as opened:
+            self.assertEqual(client.request('ping'), {'ok': True})
+        self.assertEqual(opened.call_args.kwargs['timeout'], 2.0)
+        with mock.patch('mcp.time.monotonic', return_value=12.0), \
+                mock.patch.object(client.opener, 'open') as opened:
+            with self.assertRaisesRegex(TimeoutError, 'command budget exhausted'):
+                client.request('ping')
+        opened.assert_not_called()
+
+    def test_repeated_429_waits_share_deadline_across_calls(self):
+        client = mcp.Client(resume_stateless=True, deadline=1.0, rate_limit_retry_budget_s=3)
+        error = urllib.error.HTTPError(client.url, 429, 'rate limited', {'Retry-After': '60'}, None)
+        clock = [0.0]
+        waits = []
+
+        def sleep(seconds):
+            waits.append(seconds)
+            clock[0] += seconds
+
+        with mock.patch('mcp.time.monotonic', side_effect=lambda: clock[0]), \
+                mock.patch('mcp.time.sleep', side_effect=sleep), \
+                mock.patch.object(client.opener, 'open', side_effect=error) as opened, \
+                mock.patch('sys.stderr', new_callable=io.StringIO):
+            with self.assertRaisesRegex(TimeoutError, 'command budget exhausted'):
+                client.request('ping')
+            calls = opened.call_count
+            with self.assertRaises(TimeoutError):
+                client.request('ping')
+            self.assertEqual(opened.call_count, calls)
+        self.assertEqual(waits, [0.25, 0.75])
+
+    def test_caller_can_cap_rate_limit_retry_sleep_budget(self):
+        client = mcp.Client(resume_stateless=True, rate_limit_retry_budget_s=3)
+        error = urllib.error.HTTPError(client.url, 429, 'rate limited', {'Retry-After': '60'}, None)
+        waits = []
+        with mock.patch('mcp.time.sleep', side_effect=waits.append), \
+                mock.patch.object(client.opener, 'open', side_effect=error), \
+                mock.patch('sys.stderr', new_callable=io.StringIO):
+            with self.assertRaises(urllib.error.HTTPError):
+                client.request('ping')
+        self.assertEqual(waits, [0.25, 2.75])
+
+    def test_pacing_wait_cannot_outlive_shared_deadline(self):
+        from mc_paced import Paced
+        client = mcp.Client(resume_stateless=True, deadline=10.5)
+        paced = Paced(client=client)
+        paced.last = 10.0
+        with mock.patch('mcp.time.monotonic', return_value=10.0), \
+                mock.patch('mc_paced.time.sleep') as sleep, \
+                mock.patch.object(client, 'call', return_value={'ok': True}):
+            self.assertEqual(paced.call('ping', {}), {'ok': True})
+        sleep.assert_called_once_with(0.5)
+
     def test_request_sleeps_backoff_then_succeeds(self):
         client = mcp.Client(8765, resume_stateless=True)
         err = urllib.error.HTTPError(

@@ -425,7 +425,8 @@ def _format_status(reg: CellRegistry, cid: str | None, *, policy=None) -> str:
         lines.append(f'  warning: {warning}')
     for layer in ('trees', 'decor', 'labels'):
         if getattr(v, layer) and not readiness.get(f'{layer}_done', readiness.get(f'{layer}_current')):
-            lines.append(f'  not complete: {layer} inputs stale or legacy unvalidated')
+            from cell_readiness import invalid_layer_text
+            lines.append('  not complete: ' + invalid_layer_text(layer, readiness.get('layer_states', {}).get(layer, {})))
     lines.append(f'  left: {", ".join(v.left) if v.left else "(nothing)"}')
     for f in v.features:
         covering = f' (covered by built plan {f.covered_by})' if f.covered_by else ''

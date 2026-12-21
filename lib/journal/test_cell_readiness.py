@@ -796,6 +796,10 @@ class ReadinessTest(unittest.TestCase):
             report = policy.check((0, 0))
             self.assertNotEqual(first, report['revision'])
             self.assertIn('validation stale (evidence facts changed)', report['blockers'])
+            from cell_readiness import changed_evidence_inputs
+            accepted = json.loads(self.world.reg.notes((0, 0), kinds=('readiness',))[-1]['body'])
+            self.assertIn('changed reference/vector_map/fixture/buildings-bbox-0-0-127-127.geojson',
+                          changed_evidence_inputs(accepted['revision_parts'], report['revision_parts']))
 
     def test_build_spec_writes_preserve_neighbour_evidence_between_feature_applies(self):
         import json

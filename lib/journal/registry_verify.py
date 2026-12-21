@@ -245,8 +245,10 @@ def check_readiness(reg, *, policy=None):
                               f'cell {cellmath.cell_id(cell)} needs-prep: {blocker}'))
         for layer in ('trees', 'decor', 'labels'):
             if getattr(view, layer) and not report.get(f'{layer}_done', report.get(f'{layer}_current')):
+                from cell_readiness import invalid_layer_text
                 out.append(_issue(f'layer-inputs:{cellmath.cell_id(cell)}:{layer}', SEVERITY_ERROR,
-                                  f'cell {cellmath.cell_id(cell)}: {layer} inputs stale or legacy unvalidated'))
+                                  f'cell {cellmath.cell_id(cell)}: '
+                                  + invalid_layer_text(layer, report.get('layer_states', {}).get(layer, {}))))
         if view.ground == 'generated' and view.trees and view.decor and not view.labels:
             out.append(_issue(f'needs-labels:{cellmath.cell_id(cell)}', SEVERITY_ERROR,
                               f'cell {cellmath.cell_id(cell)} needs labels; run road_labels.py --world <world> '
