@@ -66,13 +66,13 @@
     {
       "id": 652,
       "title": "Stop placing unevidenced street furniture (drop inferred lamps and benches)",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner decision 2026-12-21: no street furniture without evidence. The decor pass infers lamps and benches along roads and paths (lib/layers/decor_plan.py inferred lamp/bench items; lib/sources/street_furniture.py lamp_positions and bench inference) at class-table spacing, provenance source=inference, confidence=low, no evidence ids. Example: cell 52,-43 has 8 inferred street_lamp items (e.g. infer-street_lamp-6712--5470, 'residential way beside residential land, 30-block spacing (class table); not observed'). Change: place furniture only from observed evidence (mapped OSM points, imagery or street-view reads); remove the inference path rather than gate it. Audit other decor kinds for the same pattern and list any found in the close note. Update the evidence ladder line in docs/agents/tool-principles.md so labelled inference no longer covers furniture. Tests use synthetic inputs. Existing worlds: decor redo of affected cells is a separate world step; do not rebuild here."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/wave-652/ai-worldbuilder", "claimedChatId": "01a29a1d-667e-7fc3-835d-4b314a738781"},
     {
       "id": 653,
       "title": "Readiness: drop stale download-authorization wording, name the download command",
