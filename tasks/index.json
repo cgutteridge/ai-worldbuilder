@@ -63,16 +63,6 @@
       "builderTask": false,
       "notes": "Owner decision (2026-12-21): road-name labels are a required layer of a complete cell, not optional dressing. A valid label layer may contain zero items (a cell with no named roads), but the layer must still be recorded as run for the cell. Currently rules/handoff-layered-passes.md and docs/specs/road-name-labels.md say labels are optional and do not keep a cell open; scripts/road_labels.py / lib/layers/road_labels.py write floating text_display entities with no journal record.\n\nScope: (1) journal a labels pass per cell (including an explicit zero-item result) via the cell journal; (2) fold labels into the cell view and completion gate (cell_registry status/check/verify/next, cell_gaps) after decor, with a `labels` layer kind and check --operation labels; (3) invalidate labels when a feature touching named roads lands or a road changes, as trees/decor do; (4) update rules/handoff-layered-passes.md, docs/specs/road-name-labels.md, cell-orchestrator skill and GLOSSARY wording (labels are a layer; clarify whether they join the four Elements); (5) migration: existing done cells become needs-labels, so decide a backfill path (zero-cost dry run listing affected cells first). Tests colocated.\n\nNot a builder task: no model interprets evidence; labels come from vector-map road names.\n"
     , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/wave-651/ai-worldbuilder", "claimedChatId": "01a29a1d-667e-7fc3-835d-4b314a738781"},
-    {
-      "id": 652,
-      "title": "Stop placing unevidenced street furniture (drop inferred lamps and benches)",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Owner decision 2026-12-21: no street furniture without evidence. The decor pass infers lamps and benches along roads and paths (lib/layers/decor_plan.py inferred lamp/bench items; lib/sources/street_furniture.py lamp_positions and bench inference) at class-table spacing, provenance source=inference, confidence=low, no evidence ids. Example: cell 52,-43 has 8 inferred street_lamp items (e.g. infer-street_lamp-6712--5470, 'residential way beside residential land, 30-block spacing (class table); not observed'). Change: place furniture only from observed evidence (mapped OSM points, imagery or street-view reads); remove the inference path rather than gate it. Audit other decor kinds for the same pattern and list any found in the close note. Update the evidence ladder line in docs/agents/tool-principles.md so labelled inference no longer covers furniture. Tests use synthetic inputs. Existing worlds: decor redo of affected cells is a separate world step; do not rebuild here."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/wave-652/ai-worldbuilder", "claimedChatId": "01a29a1d-667e-7fc3-835d-4b314a738781"},
 
     {
       "id": 655,
@@ -90,9 +80,7 @@
       "status": "todo",
       "priority": "medium",
       "complexity": "m",
-      "blockedBy": [
-        652
-      ],
+      "blockedBy": [],
       "builderTask": false,
       "notes": "Hartley bench overlap (I-098 / S-179). See docs/specs/decor-placement-regressions.md. Preserve distinct mapped points and report cross-source associations, suppressed evidence and explicit conflicts. Synthetic tests complete the task. On landing, log the separately authorised Hartley decor-redo check from the specification. Independent review added the #652 dependency, explicit provenance reporting and wider fixture coverage."
     },
