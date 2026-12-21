@@ -83,6 +83,7 @@ class LocalEvidence:
         self.root = Path(root)
         self._revision = None
         self._settings = None
+        self._settings_inputs = []
         self._facts = {}
         self._index = None
         self._file_ids = {}
@@ -124,6 +125,7 @@ class LocalEvidence:
                         continue
                     rows.append((str(path.relative_to(self.root)), self.file_id(path)))
             self._settings = content_id(rows)
+            self._settings_inputs = rows
         return self._settings
 
     def source_revision(self):
@@ -213,6 +215,7 @@ class LocalEvidence:
             aerial_total = aerial_covered + aerial_uncovered
             revision = content_id([self.settings_revision(), map_ids, lidar_ids])
             self._facts[cell] = {'revision': revision,
+                                 'input_identities': sorted(set(self._settings_inputs + map_ids + lidar_ids)),
                                  'source_revision': revision,
                                  'map_revision': content_id(map_ids),
                                  'clip_coverage': fraction,
