@@ -46,13 +46,13 @@
     {
       "id": 647,
       "title": "Parallel rail tunnel ways 2 to 3 columns apart must plan as one multi-track bore, not overlapping single bores",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
       "notes": "Found applying the Southampton rail tunnel for #599. The tool proposes one structure per OSM way: structure_44_m20_1 (way 192118490, track 1) and structure_45_m20_1 (way 5947658, track 0). The two ways are one double-track tunnel: centre lines 2.0 to 3.2 columns apart along 483 columns. Each bore is 3 wide inside with a lining wall on each side (half_width 1), so the two footprints overlap along the whole length: 2,061 positions written by both plans, 963 with different blocks. Bore A applied cleanly (APPLY_EXIT=0, 14,477 of 14,477 read back, 0 mismatches); the apply gate then correctly refused bore B: tunnel would write or clear owned position [5468, 14, -2524] belonging to structure_44_m20_1. Wanted: when rail tunnel (and rail bridge) ways of the same direction lie closer together than two bore widths they become one member with several tracks, with the interior wide enough for every track and the lining only outside them; rails per track on staircases along their own centre lines (the multi-track path in _plan_tunnel already exists, #645); abutments per track from the landed railway gap records; the spec still round-trips and a single way keeps today's behaviour. Tests: two tracks 3 columns apart plan one bore with no shared positions and every rail inside it; two tracks far apart stay two bores; a three-track case; apply gate sees no overlap. Bore A already built in the world will need an owner-approved undo before the merged bore is applied."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/647-multi-track-bore"}
   
     
   
