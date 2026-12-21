@@ -58,5 +58,6 @@ The owner selected opt-in frontier generation after the cost audit found a featu
 could spend 53 minutes generating 23 surrounding cells. This supersedes decision 5's
 automatic post-apply frontier ensure: real apply and undo preview pending ghost terrain;
 an explicit, bounded command generates it with separate step-log records. Journal ownership,
-ghost replacement and required-terrain readiness gates remain binding. Marker-focus and
-cold-cell preparation retain their existing behavior. See [explicit frontier work](../frontier-ghost-work.md).
+ghost replacement and required-terrain readiness gates remain binding. As of task #654,
+marker raise and adopt also preview pending frontier ghost terrain. Cold-cell preparation
+retains its existing behavior. See [explicit frontier work](../frontier-ghost-work.md).
