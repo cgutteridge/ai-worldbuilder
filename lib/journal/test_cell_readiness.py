@@ -1601,14 +1601,40 @@ class ClearingCommandPreflightTest(unittest.TestCase):
                               evidence_only=True, repairs=repairs, check_lock=lambda: None)
         self.assertTrue(report['ready'], report['blockers'])
 
-    def test_missing_aerial_and_lidar_request_data_instead_of_a_refused_command(self):
+    def test_missing_aerial_names_dry_run_and_download_in_both_guidance_fields(self):
         self.evidence.aerial = .5
+        report = self.policy.check((0, 0))
+        command = self.command('aerial coverage')
+        self.assertIn('python3 shims/aerial_mosaic.py --world <world> --at=64,64', command)
+        self.assertIn('--zoom 19 --size 5 --dir aerial/cell-0-0-z19 --add --dry-run, then ', command)
+        self.assertEqual(command.count('python3 shims/aerial_mosaic.py'), 2)
+        self.assertIn('then python3 scripts/cell_registry.py --world <world> prepare --cell 0,0 --apply', command)
+        self.assertTrue(any(action in command for action in report['next_actions']
+                            if 'aerial_mosaic.py' in action))
+        self.assertNotIn('authorization', str(report))
+        self.assertNotIn('owner supplies', str(report))
+
+    def test_aerial_guidance_uses_the_named_cell_and_journal_grid(self):
+        from cell_readiness import aerial_download_action
+        from types import SimpleNamespace
+        command = aerial_download_action((-2, 3), registry=SimpleNamespace(cell_size=64))
+        self.assertIn('--at=-96,224', command)
+        self.assertIn('--dir aerial/cell--2-3-z19', command)
+
+    def test_missing_lidar_names_local_acquisition_without_permission_request(self):
         self.evidence.missing = ['tile.tif']
-        for prefix in ('aerial coverage', 'lidar cache'):
-            with self.subTest(blocker=prefix):
-                command = self.command(prefix)
-                self.assertIn('owner supplies local data', command)
-                self.assertNotIn('python3', command)
+        command = self.command('lidar cache')
+        self.assertIn('acquire the listed missing local lidar files', command)
+        self.assertIn('prepare --cell 0,0 --apply', command)
+        self.assertNotIn('authorization', command)
+
+    def test_full_cell_preparation_guidance_explains_plans_and_deferred_questions(self):
+        self.evidence.revision = 'new-evidence'
+        report = self.policy.check((0, 0))
+        self.assertEqual(report['next_actions'][0], 'prepare --cell 0,0 --apply')
+        self.assertTrue(any('Full prepare records feature plans' in action and
+                            'deferred-group owner questions' in action
+                            for action in report['next_actions']))
 
     def test_evidence_error_requests_input_repair(self):
         from unittest import mock
