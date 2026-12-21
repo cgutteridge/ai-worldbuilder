@@ -70,6 +70,17 @@ def _aerial_coverage_blocker(facts: dict) -> str:
             f'({coverage_fraction_text(covered, uncovered)})')
 
 
+def aerial_download_action(cell, *, registry):
+    """Name the planned mosaic download for the centre of this journal cell."""
+    import cellmath
+    size = registry.cell_size or cellmath.cell_size()
+    x, z = (axis * size + size // 2 for axis in cell)
+    command = (f'python3 shims/aerial_mosaic.py --world <world> --at={x},{z} '
+               f'--zoom 19 --size 5 --dir aerial/cell-{cell[0]}-{cell[1]}-z19 '
+               f'--place cell-{cell[0]}-{cell[1]} --add')
+    return f'{command} --dry-run, then {command}'
+
+
 def reapply_command(plan, layer, cell, *, registry):
     """The command that re-applies ``plan`` (a ``layer`` entry whose own cell is ``cell``).
 
@@ -212,8 +223,10 @@ def clearing_command(cell, blocker, *, registry, plan=None, layer=None, ref=None
         return f'{CLI} propose-features --cell {c} --record, then dismiss-feature {c} --feature <id> --reason "<why>" for any you reject'
     if blocker.startswith(('validation', 'terrain:', 'candidate evidence error')):
         return f'{CLI} prepare --cell {c} --apply{scope}'
-    if blocker.startswith(('aerial coverage', 'lidar cache')):
-        return 'owner supplies local data (state source, filename and size; authorization first), then prepare'
+    if blocker.startswith('aerial coverage'):
+        return aerial_download_action(cell, registry=registry) + f', then {CLI} prepare --cell {c} --apply{scope}'
+    if blocker.startswith('lidar cache'):
+        return f'acquire the listed missing local lidar files, then {CLI} prepare --cell {c} --apply{scope}'
     if blocker == 'generated ground required':
         return f'python3 scripts/ground_layer.py --world <world> --cell {c} --apply'
     if blocker.startswith('planned features must land'):
@@ -477,9 +490,11 @@ class ReadinessPolicy:
         else:
             actions = ([f'prepare --cell {cell[0]},{cell[1]} --apply' + (f' --feature {feature}' if feature else '')]
                        if not validated else [])
+        if not neighbour and not validated:
+            actions.append('Full prepare records feature plans; evidence-only preparation does not. '
+                           'Resolve any deferred-group owner questions before applying.')
         if aerial and facts['aerial_coverage'] < 1:
-            actions.append('supply full local aerial coverage; state source, filename and size '
-                           'and obtain authorization before downloading')
+            actions.append(aerial_download_action(cell, registry=self.reg))
         if facts['lidar_missing']:
             actions.append('acquire the listed lidar files explicitly before prepare --apply')
         if v.in_flight or stuck:
