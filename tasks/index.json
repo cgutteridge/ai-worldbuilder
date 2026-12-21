@@ -46,13 +46,13 @@
     {
       "id": 648,
       "title": "Station rail coverage check refuses diagonal staircase corner columns, so St Denys cannot be re-applied",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found preparing the #599 station undo check. station_feature._require_railway_coverage (lib/builds/station_feature.py, 'railway features lack rails at N station track columns') was added in 65bbda62 on 2026-12-19 11:34, after St Denys (station_53_m33_1) was applied at 03:02 the same day. Run now it refuses the saved, landed spec: 7 of 1,545 snapped station track columns carry no rail: (6818,-4084), (6819,-4087), (6819,-4086), (6820,-4090), (6820,-4089), (6821,-4092), (6821,-4091). Each has a rail of the same railway_54_m34 on an edge-adjacent column (the rail path takes the other corner of a diagonal one-block step), so the track is continuous in the world and the owner accepted it. snap_track (the station's snapped track) and the railway rail path stair-step the same diagonal differently by one column. The check is independent of the station being landed, so after an undo the re-apply would be refused with the same message: the undo and re-apply check cannot be run until this is fixed. Wanted: count a required column as covered when it is a diagonal-step corner cell, i.e. an edge-adjacent column of that railway holds a rail on the same track and the column lies on the snapped path between two covered columns; still refuse a real gap (a required column with no rail on it or on an edge-adjacent column, or a run of missing columns). Tests: a diagonal station track whose snapped staircase differs from the railway staircase by one column per step passes; a gap of one full column along the track still refuses; a track with its rail 2 columns away refuses; the real St Denys spec and journal (7 columns) passes the check. Do not change railway_plan or snap_track unless the check cannot be written without it."
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder", "claimedChatId": "01a2967d-0cb4-7982-92b6-49dd3ce9e58e"}
   
     
   
