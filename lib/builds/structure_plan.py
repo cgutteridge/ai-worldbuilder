@@ -1998,6 +1998,7 @@ def _find_joins(plans, structures) -> list:
 def _fail_member(plan: dict, failure: dict) -> None:
     """Turn a planned member into a failed one: no blocks, the failure recorded."""
     plan.update(status='failed', blocks=[], clear=[], clear_under=[], joins=[])
+    plan.pop('bore', None)
     plan['failures'].append(failure)
 
 
@@ -2068,7 +2069,7 @@ def _dedupe(complex_plans) -> tuple:
     bores = {p['id']: {tuple(c) for c in p.get('bore', ())} for p in complex_plans}
     for plan in complex_plans:
         other = set().union(*(b for i, b in bores.items() if i != plan['id'])) - bores[plan['id']]
-        if other:
+        if other and not plan['split_out']:
             plan['blocks'] = [row for row in plan['blocks'] if (row[0], row[1], row[2]) not in other]
     owner, shared, notes = {}, [], []
     members = sorted(complex_plans, key=lambda p: (not p['split_out'], _id_key(p['osm_id'])))
@@ -2153,7 +2154,8 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
         that path bridges yield, including protected air
     @returns: ``{'schema', 'complexes', 'failures'}``; each complex has ``id``, ``status``,
         ``members``, ``joins``, ``shared``, ``clear``, ``footprint``, ``cells``,
-        ``fallbacks``, ``inferences`` and ``failures``
+        ``fallbacks``, ``inferences`` and ``failures``; a tunnel member also has ``bore``,
+        the positions of its floor and air, which another member's lining never occupies
     """
     items = [_member(m) for m in members]
     structures = {m['structure']['id']: m['structure'] for m in items}

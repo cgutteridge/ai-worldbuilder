@@ -735,11 +735,69 @@ class TwinTrackTests(unittest.TestCase):
         complexes = se.connected_complexes(structures(ways).values())
         self.assertEqual(len(complexes), 2)
 
-    def test_the_two_bores_plan_as_one_complex_with_no_shared_positions(self):
+    def test_tracks_four_apart_group_and_five_apart_do_not(self):
+        def groups(gap):
+            ways = [way(1, [(20, 50), (60, 50)], railway='rail', tunnel='yes', layer='-1'),
+                    way(2, [(20, 50 + gap), (60, 50 + gap)], railway='rail', tunnel='yes', layer='-1')]
+            return len(se.connected_complexes(structures(ways).values()))
+        self.assertEqual((groups(4), groups(5)), (1, 2))
+
+    def test_rail_bridges_side_by_side_are_not_grouped(self):
+        ways = [way(1, [(20, 50), (60, 50)], railway='rail', bridge='yes', layer='1'),
+                way(2, [(20, 53), (60, 53)], railway='rail', bridge='yes', layer='1')]
+        self.assertEqual(len(se.connected_complexes(structures(ways).values())), 2)
+
+    def test_two_tracks_plan_as_one_complex_with_both_members_planned(self):
         out = self.tunnels()
         self.assertEqual(len(out['complexes']), 1)
-        self.assertEqual(len(out['complexes'][0]['members']), 2)
-        self.assertEqual([k for k, v in self.blocks(out).items() if len(v) > 1], [])
+        self.assertEqual([m['status'] for m in out['complexes'][0]['members']], ['planned', 'planned'])
+        self.assertEqual(out['failures'], [])
+
+    def test_three_tracks_share_one_interior_and_only_the_outer_walls_stand(self):
+        out = self.tunnels(offsets=(0, 3, 6))
+        rows = self.blocks(out)
+        lining = out['complexes'][0]['members'][0]['params']['lining_block']
+        self.assertEqual(len(out['complexes'][0]['members']), 3)
+        self.assertEqual([k for k, v in rows.items() if len(v) > 1], [])
+        walls = {z for (x, y, z), v in rows.items() if x == 40 and y == 10 and v[0][1] == lining}
+        self.assertEqual(walls, {48, 58})
+        rails = {z for (x, y, z), v in rows.items() if x == 40 and y == 10 and 'rail' in v[0][1]}
+        self.assertEqual(rails, {50, 53, 56})
+
+    def test_tracks_at_different_levels_each_keep_their_floor_and_no_lining_stands_inside(self):
+        ways, ends = [], {}
+        for n, (dz, level) in enumerate(((0, 10), (3, 12)), 1):
+            z = 50 + dz
+            ways.append(way(n, [(20, z), (60, z)], railway='rail', tunnel='yes', layer='-1'))
+            ends[f'structure-{n}'] = [{'track_index': 0, 'at': (20, z), 'level': level, 'direction': 'east'},
+                                      {'track_index': 0, 'at': (60, z), 'level': level, 'direction': 'west'}]
+        out = sp.plan_structures(structures(ways).values(), lambda x, z: 30, rail_ends=ends,
+                                 params={'portal_len': 2, 'headroom': 4})
+        self.assertEqual(out['failures'], [])
+        rows = self.blocks(out)
+        lining = out['complexes'][0]['members'][0]['params']['lining_block']
+        self.assertEqual([k for k, v in rows.items() if len(v) > 1], [])
+        for m in out['complexes'][0]['members']:
+            for x, y, z in map(tuple, m['bore']):
+                self.assertNotIn(lining, [b for _w, b in rows.get((x, y, z), ())], (x, y, z))
+        self.assertTrue(any('rail' in b for _w, b in rows[(40, 10, 50)]))
+        self.assertTrue(any('rail' in b for _w, b in rows[(40, 12, 53)]))
+
+    def test_a_split_out_member_keeps_every_block_of_its_own(self):
+        ways = [way(1, [(20, 50), (60, 50)], railway='rail', tunnel='yes', layer='-1'),
+                way(2, [(20, 53), (60, 53)], railway='rail', tunnel='yes', layer='-1')]
+        found = structures(ways)
+        ends = {f'structure-{n}': [{'track_index': 0, 'at': (20, z), 'level': 10, 'direction': 'east'},
+                                   {'track_index': 0, 'at': (60, z), 'level': 10, 'direction': 'west'}]
+                for n, z in ((1, 50), (2, 53))}
+        params = {'portal_len': 2, 'headroom': 4}
+        members = [{'structure': found['1']}, {'structure': found['2'], 'split_out': True}]
+        out = sp.plan_structures(members, lambda x, z: 22, rail_ends=ends, params=params)
+        alone = sp.plan_structures([{'structure': found['2']}], lambda x, z: 22,
+                                   rail_ends={'structure-2': ends['structure-2']}, params=params)
+        mine = next(m for c in out['complexes'] for m in c['members'] if m['id'] == 'structure-2')
+        self.assertTrue(mine['split_out'])
+        self.assertEqual(mine['blocks'], only_member(alone)['blocks'])
 
     def test_no_lining_stands_in_either_interior(self):
         out = self.tunnels()

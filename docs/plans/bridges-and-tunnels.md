@@ -68,6 +68,9 @@ drafts and must not be added to the tracker without the owner's instruction.
   air, recorded as the plan's `bore`) is never lining for another member, so the wall between the
   tracks goes and only the outer walls stand (#647). Each track still takes its own level, rails and
   abutments from its own landed line. Road and path tunnels are not grouped this way.
+  Limits: grouping reads the evidence deck width, so a recipe override that widens the bore beyond
+  the default can leave tracks that still overlap ungrouped; splitting one track out of a twin
+  complex builds it with full walls again, so its neighbour's interior would clash (#647).
 - **Tree crowns follow the same volume rule.** Preserve crowns outside the
   structure and required clearance, including above tunnels. Clear intrusions
   through the normal feature/journal handling and existing neighbour follow-ups.

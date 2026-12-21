@@ -284,7 +284,13 @@ def _twin_tracks(a: Structure, b: Structure) -> bool:
     wall off the other, so tracks whose deck columns (which include the lining) overlap or
     lie within ``TWIN_GAP`` column of each other are one complex and are given one interior.
     """
-    if a.kind != 'tunnel' or a.carrier != 'rail':
+    if (a.kind, a.carrier) != ('tunnel', 'rail') or (b.kind, b.carrier) != ('tunnel', 'rail'):
+        return False
+    near = TWIN_GAP + 1
+    if (min(x for x, _ in a.deck) > max(x for x, _ in b.deck) + near
+            or max(x for x, _ in a.deck) < min(x for x, _ in b.deck) - near
+            or min(z for _, z in a.deck) > max(z for _, z in b.deck) + near
+            or max(z for _, z in a.deck) < min(z for _, z in b.deck) - near):
         return False
     reach = range(-TWIN_GAP, TWIN_GAP + 1)
     return any((x + dx, z + dz) in b.deck for x, z in a.deck for dx in reach for dz in reach)
