@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Optional road-name labels: floating text_display entities after decor.
+"""Required road-name label layer: floating text_display entities after decor.
 
-Not an Element and not part of a cell's definition of done. Labels are entities,
-so this pass writes no blocks and no mask. Undo is a tag kill
+Separate from the four physical Elements, and required for cell completion even
+when zero names are placed. Labels write entities, no blocks or mask. Undo is a tag kill
 (``kill @e[tag=wb_label,tag=wb_cell_<tx>_<tz>]``).
 
   python3 scripts/road_labels.py --cell 48,-44
@@ -339,6 +339,8 @@ def apply_labels(
     cells: Sequence[tuple[int, int]],
     *,
     hop: Callable[..., Any] | None = None,
+    registry: Any,
+    inputs: Mapping | None = None,
 ) -> list[str]:
     """Kill this cell's labels, then summon the plan. Writes no blocks.
 
@@ -346,9 +348,11 @@ def apply_labels(
     @param labels: labels to summon (others are ignored)
     @param cells: cells to refresh; a cell with no label is still cleared
     @param hop: ``(lo, hi, why) -> restore|None`` so the chunks load; restore runs after
+    @param registry: cell journal writer; every successful cell records its labels result
+    @param inputs: per-cell evidence/journal identities captured before planning
     @returns: tool result strings, kill then summons, one cell at a time
     """
-    return _refresh(paced, labels, cells, hop=hop)
+    return _refresh(paced, labels, cells, hop=hop, registry=registry, inputs=inputs)
 
 
 def undo_labels(
@@ -356,18 +360,20 @@ def undo_labels(
     cells: Sequence[tuple[int, int]],
     *,
     hop: Callable[..., Any] | None = None,
+    registry: Any,
 ) -> list[str]:
     """Kill road-name labels in ``cells``. Writes no blocks.
 
     @param paced: MCP client with ``text(name, args)``
     @param cells: cells whose ``wb_cell`` tag is cleared
     @param hop: optional chunk-load hop, as in :func:`apply_labels`
+    @param registry: cell journal writer; completion is cleared with the entity removal
     @returns: kill result strings
     """
-    return _refresh(paced, (), cells, hop=hop)
+    return _refresh(paced, (), cells, hop=hop, registry=registry, undo=True)
 
 
-def _refresh(paced, labels, cells, *, hop) -> list[str]:
+def _refresh(paced, labels, cells, *, hop=None, registry=None, inputs=None, undo=False) -> list[str]:
     by_cell: dict[tuple[int, int], list[Label]] = {}
     for label in labels:
         by_cell.setdefault(label.cell, []).append(label)
@@ -376,13 +382,43 @@ def _refresh(paced, labels, cells, *, hop) -> list[str]:
         lo, hi = _cell_box(cell)
         why = (
             f'Road-name labels for cell {cell[0]},{cell[1]}: '
-            'moving you so this cell is loaded; I will put you back.'
+            'moving the player so this cell is loaded, then restoring the position.'
         )
         restore = hop(lo, hi, why) if hop else None
         try:
+            ticket = None
+            wanted = by_cell.get(cell, ())
+            if registry is not None:
+                from cell_journal import Build, InFlight, Undo
+                pending = registry.cell(cell).in_flight
+                if pending:
+                    # The prior begun entry protects a partial entity refresh until it is cleared.
+                    if any(e.pass_ != 'labels' for e in pending):
+                        raise InFlight([cell], [e.seq for e in pending])
+                    out.extend(_kill_cell(paced, cell))
+                    if _query_cell(paced, cell):
+                        raise RuntimeError('labels remain after interrupted-pass cleanup')
+                    for entry in pending:
+                        registry.ticket(entry.seq).abandon('partial labels cleared before retry')
+                if undo:
+                    if any(e.pass_ == 'labels' and e.kind == 'build' and not e.undone
+                           for e in registry.entries(cells=[cell])):
+                        ticket = registry.begin(Undo((cell, 'labels')))
+                else:
+                    meta = dict((inputs or {}).get(cell, {}), label_count=len(wanted))
+                    entities = tuple((ENTITY_TYPE, (label.x, label.y, label.z),
+                                      label_snbt(label.name, cell)) for label in wanted)
+                    ticket = registry.begin(Build(f'labels_{cell[0]}_{cell[1]}', 'labels', {},
+                                                  cell=cell, meta=meta, entities=entities))
             out.extend(_kill_cell(paced, cell))
-            for label in by_cell.get(cell, ()):
+            for label in wanted:
                 out.append(paced.text('entity_summon', summon_args(label)))
+            if registry is not None:
+                actual = len(_query_cell(paced, cell))
+                if actual != len(wanted):
+                    raise RuntimeError(f'labels readback: expected {len(wanted)}, found {actual}; entry left begun')
+                if ticket is not None:
+                    ticket.finish({})
         finally:
             if restore:
                 restore()
@@ -422,13 +458,20 @@ def _kill_cell(paced, cell: tuple[int, int]) -> list[str]:
     The world server does not always register ``command_execute``, so the kill
     never depends on it. Equivalent to :func:`kill_command` for the cell.
     """
+    return [paced.text('entity_kill', {'uuid': uuid}) for uuid in _query_cell(paced, cell)]
+
+
+def _query_cell(paced, cell: tuple[int, int]) -> list[str]:
+    """Query complete, parseable label UUIDs for one loaded cell; refuse truncated output."""
     listing = paced.text('entity_query', {
         'dimension': DIMENSION,
         'selector': f'@e[tag={TAG}]',
         'limit': _QUERY_LIMIT,
     })
     head = re.match(r'\s*\[(\d+)\]', listing)
-    count = int(head.group(1)) if head else 0
+    if head is None:
+        raise RuntimeError('entity_query listing has no count header: format changed')
+    count = int(head.group(1))
     if count >= _QUERY_LIMIT:
         raise RuntimeError(
             f'entity_query hit its {_QUERY_LIMIT} entity cap: old labels may be missed; '
@@ -436,10 +479,9 @@ def _kill_cell(paced, cell: tuple[int, int]) -> list[str]:
         )
     if count and '- uuid:' not in listing:
         raise RuntimeError('entity_query listing has entries but no "- uuid:" lines: format changed')
-    return [
-        paced.text('entity_kill', {'uuid': uuid})
-        for uuid in label_uuids(listing, cell)
-    ]
+    if listing.count('- uuid:') != count:
+        raise RuntimeError('entity_query listing is incomplete: UUID count differs from header')
+    return label_uuids(listing, cell)
 
 
 def _cell_box(cell: tuple[int, int]) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
@@ -707,6 +749,15 @@ def _make_hop(paced):
     return hop
 
 
+def backfill_cells(registry) -> tuple[tuple[int, int], ...]:
+    """Previously complete physical cells with no current label pass; journal reads only."""
+    return tuple(cell for cell, view in sorted(registry.view().items())
+                 if view.ground == 'generated' and view.trees and view.decor and not view.labels
+                 and not view.marker and not view.hold and not view.in_flight
+                 and not any(note.kind == 'coverage' for note in view.notes)
+                 and all(feature.status == 'built' for feature in view.features))
+
+
 def main(argv: list[str] | None = None) -> int:
     """Plan, summon, or remove road-name labels for one or more cells.
 
@@ -714,23 +765,46 @@ def main(argv: list[str] | None = None) -> int:
     @returns: 0 on success
     """
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--cell', action='append', required=True, help='tx,tz (repeatable)')
+    scope = ap.add_mutually_exclusive_group(required=True)
+    scope.add_argument('--cell', action='append', help='tx,tz (repeatable)')
+    scope.add_argument('--backfill', action='store_true',
+                       help='list previously complete cells needing labels; --apply runs their passes')
     ap.add_argument('--apply', action='store_true', help='summon labels (needs the world lock)')
     ap.add_argument('--undo', action='store_true', help='kill this cell\'s labels (needs the world lock)')
     args = ap.parse_args(argv)
     if args.apply and args.undo:
         ap.error('pass only one of --apply and --undo')
-    cells = tuple(_parse_cell(text) for text in args.cell)
+    if args.backfill and args.undo:
+        ap.error('--backfill cannot be combined with --undo')
+    if args.backfill:
+        from cell_registry import view_registry
+        cells = backfill_cells(view_registry())
+        for cell in cells:
+            print(f'{cell[0]},{cell[1]} needs-labels')
+        print(f'{len(cells)} cell(s) need labels; preview reads only the journal')
+        if not args.apply or not cells:
+            return 0
+    else:
+        cells = tuple(dict.fromkeys(_parse_cell(text) for text in args.cell))
     if args.apply or args.undo:
         import site_lock
         site_lock.check()
         from mc_paced import Paced
+        from cell_registry import open_registry
+        registry = open_registry(ghosts=None)
         paced = Paced()
         hop = _make_hop(paced)
         if args.undo:
-            undo_labels(paced, cells, hop=hop)
+            undo_labels(paced, cells, hop=hop, registry=registry)
             print(f'cleared road-name labels in {len(cells)} cell(s)')
             return 0
+        from readiness_evidence import policy_for
+        policy = policy_for(registry)
+        inputs = {}
+        for cell in cells:
+            report = policy.check(cell, operation='labels')
+            inputs[cell] = {'evidence_revision': report.get('source_revision', report['evidence_revision']),
+                            'journal_revision': report['journal_revision']}
         ways = _load_ways()
         ground_y, block_at = _live_callbacks()
         plan = plan_labels(
@@ -738,7 +812,7 @@ def main(argv: list[str] | None = None) -> int:
             bridge_at=bridge_predicate(ways), cells=frozenset(cells),
         )
         _print_plan(plan)
-        apply_labels(paced, plan.labels, cells, hop=hop)
+        apply_labels(paced, plan.labels, cells, hop=hop, registry=registry, inputs=inputs)
         print(f'summoned {len(plan.labels)} road-name labels')
         return 0
     ways = _load_ways()

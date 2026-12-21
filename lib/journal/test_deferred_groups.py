@@ -64,7 +64,8 @@ class DeferredGroupsTest(unittest.TestCase):
                             check_lock=lambda: None)
 
     def layer(self, layer='ground'):
-        return Build(f'test_{layer}', layer, {(15, 65, 15): 'minecraft:stone'}, cell=CELL)
+        cells = {} if layer == 'labels' else {(15, 65, 15): 'minecraft:stone'}
+        return Build(f'test_{layer}', layer, cells, cell=CELL)
 
     def test_prepare_and_status_name_every_deferred_group_without_planning_it(self):
         report = self.prepare()
@@ -94,7 +95,7 @@ class DeferredGroupsTest(unittest.TestCase):
         self.prepare()
         self.reg.build_policy = self.policy.enforce
         with mock.patch.dict(os.environ, {'UNATTENDED': '1'}), redirect_stdout(io.StringIO()):
-            for layer in ('trees', 'decor'):
+            for layer in ('trees', 'decor', 'labels'):
                 self.reg.change(self.layer(layer), self.world.apply)
         self.assertTrue(self.reg.cell(CELL).done)
         with mock.patch.object(self.evidence, 'candidates', side_effect=AssertionError('queue audited')):

@@ -8,7 +8,8 @@ In-flight applies are `begun` journal entries; mess-in-a-cell → `cell_registry
 1. PASS ORDER (per cell, in this order, never out of order)
 ------------------------------------------------------------------------
  The four kinds below are the cell's Elements (GLOSSARY): feature, ground, trees, decor —
- lasting place content, not lidar ghost. "Layered passes" still means ground/trees/decor only.
+ lasting physical place content, not lidar ghost. Layered passes are ground/trees/decor
+ plus the required labels entity layer; labels do not become a fifth Element.
 
  1. MAJOR FEATURES — buildings, and anything large that gets its own thing:
     bridges, tunnels, other big structures. Each is its own build with its own
@@ -19,15 +20,16 @@ In-flight applies are `begun` journal entries; mess-in-a-cell → `cell_registry
  3. TREES — placed only on air. Writes a mask (§3).
  4. DECOR — hedges, street furniture and other minor things we are sure work.
     Placed only on air. Writes a mask (§3). Hedges live here, not in ground.
- 5. ROAD-NAME LABELS (optional) — after decor. Floating `text_display` entities, not blocks.
-    No mask. Undo is `kill @e[tag=wb_label]` (add the cell tag to limit it to one cell).
+ 5. ROAD-NAME LABELS — required after decor. Floating `text_display` entities, not blocks.
+    Journal the pass even when zero labels are planned. No mask. Use `road_labels.py --undo`
+    to clear this cell's labels and journal the undo.
     Spec: `docs/specs/road-name-labels.md`.
 
  DEFINITION OF DONE (ADR 003 empty-world): a cell is done when evidence-backed feature
- builds cover mapped buildings, ground/trees/decor are applied, and the trees mask follows the
+ builds cover mapped buildings, ground/trees/decor/labels are applied, and the trees mask follows the
  overhang rule (§6; masks carry rule 'overhang-v1'). Not “no unrefined vendor lump left” — vendor
- lumps alone do not keep a cell open. Road-name labels are optional dressing and do not keep a
- cell open. `cell_registry.py next` / `cell_gaps.cell_gaps`
+ lumps alone do not keep a cell open. A zero-item labels pass counts; an unrun labels layer keeps
+ the cell open. `cell_registry.py next` / `cell_gaps.cell_gaps`
  report missing feature builds, layer passes, and trees-mask currency; a finished cell with an
  old tree mask is reopened for a trees re-run.
 

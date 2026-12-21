@@ -29,7 +29,7 @@ class TestSiteMap(unittest.TestCase):
                                                {'id': 'hall', 'status': 'built'}])
             self.assertEqual(dict((r['name'], r['status']) for r in got['layers']),
                              {'decor': 'stale inputs', 'trees': 'current',
-                              'labels': 'not recorded', 'ground': 'generated'})
+                              'labels': 'applied (inputs not checked)', 'ground': 'generated'})
             policy.check.assert_called_once_with((1, 1), inspect_candidates=False)
             self.assertEqual(jw.reg.journal_path.read_bytes(), before)
 
@@ -54,8 +54,7 @@ class TestSiteMap(unittest.TestCase):
             jw.seed((1, 1), ghost_ground=True)
             stages = {(1, 1): {'decor': {'status': 'dirty'},
                                'trees': {'status': 'applying'},
-                               'labels-old': {'status': 'applied', 'started': '2026-12-16 12:00'},
-                               'labels-new': {'status': 'undone', 'started': '2026-12-17 12:00'}}}
+                               'labels': {'status': 'undone', 'started': '2026-12-17 12:00'}}}
             with mock.patch('readiness_evidence.policy_for') as factory:
                 got = sm.load_details(stages)[(1, 1)]
                 factory.return_value.check.assert_not_called()
@@ -90,7 +89,7 @@ class TestSiteMap(unittest.TestCase):
             self.assertIn(layer + ': not recorded', text)
 
     def test_classify_cells_uses_cache_and_marker(self):
-        done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor')}
+        done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor', 'labels')}
         none = {'in_flight': [], 'unbuilt_footprint': [], 'footprint': {'built_area': 0}}
         stages = {(1, 1): done, (2, 1): done, (3, 1): {}}
         got = sm.classify_cells(stages, {'1,1': none}, (3, 1), '')
@@ -140,7 +139,7 @@ class TestSiteMap(unittest.TestCase):
         self.assertEqual(got, [[0.0, 0.5], [1.0, 1.5], [2.0, 2.5], [3.0, 3.5]])
 
     def _build(self, **kw):
-        stages = {(1, 1): {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor')}}
+        stages = {(1, 1): {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor', 'labels')}}
         gaps_cache = {'1,1': {'in_flight': [], 'unbuilt_footprint': []}}
         fake_gaps = types.SimpleNamespace(cell_gaps=mock.Mock(return_value={'in_flight': [], 'unbuilt_footprint': ['x']}))
         with tempfile.TemporaryDirectory() as d:

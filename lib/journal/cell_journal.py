@@ -6,7 +6,7 @@
   A block-writing change is journalled ``begun`` (fsynced) BEFORE the caller writes any block, then
   ``landed`` or ``mismatched`` after the blocks are read back. A strict/mask readback failure raises
   :class:`Mismatch` and leaves the entry ``begun`` for :meth:`CellRegistry.reconcile`.
-- ``view(cells)`` returns frozen :class:`CellView` records (ground, ghost, trees, decor, features,
+- ``view(cells)`` returns frozen :class:`CellView` records (ground, ghost, trees, decor, labels, features,
   in-flight, marker, hold, notes, done, left). They are folded from the journal, so they cannot disagree.
 - ``reconcile(cells, fix=)`` compares the journal with the blocks and, with ``fix``, re-commits the
   recorded plans through a caller-supplied ``apply`` callable.
@@ -61,7 +61,7 @@ REAL_PASSES = ELEMENTS  # alias: journal/API still say "real passes" vs ghost
 # ghost-features Builds are refused — volumetric feature ghosts are withdrawn (task #68).
 GHOST_PASSES = ('ghost-ground', 'ghost-features')
 NEUTRAL_PASSES = ('other',)        # owns blocks, no progress meaning (cell markers, clean-ups)
-PASSES = ELEMENTS + GHOST_PASSES + NEUTRAL_PASSES
+PASSES = ELEMENTS + ('labels',) + GHOST_PASSES + NEUTRAL_PASSES
 # plan_feature / plan_feature-dismiss: cell plan (#128). Undo clears the build only;
 # dismiss is a separate deliberate note with a reason. readiness_evidence: a cross-cell
 # neighbour's evidence check, which validates no plans (task 292).
@@ -71,8 +71,7 @@ NOTE_KINDS = ('marker', 'hold', 'coverage', 'coverage-dismiss', 'review', 'issue
               'ground_order-override')
 # Layers a cell approval can cover (#327). An approval says which of these the owner signed off;
 # it never stands in for the pass itself (ground-layer work needs a landed ground pass).
-# ``labels`` is optional road-name text (#341). It is not an Element and does not count
-# toward the cell being done.
+# ``labels`` is a required entity layer, separate from the four physical Elements.
 APPROVAL_LAYERS = ('ghost', 'buildings', 'ground', 'trees', 'decor', 'dressing', 'labels')
 DRIFT_KINDS = ('in-flight', 'missing', 'foreign', 'mismatched', 'ghost-missing')
 AIR = 'minecraft:air'
@@ -140,7 +139,7 @@ class JournalError(CellJournalError):
 # --- intents and results -------------------------------------------------------------------------
 @dataclass(frozen=True, eq=False)
 class Build:
-    """Journal intent for one block-writing plan.
+    """Journal intent for one block or entity plan.
 
     @param plan: plan name (feature id, ``ground_48_m44`` ...); same name = same owner
     @param pass_: one of :data:`PASSES`
@@ -331,7 +330,7 @@ class CellView:
     @param ghost: whether ghost ground is expected in the world now
     @param features: cell-plan features (``planned`` / ``in-progress`` / ``built``); undo leaves
         ``planned``, dismiss removes
-    @param done: ground generated, trees, decor, every planned feature built, no marker, no warnings,
+    @param done: ground generated, trees, decor, labels, every planned feature built, no marker, no warnings,
         nothing in flight
     @param left: short human reasons work remains (same wording as ``what_is_left``)
     """
@@ -348,6 +347,7 @@ class CellView:
     notes: tuple[NoteView, ...] = ()
     done: bool = False
     left: tuple[str, ...] = ()
+    labels: bool = False
 
 
 @dataclass(frozen=True)
@@ -1417,33 +1417,45 @@ class CellRegistry:
         got = self._derived.get(cell)
         if got is not None:
             return got
-        real = ghost_ground = trees = decor = False
+        real = ghost_ground = trees = decor = labels = False
         events: list[tuple[int, int, _Entry]] = []
         flight: list[InFlightView] = []
         for seq in self._by_cell.get(cell, ()):
             e = self._entries[seq]
             if e.status == 'begun':
                 flight.append(InFlightView(e.seq, e.plan, e.pass_))
+            if e.kind == 'undo' and e.status == 'landed' and not e.undone:
+                if any(self._entries[target].pass_ in ELEMENTS for target in e.targets):
+                    events.append((e.finish_seq, 2, e))
             if e.kind != 'build' or e.undone:
                 continue
             events.append((e.seq, 0, e))
             if e.status == 'landed':
                 events.append((e.finish_seq, 1, e))
         for _seq, phase, e in sorted(events, key=lambda t: (t[0], t[1])):
+            if phase == 2:
+                labels = False
+                continue
             if phase == 0:
                 if cell in e.reopened and e.status != 'landed':
                     trees = decor = False               # reopening a built feature clears trees+decor
+                    labels = False
                 continue
             mine = e.cell == cell
             if e.pass_ == 'ground' and mine:
                 real, ghost_ground = True, False
-            elif e.pass_ == 'feature' and cell in self._layout_cells_of(e):
+                labels = False
+            elif e.pass_ == 'feature' and cell in set(self._layout_cells_of(e)) | set(e.reopened):
                 # Landed content stays done; readiness reports affected layers as dirty.
-                pass
+                labels = False
             elif e.pass_ == 'trees' and mine:
                 trees = True
+                labels = False
             elif e.pass_ == 'decor' and mine:
                 decor = True
+                labels = False
+            elif e.pass_ == 'labels' and mine:
+                labels = True
             elif e.pass_ == 'ghost-ground' and mine:
                 ghost_ground = not real
             # ghost-features journal lines (legacy) do not affect ground/ghost views
@@ -1502,6 +1514,8 @@ class CellRegistry:
             left.append('trees')
         if ground == 'generated' and not decor:
             left.append('decor')
+        if ground == 'generated' and not labels:
+            left.append('labels')
         if marker:
             left.append('marker up')
         left += [f'coverage warning {k}' for k in warns]
@@ -1510,10 +1524,10 @@ class CellRegistry:
         if hold:
             left.append(f'hold: {hold}')
         left += [f'in-flight: {f.plan}' for f in flight]
-        done = (ground == 'generated' and trees and decor and not marker and not warns
+        done = (ground == 'generated' and trees and decor and labels and not marker and not warns
                 and all(f.status == 'built' for f in feats) and not flight)
         view = CellView(cell, ground, GhostView(ghost_ground), trees, decor, tuple(feats),
-                        tuple(flight), marker, hold, notes, done, tuple(left))
+                        tuple(flight), marker, hold, notes, done, tuple(left), labels)
         self._derived[cell] = view
         return view
 
@@ -1600,9 +1614,11 @@ class CellRegistry:
             raise Refused('plan name is required')
         positions = {tuple(p): s for p, s in b.cells.items()}
         ghost = b.pass_ in GHOST_PASSES
-        # Empty trees/decor (and ghost) are allowed when the cell is named: a reviewed
+        # Empty trees/decor/labels (and ghost) are allowed when the cell is named: a reviewed
         # "nothing to place" pass must still finish the cell (#127 / S-012).
-        empty_ok = b.cell is not None and (ghost or b.pass_ in ('trees', 'decor'))
+        empty_ok = b.cell is not None and (ghost or b.pass_ in ('trees', 'decor', 'labels'))
+        if b.pass_ == 'labels' and positions:
+            raise Refused('labels are entities and may not write blocks')
         if not positions and not empty_ok:
             raise Refused(f'{b.plan}: empty plan')
         if b.cell is not None:
@@ -1643,6 +1659,8 @@ class CellRegistry:
         strip = bool(positions) and all(block_id(s) in CANCEL for s in positions.values())
         if b.pass_ in ('trees', 'decor') and view.ground != 'generated':
             raise Refused(f'{b.pass_} only on generated ground (cell {list(primary)} has ground={view.ground})')
+        if b.pass_ == 'labels' and (view.ground != 'generated' or not view.trees or not view.decor):
+            raise Refused('labels require generated ground, trees and decor first')
         if b.pass_ == 'ghost-ground' and view.ground == 'generated':
             raise Refused(f'ghost ground over real ground (cell {list(primary)})')
         if b.ground_layer and b.pass_ != 'ground' and b.pass_ not in GHOST_PASSES:
@@ -1868,10 +1886,11 @@ class CellRegistry:
         if isinstance(intent, Note):
             return self._note(intent)
         prep = self._prepare(intent)
-        if prep.writes.cells and apply is None:
-            raise Refused('an apply callable is required to write blocks')
+        entity_pass = isinstance(intent, Build) and intent.pass_ == 'labels' and bool(intent.entities)
+        if (prep.writes.cells or entity_pass) and apply is None:
+            raise Refused('an apply callable is required for world writes')
         ticket = self._begin(prep)
-        if ticket.writes.cells:
+        if ticket.writes.cells or entity_pass:
             apply(ticket.writes)
             mark = getattr(self.blocks, 'mark_written', None)
             if mark is not None:
@@ -2134,7 +2153,7 @@ class CellRegistry:
             writes = _writes_for(e, self._blob(e.blob), seq=e.seq)
             bad = self._bad(writes.cells)
             fixed = False
-            if fix:
+            if fix and e.pass_ != 'labels':
                 if bad or writes.signs or writes.entities:
                     # blocks may already match while signs/entities were skipped mid-apply
                     apply(writes)

@@ -225,6 +225,12 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=No
         return res
     e = flying[0]
     say(f'entry {e.seq} ({e.kind} {e.pass_}): plan {e.plan}, owner {e.owner}, started {e.ts}')
+    if e.pass_ == 'labels':
+        res['action'] = 'unsure'
+        say(f'Entity labels need their own readback: retry road_labels.py --world <world> '
+            f'--cell {cell[0]},{cell[1]} --apply under the world lock. '
+            'The retry clears partial labels before replacing the unfinished entry.')
+        return res
     ls = lock_state()
     if ls['state'] == 'fresh':
         res['action'] = 'unsure'

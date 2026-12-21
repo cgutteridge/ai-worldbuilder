@@ -10,7 +10,7 @@ journal (ADR 004): every journal entry is shown as a stage record of its primary
   .venv/bin/python scripts/site_status.py log --cell 47,-45 --did "..." --look "6139,-5742: oak" --problem "..."
   .venv/bin/python scripts/site_status.py morning [--since "2026-10-15 17:00"]   # run log + stage activity + eye list + builds of 8 minutes or more
 
-`status` shows whether ground, trees and decor are applied (layers only). `status --gaps` adds the real done-bar,
+`status` shows whether ground, trees, decor and labels are applied (layers only). `status --gaps` adds the real done-bar,
 `cell_gaps.cell_gaps`, per cell (about 20 s).
 """
 from __future__ import annotations
@@ -52,7 +52,8 @@ def parse_stamp(s) -> datetime | None:
 
 STATUS = {'begun': 'applying', 'landed': 'applied', 'mismatched': 'applied-with-mismatches',
           'abandoned': 'rolled-back'}
-PASS_KEY = {'ground': 'ground-layer', 'trees': 'trees', 'decor': 'decor', 'ghost-ground': 'ghost-ground'}
+PASS_KEY = {'ground': 'ground-layer', 'trees': 'trees', 'decor': 'decor', 'labels': 'labels',
+            'ghost-ground': 'ghost-ground'}
 
 
 def stage_key(e) -> str:
@@ -75,13 +76,18 @@ def load_stages() -> dict:
     """
     from cell_registry import view_registry
     reg = view_registry()
-    out: dict = {cell: {} for cell in reg.view()}
+    views = reg.view()
+    out: dict = {cell: {} for cell in views}
     for e in reg.entries():
         status = 'undone' if e.undone and e.status == 'landed' else STATUS[e.status]
         out.setdefault(e.cell, {})[stage_key(e)] = {
             'status': status, 'plan': e.plan, 'blocks': e.n, 'started': e.ts,
             'readback': {'mismatches': e.mismatches} if e.status in ('landed', 'mismatched') else {},
             'note': (e.meta or {}).get('note', '')}
+    for cell, view in views.items():
+        label = out[cell].get('labels')
+        if label and label['status'] in GOOD and not view.labels:
+            label['status'] = 'invalidated'
     return out
 
 
@@ -105,7 +111,8 @@ def events(stages: dict, since: datetime | None = None) -> list[dict]:
     return sorted(out, key=lambda e: (e['when'], e['cell'], e['stage']))
 
 
-LAYER_KEYS = {'ground': ('ground-layer', 'ground'), 'trees': ('trees',), 'decor': ('decor',)}
+LAYER_KEYS = {'ground': ('ground-layer', 'ground'), 'trees': ('trees',), 'decor': ('decor',),
+              'labels': ('labels',)}
 GOOD = ('applied', 'verified')
 
 
@@ -227,7 +234,7 @@ def cmd_status(stages: dict, gaps: bool = False) -> str:
         cs = sorted(by_ring[r])
         la = [c for c in cs if layers_applied(stages[c])]
         n_layers += len(la)
-        lines.append(f'Ring {r}: {len(la)}/{len(cs)} have ground+trees+decor applied')
+        lines.append(f'Ring {r}: {len(la)}/{len(cs)} have ground+trees+decor+labels applied')
         for c in cs:
             flag = '▶' if c == here else ' '
             bad = sorted({n for n, v in stages[c].items() if v.get('status') in ('applying', 'applied-with-mismatches', 'unreadable')})

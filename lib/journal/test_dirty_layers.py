@@ -32,7 +32,7 @@ class DirtyLayersTest(unittest.TestCase):
         self.policy.validate((0, 0))
         return self.policy.check((0, 0))
 
-    def test_feature_landing_keeps_content_dirty_warns_and_does_not_queue_layers(self):
+    def test_feature_landing_keeps_physical_content_dirty_and_requires_new_labels(self):
         from registry_next import next_task
         from registry_verify import check_readiness
         report = self.feature()
@@ -50,11 +50,15 @@ class DirtyLayersTest(unittest.TestCase):
         self.assertIn('trees dirty (done)', text)
         self.assertIn(tree['built_revision'], text)
         issues = check_readiness(self.world.reg, policy=self.policy)
-        self.assertEqual(len(issues), 2)
-        self.assertEqual({i['severity'] for i in issues}, {'warn'})
+        self.assertEqual(sum(i['severity'] == 'warn' for i in issues), 2)
+        self.assertEqual([i['id'] for i in issues if i['severity'] == 'error'], ['needs-labels:0,0'])
         # Stale ground remains a separately offered owner decision.
         self.assertIn(next_task(self.world.reg, policy=self.policy)['kind'], ('ground-redo', 'blocked'))
         self.world.seed((0, 0), ground=True)  # same heights, resolves the ground warning
+        report = self.policy.check((0, 0))
+        self.assertFalse(report['complete'])
+        self.assertEqual(next_task(self.world.reg, policy=self.policy)['layer'], 'labels')
+        self.world.seed((0, 0), labels=True)
         report = self.policy.check((0, 0))
         self.assertTrue(report['complete'])
         with mock.patch.dict('os.environ', {'UNATTENDED': '1'}):
@@ -64,6 +68,7 @@ class DirtyLayersTest(unittest.TestCase):
         import cell_registry
         self.feature()
         self.world.seed((0, 0), ground=True)
+        self.world.seed((0, 0), labels=True)
         with mock.patch('cell_registry.view_registry', return_value=self.world.reg), \
                 mock.patch('registry_verify.view_registry', return_value=self.world.reg), \
                 mock.patch('cell_registry.activate_world_from_args', return_value=self.world.root), \
@@ -114,7 +119,7 @@ class DirtyLayersTest(unittest.TestCase):
         self.assertTrue(report['trees_current'])
         self.assertIn('decor', report['dirty_layers'])
         self.assertTrue(any('trees ' in c for c in report['dirty_layers']['decor']['causes']))
-        self.world.seed((0, 0), decor=True)
+        self.world.seed((0, 0), decor=True, labels=True)
         self.assertEqual(self.policy.check((0, 0))['dirty_layers'], {})
         self.assertTrue(self.policy.check((0, 0))['complete'])
 
@@ -136,6 +141,10 @@ class DirtyLayersTest(unittest.TestCase):
         report = self.policy.check((0, 0))
         self.assertTrue(report['trees_current'])
         self.assertEqual(set(report['dirty_layers']), {'decor'})
+        self.assertFalse(report['complete'])
+        self.assertEqual(next_task(self.world.reg, policy=self.policy)['layer'], 'labels')
+        self.world.seed((0, 0), labels=True)
+        report = self.policy.check((0, 0))
         self.assertTrue(report['complete'])
         self.assertIsNone(next_task(self.world.reg, policy=self.policy))
 
@@ -187,6 +196,8 @@ class DirtyLayersTest(unittest.TestCase):
             # Ground is an independent owner decision. Same-height redo leaves only dirty layers.
             world.reg = reg
             world.seed((1, 0), ground=True)
+            reg.build_policy = policy.enforce
+            world.seed((1, 0), labels=True)
             self.assertTrue(policy.check((1, 0))['complete'])
             self.assertEqual(next_task(reg, policy=policy, cell=(1, 0))['kind'], 'complete')
 

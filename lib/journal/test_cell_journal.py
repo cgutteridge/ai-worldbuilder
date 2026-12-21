@@ -53,6 +53,7 @@ class Base(unittest.TestCase):
         self.build(f'ground_{tx}_{tz}', 'ground', plan(tx, tz, STONE, y=60), cell=(tx, tz))
         self.build(f'trees_{tx}_{tz}', 'trees', plan(tx, tz, 'minecraft:oak_log', y=61), cell=(tx, tz))
         self.build(f'decor_{tx}_{tz}', 'decor', plan(tx, tz, 'minecraft:poppy', y=62, n=1), cell=(tx, tz))
+        self.build(f'labels_{tx}_{tz}', 'labels', {}, cell=(tx, tz), meta={'label_count': 0})
 
 
 class CacheBoundsTest(Base):
@@ -207,7 +208,7 @@ class TestViews(Base):
         self.build('ground_0_0', 'ground', plan(0, 0, DIRT, y=60), cell=(0, 0))
         v = self.reg.cell((0, 0))
         self.assertEqual((v.ground, v.trees, v.decor), ('generated', True, True))
-        self.assertEqual(v.left, ())
+        self.assertEqual(v.left, ('labels',))
 
     def test_non_strict_mismatch_is_journalled_and_blocks_flags(self):
         def drop_one(w):
@@ -331,6 +332,7 @@ class TestRules(Base):
                    plan(tx, tz, 'minecraft:oak_log', y=ground_y + 1), cell=(tx, tz))
         self.build(f'decor_{tx}_{tz}', 'decor',
                    plan(tx, tz, 'minecraft:poppy', y=ground_y + 2, n=1), cell=(tx, tz))
+        self.build(f'labels_{tx}_{tz}', 'labels', {}, cell=(tx, tz))
 
     def test_five_block_roof_overhang_keeps_neighbour_trees_decor(self):
         """#234: roof/eaves beyond the ground footprint leave a finished neighbour intact."""
@@ -419,7 +421,7 @@ class TestRules(Base):
         self.real_cell()
         self.build('ground_0_0', 'ground', plan(0, 0, DIRT, y=60), cell=(0, 0))
         v = self.registry().cell((0, 0))
-        self.assertEqual((v.ground, v.trees, v.decor, v.done), ('generated', True, True, True))
+        self.assertEqual((v.ground, v.trees, v.decor, v.done), ('generated', True, True, False))
 
     def test_trees_and_decor_need_generated_ground(self):
         for p in ('trees', 'decor'):
@@ -473,7 +475,9 @@ class TestRules(Base):
         self.build('decor_0_0', 'decor', {}, cell=(0, 0))
         v = self.reg.cell((0, 0))
         self.assertTrue(v.decor)
-        self.assertTrue(v.done)
+        self.assertFalse(v.done)
+        self.build('labels_0_0', 'labels', {}, cell=(0, 0), meta={'label_count': 0})
+        self.assertTrue(self.reg.cell((0, 0)).done)
         with self.assertRaises(Refused):
             self.build('feature_empty', 'feature', {}, cell=(0, 0))
 
@@ -567,7 +571,7 @@ class TestUndo(Base):
         self.real_cell()
         self.reg.change(Undo(((0, 0), 'trees')), self.apply)
         v = self.reg.cell((0, 0))
-        self.assertEqual((v.ground, v.trees, v.decor, v.left), ('generated', False, True, ('trees',)))
+        self.assertEqual((v.ground, v.trees, v.decor, v.left), ('generated', False, True, ('trees', 'labels')))
         self.assertEqual(self.blocks.read(P(0, 0, 0, 61)), AIR)
 
     def test_undo_real_ground_brings_back_ghost_ground(self):
