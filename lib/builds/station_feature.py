@@ -297,15 +297,58 @@ def landed_rails(reg, names, box=None) -> tuple:
     return rails, cols
 
 
-def _track_columns(spec) -> set:
-    """Snapped station tracks inside the same planning box as the railway planner."""
+def _track_paths(spec) -> list:
+    """Ordered station tracks inside the same planning box as the railway planner."""
     from railway_plan import PLANNER_BOX, snap_track
     x0, z0, x1, z1 = cellmath.bounds(tuple(spec['cell']))
     cx, cz = (x0 + x1 + 1) // 2, (z0 + z1 + 1) // 2
     half = PLANNER_BOX // 2
-    return {col for line in station_plan.lines_for(spec['tracks'], spec['structures'])
-            for track in line.tracks for col in snap_track(track)
-            if cx - half <= col[0] < cx + half and cz - half <= col[1] < cz + half}
+    return [[col for col in snap_track(track)
+             if cx - half <= col[0] < cx + half and cz - half <= col[1] < cz + half]
+            for line in station_plan.lines_for(spec['tracks'], spec['structures']) for track in line.tracks]
+
+
+def _covered_track_columns(paths, rails) -> set:
+    """Exact rails plus staircase deviations bounded by a continuous route of this owner.
+
+    A deviation must stay edge-adjacent to the snapped path, between two exact rail
+    matches on that track. Both routes must take the shortest path across a diagonal
+    step; nearby rails alone cannot excuse a gap or supply a different parallel track.
+    Only actual rails anchor the check, never columns inferred by another deviation.
+    """
+    covered = set()
+    adjacent = {(x + dx, z + dz) for x, z in rails for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))}
+    for path in paths:
+        previous = None
+        for i, col in enumerate(path):
+            if col not in rails:
+                continue
+            covered.add(col)
+            start, previous = previous, i
+            if start is None or i == start + 1:
+                continue
+            a, b = path[start], col
+            dx, dz = b[0] - a[0], b[1] - a[1]
+            gap = path[start + 1:i]
+            if not dx or not dz or abs(dx) + abs(dz) != i - start or not set(gap) <= adjacent:
+                continue
+            # Search only real rails, moving towards the far endpoint within one column
+            # of this track segment. A missing rail breaks this alternate route too.
+            segment = set(path[start:i + 1])
+            near = segment | {(x + ox, z + oz) for x, z in segment
+                              for ox, oz in ((1, 0), (-1, 0), (0, 1), (0, -1))}
+            pending, reached = [a], {a}
+            while pending:
+                x, z = pending.pop()
+                for p in ((x + (1 if dx > 0 else -1), z), (x, z + (1 if dz > 0 else -1))):
+                    if (min(a[0], b[0]) <= p[0] <= max(a[0], b[0])
+                            and min(a[1], b[1]) <= p[1] <= max(a[1], b[1])
+                            and p in rails and p in near and p not in reached):
+                        reached.add(p)
+                        pending.append(p)
+            if b in reached:
+                covered.update(gap)
+    return covered
 
 
 def _deck_handoff_columns(spec, gaps, rails, excluded=()) -> set:
@@ -333,19 +376,22 @@ def _require_railway_coverage(spec, reg, *, root=None, error=NotReady) -> None:
     """Match track columns to journal rail owners, with unbuilt plans allowed only when saving.
 
     Way ids and corridor boxes describe evidence and planning scope, never ownership.
-    Every named feature must contribute; together they must cover all track columns exactly once.
+    Every named feature must contribute; together they must cover all track columns exactly once,
+    allowing connected alternate staircase corners on the same track.
     When saving, explicit overhead gaps can await the deck this spec hands to the railway.
     """
     from built_surface import BuiltSurface
     import railway_feature
-    required = _track_columns(spec)
+    paths = _track_paths(spec)
+    required = {col for path in paths for col in path}
     names = spec['railway_features']
     columns = {}
     aliases = railway_feature.railway_owners(reg)
     for (x, _y, z), (owner, state) in BuiltSurface({}, reg, box=ground_box(spec)).positions.items():
-        if ((x, z) in required and _is_rail(state)
+        if (_is_rail(state)
                 and railway_feature.feature_cell(aliases.get(owner, owner)) is not None):
             columns.setdefault(aliases.get(owner, owner), set()).add((x, z))
+    columns = {name: _covered_track_columns(paths, rails) for name, rails in columns.items()}
     if root is not None:
         # A current journal entry remains authoritative even after a clear or a failed re-apply.
         journalled = {e.plan for e in reg.entries() if e.kind == 'build' and not e.undone}
@@ -365,7 +411,7 @@ def _require_railway_coverage(spec, reg, *, root=None, error=NotReady) -> None:
                                for a, b, c, d in planned.get('exclude_boxes', ()))}
             gaps = [g for p in planned['plans'] for g in p['gaps']]
             cols |= _deck_handoff_columns(spec, gaps, cols, planned.get('exclude_boxes', ()))
-            columns[planned['name']] = (cols & required) - owned
+            columns[planned['name']] = _covered_track_columns(paths, cols) - owned
     empty = [name for name in names if not columns.get(name)]
     if empty:
         raise error('railway features do not cover station track columns: ' + ', '.join(empty))

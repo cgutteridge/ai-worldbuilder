@@ -428,6 +428,70 @@ class DeckHandoffTests(unittest.TestCase):
                 F.write_candidate_spec(self.cand, jw.root, ground(), railway_features=['railway_0_0'])
 
 
+class DiagonalRailwayCoverageTests(unittest.TestCase):
+    """Alternate staircase corners need a continuous route belonging to the same railway."""
+
+    def setUp(self):
+        self.spec = {'cell': [0, 0], 'railway_features': ['railway_0_0'],
+                     'tracks': [{'osm_id': '1', 'tags': {'railway': 'rail'},
+                                 'points': [[0, 0], [3, 6]]}],
+                     'structures': [], 'platforms': [], 'buildings': []}
+        self.rails = [(0, 0), (1, 0), (1, 1), (1, 2), (2, 2), (2, 3),
+                      (2, 4), (3, 4), (3, 5), (3, 6)]
+
+    def land(self, jw, rails, name='railway_0_0'):
+        jw.build(name, 'feature', {(x, GROUND_Y + 1, z): 'minecraft:rail' for x, z in rails},
+                 cell=(0, 0))
+
+    def test_readiness_accepts_alternate_diagonal_steps_in_both_directions(self):
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse), JournalWorld() as jw:
+                if reverse:
+                    self.spec['tracks'][0]['points'].reverse()
+                self.land(jw, self.rails)
+                rails, _cols = F.require_ready(self.spec, jw.reg)
+                self.assertEqual(set(rails), set(self.rails))
+
+    def test_writer_coverage_accepts_unbuilt_alternate_steps(self):
+        import railway_feature
+        with JournalWorld() as jw:
+            save_railway(jw.root)
+            planned = {'name': 'railway_0_0', 'plans': [
+                {'rails': [[x, GROUND_Y + 1, z, 'north_south', 'minecraft:rail']
+                           for x, z in self.rails], 'gaps': []}]}
+            with mock.patch.object(railway_feature, 'load_spec', return_value=planned):
+                F._require_railway_coverage(self.spec, jw.reg, root=jw.root, error=F.StationRefused)
+
+    def test_diagonal_gap_refuses_even_with_edge_adjacent_rails(self):
+        # Removing a rail at either corner of a step must not be hidden by proximity.
+        for missing in ((1, 0), (1, 1), (1, 2)):
+            with self.subTest(missing=missing), JournalWorld() as jw:
+                self.land(jw, [p for p in self.rails if p != missing])
+                with self.assertRaisesRegex(NotReady, 'lack rails'):
+                    F.require_ready(self.spec, jw.reg)
+
+    def test_straight_gap_and_run_refuse_with_nearby_end_rails(self):
+        self.spec['tracks'][0]['points'] = [[0, 0], [0, 6]]
+        for missing in ({3}, {2, 3, 4}):
+            with self.subTest(missing=missing), JournalWorld() as jw:
+                self.land(jw, [(0, z) for z in range(7) if z not in missing])
+                with self.assertRaisesRegex(NotReady, 'lack rails'):
+                    F.require_ready(self.spec, jw.reg)
+
+    def test_two_column_displacement_refuses(self):
+        with JournalWorld() as jw:
+            self.land(jw, [(x + 2, z) for x, z in self.rails])
+            with self.assertRaises(NotReady):
+                F.require_ready(self.spec, jw.reg)
+
+    def test_other_railway_cannot_supply_the_alternate_corner(self):
+        with JournalWorld() as jw:
+            self.land(jw, [p for p in self.rails if p != (1, 1)])
+            self.land(jw, [(1, 1)], name='railway_0_1')
+            with self.assertRaisesRegex(NotReady, 'lack rails'):
+                F.require_ready(self.spec, jw.reg)
+
+
 class RailwayCoverageTests(unittest.TestCase):
     """Rail ownership follows columns, including when neighbouring specs share way ids."""
 
