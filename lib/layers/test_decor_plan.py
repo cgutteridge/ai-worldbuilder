@@ -542,6 +542,84 @@ class TestObservedStreetFurniture(unittest.TestCase):
                                     for i in plan['items']))
 
 
+class TestCrossSourceFurniture(unittest.TestCase):
+    """#656: nearby mapped and designer observations of one object are not placed twice."""
+
+    def plan(self, **kw):
+        return dp.build_decor_plan(
+            (0, 0), map_barriers={}, garden=[], rgb={}, footprint=set(), canopy=set(), **kw)
+
+    @staticmethod
+    def designer(x, z, kind='bench', **kw):
+        return {'x': x, 'z': z, 'kind': kind, 'source': 'aerial', **kw}
+
+    @staticmethod
+    def placed(plan):
+        return [(r['x'], r['z'], r['kind'], r['source']) for r in dp.resolved_furniture(plan)]
+
+    def test_aerial_bench_between_two_mapped_benches_is_suppressed_as_ambiguous(self):
+        plan = self.plan(map_furniture=[(10, 11, 'bench'), (9, 10, 'bench')], designer_items=[
+            self.designer(10, 10, evidence_ids=['air1'], note='dark bench')])
+        self.assertEqual(self.placed(plan), [(10, 11, 'bench', 'vector_map'), (9, 10, 'bench', 'vector_map')])
+        row, = plan['suppressed_observations']
+        self.assertEqual((row['kind'], row['cell'], row['source'], row['evidence_ids'], row['note']),
+                         ('bench', [10, 10], 'aerial', ['air1'], 'dark bench'))
+        self.assertEqual(sorted(w['cell'] for w in row['winners']), [[9, 10], [10, 11]])
+        self.assertEqual(row['distance'], 1.0)
+        self.assertIn('group', row['reason'])
+        conflict, = plan['observation_conflicts']
+        self.assertEqual((conflict['type'], conflict['outcome']), ('ambiguous', 'suppressed'))
+
+    def test_separate_aerial_benches_are_kept(self):
+        plan = self.plan(map_furniture=[(10, 10, 'bench')], designer_items=[
+            self.designer(11, 11), self.designer(9, 10), self.designer(12, 10), self.designer(30, 30)])
+        self.assertEqual([r[:2] for r in self.placed(plan)], [(10, 10), (11, 11), (12, 10), (30, 30)])
+        row, = plan['suppressed_observations']
+        self.assertEqual((row['cell'], row['winners'][0]['cell']), ([9, 10], [10, 10]))
+        conflict, = plan['observation_conflicts']
+        self.assertEqual((conflict['type'], conflict['cell'], conflict['outcome']),
+                         ('ambiguous', [11, 11], 'kept'))
+
+    def test_a_single_candidate_observation_claims_before_an_ambiguous_one(self):
+        plan = self.plan(map_furniture=[(10, 10, 'bench'), (12, 10, 'bench')], designer_items=[
+            self.designer(11, 10), self.designer(9, 10)])
+        self.assertEqual([r[:2] for r in self.placed(plan)], [(10, 10), (12, 10)])
+        self.assertEqual(len(plan['suppressed_observations']), 2)
+
+    def test_identical_anchor_suppression_is_recorded_and_takes_the_mapped_point(self):
+        plan = self.plan(map_furniture=[(10, 10, 'bench')], designer_items=[
+            self.designer(10, 10, evidence_ids=['air1']), self.designer(11, 10)])
+        self.assertEqual([r[:2] for r in self.placed(plan)], [(10, 10), (11, 10)])
+        row, = plan['suppressed_observations']
+        self.assertEqual((row['distance'], row['evidence_ids'], row['winners'][0]['cell']),
+                         (0.0, ['air1'], [10, 10]))
+
+    def test_different_kind_evidence_is_kept_nearby_and_reported_at_the_same_anchor(self):
+        plan = self.plan(map_furniture=[(10, 10, 'bench'), (20, 20, 'bench')], designer_items=[
+            self.designer(11, 10, 'waste_basket'), self.designer(20, 20, 'bollard')])
+        self.assertEqual([r[:3] for r in self.placed(plan)],
+                         [(10, 10, 'bench'), (20, 20, 'bench'), (11, 10, 'waste_basket')])
+        self.assertEqual({(c['type'], c['kind'], c['outcome']) for c in plan['observation_conflicts']},
+                         {('different_kind', 'waste_basket', 'kept'),
+                          ('different_kind', 'bollard', 'suppressed')})
+        row, = plan['suppressed_observations']
+        self.assertEqual((row['kind'], row['winners'][0]['kind']), ('bollard', 'bench'))
+
+    def test_photo_observation_rows_are_associated_too(self):
+        plan = self.plan(map_furniture=[(10, 10, 'bench')], photo_observations=[
+            {'kind': 'bench', 'cell': [11, 10], 'source': 'aerial', 'evidence_ids': ['air1']}])
+        self.assertEqual(self.placed(plan), [(10, 10, 'bench', 'vector_map')])
+        self.assertEqual(plan['suppressed_observations'][0]['source'], 'aerial')
+
+    def test_two_mapped_points_and_unobserved_rows_are_left_alone(self):
+        plan = self.plan(map_furniture=[(10, 10, 'bench'), (11, 10, 'bench')],
+                         designer_items=[{'x': 10, 'z': 11, 'kind': 'bench'}])
+        self.assertEqual(len(self.placed(plan)), 2)
+        self.assertEqual(len(dp.unresolved_items(plan)), 1)
+        self.assertEqual(plan['suppressed_observations'], [])
+        self.assertEqual(plan['observation_conflicts'], [])
+
+
 class TestLandClassColumns(unittest.TestCase):
     """Area polygons and buildings become a column to class map; unknown claims nothing."""
 
