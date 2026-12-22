@@ -881,15 +881,14 @@ def build_decor_plan(
             items.append({**item, 'cells': fresh})
             observed_columns.update(map(tuple, fresh))
 
+    items, records, found = associate_furniture(items, suppressed)
+    suppressed += records
+    conflicts += found
     keep_clear = (set(openings or ()) | set(route)
                   | gs.reserved_openings(frontages or ()) | gs.reserved_route(frontages or ()))
     reserved = reserve_openings(items, keep_clear)
-    # Vetoes come first: a vetoed mapped point is unresolved and absorbs no neighbouring observation.
     _apply_owner_rejections(reserved['items'], rejected_items)
-    items, records, found = associate_furniture(reserved['items'], suppressed)
-    suppressed += records
-    conflicts += found
-    plan = {'cell': [int(cell[0]), int(cell[1])], 'items': items,
+    plan = {'cell': [int(cell[0]), int(cell[1])], 'items': reserved['items'],
             'reserved': {'openings': sorted([int(x), int(z)] for x, z in keep_clear),
                          'conflicts': reserved['conflicts']},
             'suppressed_observations': suppressed,
@@ -1148,14 +1147,21 @@ def resolved_furniture(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
 def fallback_furniture(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Suppressed neighbour observations, to place only if none of their mapped winners places.
 
-    Same-anchor and unobserved suppressions are never fallbacks.
+    Same-anchor and unobserved suppressions are never fallbacks. Nor is one with an
+    owner-vetoed winner: the veto rejects the physical object, so its other observations stay
+    suppressed.
 
     @param plan: decor plan
     @returns: furniture rows as from :func:`resolved_furniture`, plus ``winners``: ``[(kind, x, z)]``
     """
+    import street_furniture as sf
+
+    vetoed = {i.get('id') for i in unresolved_items(plan)
+              if i[prov.PROVENANCE_KEY]['unresolved_reason'] == sf.OWNER_NOT_REAL}
     out: list[dict[str, Any]] = []
     for record in plan.get('suppressed_observations') or []:
-        if not record.get('distance') or record.get('source') not in OBSERVED_SOURCES:
+        if (not record.get('distance') or record.get('source') not in OBSERVED_SOURCES
+                or any(w.get('id') in vetoed for w in record['winners'])):
             continue
         row = {'x': int(record['cell'][0]), 'z': int(record['cell'][1]), 'kind': record['kind'],
                'source': record['source'], 'plan_id': record.get('id'), 'allow_against_build': False,

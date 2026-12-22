@@ -523,6 +523,9 @@ def place_furniture(
         checks.append((lambda q: q in near1 and not allow, 'against build'))
         if kind not in sf.ON_ROAD_KINDS:
             checks.append((lambda q: column_ground_kind(world, *q, lidar_hm) in sf.ROAD_KINDS, 'on carriageway'))
+        if 'winners' in item:      # a restored neighbour may not shift onto a vetoed column either
+            checks.append((lambda q: bool(sf.owner_veto_reason({'x': q[0], 'z': q[1]}, rejected_items)),
+                           sf.OWNER_NOT_REAL))
         for test, reason in checks:
             bad = next((q for q in columns if test(q)), None)
             if bad is not None:
@@ -650,6 +653,8 @@ def place_furniture(
     for item in fallbacks:
         if placed.intersection(item['winners']):
             continue
+        if any(sf.owner_veto_reason({'x': x, 'z': z}, rejected_items) for _, x, z in item['winners']):
+            continue                          # the owner rejected the object, not just one column
         if sf.owner_veto_reason(item, rejected_items):
             unplaced.append(dplan.mark_unplaced(item, sf.OWNER_NOT_REAL))
             continue

@@ -627,12 +627,13 @@ class TestSuppressedNeighbours(unittest.TestCase):
     designer = staticmethod(TestCrossSourceFurniture.designer)
     placed = staticmethod(TestCrossSourceFurniture.placed)
 
-    def place(self, plan, *, keep_clear=frozenset(), rejected=()):
+    def place(self, plan, *, keep_clear=frozenset(), rejected=(), surface=None):
         from decor_layer import place_furniture
         world = mock.Mock()
         world.block.return_value = 'minecraft:air'
         with mock.patch('decor_layer.column_ground_kind', return_value='paving'), \
-                mock.patch('surface_probe.surface_y', return_value=(64, 'stone')):
+                mock.patch('surface_probe.surface_y',
+                           side_effect=surface or (lambda *a, **kw: (64, 'stone'))):
             _, report, _ = place_furniture(
                 (0, 0), dp.resolved_furniture(plan), world, way=set(), near1=set(), owned=set(),
                 masked=set(), keep_clear=keep_clear, rejected_items=rejected,
@@ -644,14 +645,22 @@ class TestSuppressedNeighbours(unittest.TestCase):
             {'x': 10, 'z': 10, 'kind': 'bench'}, self.designer(11, 10)])
         self.assertEqual([r[:2] for r in self.placed(plan)], [(10, 10)])
 
-    def test_vetoed_mapped_point_restores_the_neighbour_but_never_the_vetoed_column(self):
-        kw = {'map_furniture': [(10, 10, 'bench')],
-              'designer_items': [self.designer(10, 10), self.designer(11, 10)]}
-        plan = self.plan(**kw, rejected_items=[(10, 10)])
-        self.assertEqual([r[:2] for r in self.placed(plan)], [(11, 10)])
-        self.assertEqual(self.place(plan, rejected=[(10, 10)]), [(11, 10)])
-        plan = self.plan(**kw, rejected_items=[(10, 10), (11, 10)])
-        self.assertEqual(self.place(plan, rejected=[(10, 10), (11, 10)]), [])
+    def test_vetoed_mapped_point_keeps_its_neighbour_suppressed(self):
+        plan = self.plan(map_furniture=[(10, 10, 'bench')], designer_items=[self.designer(11, 10)],
+                         rejected_items=[(10, 10)])
+        self.assertEqual(self.placed(plan), [])
+        self.assertEqual(len(plan['suppressed_observations']), 1)
+        self.assertEqual(dp.fallback_furniture(plan), [])
+        self.assertEqual(self.place(plan, rejected=[(10, 10)]), [])
+
+    def test_restored_neighbour_never_lands_on_a_vetoed_column(self):
+        plan = self.plan(map_furniture=[(10, 10, 'picnic_table')],
+                         designer_items=[self.designer(11, 10, 'picnic_table')])
+        # x=10 stands a block high, so the neighbour must shift east, onto x=13.
+        surface = lambda w, x, z, *a, **kw: (65 if x == 10 else 64, 'stone')
+        kw = {'keep_clear': {(9, 10)}, 'surface': surface}
+        self.assertEqual(self.place(plan, **kw), [(11, 10)])
+        self.assertEqual(self.place(plan, **kw, rejected=[(13, 10)]), [])
 
     def test_neighbour_is_placed_only_when_the_mapped_point_is_not(self):
         plan = self.plan(map_furniture=[(10, 10, 'bench')], designer_items=[self.designer(11, 10)])
