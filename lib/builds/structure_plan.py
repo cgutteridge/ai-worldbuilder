@@ -504,6 +504,7 @@ class _Draft:
         self.blocks: dict = {}
         self.clear: set = set()
         self.under: set = set()
+        self.supports: set = set()  # pier and fill positions that hold the deck up (#661)
         self.bore: set = set()
         self.fallbacks: list = []
         self.inferences: list = []
@@ -528,6 +529,10 @@ class _Draft:
     def put(self, x, y, z, block: str, *, override=True) -> None:
         if override or (x, y, z) not in self.blocks:
             self.blocks[(x, y, z)] = block
+
+    def support(self, x, y, z, block: str, *, override=True) -> None:
+        self.put(x, y, z, block, override=override)
+        self.supports.add((x, y, z))
 
 
 def _pairs(rail_ends) -> list:
@@ -1186,7 +1191,7 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
                     d.clear.discard((col[0], y, col[1]))
             elif gap <= p['fill_max']:
                 for y in range(g + 1, under_i):
-                    d.put(col[0], y, col[1], p['fill_block'], override=False)
+                    d.support(col[0], y, col[1], p['fill_block'], override=False)
         centre = spine[i]
         g = terrain(*centre)
         if i in (0, n - 1) or (g is not None and under_i - 1 - g <= p['fill_max']):
@@ -1212,7 +1217,7 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
                 if g is None or under_j - 1 <= g:
                     continue
                 for y in range(g + 1, under_j):
-                    d.put(col[0], y, col[1], p['pier_block'])
+                    d.support(col[0], y, col[1], p['pier_block'])
                 ok = True
             supported[j] = supported[j] or ok
     run = longest = 0
@@ -1313,7 +1318,7 @@ def _close_seams(d: _Draft, terrain) -> None:
                         break
                     d.put(x, y, z, p['deck_block'])
                     for yy in range(g + 1, y):
-                        d.put(x, yy, z, p['fill_block'], override=False)
+                        d.support(x, yy, z, p['fill_block'], override=False)
                     for yy in range(y + 1, y + p['headroom'] + 1):
                         d.clear.add((x, yy, z))
                     for yy in range(y + 1, g + 1):
@@ -1534,7 +1539,7 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
             else:
                 d.put(x, y, z, p['deck_block'])
             for yy in range(g + 1, y):
-                d.put(x, yy, z, p['fill_block'], override=False)
+                d.support(x, yy, z, p['fill_block'], override=False)
             for yy in range(y + 1, y + p['headroom'] + 1):
                 d.clear.add((x, yy, z))
             for yy in range(y + 1, g + 1):
@@ -1850,6 +1855,7 @@ def _finish(d: _Draft) -> dict:
         'blocks': [[x, y, z, b] for (x, y, z), b in sorted(d.blocks.items())],
         'clear': [list(c) for c in sorted(clear)],
         'clear_under': [list(c) for c in sorted(under)],
+        'supports': [list(c) for c in sorted(d.supports & set(d.blocks))],
         'fallbacks': d.fallbacks, 'inferences': d.inferences, 'failures': d.failures,
         'params': {k: d.p[k] for k in sorted(d.p)},
     }

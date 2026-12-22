@@ -482,7 +482,9 @@ def build(raw, reg, ground) -> tuple:
         if got != want:
             raise StationRefused(f'refusing: over the landed rails the bridge decks plan at {got}, but the railway '
                                  f'was planned under {want}; re-save the station spec and re-plan the railway')
+    water_modifies = structure_feature.supports_through_water(spec['name'], _bridge_members(doc), reg)
     site = Plan(spec['name'], input_cells=[spec['cell']])
+    site.water_modifies = water_modifies
     bridge = doc.get('bridge') or {'complexes': []}
     # clear air first, then platform solids, then bridge solids: a stair foot keeps its own block
     for p in doc['platforms']:
@@ -521,8 +523,10 @@ def metadata(spec, doc) -> dict:
     clear = {tuple(p) for c in (doc.get('bridge') or {}).get('complexes', ()) for p in c['clear']}
     clear |= {tuple(p) for m in members for p in m['clear_under']}
     clear |= {tuple(p) for p in (q for plat in doc['platforms'] for q in plat['clear'])}
+    from water_supports import column_bases
     return {
         'kind': KIND,
+        'supports': column_bases(members),
         'tiled_backup': True,
         'cell': list(spec['cell']),
         'order': doc['order'],
@@ -662,7 +666,7 @@ def run(path, *, do_apply=False, reg=None, ground=None) -> Plan:
     from builder_provenance import builder_record, provenance
     from site_kit import apply
     apply(site, dry=not do_apply, stage='feature-' + spec['name'], cell=spec['cell'],
-          modifies=tuple(spec.get('modifies', ())), strict=True, readback_retries=2,
+          modifies=tuple(spec.get('modifies', ())) + site.water_modifies, strict=True, readback_retries=2,
           meta={**metadata(spec, doc), 'builder': builder_record('spec', path), **provenance(BUILDER, path)})
     return site
 

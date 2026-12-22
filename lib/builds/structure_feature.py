@@ -737,7 +737,10 @@ def build(raw, reg, ground, *, preview_modifies=()) -> tuple:
         owner, _state = owned[pos]
         raise StructureRefused(f'refusing: tunnel would write or clear owned position {list(pos)} '
                                f'belonging to {owner}')
+    water_modifies = supports_through_water(spec['name'], [m for c in doc['complexes'] for m in c['members']],
+                                            reg)
     plan = Plan(spec['name'], input_cells=[spec['cell']])
+    plan.water_modifies = water_modifies
     for c in doc['complexes']:
         for x, y, z in c['clear']:
             plan.set(x, y, z, 'minecraft:air')
@@ -748,6 +751,24 @@ def build(raw, reg, ground, *, preview_modifies=()) -> tuple:
     plan.outside_footprint_ok = 'bridge or tunnel structure; evidence and recipe recorded in the structure spec'
     plan.capture_inputs()
     return plan, doc
+
+
+def supports_through_water(name, members, reg) -> tuple:
+    """Extend the planned supports down through built water; return the water's owners (#661).
+
+    The added rows join the member holding each column, so the plan and its recorded support
+    bases both carry them.
+    """
+    import water_supports
+    bases = {(x, z): (y, block) for x, z, y, block in water_supports.column_bases(members)}
+    if not bases:
+        return ()
+    rows, owners = water_supports.through_water(reg, name, bases)
+    for x, y, z, block in rows:
+        holder = next(m for m in members if [x, bases[(x, z)][0], z] in m['supports'])
+        holder['blocks'].append([x, y, z, block])
+        holder['supports'].append([x, y, z])
+    return owners
 
 
 def building_pins(spec, doc) -> list:
@@ -820,6 +841,7 @@ def metadata(spec, doc) -> dict:
     @param doc: :func:`plan_complex` result
     @returns: meta stored on the build entry
     """
+    from water_supports import column_bases
     members = [m for c in doc['complexes'] for m in c['members']]
     return {
         'kind': KIND,
@@ -836,6 +858,7 @@ def metadata(spec, doc) -> dict:
         'join_pins': spec.get('join_pins', []),
         'building_join_pins': building_pins(spec, doc),
         'build_alone': spec.get('build_alone'),
+        'supports': column_bases(members),
         'fallbacks': [f for c in doc['complexes'] for f in c['fallbacks']],
         'inferences': [f for c in doc['complexes'] for f in c['inferences']],
         'protected_air': _runs({tuple(p) for c in doc['complexes'] for p in c['clear']}
@@ -1035,7 +1058,8 @@ def run(path, *, do_apply=False, reg=None, ground=None, preview_modifies=()) -> 
     from builder_provenance import builder_record, provenance
     from site_kit import apply
     apply(plan, dry=not do_apply, stage='feature-' + spec['name'], cell=spec['cell'],
-          modifies=tuple(spec.get('modifies', ())) + tuple(preview_modifies), strict=True, readback_retries=2,
+          modifies=tuple(spec.get('modifies', ())) + tuple(preview_modifies) + plan.water_modifies,
+          strict=True, readback_retries=2,
           meta={**metadata(spec, doc), 'builder': builder_record('spec', path), **provenance(BUILDER, path)})
     return plan
 
