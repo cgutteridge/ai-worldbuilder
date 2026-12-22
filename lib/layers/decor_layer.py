@@ -838,8 +838,10 @@ def place_outbuildings(
 
     The hollow interior and the two-block doorway on both sides of the door (:func:`outbuilding_clearance`)
     must pass the same test as the written blocks, or the item is refused (``interior not clear`` /
-    ``doorway not clear``). A later outbuilding may not build into an accepted one's clearance. A refusal
-    for a blocking block records its ``blocked_position``.
+    ``doorway not clear``). When the doorway fails (a one-block step up outside the door included), the
+    other door sides are tried in the same spot before refusing. A later outbuilding may not build into an
+    accepted one's clearance (``in clearance reserved by <plan id>``). A refusal for a blocking block
+    records its ``blocked_position``.
 
     The footprint must stand on one level (spread 0). When the only failure is uneven ground,
     :func:`level_and_shift` tries the eight neighbouring positions, then fills low columns at the
@@ -871,7 +873,7 @@ def place_outbuildings(
     accepted: list[tuple[Mapping[str, Any], dict, dict, set]] = []
 
     def consider(item, allow_fill=False):
-        reserved = set().union(*(entry[3] for entry in accepted))
+        reserved = {p: entry[0].get('id') for entry in accepted for p in entry[3]}
         raw_cells = [(int(c[0]), int(c[1])) for c in item.get('cells') or []]
         if not raw_cells:
             unplaced.append(dplan.mark_unplaced(item, 'no cells'))
@@ -925,32 +927,52 @@ def place_outbuildings(
                 low = min(tops, key=lambda q: (tops[q], q))
                 return refuse('uneven ground', low)
             level_ground = tops
-            blocks: dict[tuple[int, int, int], str] = {}
+            base: dict[tuple[int, int, int], str] = {}
             if support is not None:
-                blocks.update(support['voxels'])
+                base.update(support['voxels'])
                 level_ground = support['tops']
                 result['ground_fill'] = support['ground_fill']
                 result['original_ground_spread'] = spread
                 result['ground_spread'] = 0
-            shell = ob.voxels(moved, level_ground)
-            blocks.update(shell)
-            doorway, interior = outbuilding_clearance(moved, level_ground, shell)
 
             def taken(p):
                 return not is_air(world.block(*p)) or p in owned or p in masked or p in found
 
-            for positions, why in ((blocks, 'blocked by live or owned block'),
-                                   (doorway, 'doorway not clear'), (interior, 'interior not clear')):
-                bad_pos = next((p for p in positions
-                                if taken(p) or (positions is blocks and p in reserved)), None)
-                if bad_pos is not None:
-                    result['ground_spread'] = spread
-                    result['ground_fill'] = None
-                    result['bad_position'] = bad_pos
-                    if bad_pos in owned:
-                        why = 'feature above terrain'
-                    return refuse(why, (bad_pos[0], bad_pos[2]))
-            result['clearance'] = set(doorway) | set(interior)
+            def check(candidate):
+                """``(blocks, clearance, None)``, or ``(None, None, (position, reason, at the doorway))``."""
+                shell = ob.voxels(candidate, level_ground)
+                blocks = {**base, **shell}
+                doorway, interior = outbuilding_clearance(candidate, level_ground, shell)
+                for positions, why in ((blocks, 'blocked by live or owned block'),
+                                       (doorway, 'doorway not clear'), (interior, 'interior not clear')):
+                    for p in positions:
+                        if taken(p):
+                            why = 'feature above terrain' if p in owned else why
+                        elif positions is blocks and p in reserved:
+                            why = f'in clearance reserved by {reserved[p]}'
+                        else:
+                            continue
+                        return None, None, (p, why, positions is doorway)
+                return blocks, set(doorway) | set(interior), None
+
+            blocks, clearance, failure = check(moved)
+            if failure is not None and failure[2]:
+                # A step or obstruction outside this door: try the other sides before refusing.
+                near = targets or [outbuilding_doorstep(moved['door'])]
+                for door in ob.doors_for(cells, near, int(moved.get('walls') or 0)):
+                    other = {**moved, 'door': door}
+                    other_blocks, other_clearance, other_failure = check(other)
+                    if other_failure is None:
+                        result['item'] = other
+                        blocks, clearance, failure = other_blocks, other_clearance, None
+                        break
+            if failure is not None:
+                bad_pos, why, _doorway = failure
+                result['ground_spread'] = spread
+                result['ground_fill'] = None
+                result['bad_position'] = bad_pos
+                return refuse(why, (bad_pos[0], bad_pos[2]))
+            result['clearance'] = clearance
             result['voxels'] = blocks
             return result
 
