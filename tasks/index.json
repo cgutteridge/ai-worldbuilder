@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 660,
+  "nextTaskId": 661,
   "tasks": [
     {
       "id": 599,
@@ -63,6 +63,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner decision 2026-12-21: outdoor ground reaches the walls beneath minor roof overhangs; roofs retain full feature ownership. Trees and decor keep their existing collision/clearance rules. This is a bounded regression follow-up, with no request protocol, roof reshaping, wall expansion or build-order redesign.\n\nSpecification: docs/specs/ground-beneath-eaves.md.\n\nReported by the ground-ring issue (I-096), reopened at Ripstone Gardens (S-192, cell 52,-43). The earlier Grosvenor snag (S-173) stays fixed. Keep minor roof overhangs outside a feature's ground footprint (#576) already shipped the general behavior: the new failure must be measured and distinguished from that completed work. The saved ground report has structure-build exclusions and 46 working overhead columns; the reopened cause is not yet established.\n\nDeliverable: establish the cause from saved records/read-only measurements, reproduce a tool defect in a generic synthetic fixture if one exists, and correct the existing ground eligibility/footprint integration minimally. If stale output or another non-tool cause explains it, record that evidence and the world follow-up instead of making a speculative repair. See the specification for protected geometry and actual footprint-source references. Primary paths: lib/layers/ground_layer.py, lib/layers/layer_common.py and colocated tests; investigate lib/journal/cell_features.py and existing builder integration only where evidence requires it. Do not silently add a footprint schema or change journal semantics.\n\nAcceptance: the measured defect has a fixture that fails before the repair and passes after; normal evidenced ground fills the outdoor strip while roofs, walls, foundations, intentional air, occupied interiors, water, obstacles and reservations remain protected. Preserve current tree/decor refusals. Keep the existing repaired-case coverage. If no tool defect is found, measured evidence and a specific world follow-up satisfy the conditional no-defect exit. Run focused tests and normal review/merge checks for any code change.\n\nLater snag check for the reopened house-ring report (S-192): after a separately authorised ground refresh at the photographed Ripstone Gardens frontage, supported ground reaches the walls beneath the eaves; grey/black ghost strips are gone and roof, walls, entrances and neighbouring features remain intact. Record the landed fix with this check on the issue when applicable; no visual acceptance is claimed here. The earlier Grosvenor report (S-173) stays fixed. Rebuilds and owner review remain separate world work.\n\nClassification: builderTask false, synthetic tests and read-only diagnosis only; no model build design or representative build trial. Diagnosis remains necessary, so follow docs/agents/model-and-effort.md stretch gate before dispatch. No pending task blocker; #576 is already completed. Independent read-only draft review: /root/review_eaves_task, revised as requested (conditional no-defect acceptance and actual footprint-source references).\n"
+    },
+    {
+      "id": 660,
+      "title": "Layer redo preview must check every undo gate before undoing decor",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in a burn run 2026-12-22. `redo_layer.py --layers trees,decor` previewed ok (exit 0) on two cells, then --apply undid decor and refused at \"undo trees\" with needs-prep on neighbouring cells (element_undo refused before writes), leaving both cells with no decor until a separate decor apply restored them. The preview must run the same readiness gates as every undo and apply in the sequence, including neighbour cells, and report NOT ready with the clearing commands before anything is undone. Consider also reapplying the already-undone layer, or saying the exact restore command, when a later stage refuses. Synthetic fixtures; no live apply needed. Related to the lane filter in the burn skill, which trusts the preview exit code.\n"
     }
   
     
