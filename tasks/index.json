@@ -67,13 +67,13 @@
     {
       "id": 660,
       "title": "Layer redo preview must check every undo gate before undoing decor",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in a burn run 2026-12-22. `redo_layer.py --layers trees,decor` previewed ok (exit 0) on two cells, then --apply undid decor and refused at \"undo trees\" with needs-prep on neighbouring cells (element_undo refused before writes), leaving both cells with no decor until a separate decor apply restored them. The preview must run the same readiness gates as every undo and apply in the sequence, including neighbour cells, and report NOT ready with the clearing commands before anything is undone. Consider also reapplying the already-undone layer, or saying the exact restore command, when a later stage refuses. Synthetic fixtures; no live apply needed. Related to the lane filter in the burn skill, which trusts the preview exit code.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/660"}
   
     
   
