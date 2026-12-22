@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 663,
+  "nextTaskId": 664,
   "tasks": [
     {
       "id": 599,
@@ -83,6 +83,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Bridge-ground issue I-103, original ghost strip S-190 and black border lines S-195. The 60 sampled ghost columns passed the vertical test but fell outside the mapped deck while carrying built bridge blocks overhead. See docs/specs/ground-beneath-bridge-edges.md for evidence, scope, synthetic bridge-over-building and bridge-over-bridge tests, and later owner checks. Related to house-eaves task #655 through shared ground eligibility and fixtures. Coordinate shared code, without a hard dependency. Preserve water and supports. Water-body generation remains #661. Independent review added entry-point coverage for landed geometry and clearance, older-record fallback and concrete no-write assertions for stacked structures."
+    },
+    {
+      "id": 663,
+      "title": "Build default benches with two aligned stairs and a continuous backrest",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Owner-approved follow-up to the confirmed Hartley bench issue (I-098), separate from evidence association (#656). Replace the single stair with two side-by-side spruce stairs facing the same way. See docs/specs/default-bench-recipe.md. Use the existing whole-item footprint checks and designer rotation contract. Synthetic tests cover all rotations, two-seat placement, blocked second seat, cell edges and overlapping observations. Independent review clarified anchor, rotation and whole-item overlap behavior. World updates are separate."
     }
   
     
