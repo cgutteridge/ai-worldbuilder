@@ -447,10 +447,13 @@ class TestPicnicTablePlan(unittest.TestCase):
         self.assertEqual({i['provenance']['source'] for i in (rect, rnd)}, {'aerial'})
         self.assertEqual({r['x']: r['rotation'] for r in dp.resolved_furniture(plan)}, {10: 90, 30: 0})
 
-    def test_single_column_kinds_carry_no_rotation(self):
+    def test_benches_default_to_rotation_zero_while_single_column_kinds_have_none(self):
         item, = [i for i in self.plan(map_furniture=[(4, 4, 'bench')])['items'] if i['role'] == 'furniture']
+        self.assertEqual((item['rotation'], item['rotation_source']), (0, 'default'))
+        self.assertEqual(dp.resolved_furniture(self.plan(map_furniture=[(4, 4, 'bench')]))[0]['rotation'], 0)
+        item, = [i for i in self.plan(map_furniture=[(4, 4, 'bollard')])['items'] if i['role'] == 'furniture']
         self.assertNotIn('rotation', item)
-        self.assertNotIn('rotation', dp.resolved_furniture(self.plan(map_furniture=[(4, 4, 'bench')]))[0])
+        self.assertNotIn('rotation', dp.resolved_furniture(self.plan(map_furniture=[(4, 4, 'bollard')]))[0])
 
     def test_the_same_anchor_from_map_and_designer_is_one_row_and_the_map_wins(self):
         plan = self.plan(map_furniture=[(10, 20, 'picnic_table')], designer_items=[

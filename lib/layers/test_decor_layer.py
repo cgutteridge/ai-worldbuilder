@@ -142,7 +142,7 @@ class TestPlaceFurniture(unittest.TestCase):
     def setUp(self):
         # Cell (0,0) covers x,z in 0..127. Surface at y=64 paving; air above.
         self.surface_y = 64
-        self.paving = {(10, 20), (11, 20), (12, 20), (13, 20)}
+        self.paving = {(10, 20), (11, 20), (12, 20), (13, 20), (14, 20)}
         self.path_line = {(11, 20)}          # mapped footway column
         self.near_build = {(12, 20)}
         self.live = {}
@@ -182,7 +182,10 @@ class TestPlaceFurniture(unittest.TestCase):
         found, report, unplaced = self._place(items, way=set(), near1=set())
         self.assertEqual(unplaced, [])
         self.assertIn((10, self.surface_y + 1, 20), found)
-        self.assertEqual(found[(10, self.surface_y + 1, 20)], 'spruce_stairs')
+        self.assertEqual(found[(10, self.surface_y + 1, 20)],
+                         'spruce_stairs[facing=north,half=bottom]')
+        self.assertEqual(found[(11, self.surface_y + 1, 20)],
+                         'spruce_stairs[facing=north,half=bottom]')
         self.assertEqual(found[(13, self.surface_y + 1, 20)], 'cauldron')
         sources = {(r['x'], r['z'], r['source'], r['kind']) for r in report}
         self.assertEqual(sources, {
@@ -195,7 +198,7 @@ class TestPlaceFurniture(unittest.TestCase):
             {'x': 10, 'z': 20, 'kind': 'bench', 'source': 'map'},
             {'x': 13, 'z': 20, 'kind': 'bench', 'source': 'map'},
         ]
-        kinds = {10: None, 13: 'tarmac'}
+        kinds = {10: None, 11: None, 13: 'tarmac', 14: None}
         with mock.patch('decor_layer.column_ground_kind',
                         side_effect=lambda w, x, z, hm=None: kinds[x]), \
                 mock.patch('surface_probe.surface_y', self._surface):
@@ -661,15 +664,34 @@ class TestPicnicFootprints(unittest.TestCase):
         self.assertEqual(self.reasons(unplaced), ['overlaps another furniture item'])
 
     def test_a_single_column_item_inside_a_table_overlaps_it_too(self):
-        _f, _r, unplaced = self.place([self.table(), {'x': 10, 'z': 21, 'kind': 'bench', 'source': 'map'}])
+        _f, _r, unplaced = self.place([self.table(), {'x': 10, 'z': 21, 'kind': 'waste_basket', 'source': 'map'}])
         self.assertEqual(self.reasons(unplaced), ['overlaps another furniture item'])
         self.assertNotIn('blocked_column', unplaced[0])                # only multi-block rows carry it
+
+    def test_second_bench_seat_blocked_or_outside_cell_refuses_both_seats(self):
+        self.live[(11, self.GROUND + 1, 20)] = 'minecraft:stone'
+        for x, reason in [(10, 'blocked by live or owned block'), (127, 'crosses the cell edge')]:
+            with self.subTest(x=x):
+                bench = {'x': x, 'z': 20, 'kind': 'bench', 'source': 'map'}
+                found, report, unplaced = self.place([bench])
+                self.assertEqual((found, report), ({}, []))
+                self.assertEqual(self.reasons(unplaced), [reason])
+                self.assertEqual(unplaced[0]['blocked_column'], [x + 1, 20])
+
+    def test_overlapping_observed_benches_retain_both_records(self):
+        benches = [{'x': x, 'z': 20, 'kind': 'bench', 'source': 'map'} for x in (10, 11)]
+        found, report, unplaced = self.place(benches)
+        self.assertEqual(set(found), {(x, self.GROUND + 1, 20) for x in (10, 11)})
+        self.assertEqual([row['x'] for row in report], [10])
+        self.assertEqual([row['x'] for row in unplaced], [11])
+        self.assertEqual(self.reasons(unplaced), ['overlaps another furniture item'])
 
     def test_a_multi_block_item_never_replaces_a_planned_barrier(self):
         barrier = {(11, self.GROUND + 1, 21): 'oak_fence'}
         found, _r, unplaced = self.place([self.table()], barrier_voxels=barrier)
         self.assertEqual((found, self.reasons(unplaced)), ({}, ['overlaps a planned barrier']))
-        found, _r, unplaced = self.place([{'x': 11, 'z': 21, 'kind': 'bench', 'source': 'map'}], barrier_voxels=barrier)
+        found, _r, unplaced = self.place([{'x': 11, 'z': 21, 'kind': 'bicycle_parking', 'source': 'map'}],
+                                        barrier_voxels=barrier)
         self.assertEqual((len(found), unplaced), (1, []))              # single column: furniture wins, as before
 
     def test_bench_slabs_are_picked_for_keep_slab_cells_and_top_slabs_are_not(self):
@@ -716,7 +738,7 @@ class TestTerrainGround(unittest.TestCase):
 
     def test_furniture_under_an_overhang_is_placed_at_terrain_height(self):
         self.roof(xs=(10, 11), y=self.GROUND + 8)
-        found, report, unplaced = self.furniture([{'x': x, 'z': 20, 'kind': 'bench'} for x in (10, 11)])
+        found, report, unplaced = self.furniture([{'x': 10, 'z': 20, 'kind': 'bench'}])
         self.assertEqual(unplaced, [])
         self.assertEqual({p[1] for p in found}, {self.GROUND + 1})
         self.assertEqual({p[:1] + p[2:] for p in found}, {(10, 20), (11, 20)})
@@ -730,7 +752,7 @@ class TestTerrainGround(unittest.TestCase):
 
     def test_plain_ground_is_not_moved(self):
         found, report, _u = self.furniture([{'x': 11, 'z': 20, 'kind': 'bench'}])
-        self.assertEqual(set(found), {(11, self.GROUND + 1, 20)})
+        self.assertEqual(set(found), {(11, self.GROUND + 1, 20), (12, self.GROUND + 1, 20)})
         self.assertFalse(report[0]['moved_to_terrain'])
 
     def test_furniture_blocked_by_a_feature_block_in_its_column_is_feature_above_terrain(self):
@@ -830,7 +852,7 @@ class TestTerrainGround(unittest.TestCase):
             with self.subTest(hm=hm):
                 furniture, report, unplaced = dl.place_furniture(
                     (0, 0), [item], self.world, lidar_hm=hm, owned=set(), **self.options)
-                self.assertEqual(set(furniture), {(10, 66, 20)})
+                self.assertEqual(set(furniture), {(10, 66, 20), (11, 66, 20)})
                 self.assertEqual(unplaced, [])
                 self.assertNotIn('on_terrain', report[0])
                 barriers, _, unplaced = dl.place_barriers_from_plan(
