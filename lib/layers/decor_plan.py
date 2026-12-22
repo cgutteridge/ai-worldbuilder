@@ -309,6 +309,103 @@ def _furniture_item(
     return item
 
 
+# Cross-source association reach: the anchor column or one of its eight neighbours.
+FURNITURE_MATCH_REACH = 1
+
+
+def _observation_ref(item: Mapping[str, Any]) -> dict[str, Any]:
+    return {'id': item.get('id'), 'kind': item.get('kind'), 'cell': list(item['cell'])}
+
+
+def _column_distance(a: Sequence[int], b: Sequence[int]) -> float:
+    return round(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5, 2)
+
+
+def _suppression(*, kind, cell, source, evidence_ids, note, winners, distance, reason) -> dict[str, Any]:
+    """Record of an observation that places nothing because another item stands for it."""
+    return {'kind': kind, 'cell': list(cell), 'source': source,
+            'evidence_ids': [str(e) for e in evidence_ids or ()], 'note': note,
+            'winners': [_observation_ref(w) for w in winners],
+            'distance': distance, 'reason': reason}
+
+
+def _conflict(kind_of_conflict, item, mapped, outcome, reason) -> dict[str, Any]:
+    return {'type': kind_of_conflict, **_observation_ref(item),
+            'mapped': [{**_observation_ref(m),
+                        'distance': _column_distance(item['cell'], m['cell'])} for m in mapped],
+            'outcome': outcome, 'reason': reason}
+
+
+def associate_furniture(items: Sequence[dict[str, Any]], suppressed: Sequence[Mapping[str, Any]] = ()):
+    """Associate resolved designer/photo furniture with same-kind mapped points nearby.
+
+    Only mapped-to-observed pairs within :data:`FURNITURE_MATCH_REACH` are associated. Mapped
+    points are never merged or dropped, and each absorbs at most one observation off its own
+    column, so a further aerial observation stays a separate item.
+
+    @param items: decor plan items
+    @param suppressed: suppressions already made at identical anchors (their mapped winners are taken)
+    @returns: ``(kept items, new suppression records, conflict records)``; a conflict is
+        ``ambiguous`` (several mapped candidates, or the only ones already matched) or
+        ``different_kind`` (a mapped item of another kind in reach; both are kept)
+    """
+    def resolved(item):
+        return (item.get('role') == 'furniture' and item.get('cell')
+                and not prov.is_unresolved(item.get(prov.PROVENANCE_KEY)))
+
+    def source(item):
+        return item[prov.PROVENANCE_KEY]['source']
+
+    def reach(item, other):
+        return max(abs(a - b) for a, b in zip(item['cell'], other['cell'])) <= FURNITURE_MATCH_REACH
+
+    mapped = [i for i in items if resolved(i) and source(i) == 'vector_map']
+    taken = {(w['kind'], tuple(w['cell'])) for row in suppressed for w in row['winners']
+             if w['kind'] == row['kind']}
+    pairs = []
+    for item in items:
+        if not resolved(item) or source(item) == 'vector_map':
+            continue
+        near = [m for m in mapped if reach(item, m)]
+        near.sort(key=lambda m: (_column_distance(item['cell'], m['cell']), m['cell']))
+        if near:
+            pairs.append((item, [m for m in near if m['kind'] == item['kind']],
+                          [m for m in near if m['kind'] != item['kind']]))
+    # Observations with the fewest candidates choose first, then the closest.
+    pairs.sort(key=lambda p: (len(p[1]), _column_distance(p[0]['cell'], p[1][0]['cell']) if p[1] else 0,
+                              p[0]['cell']))
+    dropped: set[int] = set()
+    records, conflicts = [], []
+    for item, same, different in pairs:
+        outcome = 'kept'
+        exact = [m for m in same if m['cell'] == item['cell']]
+        free = exact or [m for m in same if (m['kind'], tuple(m['cell'])) not in taken]
+        if free:
+            outcome = 'suppressed'
+            dropped.add(id(item))
+            taken.add((free[0]['kind'], tuple(free[0]['cell'])))
+            winners = exact[:1] or same
+            if len(winners) > 1:
+                reason = 'same kind within reach of several mapped points; counted as one of that group'
+                conflicts.append(_conflict('ambiguous', item, winners, outcome, reason))
+            else:
+                reason = ('same kind at the mapped anchor' if exact
+                          else 'same kind adjacent to a mapped point')
+            records.append(_suppression(
+                kind=item['kind'], cell=item['cell'], source=source(item),
+                evidence_ids=item[prov.PROVENANCE_KEY].get('evidence_ids'),
+                note=item.get('note', ''), winners=winners,
+                distance=_column_distance(item['cell'], winners[0]['cell']), reason=reason))
+        elif same:
+            conflicts.append(_conflict(
+                'ambiguous', item, same, outcome,
+                'mapped points in reach already match another observation; kept as separate'))
+        if different:
+            conflicts.append(_conflict('different_kind', item, different, outcome,
+                                       'mapped item of a different kind within reach'))
+    return [i for i in items if id(i) not in dropped], records, conflicts
+
+
 def _designer_source(item: Mapping[str, Any], *, require_observation: bool = False) -> tuple[str, str]:
     """Map a designer row to (source, confidence); furniture needs an explicit observation."""
     blob = f"{item.get('evidence') or ''} {item.get('note') or ''}".lower()
@@ -507,7 +604,9 @@ def build_decor_plan(
         a furniture or outbuilding item lists it unresolved (``owner: not real``)
     @param evidence_ids: default evidence ids for aerial-derived rows
     @param root: world root for provenance evidence checks
-    @returns: ``{'cell': [tx, tz], 'items': [...], 'reserved': {...}, 'frontages': [...]}``
+    @returns: ``{'cell': [tx, tz], 'items': [...], 'reserved': {...}, 'frontages': [...],
+        'suppressed_observations': [...], 'observation_conflicts': [...]}`` (the last two from
+        identical anchors and :func:`associate_furniture`)
     """
     from ground_sources import OSMGround, aerial_rgb
     import garden_sources as gs
@@ -516,6 +615,9 @@ def build_decor_plan(
     items: list[dict[str, Any]] = []
     seen_barrier: set[tuple[int, int]] = set()
     seen_furniture: set[tuple[int, int]] = set()
+    anchored: dict[tuple[int, int], dict[str, Any]] = {}   # the item holding each furniture anchor
+    suppressed: list[dict[str, Any]] = []
+    conflicts: list[dict[str, Any]] = []
 
     vmap = None
     if map_barriers is None or garden is None:
@@ -609,11 +711,12 @@ def build_decor_plan(
         if kind not in sf.FURNITURE_KINDS or (x, z) in seen_furniture:
             continue
         seen_furniture.add((x, z))
-        items.append(_furniture_item(
+        anchored[x, z] = _furniture_item(
             x, z, kind,
             source='vector_map', confidence='high',
             evidence_ids=evidence_ids, root=root,
-        ))
+        )
+        items.append(anchored[x, z])
 
     for raw in designer_items:
         kind = raw.get('kind')
@@ -655,9 +758,21 @@ def build_decor_plan(
                 root=root,
             ))
             continue
-        if (x, z) in seen_furniture:
-            continue
         src, conf = _designer_source(raw, require_observation=True)
+        if (x, z) in seen_furniture:
+            winner = anchored[x, z]
+            same = winner['kind'] == kind
+            reason = (f"{'same' if same else 'different'} kind at an anchor already taken "
+                      f"by a {winner[prov.PROVENANCE_KEY]['source']} item")
+            suppressed.append(_suppression(
+                kind=kind, cell=(x, z), source=src,
+                evidence_ids=raw.get('evidence_ids') or evidence_ids,
+                note=str(raw.get('note') or ''), winners=[winner], distance=0.0, reason=reason))
+            if not same:
+                conflicts.append(_conflict('different_kind', {'id': _item_id(kind, x, z), 'kind': kind,
+                                                              'cell': [x, z]},
+                                           [winner], 'suppressed', reason))
+            continue
         if src != 'inference':
             seen_furniture.add((x, z))
         rotation, rotation_error = sf.parse_rotation(raw.get('rotation'))
@@ -673,6 +788,8 @@ def build_decor_plan(
             item['provenance']['unresolved_reason'] = 'furniture needs an imagery or street-view observation'
         elif rotation_error:
             item['provenance']['unresolved_reason'] = rotation_error
+        if src != 'inference':
+            anchored[x, z] = item
         items.append(item)
 
     # Last of the barrier sources: designer and map rows outrank aerial inference.
@@ -691,6 +808,9 @@ def build_decor_plan(
     items = [item for item in items
              if not (item.get('role') == 'furniture'
                      and tuple(item.get('cell') or ()) in object_columns)]
+    # The lidar object label supersedes these anchors, along with their duplicates.
+    suppressed = [r for r in suppressed if tuple(r['cell']) not in object_columns]
+    conflicts = [r for r in conflicts if tuple(r['cell']) not in object_columns]
     _lidar_hints(items, lidar_hm, lidar_groups)
     # A raised column already planned as a barrier is that barrier, not an unknown object.
     items.extend(o for o in object_items
@@ -755,6 +875,9 @@ def build_decor_plan(
             items.append({**item, 'cells': fresh})
             observed_columns.update(map(tuple, fresh))
 
+    items, records, found = associate_furniture(items, suppressed)
+    suppressed += records
+    conflicts += found
     keep_clear = (set(openings or ()) | set(route)
                   | gs.reserved_openings(frontages or ()) | gs.reserved_route(frontages or ()))
     reserved = reserve_openings(items, keep_clear)
@@ -762,6 +885,8 @@ def build_decor_plan(
     plan = {'cell': [int(cell[0]), int(cell[1])], 'items': reserved['items'],
             'reserved': {'openings': sorted([int(x), int(z)] for x, z in keep_clear),
                          'conflicts': reserved['conflicts']},
+            'suppressed_observations': suppressed,
+            'observation_conflicts': conflicts,
             'frontages': [compact_frontage(f) for f in frontages or ()],
             'frontage_coverage': garden_report.get('frontage_coverage', {}),
             # Dropped before the dry-run report: tuple keys are not written out.
