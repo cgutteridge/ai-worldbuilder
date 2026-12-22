@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 665,
+  "nextTaskId": 666,
   "tasks": [
     {
       "id": 599,
@@ -94,6 +94,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Review nits from 661. (1) water_supports.required_structures counts any plan block below a support base whose id matches the support block, so a floor or bank material equal to it (floor stone under fill_block stone) records a false requires_features. (2) No test covers structure_feature/station_feature wiring: supports_through_water, plan.water_modifies, the supports meta. (3) water_modifies lets a structure overwrite that water body anywhere, not only in support columns."
+    },
+    {
+      "id": 665,
+      "title": "No ghost ring along a shore that stands above the water bank",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Problem: a water body's bank is built at the water level, while the shore beside it can stand higher. The ground layer leaves the one-column strip beside water to the water body (ground_layer.free_columns, reason \"water / bank\"), so where the ghost ground is above the bank, the strip stays as ghost blocks after both water and ground are built: a border ring along the shore.\n\nFound 2026-12-22 by dry run (nothing applied) on the River Itchen at Northam Bridge, cells 54,-26 and 54,-27, map ref w3534881: 317 bank columns at y11; live ghost tops on them are y11 (13), y12 (135), y13 (106), y14 (27), y17-18 (36, under or beside the bridge). The draft specs carried no clear_to, and lidar ground heights on those columns are y11-15. Water level 11 is taken from the ghost river surface and is unverified.\n\nWanted: after water and ground are built, in either order, no ghost block is left visible along a shore. Decide where the fix belongs (the bank follows the shore height, the ground layer surfaces the strip above the water, or both) and record why. A bank lowered with clear_to alone leaves a trench 1-4 deep beside the ground, so consider how the edge looks. Generic over place and water body; keep water contained (no leak where ground is below the level).\n\nAcceptance (synthetic fixtures, no AI-judged build): shore above, level with and below the water level; no ghost column left and no water able to flow out; both build orders; undo leaves no stray blocks; clips across a cell edge behave the same.\n"
     }
   
     
