@@ -6627,5 +6627,16 @@
       "builderTask": false,
       "notes": "Hartley bench overlap (I-098 / S-179). See docs/specs/decor-placement-regressions.md. Preserve distinct mapped points and report cross-source associations, suppressed evidence and explicit conflicts. Synthetic tests complete the task. On landing, log the separately authorised Hartley decor-redo check from the specification. Independent review added the #652 dependency, explicit provenance reporting and wider fixture coverage.\n\nClosed at 271ba02d9276262b440a95a316f71a971f19b52b: Nearby same-kind designer/photo observations on or adjacent to a mapped point are suppressed; suppressions and conflicts are reported. Review approved d1efb3fa. One-column reach is unverified against real spacing. Hartley decor redo check logged on I-098.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/656"}
+  ,
+    {
+      "id": 657,
+      "title": "Check outbuilding interiors and reserve doorway clearance",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Blocked Ripstone Gardens garage door (I-104 / S-193). See docs/specs/decor-placement-regressions.md. Use synthetic fixtures to test hollow interior and doorway clearance and protect the accepted footprint and doorway from later barrier joins. After landing, log the separately authorised garage clearance check from the specification. Independent review identified the missing interior check and ruled out barrier joins as the source of the observed leaf.\n\nClosed at 1fd4d79aa63511781520324b1af940be0d715fb3: Outbuilding hollow interior and two-block doorway clearance checked against planned and live state; footprint and doorstep reserved. Review approved 96d6b145. Ripstone garage decor redo check logged on I-104.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/657"}
   ]
 }
