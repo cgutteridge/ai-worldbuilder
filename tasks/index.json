@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 662,
+  "nextTaskId": 663,
   "tasks": [
     {
       "id": 599,
@@ -73,6 +73,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Problem: a water-body build writes water into every column of its outline and takes no account of bridge piers. Where a pier stops at the ghost or terrain surface, the water (and its bed) replaces the ground directly under it, so the pier stands on water.\n\nFound 2026-12-22 on structure_54_m26_1 (Northam Bridge over the River Itchen, cells 54,-26 and 54,-27): pier bases sit at y12 and up, the ghost river surface is y11. Read from live blocks, the journal and lib/builds/water_body.py build(); no water spec exists there yet and nothing was built, so the river level is unverified.\n\nWanted: a water body never leaves a structure support standing on water. Preferred: the support continues down to the river or pond bed. Alternative: the pier columns stay solid to the bed. Choose during the work and record why. Generic over place, structure form and water body; fix in the tool.\n\nAlso keep: water still fills the columns under a deck that hold no support; journal ownership and undo stay correct for both the water and the structure, in either build order.\n\nAcceptance (synthetic fixtures, no AI-judged build): pier ending at the water surface and pier ending above it both reach the bed with no water beneath; a deck-only column over water is filled; clipped bodies across a cell edge behave the same; re-running and undo leave no stray blocks.\n"
+    },
+    {
+      "id": 662,
+      "title": "Surface ground beneath built bridge edges while protecting stacked structures",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Bridge-ground issue I-103, original ghost strip S-190 and black border lines S-195. The 60 sampled ghost columns passed the vertical test but fell outside the mapped deck while carrying built bridge blocks overhead. See docs/specs/ground-beneath-bridge-edges.md for evidence, scope, synthetic bridge-over-building and bridge-over-bridge tests, and later owner checks. Related to house-eaves task #655 through shared ground eligibility and fixtures. Coordinate shared code, without a hard dependency. Preserve water and supports. Water-body generation remains #661. Independent review added entry-point coverage for landed geometry and clearance, older-record fallback and concrete no-write assertions for stacked structures."
     }
   
     
