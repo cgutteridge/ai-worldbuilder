@@ -6660,5 +6660,16 @@
       "builderTask": false,
       "notes": "Follow-up from the #656 review (nonblocking). In lib/layers/decor_plan.py: (1) an unobserved designer row at a mapped anchor still takes that point, so an adjacent aerial bench stays placed; build the taken set only from aerial or photo_read suppressions. (2) Association runs before owner rejection and placement: if the mapped winner is vetoed or unplaced, the suppressed neighbour is not restored. (3) Cover the lidar-object filtering of suppression and conflict records with a test, and print a console count of suppressions and conflicts. Synthetic tests only.\n\n\nClosed at ec5cdeeb9beafc326d771c1bc31c1825e1ea882b: Only aerial or photo suppressions take a mapped point; an unplaced (not owner-vetoed) winner restores its neighbour, never onto a vetoed column; suppression and conflict counts printed. A veto keeps the neighbour suppressed, a deliberate narrowing of the ticket pending an owner view. Review approved 364835de.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/659"}
+  ,
+    {
+      "id": 660,
+      "title": "Layer redo preview must check every undo gate before undoing decor",
+      "status": "done",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in a burn run 2026-12-22. `redo_layer.py --layers trees,decor` previewed ok (exit 0) on two cells, then --apply undid decor and refused at \"undo trees\" with needs-prep on neighbouring cells (element_undo refused before writes), leaving both cells with no decor until a separate decor apply restored them. The preview must run the same readiness gates as every undo and apply in the sequence, including neighbour cells, and report NOT ready with the clearing commands before anything is undone. Consider also reapplying the already-undone layer, or saying the exact restore command, when a later stage refuses. Synthetic fixtures; no live apply needed. Related to the lane filter in the burn skill, which trusts the preview exit code.\n\n\nClosed at 69c5ebfe18aea2b091a74ee5f23e937aa8892608: Redo preview and apply preflight run every undo and apply gate, neighbour cells included, before anything is undone; a later stop prints the restore command. No automatic restore. Opus review approved c692e896.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/660"}
   ]
 }
