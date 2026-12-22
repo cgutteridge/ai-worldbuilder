@@ -441,6 +441,7 @@ def place_furniture(
     keep_clear: set | frozenset = frozenset(),
     barrier_voxels: Mapping[tuple[int, int, int], str] | None = None,
     rejected_items: Sequence = (),
+    fallbacks: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[dict[tuple[int, int, int], str], list[dict], list[dict]]:
     """Place street-furniture recipes on any non-carriageway surface column.
 
@@ -643,6 +644,19 @@ def place_furniture(
         refused['blocked_column'] = row['ground_fill']['columns'][0]['column']
         refused['required_ground_fill'] = row['ground_fill']
         unplaced.append(refused)
+    # A suppressed neighbour stands in when none of its mapped winners placed. No ground fill,
+    # so the caps above still hold.
+    placed = {(row['kind'], row['x'], row['z']) for row in report}
+    for item in fallbacks:
+        if placed.intersection(item['winners']):
+            continue
+        if sf.owner_veto_reason(item, rejected_items):
+            unplaced.append(dplan.mark_unplaced(item, sf.OWNER_NOT_REAL))
+            continue
+        waiting = len(deferred)
+        place(item)
+        if len(deferred) > waiting:
+            unplaced.append(dplan.mark_unplaced(item, 'uneven ground'))
     return found, report, unplaced
 
 
@@ -1413,7 +1427,9 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
     shift = decor.pop('outbuilding_shift', None) or {}
     unresolved = list(dplan.unresolved_items(decor))
     with timed_stage('decor surface warm-up'):
-        warm_cols = decor_columns(decor['items'], dplan.resolved_furniture(decor)) | set(wood_columns)
+        fallbacks = dplan.fallback_furniture(decor)
+        warm_cols = (decor_columns(decor['items'], dplan.resolved_furniture(decor) + fallbacks)
+                     | set(wood_columns))
         world = snapshot_decor_columns(world, warm_cols)                      # batch reads (#110)
 
     reserved_gap = {tuple(q) for q in (decor.get('reserved') or {}).get('openings', ())}
@@ -1468,6 +1484,7 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
     furniture, furniture_report, furniture_unplaced = place_furniture(
         cell, dplan.resolved_furniture(decor), world, way=furniture_way, near1=near1, owned=owned, masked=masked,
         lidar_hm=lidar_hm, keep_clear=reserved_gap | doorsteps, barrier_voxels=found, rejected_items=rejected,
+        fallbacks=fallbacks,
     )
     # Furniture wins over a barrier block at the same position (rare overlap).
     barrier_positions = len(found)
@@ -1554,6 +1571,7 @@ def _print_plan_notes(stats: dict) -> None:
     """Print counted exclusion reasons; full rows live in the report artifact."""
     from layer_reports import reason_summary
     dplan.print_unresolved_barriers(stats.get('unresolved_items') or [])
+    dplan.print_furniture_association(stats.get('decor_plan') or {})
     for key in ('unresolved_items', 'unplaced_items'):
         items = stats.get(key) or []
         reasons = [(i.get('provenance') or {}).get('unresolved_reason', 'unspecified') for i in items]
@@ -1660,6 +1678,7 @@ def run(cell: tuple[int, int], overrides: dov.HedgeOverrides | None = None) -> i
         'barrier_report': barrier_report,
         'unresolved_items': unresolved,
         'unplaced_items': unplaced,
+        'decor_plan': decor,
     })
     _print_outbuildings(outbuilding_rows(outbuilding_report, unresolved, unplaced))
     if placed:
@@ -1713,6 +1732,7 @@ def apply_cell(cell: tuple[int, int], overrides: dov.HedgeOverrides | None = Non
         'barrier_report': barrier_report,
         'unresolved_items': unresolved,
         'unplaced_items': unplaced,
+        'decor_plan': decor,
     })
     _print_outbuildings(outbuilding_rows(outbuilding_report, unresolved, unplaced))
     _print_hedge_evidence(hedge_evidence, hedge_overrides)

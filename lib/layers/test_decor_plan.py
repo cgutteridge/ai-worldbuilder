@@ -620,6 +620,64 @@ class TestCrossSourceFurniture(unittest.TestCase):
         self.assertEqual(plan['observation_conflicts'], [])
 
 
+class TestSuppressedNeighbours(unittest.TestCase):
+    """#659: unobserved rows, vetoed or unplaced winners, lidar filtering and the console count."""
+
+    plan = TestCrossSourceFurniture.plan
+    designer = staticmethod(TestCrossSourceFurniture.designer)
+    placed = staticmethod(TestCrossSourceFurniture.placed)
+
+    def place(self, plan, *, keep_clear=frozenset(), rejected=()):
+        from decor_layer import place_furniture
+        world = mock.Mock()
+        world.block.return_value = 'minecraft:air'
+        with mock.patch('decor_layer.column_ground_kind', return_value='paving'), \
+                mock.patch('surface_probe.surface_y', return_value=(64, 'stone')):
+            _, report, _ = place_furniture(
+                (0, 0), dp.resolved_furniture(plan), world, way=set(), near1=set(), owned=set(),
+                masked=set(), keep_clear=keep_clear, rejected_items=rejected,
+                fallbacks=dp.fallback_furniture(plan))
+        return [(r['x'], r['z']) for r in report]
+
+    def test_unobserved_row_at_the_anchor_does_not_take_the_mapped_point(self):
+        plan = self.plan(map_furniture=[(10, 10, 'bench')], designer_items=[
+            {'x': 10, 'z': 10, 'kind': 'bench'}, self.designer(11, 10)])
+        self.assertEqual([r[:2] for r in self.placed(plan)], [(10, 10)])
+
+    def test_vetoed_mapped_point_restores_the_neighbour_but_never_the_vetoed_column(self):
+        kw = {'map_furniture': [(10, 10, 'bench')],
+              'designer_items': [self.designer(10, 10), self.designer(11, 10)]}
+        plan = self.plan(**kw, rejected_items=[(10, 10)])
+        self.assertEqual([r[:2] for r in self.placed(plan)], [(11, 10)])
+        self.assertEqual(self.place(plan, rejected=[(10, 10)]), [(11, 10)])
+        plan = self.plan(**kw, rejected_items=[(10, 10), (11, 10)])
+        self.assertEqual(self.place(plan, rejected=[(10, 10), (11, 10)]), [])
+
+    def test_neighbour_is_placed_only_when_the_mapped_point_is_not(self):
+        plan = self.plan(map_furniture=[(10, 10, 'bench')], designer_items=[self.designer(11, 10)])
+        self.assertEqual(self.place(plan), [(10, 10)])
+        self.assertEqual(self.place(plan, keep_clear={(10, 10)}), [(11, 10)])
+        self.assertEqual(self.place(plan, keep_clear={(10, 10)}, rejected=[(11, 10)]), [])
+
+    def test_lidar_object_drops_records_at_its_columns_and_counts_are_printed(self):
+        import numpy as np
+        hm = {'x0': 0, 'z0': 0, 'terrain': np.full((16, 16), 64),
+              'h': np.full((16, 16), 64), 'kind': np.zeros((16, 16))}
+        hm['h'][4, 4] = 65
+        kw = {'map_furniture': [(4, 4, 'bench'), (10, 10, 'bench')], 'designer_items': [
+            self.designer(4, 4, 'bollard'), self.designer(10, 10, 'bollard')]}
+        both = self.plan(**kw)
+        plan = self.plan(**kw, lidar_hm=hm,
+                         photo_observations=[{'kind': 'vehicle', 'cell': [4, 4]}])
+        for key in ('suppressed_observations', 'observation_conflicts'):
+            self.assertEqual(len(both[key]), 2)
+            self.assertEqual([r['cell'] for r in plan[key]], [[10, 10]])
+        with redirect_stdout(io.StringIO()) as output:
+            dp.print_furniture_association(plan)
+            dp.print_furniture_association({})
+        self.assertEqual(output.getvalue(), '  furniture observations: 1 suppressed, 1 conflicts\n')
+
+
 class TestLandClassColumns(unittest.TestCase):
     """Area polygons and buildings become a column to class map; unknown claims nothing."""
 
