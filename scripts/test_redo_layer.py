@@ -428,6 +428,170 @@ class TestAdditionalRedoChecks(unittest.TestCase):
         ])
 
 
+class TestSequenceGates(unittest.TestCase):
+    """Task 660: every undo and apply gate, neighbours included, refuses before anything is undone."""
+
+    NEAR, NEXT = (0, 0), (1, 0)
+
+    def world(self, stack, overhang='minecraft:oak_leaves[persistent=true]'):
+        """A cell with trees reaching into the next cell, and decor; both cells validated."""
+        import cellmath
+        from unittest import mock
+        from cell_readiness import ReadinessPolicy
+        jw = stack.enter_context(JournalWorld())
+        for cell in (self.NEAR, self.NEXT):
+            jw.seed(cell, ghost_ground=True, ground=True)
+        edge = cellmath.bounds(self.NEXT)[0]
+        jw.build('near_trees', 'trees', {(edge - 1, 61, 8): 'minecraft:oak_log', (edge, 61, 8): overhang},
+                 cell=self.NEAR)
+        jw.seed(self.NEAR, decor=True)
+        self.facts = {cell: {'revision': 'before', 'clip_coverage': 1., 'aerial_coverage': 1., 'lidar_missing': []}
+                      for cell in (self.NEAR, self.NEXT)}
+        self.groups = {}
+        evidence = mock.Mock(spec=['facts', 'candidates'])
+        evidence.facts.side_effect = lambda cell: dict(self.facts[tuple(cell)])
+        evidence.candidates.side_effect = lambda reg, cell: list(self.groups.get(tuple(cell), []))
+        policy = ReadinessPolicy(jw.reg, evidence)
+        policy.validate(self.NEAR)
+        policy.validate(self.NEXT)
+        return jw, policy
+
+    def run_redo(self, stack, jw, policy, layers=('trees', 'decor'), *, live):
+        """The production adapter over the synthetic journal; returns (result, commands run)."""
+        from unittest import mock
+        from layer_redo import LayerCommands
+        backend = LayerCommands('demo', self.NEAR)
+        with mock.patch('world_discovery.require_running_world'), \
+                mock.patch('garden_sources.frontage_coverage_for_cell', return_value={}), \
+                mock.patch('cell_registry.view_registry', return_value=jw.reg), \
+                mock.patch('readiness_evidence.policy_for', return_value=policy), \
+                mock.patch('site_kit.fresh_planning_world'), \
+                mock.patch('layer_redo.mask_check', return_value=(None, [])), \
+                mock.patch.object(backend, 'has_mask', return_value=True), \
+                mock.patch.object(backend, 'hover'), mock.patch.object(backend, 'cue'), \
+                mock.patch.object(backend, 'command') as command:
+            return redo(self.NEAR, list(layers), backend, live=live), command.call_args_list
+
+    def assert_refused(self, stack, jw, policy, *texts, layers=('trees', 'decor')):
+        """Preview and --apply both stop at preflight, run no command and leave the journal alone."""
+        before = jw.reg.journal_path.read_bytes()
+        for live in (False, True):
+            with self.subTest(live=live):
+                result, commands = self.run_redo(stack, jw, policy, layers, live=live)
+                self.assertFalse(result['ok'], result)
+                self.assertEqual(result['failed']['stage'], 'preflight')
+                for text in texts:
+                    self.assertIn(text, result['failed']['reason'])
+                self.assertEqual((commands, result['completed'], result['left_undone']), ([], [], []))
+        self.assertEqual(jw.reg.journal_path.read_bytes(), before)
+        return result['failed']['reason']
+
+    def test_unready_neighbour_of_the_second_undo_refuses_before_the_first(self):
+        import contextlib
+        with contextlib.ExitStack() as stack:
+            jw, policy = self.world(stack)
+            self.facts[self.NEXT]['revision'] = 'changed'
+            self.groups[self.NEXT] = [{'id': 'way-1'}]
+            reason = self.assert_refused(
+                stack, jw, policy, 'undo trees: 1,0: validation stale (evidence facts changed) [clear: ',
+                '1 eligible groups unaccounted for [clear: ', 'prepare --cell 1,0 --apply')
+            self.assertNotIn('undo decor', reason)
+
+    def test_ready_neighbour_lets_the_sequence_run(self):
+        import contextlib
+        with contextlib.ExitStack() as stack:
+            jw, policy = self.world(stack)
+            preview, _none = self.run_redo(stack, jw, policy, live=False)
+            self.assertTrue(preview['ok'], preview)
+            result, commands = self.run_redo(stack, jw, policy, live=True)
+            self.assertTrue(result['ok'], result)
+            self.assertEqual([c.args[0] for c in commands if '--apply' in c.args],
+                             ['element_undo.py', 'element_undo.py', 'trees_layer.py', 'decor_layer.py'])
+
+    def test_trunk_reaching_a_neighbour_needs_it_ready_for_trees_but_leaves_do_not(self):
+        import contextlib
+        from cell_journal import Note
+        for overhang, refused in (('minecraft:oak_log', True), ('minecraft:oak_leaves[persistent=true]', False)):
+            with self.subTest(overhang=overhang), contextlib.ExitStack() as stack:
+                jw, policy = self.world(stack, overhang)
+                jw.reg.change(Note(self.NEXT, 'plan_feature', 'house', 'house'))
+                policy.validate(self.NEXT)
+                if refused:
+                    self.assert_refused(stack, jw, policy,
+                                        'apply trees: 1,0: planned features must land before trees: house')
+                else:
+                    result, _commands = self.run_redo(stack, jw, policy, live=False)
+                    self.assertTrue(result['ok'], result)
+
+    def test_mismatched_trees_refuse_the_decor_undo_that_runs_before_their_own(self):
+        import contextlib
+        from cell_journal import Build
+        with contextlib.ExitStack() as stack:
+            jw, policy = self.world(stack)
+            jw.reg.change(Build('near_trees', 'trees', {(1, 61, 8): 'minecraft:birch_log'}, cell=self.NEAR),
+                          lambda writes: None)
+            self.assert_refused(stack, jw, policy, 'undo decor: 0,0: recovery: mismatched apply near_trees')
+            result, _commands = self.run_redo(stack, jw, policy, ['trees'], live=False)
+            self.assertTrue(result['ok'], result)          # its own undo removes the mismatch
+
+    def test_next_and_check_see_the_same_neighbour_refusal(self):
+        import contextlib
+        from layer_redo import redo_refusal
+        with contextlib.ExitStack() as stack:
+            jw, policy = self.world(stack)
+            self.facts[self.NEXT]['revision'] = 'changed'
+            refusal = redo_refusal(jw.reg, policy, self.NEAR, ['trees'], has_mask=lambda layer: True)
+            self.assertIn('undo trees: 1,0: validation stale', refusal)
+
+    def cli(self, backend, *args):
+        """Run the CLI under a held lock; returns (exit code, JSON result, stderr)."""
+        import contextlib
+        import io
+        import json
+        from unittest import mock
+        import layer_redo
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch('script_env.activate_world_from_args'), mock.patch('site_lock.check'), \
+                mock.patch.object(layer_redo, 'LayerCommands', return_value=backend), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = layer_redo.main(['--world', 'unit-test', '--cell', '0,0', '--layers', 'trees,decor',
+                                    '--locked', *args])
+        text = out.getvalue()
+        return code, json.loads(text[text.index('{\n'):]), err.getvalue()
+
+    def test_later_refusal_names_the_exact_restore_command(self):
+        with JournalWorld() as jw:
+            jw.seed((0, 0), ground=True, trees=True, decor=True)
+            backend = MemoryLayers(jw)
+            undo = backend.undo
+
+            def refuse_trees(cell, layer):
+                if layer == 'trees':
+                    raise ValueError('undo refused before writes')
+                undo(cell, layer)
+            backend.undo = refuse_trees
+            code, result, err = self.cli(backend, '--apply')
+            command = 'python3 scripts/redo_layer.py --world unit-test --cell 0,0 --layers decor --apply'
+            self.assertEqual(code, 1)
+            self.assertEqual((result['failed']['stage'], result['left_undone']), ('undo trees', ['decor']))
+            self.assertEqual(result['restore'], command)
+            self.assertIn(command, err)
+
+    def test_restore_command_uses_apply_order_and_keeps_the_confirmation(self):
+        from layer_redo import restore_command
+        self.assertEqual(restore_command('w', (3, -4), ['decor', 'trees'], confirm_deferred=True),
+                         'python3 scripts/redo_layer.py --world w --cell 3,-4 --layers trees,decor --apply '
+                         '--confirm-deferred')
+
+    def test_refused_preview_exits_nonzero_and_says_nothing_was_undone(self):
+        with JournalWorld() as jw:
+            code, result, err = self.cli(MemoryLayers(jw, 'preflight'))
+            self.assertEqual(code, 1)
+            self.assertNotIn('restore', result)
+            self.assertIn('NOT ready for --apply; nothing was undone', err)
+            self.assertIn('mask conflict', err)
+
+
 class TestSkipChanged(unittest.TestCase):
     """Task 592: drifted decor mask positions refuse a redo unless --skip-changed leaves them."""
 

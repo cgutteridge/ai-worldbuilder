@@ -94,22 +94,52 @@ def undo_layers(layers, has_mask):
             if layer in layers and has_mask(layer)]
 
 
-def readiness_checks(reg, policy, cell, layers):
-    """Per-layer readiness checks of a redo, and the first refusal text (None when all ready).
+def readiness_checks(reg, policy, cell, layers, undos=()):
+    """Readiness gate of every undo and apply in a redo, in run order, before any of them runs.
 
-    Every layer redone in this sequence replaces its own mismatched apply, so each check may
-    pass the mismatches of all the redone layers (#284), not only its own. A ground redone
-    first also refreshes a stale ground before trees/decor (task 285).
+    Each undo asks :func:`element_undo.rebuild_refusals`, so the neighbour cells its recorded
+    blocks touch are checked too (#660). Each apply asks the cell's layer readiness, and trees also
+    ask it for the neighbours their recorded trunks and branches reach. A stage may pass the
+    mismatched applies that it, or an earlier stage, replaces (#284). A ground redone first also
+    refreshes a stale ground before trees/decor (task 285).
 
-    @returns: ``(checks, refusal)`` where ``refusal`` is ``needs-prep: ...`` or None
+    The new plan does not exist yet: its own footprint and geometry are checked only at apply.
+
+    @param undos: layers the redo undoes first, in undo order
+    @returns: ``(checks, refusal)``: the apply reports (the cell's own first), and every refusing
+      stage and cell with its clearing commands as ``needs-prep: ...``, or None when all are ready
     """
-    from cell_readiness import describe_blockers
-    own = {e.plan for e in reg.entries(cells=[cell]) if e.kind == 'build' and e.pass_ in layers}
-    checks = [policy.check(cell, layer, redoing=own) for layer in layers]
-    for check in checks:
-        if not check['ready']:
-            return checks, 'needs-prep: ' + describe_blockers(check)
-    return checks, None
+    from cell_readiness import describe_blockers, required_cells
+    from element_undo import rebuild_refusals
+    cell = tuple(cell)
+    own = {layer: {e.plan for e in reg.entries(cells=[cell]) if e.kind == 'build' and e.pass_ == layer
+                   and e.cell == cell and not e.undone and e.status != 'begun'}
+           for layer in {*layers, *undos}}
+    checks, lines, seen, replaced = [], [], set(), set()
+
+    def refuse(stage, where, report, line):
+        blockers = {(where, blocker) for blocker in report['blockers']}
+        if not blockers or blockers - seen:
+            lines.append(f'{stage}: {line}')
+        seen.update(blockers)
+
+    for layer in undos:
+        if own[layer]:                      # mask_check refuses a mask with no journal owner
+            for where, report, line in rebuild_refusals((cell, layer), reg, policy, removed=replaced):
+                refuse(f'undo {layer}', where, report, line)
+        replaced |= own[layer]
+    for layer in layers:
+        replaced |= own[layer]
+        required = {cell}
+        if layer == 'trees' and layer in undos:
+            for plan in own[layer]:
+                required |= required_cells(layer, cell, (), reg.recorded(plan) or {}, reg.cell_size)
+        for where in [cell, *sorted(required - {cell})]:
+            report = policy.check(where, layer, redoing=replaced)
+            checks.append(report)
+            if not report['ready']:
+                refuse(f'apply {layer}', where, report, f'{where[0]},{where[1]}: {describe_blockers(report)}')
+    return checks, 'needs-prep: ' + '\n'.join(lines) if lines else None
 
 
 def mask_check(reg, cell, layer, undone, has_mask, world, skip_changed=False):
@@ -180,15 +210,26 @@ def redo_refusal(reg, policy, cell, layers, *, world=None, has_mask=None, skip_c
     from pass_mask import mask_path
     layers = [layer for layer in LAYERS if layer in layers]
     has_mask = has_mask or (lambda layer: mask_path(layer, cell).exists())
-    _checks, refusal = readiness_checks(reg, policy, cell, layers)
+    undos = undo_layers(layers, has_mask)
+    _checks, refusal = readiness_checks(reg, policy, cell, layers, undos)
     if refusal:
         return refusal
-    undos = undo_layers(layers, has_mask)
     for layer in ('trees', 'decor'):
         refusal, _left = mask_check(reg, cell, layer, layer in undos, has_mask, world, skip_changed)
         if refusal:
             return refusal
     return None
+
+
+def restore_command(world, cell, layers, *, confirm_deferred=False):
+    """The command that puts back layers a stopped redo left undone.
+
+    @param layers: ``left_undone`` of the redo result
+    @returns: command text, layers in apply order
+    """
+    return shlex.join(['python3', 'scripts/redo_layer.py', '--world', world, '--cell', f'{cell[0]},{cell[1]}',
+                       '--layers', ','.join(layer for layer in LAYERS if layer in layers), '--apply']
+                      + (['--confirm-deferred'] if confirm_deferred else []))
 
 
 class LayerCommands:
@@ -231,11 +272,17 @@ class LayerCommands:
             print_frontage_coverage(frontage_coverage_for_cell(cell))
         reg = view_registry()
         policy = policy_for(reg)
-        checks, refusal = readiness_checks(reg, policy, cell, layers)
+        checks, refusal = readiness_checks(reg, policy, cell, layers, undos)
         if refusal:
             raise ValueError(refusal)
         from run_mode import is_unattended
-        deferred = [{'cell': f'{cell[0]},{cell[1]}', **group} for group in checks[0].get('deferred', [])]
+        label = f'{cell[0]},{cell[1]}'
+        groups = [{'cell': check.get('cell', label), **group}
+                  for check in checks for group in check.get('deferred', [])]
+        deferred = list({json.dumps(group, sort_keys=True): group for group in groups}.values())
+        if not live and deferred:
+            print(f'redo: {len(deferred)} deferred group(s) need explicit owner confirmation before an '
+                  'attended --apply (--confirm-deferred)', flush=True)
         if live and deferred and not is_unattended():
             from cell_journal import Refused
             from deferred_confirmation import confirm_deferred
@@ -367,10 +414,17 @@ def main(argv=None) -> int:
     finally:
         if previous is not None:
             signal.signal(signal.SIGTERM, previous)
+    if not result['ok'] and result.get('left_undone'):
+        result['restore'] = restore_command(args.world, cell, result['left_undone'],
+                                            confirm_deferred=args.confirm_deferred)
     print(json.dumps(result, indent=2), flush=True)
+    if (result.get('failed') or {}).get('stage') == 'preflight':
+        print(f"redo {args.cell}: NOT ready for --apply; nothing was undone.\n{result['failed']['reason']}",
+              file=sys.stderr, flush=True)
     if not result['ok'] and result.get('left_undone'):
         stage = (result.get('failed') or {}).get('stage', 'interrupted')
         print(f"WARNING: redo stopped at '{stage}'; left undone: {', '.join(result['left_undone'])}. "
-              f"Check `site_recover.py status` for an in-flight apply, then redo the left-undone layers.",
+              f"Check `site_recover.py status` for an unfinished write, clear the refusal if it names one of "
+              f"these layers, then restore with: {result['restore']}",
               file=sys.stderr, flush=True)
     return 0 if result['ok'] else 130 if result.get('interrupted') else 1

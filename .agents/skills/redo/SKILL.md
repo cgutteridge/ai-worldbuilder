@@ -105,8 +105,10 @@ python3 scripts/redo_layer.py --world <world> --cell tx,tz --layers trees,decor
 ```
 
 Require `ok: true` and inspect `pending`, the proposed sequence. Dry run checks
-save identity, readiness and relevant masks; it leaves blocks and the player
-unchanged. This previews operations, not an assertion that a pre-undo geometry
+save identity, relevant masks and the readiness gate of every undo and apply in
+the sequence, including neighbour cells the recorded layers reach; it leaves
+blocks and the player unchanged. `NOT ready for --apply` (exit 1) lists each
+blocked stage and cell with its clearing command. This previews operations, not an assertion that a pre-undo geometry
 plan will equal the post-undo plan.
 
 Run the same selection with `--apply` using checked execution:
@@ -149,7 +151,8 @@ sequence lock. Wait for its final JSON as well as its exit status.
   the saved region files; the redo's own dry run re-checks after a save.
 
 On nonzero exit, read `failed`, `completed`, `left_undone`, and `pending` before
-reporting what remains. An unfinished journal write uses
+reporting what remains. When layers were left undone, `restore` is the command
+that puts them back. An unfinished journal write uses
 `python3 scripts/site_recover.py --world <world> status`; drift uses
 `python3 scripts/cell_registry.py --world <world> reconcile tx,tz`. Later stages
 stop after a conflict, mismatch, movement failure or interrupt. A successful
