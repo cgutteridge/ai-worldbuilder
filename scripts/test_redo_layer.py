@@ -577,6 +577,27 @@ class TestSequenceGates(unittest.TestCase):
             self.assertEqual(result['restore'], command)
             self.assertIn(command, err)
 
+    def test_restore_after_a_stopped_ground_passes_the_redo_gates(self):
+        import contextlib
+        from cell_journal import Note
+        from layer_redo import redo_refusal
+        with contextlib.ExitStack() as stack:
+            jw, policy = self.world(stack)
+            jw.reg.change(Note(self.NEAR, 'plan_feature', 'house', 'house'))
+            jw.seed(self.NEAR, features=('house',))                 # later than the ground: ground is stale
+            policy.validate(self.NEAR)
+            backend = MemoryLayers(jw, 'ground')
+            code, result, _err = self.cli(backend, '--apply', '--layers', 'ground,trees,decor')
+            self.assertEqual((code, result['failed']['stage']), (1, 'apply ground'))
+            self.assertEqual(result['left_undone'], ['decor', 'trees'])
+            layers = result['restore'].split('--layers ')[1].split()[0].split(',')
+            self.assertEqual(layers, ['ground', 'trees', 'decor'])
+
+            def refusal(names):
+                return redo_refusal(jw.reg, policy, self.NEAR, names, has_mask=backend.has_mask)
+            self.assertIn('apply trees: 0,0: ground stale', refusal(['trees', 'decor']))
+            self.assertIsNone(refusal(layers))
+
     def test_restore_command_uses_apply_order_and_keeps_the_confirmation(self):
         from layer_redo import restore_command
         self.assertEqual(restore_command('w', (3, -4), ['decor', 'trees'], confirm_deferred=True),

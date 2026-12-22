@@ -221,10 +221,24 @@ def redo_refusal(reg, policy, cell, layers, *, world=None, has_mask=None, skip_c
     return None
 
 
+def restore_layers(result):
+    """Layers that put a stopped redo back: those left undone, after any ground it had yet to apply.
+
+    A stale ground refuses trees and decor, so a pending ground must be redone with them.
+
+    @param result: :func:`redo` result
+    @returns: layer names in apply order; empty when nothing was left undone
+    """
+    left = set(result['left_undone'])
+    if left and 'apply ground' in result['pending']:
+        left.add('ground')
+    return [layer for layer in LAYERS if layer in left]
+
+
 def restore_command(world, cell, layers, *, confirm_deferred=False):
     """The command that puts back layers a stopped redo left undone.
 
-    @param layers: ``left_undone`` of the redo result
+    @param layers: from :func:`restore_layers`
     @returns: command text, layers in apply order
     """
     return shlex.join(['python3', 'scripts/redo_layer.py', '--world', world, '--cell', f'{cell[0]},{cell[1]}',
@@ -415,7 +429,7 @@ def main(argv=None) -> int:
         if previous is not None:
             signal.signal(signal.SIGTERM, previous)
     if not result['ok'] and result.get('left_undone'):
-        result['restore'] = restore_command(args.world, cell, result['left_undone'],
+        result['restore'] = restore_command(args.world, cell, restore_layers(result),
                                             confirm_deferred=args.confirm_deferred)
     print(json.dumps(result, indent=2), flush=True)
     if (result.get('failed') or {}).get('stage') == 'preflight':
