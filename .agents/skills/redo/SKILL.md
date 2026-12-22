@@ -121,9 +121,9 @@ The wrapper streams synchronous children and stops them before releasing its
 sequence lock. Wait for its final JSON as well as its exit status.
 
 - Layers apply in `ground -> trees -> decor` order regardless of argument order.
-  Trees redo first undoes existing decor, then existing trees. Only requested
-  layers are reapplied: with `--layers trees`, decor stays undone/pending and is
-  reported in `left_undone`. Include decor only when requested.
+  Only requested layers are undone and reapplied: `--layers trees` keeps decor
+  and its mask, and marks landed decor dirty. Include decor only when requested
+  (`--layers trees,decor` regenerates both).
 - Ground-only redo (`--layers ground`) retains trees/decor masks, ownership and
   completion (#217). A protected-mask conflict stops the redo; resolve the ground
   plan while preserving those layers.
