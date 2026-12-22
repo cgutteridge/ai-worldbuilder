@@ -1,16 +1,18 @@
 """Water bodies never leave a structure support standing on water (#661)."""
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import structure_plan as sp
 import water_body as W
 import water_supports as S
 from block_store import MemoryBlocks
-from cell_journal import AIR, Build, CellRegistry, Undo
+from cell_journal import AIR, Build, CellRegistry, Refused, Undo
 from test_structure_plan import only_member, structures, way
 
 PIER = 'minecraft:stone_bricks'
@@ -129,6 +131,23 @@ class MemberSupportsTest(unittest.TestCase):
         self.assertEqual(S.column_bases([member]), [[1, 2, 12, PIER]])
 
 
+class RunWiringTest(unittest.TestCase):
+    """``water_body.run`` reads the journal's supports and declares the dependency."""
+
+    def test_run_places_the_support_and_requires_the_structure(self):
+        reg = FakeReg([structure([[12, 11, 12, PIER]])], {(12, 12, 11): (STRUCTURE, PIER)})
+        body = spec(OUTLINE, provenance={'source': 'vector_map', 'confidence': 'high',
+                                         'evidence_ids': [], 'unresolved_reason': ''})
+        with tempfile.TemporaryDirectory() as tmp, mock.patch('cell_registry.view_registry', return_value=reg), \
+                mock.patch.object(W, 'apply') as apply, mock.patch.object(W, 'preview'):
+            path = Path(tmp) / 'river.json'
+            path.write_text(json.dumps(body))
+            W.run(path)
+        plan = apply.call_args.args[0]
+        self.assertTrue(plan.cells[(12, 9, 11)].endswith('stone_bricks'))
+        self.assertEqual(apply.call_args.kwargs['meta'], {'requires_features': [STRUCTURE]})
+
+
 class PlannedSupportsTest(unittest.TestCase):
     def test_a_bridge_over_a_river_records_piers_from_one_above_the_surface(self):
         ways = [way(1, [(0, 50), (100, 50)], highway='primary', bridge='yes', layer='1'),
@@ -160,7 +179,10 @@ class JournalRoundTripTest(unittest.TestCase):
 
     def water(self):
         supports = S.structure_supports(self.reg, {tuple(q) for q in self.OUT})
-        self.land('river', W.build(spec(self.OUT), supports=supports).cells)
+        cells = W.build(spec(self.OUT), supports=supports).cells
+        states = {p: b if ':' in b else f'minecraft:{b}' for p, b in cells.items()}
+        names = S.required_structures(self.reg, states, supports)
+        self.land('river', states, meta={'requires_features': names} if names else {})
 
     def bridge(self):
         rows, owners = S.through_water(self.reg, STRUCTURE, {(3, 3): (12, PIER)})
@@ -181,8 +203,11 @@ class JournalRoundTripTest(unittest.TestCase):
         self.assertEqual(self.read(4)[1:4], ['water'] * 3)
         self.water()
         self.assertEqual(self.read(), self.PIERED)
+        with self.assertRaisesRegex(Refused, 'river'):
+            self.undo(STRUCTURE)
         self.undo('river')
-        self.assertEqual(self.read(), ['air'] * 4 + ['stone_bricks'] * 2)
+        self.undo(STRUCTURE)
+        self.assertEqual(self.read(), ['air'] * 6)
 
     def test_water_then_structure_and_undo_restores_the_water(self):
         self.water()
@@ -190,7 +215,7 @@ class JournalRoundTripTest(unittest.TestCase):
         self.assertEqual(self.read()[1:], self.PIERED[1:])
         self.water()
         self.assertEqual(self.read()[1:], self.PIERED[1:])
-        self.undo(STRUCTURE)
+        self.undo(STRUCTURE)  # a support that already reaches the bed leaves no dependency
         self.water()
         self.assertEqual(self.read(), ['mud', 'water', 'water', 'water', 'air', 'air'])
 

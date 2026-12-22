@@ -79,7 +79,7 @@ import cellmath
 from cellmath import N8
 import provenance as prov
 from water_level import LevelSegment, level_at_distance
-from site_kit import Plan, apply, preview  # noqa: E402
+from site_kit import Plan, apply, full, preview  # noqa: E402
 
 DEFAULT_DEPTH = 1
 DEFAULT_FLOOR = 'dirt'
@@ -660,6 +660,18 @@ def _supports_for(spec: Mapping[str, Any]) -> dict:
     return water_supports.structure_supports(reg, columns)
 
 
+def _support_meta(plan: Plan, supports: dict) -> dict:
+    """``requires_features`` for the structures whose supports the plan carries to the bed."""
+    if not supports:
+        return {}
+    import water_supports
+    from cell_registry import view_registry
+
+    cells = {p: full(s) for p, s in plan.cells.items()}
+    names = water_supports.required_structures(view_registry(), cells, supports)
+    return {'requires_features': names} if names else {}
+
+
 def run(path: str | Path, *, do_apply: bool = False, root: Path | None = None) -> Plan:
     """Load spec, build plan, preview, and optionally apply.
 
@@ -669,11 +681,12 @@ def run(path: str | Path, *, do_apply: bool = False, root: Path | None = None) -
     @returns: the built ``Plan``
     """
     spec = load_spec(path, root=root)
-    plan = build(spec, supports=_supports_for(spec))
+    supports = _supports_for(spec)
+    plan = build(spec, supports=supports)
     out = Path(path).with_suffix('.png')
     preview(plan, out, scale=4)
     print(json.dumps(plan.summary())[:600])
-    apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']))
+    apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']), meta=_support_meta(plan, supports))
     return plan
 
 

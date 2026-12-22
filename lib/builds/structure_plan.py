@@ -504,7 +504,7 @@ class _Draft:
         self.blocks: dict = {}
         self.clear: set = set()
         self.under: set = set()
-        self.supports: set = set()  # pier and fill positions that hold the deck up (#661)
+        self.supports: dict = {}  # pier and fill positions that hold the deck up (#661)
         self.bore: set = set()
         self.fallbacks: list = []
         self.inferences: list = []
@@ -532,7 +532,8 @@ class _Draft:
 
     def support(self, x, y, z, block: str, *, override=True) -> None:
         self.put(x, y, z, block, override=override)
-        self.supports.add((x, y, z))
+        if self.blocks[(x, y, z)] == block:
+            self.supports[(x, y, z)] = block
 
 
 def _pairs(rail_ends) -> list:
@@ -1855,7 +1856,7 @@ def _finish(d: _Draft) -> dict:
         'blocks': [[x, y, z, b] for (x, y, z), b in sorted(d.blocks.items())],
         'clear': [list(c) for c in sorted(clear)],
         'clear_under': [list(c) for c in sorted(under)],
-        'supports': [list(c) for c in sorted(d.supports & set(d.blocks))],
+        'supports': [list(c) for c in sorted(pos for pos, block in d.supports.items() if d.blocks.get(pos) == block)],
         'fallbacks': d.fallbacks, 'inferences': d.inferences, 'failures': d.failures,
         'params': {k: d.p[k] for k in sorted(d.p)},
     }
