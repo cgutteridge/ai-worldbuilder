@@ -656,6 +656,7 @@ def place_barriers_from_plan(
     owned: set,
     masked: set,
     lidar_hm: Mapping[str, Any] | None = None,
+    keep_clear=frozenset(),
 ) -> tuple[dict[tuple[int, int, int], str], list[dict], list[dict]]:
     """Place barrier plan items (hedges, walls, fences) anywhere but the carriageway.
 
@@ -673,6 +674,7 @@ def place_barriers_from_plan(
     @param owned: neighbour-owned block positions
     @param masked: positions owned by another pass mask
     @param lidar_hm: lidar height map; barriers stand on the block at terrain Y (:func:`surface_probe.ground_at`)
+    @param keep_clear: columns reserved outside outbuilding doors
     @returns: (placements, placed report rows, unplaced items)
     """
     from surface_probe import ground_at, ground_missing_reason, raised_over_terrain, terrain_y
@@ -697,6 +699,12 @@ def place_barriers_from_plan(
         if not cell_contains(cell, *q):
             unplaced.append(dplan.mark_unplaced(
                 {**item, 'cells': [list(q)], 'id': f"{item.get('id', kind)}-{q[0]}-{q[1]}"}, 'outside cell'))
+            continue
+        if q in keep_clear:
+            unplaced.append(dplan.mark_unplaced(
+                {**item, 'cells': [list(q)], 'id': f"{item.get('id', kind)}-{q[0]}-{q[1]}"},
+                'outbuilding doorway',
+            ))
             continue
         if q in near1 and not allow:
             unplaced.append(dplan.mark_unplaced(
@@ -768,6 +776,42 @@ def place_barriers_from_plan(
     return found, report, unplaced
 
 
+def outbuilding_doorstep(door: Mapping[str, Any] | None) -> tuple[int, int] | None:
+    """Column immediately outside an outbuilding door, or ``None`` with no door.
+
+    @param door: ``{'cell': [x, z], 'facing': outward side}`` as an outbuilding item records it
+    @returns: ``(x, z)``
+    """
+    if not door:
+        return None
+    dx, dz = next(step for step, name in ob.FACINGS.items() if name == door['facing'])
+    return int(door['cell'][0]) + dx, int(door['cell'][1]) + dz
+
+
+def outbuilding_clearance(item: Mapping[str, Any], ground: Mapping[tuple[int, int], int],
+                          shell: Mapping[tuple[int, int, int], str]) -> tuple[list, list]:
+    """Positions an outbuilding needs empty: its doorway and its hollow interior.
+
+    @param item: outbuilding plan item with ``cells`` and ``door``
+    @param ground: ``{(x, z): Y of the top ground block}`` for the footprint, after any fill
+    @param shell: the recipe's blocks (:func:`outbuildings.voxels`)
+    @returns: ``(doorway, interior)``; the doorway is two blocks high each side of the door
+    """
+    roof: dict[tuple[int, int], int] = {}
+    for x, y, z in shell:
+        roof[(x, z)] = max(y, roof.get((x, z), y))
+    interior = [(x, y, z) for (x, z), top in sorted(roof.items())
+                for y in range(ground[(x, z)] + 1, top) if (x, y, z) not in shell]
+    out = outbuilding_doorstep(item.get('door'))
+    if out is None:
+        return [], interior
+    x, z = (int(v) for v in item['door']['cell'])
+    base = ground[(x, z)]
+    inside = (2 * x - out[0], 2 * z - out[1])
+    doorway = [(q[0], base + i, q[1]) for q in (out, inside) for i in (1, 2)]
+    return [p for p in doorway if p not in shell], interior
+
+
 def place_outbuildings(
     cell: tuple[int, int],
     items: Sequence[Mapping[str, Any]],
@@ -791,6 +835,11 @@ def place_outbuildings(
     or any block that is not air or is owned / masked (``feature above terrain`` when a feature owns it).
     Ground height is lidar terrain, read through :func:`surface_probe.ground_at`; without a lidar ground
     the item is unplaced.
+
+    The hollow interior and the two-block doorway on both sides of the door (:func:`outbuilding_clearance`)
+    must pass the same test as the written blocks, or the item is refused (``interior not clear`` /
+    ``doorway not clear``). A later outbuilding may not build into an accepted one's clearance. A refusal
+    for a blocking block records its ``blocked_position``.
 
     The footprint must stand on one level (spread 0). When the only failure is uneven ground,
     :func:`level_and_shift` tries the eight neighbouring positions, then fills low columns at the
@@ -819,9 +868,10 @@ def place_outbuildings(
     plots = None if plot_owner is None else {tuple(k): v for k, v in plot_owner.items()}
     targets = None if door_targets is None else [tuple(t) for t in door_targets]
     deferred: list[tuple[Mapping[str, Any], dict]] = []
-    accepted: list[tuple[Mapping[str, Any], dict, dict]] = []
+    accepted: list[tuple[Mapping[str, Any], dict, dict, set]] = []
 
     def consider(item, allow_fill=False):
+        reserved = set().union(*(entry[3] for entry in accepted))
         raw_cells = [(int(c[0]), int(c[1])) for c in item.get('cells') or []]
         if not raw_cells:
             unplaced.append(dplan.mark_unplaced(item, 'no cells'))
@@ -838,7 +888,8 @@ def place_outbuildings(
                 plot_owner=plots if dx or dz else None,
                 targets=targets if dx or dz else None)
             cells = [(int(c[0]), int(c[1])) for c in moved.get('cells') or []]
-            result = {'voxels': None, 'reason': None, 'bad': None, 'ground_spread': None,
+            result = {'voxels': None, 'reason': None, 'bad': None, 'bad_position': None,
+                      'clearance': None, 'ground_spread': None,
                       'ground_fill': None, 'item': moved, 'columns': cells}
 
             def refuse(reason, bad=None):
@@ -881,14 +932,25 @@ def place_outbuildings(
                 result['ground_fill'] = support['ground_fill']
                 result['original_ground_spread'] = spread
                 result['ground_spread'] = 0
-            blocks.update(ob.voxels(moved, level_ground))
-            bad_pos = next((p for p in blocks
-                            if not is_air(world.block(*p)) or p in owned or p in masked or p in found), None)
-            if bad_pos is not None:
-                result['ground_spread'] = spread
-                result['ground_fill'] = None
-                why = 'feature above terrain' if bad_pos in owned else 'blocked by live or owned block'
-                return refuse(why, (bad_pos[0], bad_pos[2]))
+            shell = ob.voxels(moved, level_ground)
+            blocks.update(shell)
+            doorway, interior = outbuilding_clearance(moved, level_ground, shell)
+
+            def taken(p):
+                return not is_air(world.block(*p)) or p in owned or p in masked or p in found
+
+            for positions, why in ((blocks, 'blocked by live or owned block'),
+                                   (doorway, 'doorway not clear'), (interior, 'interior not clear')):
+                bad_pos = next((p for p in positions
+                                if taken(p) or (positions is blocks and p in reserved)), None)
+                if bad_pos is not None:
+                    result['ground_spread'] = spread
+                    result['ground_fill'] = None
+                    result['bad_position'] = bad_pos
+                    if bad_pos in owned:
+                        why = 'feature above terrain'
+                    return refuse(why, (bad_pos[0], bad_pos[2]))
+            result['clearance'] = set(doorway) | set(interior)
             result['voxels'] = blocks
             return result
 
@@ -898,6 +960,8 @@ def place_outbuildings(
             row['ground_spread'] = result.get('ground_spread')
             if result.get('bad') is not None:
                 row['blocked_column'] = list(result['bad'])
+            if result.get('bad_position') is not None:
+                row['blocked_position'] = list(result['bad_position'])
             unplaced.append(row)
             return
         if result.get('ground_fill') and not allow_fill:
@@ -907,6 +971,7 @@ def place_outbuildings(
         moved = result['item']
         cells = result['columns']
         found.update(voxels)
+        step = outbuilding_doorstep(moved.get('door'))
         row = {
             'kind': ob.KIND, 'type': moved['type'], 'plan_id': item.get('id'),
             'source': (item.get('provenance') or {}).get('source', ''),
@@ -914,6 +979,7 @@ def place_outbuildings(
             'cells': len(cells), 'size': moved.get('size'), 'walls': moved.get('walls'),
             'roof': moved.get('roof'), 'lidar_height': moved.get('lidar_height'),
             'door': moved.get('door'), 'blocks': len(voxels),
+            'doorstep': list(step) if step else None,
             'footprint': [list(c) for c in cells],
             'evidence_cells': moved.get('evidence_cells'),
             'plot_ids': list(moved.get('plot_ids') or []),
@@ -928,7 +994,7 @@ def place_outbuildings(
         if result['at'] != anchor:
             row['placed_at'] = list(result['at'])
         report.append(row)
-        accepted.append((item, row, voxels))
+        accepted.append((item, row, voxels, result['clearance']))
 
     for item in items:
         if item.get('role') != ob.KIND or prov.is_unresolved(item.get('provenance')):
@@ -946,7 +1012,7 @@ def place_outbuildings(
         if not over:
             break
         entry = max(over, key=lambda e: (e[1]['ground_fill']['max_depth'], e[1]['ground_fill']['blocks_added']))
-        item, row, voxels = entry
+        item, row, voxels, _clearance = entry
         accepted.remove(entry)
         report.remove(row)
         for pos in voxels:
@@ -1359,6 +1425,7 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
         plot_owner=shift.get('plot_owner'), door_targets=shift.get('targets'))
     roofs = {tuple(c) for r in outbuilding_report for c in r['footprint']}
     way = way | roofs   # interior too: nothing else goes under a roof
+    doorsteps = {tuple(r['doorstep']) for r in outbuilding_report if r['doorstep']}
     # A footway or path line across a plaza is not a path column for furniture.
     # Sheds, barriers and woodland keep the strict set above.
     furniture_way = way_columns(**way_args, open_paved=getattr(vmap, 'open_paved', ())) | roofs
@@ -1374,7 +1441,7 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
                    if overrides is not None and overrides.active() else set()))
     found, barrier_report, barrier_unplaced = place_barriers_from_plan(
         cell, barrier_items, world, way=way, near1=near1, owned=owned, masked=masked,
-        lidar_hm=lidar_hm,
+        lidar_hm=lidar_hm, keep_clear=doorsteps,
     )
     barrier_unplaced = barrier_unplaced + [
         dplan.mark_unplaced({**item, 'cells': [list(q)], 'id': f"{item.get('id', 'hedge')}-{q[0]}-{q[1]}"}, reason)
@@ -1400,7 +1467,7 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
 
     furniture, furniture_report, furniture_unplaced = place_furniture(
         cell, dplan.resolved_furniture(decor), world, way=furniture_way, near1=near1, owned=owned, masked=masked,
-        lidar_hm=lidar_hm, keep_clear=reserved_gap, barrier_voxels=found, rejected_items=rejected,
+        lidar_hm=lidar_hm, keep_clear=reserved_gap | doorsteps, barrier_voxels=found, rejected_items=rejected,
     )
     # Furniture wins over a barrier block at the same position (rare overlap).
     barrier_positions = len(found)
@@ -1409,7 +1476,7 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
     found.update(outbuilding_found)
     woodland_found, woodland_report = plan_woodland_decor(
         plan, world, cell, wood_columns, lidar_hm=lidar_hm, masked=masked, owned=owned,
-        clear=reserved_gap | set(fp), way=way, near1=near1, taken=found,
+        clear=reserved_gap | doorsteps | set(fp), way=way, near1=near1, taken=found,
     )
     found.update(woodland_found)
 
@@ -1454,7 +1521,7 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
         return may_join_at(
             pos, mat, cell=cell, near1=near1, allow_near1_mats=allow_near1_mats,
             owned=owned, masked=masked, world=world,
-            keep_clear=reserved_gap,
+            keep_clear=reserved_gap | roofs | doorsteps,
         )
 
     joins = join_pieces(found, lambda p: world.block(*p), can_place, present)
@@ -1529,6 +1596,8 @@ def outbuilding_rows(report, unresolved, unplaced) -> list[dict]:
         status = 'unplaced: ' + p.get('unresolved_reason', '')
         if i.get('ground_spread') is not None:
             status += f" (spread {i['ground_spread']})"
+        if i.get('blocked_position'):
+            status += ' at ' + ','.join(str(v) for v in i['blocked_position'])
         rows.append({'id': i.get('id'), 'type': i.get('type'), 'source': p.get('source', ''),
                      'confidence': p.get('confidence', ''), 'cells': len(i.get('cells') or ()),
                      'size': i.get('size'), 'height': i.get('height'),
