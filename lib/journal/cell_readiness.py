@@ -335,6 +335,23 @@ def changed_evidence_inputs(previous, current):
     return '; '.join(changes) if changes else 'evidence facts changed; recorded source files are unchanged'
 
 
+def required_cells(pass_, primary, touched, positions, cell_size):
+    """Cells that must be ready before a build of ``pass_`` may begin.
+
+    Canopy overhang is owned by the trunk cell. Neighbour preparation must not stop
+    leaves; other writes retain the normal readiness gate. The journal still tracks
+    every touched cell for flight/ownership/undo.
+
+    @param positions: planned ``{(x, y, z): state}``
+    @returns: set of ``(tx, tz)``
+    """
+    if pass_ != 'trees':
+        return set(touched)
+    import cellmath
+    return {primary} | {cellmath.cell_of(x, z, cell_size) for (x, _y, z), state in positions.items()
+                        if not block_id(state).endswith('_leaves')}
+
+
 class ReadinessPolicy:
     """Evaluate one named cell against provider facts and journal prerequisites."""
 
@@ -697,15 +714,7 @@ class ReadinessPolicy:
             primary = cellmath.majority_cell(build.cells, self.reg.cell_size)
         parent = ((build.meta or {}).get('parent_feature')
                   or getattr(build.payload, 'parent_feature', None))
-        required = set(touched)
-        if build.pass_ == 'trees':
-            import cellmath
-            # Canopy overhang is owned by the trunk cell. Neighbour preparation
-            # must not stop leaves; other writes retain the normal readiness gate.
-            # The journal still tracks every touched cell for flight/ownership/undo.
-            required = {primary} | {cellmath.cell_of(x, z, self.reg.cell_size)
-                                    for (x, _y, z), state in build.cells.items()
-                                    if not block_id(state).endswith('_leaves')}
+        required = required_cells(build.pass_, primary, touched, build.cells, self.reg.cell_size)
         # A feature is one build across cell lines (tasks 288, 292): each touched neighbour needs
         # current evidence, not its own feature groups planned or its plans validated.
         # Apply re-runs checks under the lock and refreshes validation when those checks pass

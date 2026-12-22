@@ -58,16 +58,17 @@ def _label(target) -> str:
     return f'{tx},{tz} {pass_}'
 
 
-def _journal_preview(target) -> tuple[list[str], int]:
+def _journal_preview(target, registry=None) -> tuple[list[str], int]:
     """Names and block count the journal would undo (no writes).
 
     @param target: plan name or ``(cell, pass)``
+    @param registry: cell journal (default: the active world's view)
     @returns: ``(plan_names, block_count)``
     @raises SystemExit: journal has nothing to undo
     """
     import cell_registry
 
-    registry = cell_registry.view_registry()
+    registry = registry or cell_registry.view_registry()
     if isinstance(target, str):
         names = [target]
         entries = [e for e in registry.entries(plan=target)
@@ -92,20 +93,40 @@ def require_rebuild_ready(target, *, lock=True):
     @param lock: require the world lock; False runs the same checks read-only for a preview (#586)
     """
     import cell_registry
-    import cellmath
     import site_lock
-    from cell_readiness import describe_blockers, feature_evidence_kind
     from readiness_evidence import policy_for
 
     if lock:
         site_lock.check()
     registry = cell_registry.view_registry()
-    targets = ([(target[0], p) for p in passes_above_ghost(target[0])]
+    refused = rebuild_refusals(target, registry, policy_for(registry))
+    if refused:
+        raise SystemExit('undo refused before writes: needs-prep\n' + '\n'.join(line for _c, _r, line in refused)
+                         + '\nUse --force to undo without rebuild readiness.')
+
+
+def rebuild_refusals(target, registry, policy, *, removed=()):
+    """Read-only rebuild-readiness gate of one undo, over every cell its recorded blocks touch.
+
+    :func:`require_rebuild_ready` raises on these; a layer redo asks the same question for each
+    undo in its sequence before the first one runs (#660).
+
+    @param target: plan name, ``(cell, pass)`` or ``(cell, None)`` for the whole cell
+    @param registry: cell journal
+    @param policy: readiness policy
+    @param removed: plans earlier undos in the same sequence will already have removed
+    @returns: ``(cell, report, line)`` per refusing cell; ``line`` names the clearing commands
+    @raises SystemExit: nothing to undo for the target
+    """
+    import cellmath
+    from cell_readiness import describe_blockers, feature_evidence_kind
+
+    targets = ([(target[0], p) for p in passes_above_ghost(target[0], registry)]
                if isinstance(target, tuple) and target[1] is None else [target])
     cells = set()
-    undoing = set()     # an undo removes its own mismatched apply, so that mismatch cannot block it
+    undoing = set(removed)     # an undo removes its own mismatched apply, so that mismatch cannot block it
     for part in targets:
-        names, _ = _journal_preview(part)
+        names, _ = _journal_preview(part, registry)
         undoing.update(names)
         if isinstance(part, tuple):
             cells.add(part[0])
@@ -124,7 +145,6 @@ def require_rebuild_ready(target, *, lock=True):
                                                        or evidence_target != target)
                                 for e in registry.entries(plan=target)
                                 if e.kind == 'build' and not e.undone and e.status != 'begun'))
-    policy = policy_for(registry)
     refused = []
     for cell in sorted(cells):
         report = (policy.check(cell, 'feature', redoing=undoing, neighbour=True, feature=evidence_target)
@@ -134,10 +154,8 @@ def require_rebuild_ready(target, *, lock=True):
             preparation = f'cell_registry.py --world <name> prepare --cell {label}'
             preparation += (f' --evidence-only --feature {evidence_target}' if evidence_feature else
                             ' (resolve listed aerial coverage/cache steps first)')
-            refused.append(f'{label}: {describe_blockers(report)}; run {preparation}')
-    if refused:
-        raise SystemExit('undo refused before writes: needs-prep\n' + '\n'.join(refused)
-                         + '\nUse --force to undo without rebuild readiness.')
+            refused.append((cell, report, f'{label}: {describe_blockers(report)}; run {preparation}'))
+    return refused
 
 
 def _plan_mask_passes(plan: str) -> set[tuple[tuple[int, int], str]]:
@@ -171,18 +189,19 @@ def _apply_journal(target) -> int:
     return 0
 
 
-def passes_above_ghost(cell: tuple[int, int]) -> list[str]:
+def passes_above_ghost(cell: tuple[int, int], registry=None) -> list[str]:
     """Elements present above ghost in ``cell``, in :data:`CELL_UNDO_ORDER`.
 
     Matches :func:`scripts.cell_registry.cells_above_ghost` membership: generated
     ground, trees, decor, or any feature that is not merely planned.
 
     @param cell: ``(tx, tz)``
+    @param registry: cell journal (default: the active world's view)
     @returns: pass names to undo (subset of :data:`CELL_UNDO_ORDER`)
     """
     import cell_registry
 
-    v = cell_registry.view_registry().cell(tuple(cell))
+    v = (registry or cell_registry.view_registry()).cell(tuple(cell))
     present: list[str] = []
     for pass_ in CELL_UNDO_ORDER:
         if pass_ == 'decor' and v.decor:
