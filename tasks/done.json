@@ -6616,5 +6616,16 @@
       "builderTask": false,
       "notes": "Owner decision (2026-12-21): road-name labels are a required layer of a complete cell, not optional dressing. A valid label layer may contain zero items (a cell with no named roads), but the layer must still be recorded as run for the cell. Currently rules/handoff-layered-passes.md and docs/specs/road-name-labels.md say labels are optional and do not keep a cell open; scripts/road_labels.py / lib/layers/road_labels.py write floating text_display entities with no journal record.\n\nScope: (1) journal a labels pass per cell (including an explicit zero-item result) via the cell journal; (2) fold labels into the cell view and completion gate (cell_registry status/check/verify/next, cell_gaps) after decor, with a `labels` layer kind and check --operation labels; (3) invalidate labels when a feature touching named roads lands or a road changes, as trees/decor do; (4) update rules/handoff-layered-passes.md, docs/specs/road-name-labels.md, cell-orchestrator skill and GLOSSARY wording (labels are a layer; clarify whether they join the four Elements); (5) migration: existing done cells become needs-labels, so decide a backfill path (zero-cost dry run listing affected cells first). Tests colocated.\n\nNot a builder task: no model interprets evidence; labels come from vector-map road names.\n\n\nClosed at a7dc809de446f629edd9c7caad9d4638257b4de9: Required journalled road-name labels, including zero-item passes, readiness, invalidation and a read-only backfill preview. Review approved 372c1d7. Hook, tip and merged-main suites passed. Southampton preview found 15 cells; no backfill applied.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/wave-651/ai-worldbuilder", "claimedChatId": "01a29a1d-667e-7fc3-835d-4b314a738781"}
+  ,
+    {
+      "id": 656,
+      "title": "Reconcile overlapping mapped and aerial bench observations",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Hartley bench overlap (I-098 / S-179). See docs/specs/decor-placement-regressions.md. Preserve distinct mapped points and report cross-source associations, suppressed evidence and explicit conflicts. Synthetic tests complete the task. On landing, log the separately authorised Hartley decor-redo check from the specification. Independent review added the #652 dependency, explicit provenance reporting and wider fixture coverage.\n\nClosed at 271ba02d9276262b440a95a316f71a971f19b52b: Nearby same-kind designer/photo observations on or adjacent to a mapped point are suppressed; suppressions and conflicts are reported. Review approved d1efb3fa. One-column reach is unverified against real spacing. Hartley decor redo check logged on I-098.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/656"}
   ]
 }
