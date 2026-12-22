@@ -5,6 +5,8 @@ A water body is a cell-plan feature like a building: outline columns, a water
 surface level, a bank ring and an optional shoreline edge. Ground leaves mapped
 water alone (``ground_layer.free_columns``); this module owns those columns as a
 feature build.
+Structure supports standing over the water carry on down to the bed instead of
+standing on water (#661; :mod:`water_supports`).
 
 A run is a JSON spec in ``site/builds/<name>.json``:
 
@@ -77,7 +79,7 @@ import cellmath
 from cellmath import N8
 import provenance as prov
 from water_level import LevelSegment, level_at_distance
-from site_kit import Plan, apply, preview  # noqa: E402
+from site_kit import Plan, apply, full, preview  # noqa: E402
 
 DEFAULT_DEPTH = 1
 DEFAULT_FLOOR = 'dirt'
@@ -565,7 +567,7 @@ def _bank_levels(levels: Mapping[tuple[int, int], int],
     return {q: levels[(source[1], source[2])] for q, source in owners.items() if q not in levels}
 
 
-def build(spec: Mapping[str, Any]) -> Plan:
+def build(spec: Mapping[str, Any], *, supports: Mapping[tuple[int, int], tuple[int, str]] | None = None) -> Plan:
     """Build a water-body ``Plan`` from a validated spec.
 
     Places floor, water and air using each column's local profile level (or
@@ -573,7 +575,12 @@ def build(spec: Mapping[str, Any]) -> Plan:
     only the clip cell's columns are written; the ring is still worked out on the
     whole outline, so water across the cell edge is never banked (#321).
 
+    A structure support stands on the bed, not on water (#661): in a support column the
+    support's block takes the place of water up to its base, and nothing is written at or
+    above the base.
+
     @param spec: output of :func:`load_spec` / :func:`load_spec_dict`
+    @param supports: ``{(x, z): (base_y, block)}`` (:func:`water_supports.structure_supports`)
     @returns: offline ``Plan`` ready for preview/apply
     """
     outline = {(int(x), int(z)) for x, z in spec['outline']}
@@ -602,25 +609,67 @@ def build(spec: Mapping[str, Any]) -> Plan:
 
     plan = Plan(str(spec['name']))
     ground_top = {(int(x), int(z)): int(top) for x, z, top in spec.get('clear_to') or []}
+    supports = supports or {}
     for x, z in outline:
         local = levels[(x, z)]
         bed_y = local - depth
-        plan.set(x, bed_y, z, floor)
+        base, block = supports.get((x, z), (None, None))
+
+        def put(y, state):
+            if base is None or y < base:
+                plan.set(x, y, z, state)
+
+        put(bed_y, floor)
         for y in range(bed_y + 1, local + 1):
-            plan.set(x, y, z, 'water')
+            put(y, 'water')
+        if base is not None:
+            for y in range(bed_y + 1, base):
+                put(y, block)
         for y in range(local + 1, max(local + int(spec.get('clear_above', 0)), ground_top.get((x, z), 0)) + 1):
-            plan.set(x, y, z, 'air')
+            put(y, 'air')
     for x, z in bank:
         bank_y = bank_levels.get((x, z), level) + int(bank_spec.get('rise', 0))
-        if (x, z) in shore and edge_spec:
-            plan.set(x, bank_y, z, edge_spec['material'])
+        base, block = supports.get((x, z), (None, None))
+        if base is None or bank_y < base:
+            if (x, z) in shore and edge_spec:
+                plan.set(x, bank_y, z, edge_spec['material'])
+            else:
+                plan.set(x, bank_y, z, bank_spec['material'])
+        if base is None:
+            for y in range(bank_y + 1, ground_top.get((x, z), 0) + 1):
+                plan.set(x, y, z, 'air')
         else:
-            plan.set(x, bank_y, z, bank_spec['material'])
-        for y in range(bank_y + 1, ground_top.get((x, z), 0) + 1):
-            plan.set(x, y, z, 'air')
+            for y in range(bank_y + 1, base):
+                plan.set(x, y, z, block)
     # Stamp against every cell the water body and bank touch (task 232); one cell when clipped.
     plan.capture_inputs()
     return plan
+
+
+def _supports_for(spec: Mapping[str, Any]) -> dict:
+    """The landed structure supports the body and its bank would otherwise flood (#661)."""
+    import water_supports
+    from cell_registry import view_registry
+
+    reg = view_registry()
+    columns: dict = {}
+    for x, y, z in build(spec).cells:
+        columns.setdefault((x, z), []).append(y)
+    water_supports.check_recorded(reg, {q: range(min(ys), min(ys) + water_supports.REACH)
+                                        for q, ys in columns.items()})
+    return water_supports.structure_supports(reg, columns)
+
+
+def _support_meta(plan: Plan, supports: dict) -> dict:
+    """``requires_features`` for the structures whose supports the plan carries to the bed."""
+    if not supports:
+        return {}
+    import water_supports
+    from cell_registry import view_registry
+
+    cells = {p: full(s) for p, s in plan.cells.items()}
+    names = water_supports.required_structures(view_registry(), cells, supports)
+    return {'requires_features': names} if names else {}
 
 
 def run(path: str | Path, *, do_apply: bool = False, root: Path | None = None) -> Plan:
@@ -632,11 +681,12 @@ def run(path: str | Path, *, do_apply: bool = False, root: Path | None = None) -
     @returns: the built ``Plan``
     """
     spec = load_spec(path, root=root)
-    plan = build(spec)
+    supports = _supports_for(spec)
+    plan = build(spec, supports=supports)
     out = Path(path).with_suffix('.png')
     preview(plan, out, scale=4)
     print(json.dumps(plan.summary())[:600])
-    apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']))
+    apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']), meta=_support_meta(plan, supports))
     return plan
 
 
