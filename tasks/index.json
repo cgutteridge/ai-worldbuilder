@@ -67,13 +67,13 @@
     {
       "id": 661,
       "title": "Water bodies leave no water under bridge piers and other structure supports",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Problem: a water-body build writes water into every column of its outline and takes no account of bridge piers. Where a pier stops at the ghost or terrain surface, the water (and its bed) replaces the ground directly under it, so the pier stands on water.\n\nFound 2026-12-22 on structure_54_m26_1 (Northam Bridge over the River Itchen, cells 54,-26 and 54,-27): pier bases sit at y12 and up, the ghost river surface is y11. Read from live blocks, the journal and lib/builds/water_body.py build(); no water spec exists there yet and nothing was built, so the river level is unverified.\n\nWanted: a water body never leaves a structure support standing on water. Preferred: the support continues down to the river or pond bed. Alternative: the pier columns stay solid to the bed. Choose during the work and record why. Generic over place, structure form and water body; fix in the tool.\n\nAlso keep: water still fills the columns under a deck that hold no support; journal ownership and undo stay correct for both the water and the structure, in either build order.\n\nAcceptance (synthetic fixtures, no AI-judged build): pier ending at the water surface and pier ending above it both reach the bed with no water beneath; a deck-only column over water is filled; clipped bodies across a cell edge behave the same; re-running and undo leave no stray blocks.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/661-water-supports"},
     {
       "id": 662,
       "title": "Surface ground beneath built bridge edges while protecting stacked structures",
