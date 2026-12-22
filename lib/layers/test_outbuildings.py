@@ -316,15 +316,47 @@ class TestClearance(unittest.TestCase):
         _f, report, _u = place([self.item])
         self.assertEqual(report[0]['doorstep'], [29, 31])
 
-    def test_obstruction_inside_or_outside_the_door_refuses(self):
-        for x in (31, 29):
-            for y in (GROUND + 1, GROUND + 2):
-                self.assertEqual(self.refusal((x, y, 31)), 'doorway not clear', (x, y))
+    OUTSIDE = ((29, 31), (33, 31), (31, 29), (31, 33))      # doorsteps of all four sides
+
+    def test_obstruction_inside_or_outside_every_door_refuses(self):
+        for y in (GROUND + 1, GROUND + 2):
+            self.assertEqual(self.refusal((31, y, 31)), 'doorway not clear', y)    # behind every door
+            extra = {(x, y, z): 'minecraft:oak_leaves' for x, z in self.OUTSIDE}
+            found, _r, unplaced = place([self.item], extra=extra)
+            self.assertEqual(found, {})
+            self.assertEqual(unplaced[0]['provenance']['unresolved_reason'], 'doorway not clear')
+            self.assertEqual(unplaced[0]['blocked_position'], [29, y, 31])
+
+    def test_one_block_step_up_at_the_doorstep_moves_the_door(self):
+        hm, extra = lidar_hm(), {}
+        raise_band(hm, extra, xs=[29], zs=[31], by=1)
+        found, report, unplaced = place([self.item], lidar=hm, extra=extra)
+        self.assertEqual(unplaced, [])
+        self.assertNotIn('placed_at', report[0])
+        self.assertEqual(report[0]['door'], {'cell': [31, 32], 'facing': 'south'})
+        self.assertEqual(report[0]['doorstep'], [31, 33])
+        self.assertIn('spruce_door[facing=south', found[(31, GROUND + 1, 32)])
+        self.assertEqual(found[(30, GROUND + 1, 31)], 'spruce_planks')
+
+    def test_step_up_on_every_side_is_refused(self):
+        hm, extra = lidar_hm(), {}
+        for x, z in self.OUTSIDE:
+            raise_band(hm, extra, xs=[x], zs=[z], by=1)
+        found, _r, unplaced = place([self.item], lidar=hm, extra=extra)
+        self.assertEqual(found, {})
+        self.assertEqual(unplaced[0]['provenance']['unresolved_reason'], 'doorway not clear')
+
+    def test_one_block_step_down_at_the_doorstep_keeps_the_door(self):
+        hm = lidar_hm()
+        hm['terrain'][29, 31] = GROUND - 1
+        _f, report, unplaced = place([self.item], lidar=hm, extra={(29, GROUND, 31): 'minecraft:air'})
+        self.assertEqual(unplaced, [])
+        self.assertEqual(report[0]['door'], {'cell': [30, 31], 'facing': 'west'})
 
     def test_planned_block_outside_the_door_refuses(self):
         found, _r, unplaced = dl.place_outbuildings(
             (0, 0), [self.item], live_world(), way=set(), houses=set(), keep_clear=set(), owned=set(),
-            masked={(29, GROUND + 1, 31)}, lidar_hm=lidar_hm())
+            masked={(x, GROUND + 1, z) for x, z in self.OUTSIDE}, lidar_hm=lidar_hm())
         self.assertEqual(found, {})
         self.assertEqual(unplaced[0]['blocked_position'], [29, GROUND + 1, 31])
         (row,) = dl.outbuilding_rows([], [], unplaced)
@@ -345,6 +377,8 @@ class TestClearance(unittest.TestCase):
         found, report, unplaced = place([self.item, other])
         self.assertEqual([r['plan_id'] for r in report], [self.item['id']])
         self.assertEqual([u['blocked_column'][0] for u in unplaced], [29])
+        self.assertEqual([u['provenance']['unresolved_reason'] for u in unplaced],
+                         [f"in clearance reserved by {self.item['id']}"])
 
 
 class TestReviewFixes(unittest.TestCase):

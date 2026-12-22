@@ -192,24 +192,31 @@ def door_for(cells: Sequence[tuple[int, int]], targets: Iterable[tuple[int, int]
     @returns: ``{'cell': [x, z], 'facing': 'north'|...}`` on the perimeter, or ``None``
         when the walls are too low for a door, there is no target, or either side is under 3
     """
+    return next(iter(doors_for(cells, targets, walls)), None)
+
+
+def doors_for(cells: Sequence[tuple[int, int]], targets: Iterable[tuple[int, int]],
+              walls: int) -> list[dict[str, Any]]:
+    """Every side :func:`door_for` could use, the side facing the nearest target first.
+
+    @returns: door dicts, empty when ``door_for`` would return ``None``
+    """
     targets = list(targets)
     if walls < 2 or not targets:
-        return None
+        return []
     xs, zs = [c[0] for c in cells], [c[1] for c in cells]
     x0, x1, z0, z1 = min(xs), max(xs), min(zs), max(zs)
     dx, dz = x1 - x0 + 1, z1 - z0 + 1
     if min(dx, dz) < 3:
-        return None
+        return []
     cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
     tx, tz = min(targets, key=lambda t: ((t[0] - cx) ** 2 + (t[1] - cz) ** 2, t))
     ax, az = tx - cx, tz - cz
     sides = [  # (facing score, door cell, columns along that wall)
         (ax, (x1, int(round(cz))), dz, (1, 0)), (-ax, (x0, int(round(cz))), dz, (-1, 0)),
         (az, (int(round(cx)), z1), dx, (0, 1)), (-az, (int(round(cx)), z0), dx, (0, -1))]
-    for _score, cell, length, step in sorted(sides, key=lambda s: -s[0]):
-        if length >= 3:
-            return {'cell': list(cell), 'facing': FACINGS[step]}
-    return None
+    return [{'cell': list(cell), 'facing': FACINGS[step]}
+            for _score, cell, length, step in sorted(sides, key=lambda s: -s[0]) if length >= 3]
 
 
 def translate_item(item: Mapping[str, Any], dx: int, dz: int, *,
