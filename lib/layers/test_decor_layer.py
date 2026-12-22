@@ -1620,6 +1620,52 @@ class TestWoodlandDecorPlanCell(unittest.TestCase):
         self.assertTrue(any('leaves' in b for b in off_placed.values()))
 
 
+class TestOutbuildingReservation(unittest.TestCase):
+    """plan_cell keeps later barriers and joins out of an accepted shed and its doorstep."""
+
+    GY = 64
+
+    def test_doorstep_and_footprint_are_reserved_and_other_joins_stay(self):
+        cells = [[x, z] for x in range(30, 33) for z in range(30, 33)]
+        shed = {'role': 'outbuilding', 'kind': 'outbuilding', 'type': 'shed', 'id': 'shed',
+                'cells': cells, 'evidence_cells': cells, 'walls': 2, 'roof': 'pitched', 'size': [3, 3],
+                'door': {'cell': [30, 31], 'facing': 'west'},
+                'provenance': {'source': 'lidar', 'confidence': 'medium'}}
+        # One wall run across the doorstep (29, 31), another with a gap clear of the shed.
+        fence = {'id': 'run', 'role': 'barrier', 'kind': 'brick_wall', 'block': B, 'height': 1,
+                 'cells': [[29, 30], [29, 31], [29, 32], [40, 40], [42, 40]]}
+        vmap = SimpleNamespace(**{k: set() for k in
+            ('road', 'feat', 'water', 'water_line', 'hedge', 'wall', 'fence', 'marks', 'open_paved')},
+            furniture=[], road_lines=[], path_lines=[])
+        world = mock.Mock(spec=['block'])
+        world.block = lambda x, y, z: 'minecraft:grass_block' if y <= self.GY else 'minecraft:air'
+        hm = {'x0': 0, 'z0': 0, 'terrain': np.full((128, 128), self.GY),
+              'h': np.full((128, 128), self.GY)}
+        with mock.patch('ground_sources.OSMGround', return_value=vmap), \
+                mock.patch('osm_footprints.OSMIndex',
+                           return_value=mock.Mock(cells=lambda: {}, buildings=[], areas=[])), \
+                mock.patch.object(dl, 'neighbour_owned', return_value=set()), \
+                mock.patch.object(dl, 'load_masked_positions', return_value={}), \
+                mock.patch.object(dl.dplan, 'build_decor_plan',
+                                  return_value={'items': [shed, fence], 'reserved': {'openings': []}}), \
+                mock.patch.object(dl.ob, 'mapped_outbuilding_footprints', return_value=[]), \
+                mock.patch.object(dl.ob, 'lidar_rise', return_value=None), \
+                mock.patch.object(dl.sf, 'designer_items', return_value=[]), \
+                mock.patch.object(dl.sf, 'designer_observations', return_value=[]), \
+                mock.patch.object(dl, 'on_carriageway', return_value=False), \
+                mock.patch.object(dl, 'column_ground_kind', return_value='grass'), \
+                mock.patch('lidar_heightmap.reference_world',
+                           return_value=mock.Mock(heightmap=lambda c: hm)):
+            placed, stats = dl.plan_cell((0, 0), Plan('doorstep'), world)
+        self.assertEqual(stats['outbuildings'], 1)
+        self.assertFalse([p for p in placed if (p[0], p[2]) == (29, 31)])
+        self.assertNotIn((31, self.GY + 1, 31), placed)
+        self.assertIn((29, self.GY + 1, 30), placed)
+        self.assertIn((41, self.GY + 1, 40), placed)
+        self.assertIn('outbuilding doorway',
+                      [u['provenance']['unresolved_reason'] for u in stats['unplaced_items']])
+
+
 class TestWoodlandDecorTable(unittest.TestCase):
     """Config schema for woodland_decor (#351)."""
 

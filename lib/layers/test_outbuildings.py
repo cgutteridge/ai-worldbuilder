@@ -298,6 +298,55 @@ class TestRefusals(unittest.TestCase):
         self.assertEqual((found, self.reasons(unplaced)), ({}, ['feature above terrain']))
 
 
+class TestClearance(unittest.TestCase):
+    """The hollow interior and the doorway must be empty, not only the written blocks (I-104)."""
+
+    def setUp(self):
+        (self.item,) = only(blob_plan(rect(30, 30, 3, 3), footprint={(20, 31)}))    # door west at (30, 31)
+
+    def refusal(self, position, **kw):
+        found, report, unplaced = place([self.item], extra={position: 'minecraft:oak_leaves'}, **kw)
+        self.assertEqual((found, report), ({}, []))
+        (row,) = unplaced
+        self.assertEqual(row['blocked_position'], list(position))
+        self.assertEqual(row['blocked_column'], [position[0], position[2]])
+        return row['provenance']['unresolved_reason']
+
+    def test_clear_shed_records_its_doorstep(self):
+        _f, report, _u = place([self.item])
+        self.assertEqual(report[0]['doorstep'], [29, 31])
+
+    def test_obstruction_inside_or_outside_the_door_refuses(self):
+        for x in (31, 29):
+            for y in (GROUND + 1, GROUND + 2):
+                self.assertEqual(self.refusal((x, y, 31)), 'doorway not clear', (x, y))
+
+    def test_planned_block_outside_the_door_refuses(self):
+        found, _r, unplaced = dl.place_outbuildings(
+            (0, 0), [self.item], live_world(), way=set(), houses=set(), keep_clear=set(), owned=set(),
+            masked={(29, GROUND + 1, 31)}, lidar_hm=lidar_hm())
+        self.assertEqual(found, {})
+        self.assertEqual(unplaced[0]['blocked_position'], [29, GROUND + 1, 31])
+        (row,) = dl.outbuilding_rows([], [], unplaced)
+        self.assertIn(f'doorway not clear (spread 0) at 29,{GROUND + 1},31', row['status'])
+
+    def test_obstruction_elsewhere_in_the_interior_refuses(self):
+        (item,) = only(blob_plan(rect(30, 30, 5, 4), rise_value=3.5, footprint={(20, 31)}))
+        self.item = item
+        self.assertEqual(self.refusal((33, GROUND + 3, 31)), 'interior not clear')
+
+    def test_block_above_the_doorway_outside_is_allowed(self):
+        found, _r, unplaced = place([self.item], extra={(29, GROUND + 3, 31): 'minecraft:oak_leaves'})
+        self.assertTrue(found)
+        self.assertEqual(unplaced, [])
+
+    def test_a_later_shed_may_not_build_in_the_doorway(self):
+        (other,) = only(blob_plan(rect(27, 30, 3, 3)))
+        found, report, unplaced = place([self.item, other])
+        self.assertEqual([r['plan_id'] for r in report], [self.item['id']])
+        self.assertEqual([u['blocked_column'][0] for u in unplaced], [29])
+
+
 class TestReviewFixes(unittest.TestCase):
     def test_mapped_shed_across_the_cell_edge_keeps_its_whole_footprint_and_is_refused(self):
         idx = mock.Mock()
