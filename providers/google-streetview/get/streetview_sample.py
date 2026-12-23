@@ -22,8 +22,8 @@ params + note in a small committed JSON file. Do not open a browser for this.
 
 Frame ids carry the grid size (``n3-g01-y90``): point ``g01`` is a different place in
 each grid. A blank (no imagery) picture gets no camera, and ``keep`` does not
-save it. An earlier kept record for that id whose own picture is blank, or not on
-this machine, loses its camera and is marked unavailable. ``positions`` finds
+save it. An earlier kept record for that id loses its camera and is marked
+unavailable only when its own saved picture is here and blank. ``positions`` finds
 cameras for frames saved without one. It accepts a panorama only when that
 panorama's own frame matches the saved image.
 
@@ -151,10 +151,11 @@ def withdraw_camera(record: dict) -> dict | None:
     """A kept record marked unavailable as blank, for an id whose new picture is blank.
 
     @param record: earlier kept record
-    @returns: the record without a camera, or None when its own saved picture is real
+    @returns: the record without a camera, or None unless its own saved picture is
+        on this machine and blank
     """
     image = REF / record['path'] if record.get('path') else None
-    if image and image.exists() and not blank_picture(image.read_bytes()):
+    if not (image and image.exists() and blank_picture(image.read_bytes())):
         return None
     kept = {k: v for k, v in record.items() if k not in ('camera_ll', 'pano_id')}
     return {**kept, 'camera_mc': None, 'position_reason': BLANK,
