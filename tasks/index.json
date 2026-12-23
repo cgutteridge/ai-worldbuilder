@@ -30,13 +30,13 @@
     {
       "id": 686,
       "title": "Token cost: draft house and shop specs with the generator first (trial on one cell)",
-      "status": "doing",
+      "status": "todo",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
-      "notes": "GOAL. Designers correct a generated draft instead of writing a spec from nothing. scripts/typology_spec.py drafts house and shop specs, but the cell-orchestrator skill, redo skill, rules/house-builds.md and rules/build-roles.md never mention it.\nSCOPE. Give its full JSON dump a brief default. Route designers to it, hand-writing only needs-designer cases. Trial on one cell and compare tokens and the built result with the current way. Image reads stay.\nACCEPTANCE. Token figures recorded for both ways; owner judges the built result in game; routing kept only if quality holds.\nBUILDER FLAG. true: a model designs specs, runs dry runs and the result is judged in game. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/686-draft-specs-routing"},
+      "notes": "GOAL. Designers correct a generated draft instead of writing a spec from nothing. scripts/typology_spec.py drafts house and shop specs, but the cell-orchestrator skill, redo skill, rules/house-builds.md and rules/build-roles.md never mention it.\nSCOPE. Give its full JSON dump a brief default. Route designers to it, hand-writing only needs-designer cases. Trial on one cell and compare tokens and the built result with the current way. Image reads stay.\nACCEPTANCE. Token figures recorded for both ways; owner judges the built result in game; routing kept only if quality holds.\nBUILDER FLAG. true: a model designs specs, runs dry runs and the result is judged in game. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nReturned to todo: Offline half merged (fe459be4, review APPROVE). Remaining: the trial on a real cell, which needs the owner's judgement in game.\n\n[tasks CLI] Status update recorded; subject to human review."
+    },
     {
       "id": 687,
       "title": "Token cost: trial one model session for tree and decor passes",
