@@ -22,6 +22,133 @@ from script_env import TOOL_ROOT
 
 DEFAULT_PATH = TOOL_ROOT / 'config' / 'build-roles.json'
 
+# Reading lists: the one place that says which rules each build role reads.
+ROLES = ('orchestrator', 'designer', 'builder')
+ELEMENTS = ('house', 'feature', 'ground', 'trees', 'decor')
+
+_EVIDENCE = ('rules/evidence-order.md', 'rules/reference-token-budget.md')
+_LIVE_EDIT = 'rules/radial-good-enough.md'
+_DESIGNER_QUESTIONS = 'rules/build-roles.md#designer-questions-from-aerial--street-level'
+_LAYERS = (
+    'rules/handoff-layered-passes.md',
+    'docs/adr/010-layered-pass-decisions.md',
+)
+
+_ORCHESTRATOR = (
+    '.agents/skills/cell-orchestrator/SKILL.md',
+    'rules/build-roles.md',
+    'rules/slow-commands.md#execution',
+    'rules/owner-confirmation.md (only when a confirmation or owner question arises)',
+    'rules/owner-communication.md (only when asking the owner)',
+)
+_BUILDER = (
+    'the hand-off (spec or evidence table)',
+    'rules/build-workflow.md',
+    'rules/slow-commands.md#execution',
+    'rules/owner-confirmation.md (only when a command asks for confirmation)',
+)
+_GUARDS = 'rules/build-roles.md#guard-refusals-and-what-a-builder-may-change'
+_HANDBACK = 'rules/feature-builds.md#evidence-handback-lines'
+_LAYER_BUILDER = (
+    'rules/handoff-layered-passes.md',
+    'rules/process.md (section 2a, undo and repair)',
+)
+
+_DESIGNER = {
+    'house': (
+        _DESIGNER_QUESTIONS,
+        *_EVIDENCE,
+        _LIVE_EDIT,
+        'rules/build-workflow.md',
+        'rules/house-builds.md',
+        'rules/frontage-and-evidence.md',
+        'rules/craftsmanship.md',
+        'rules/building-review.md',
+    ),
+    'feature': (
+        _DESIGNER_QUESTIONS,
+        *_EVIDENCE,
+        _LIVE_EDIT,
+        'rules/build-workflow.md',
+        'rules/feature-builds.md (core; then only the topic files its table names)',
+        'rules/craftsmanship.md',
+        'rules/building-review.md',
+        'rules/water-body-builds.md (water features only)',
+    ),
+    'ground': (
+        *_EVIDENCE,
+        _LIVE_EDIT,
+        *_LAYERS,
+        'rules/craftsmanship.md (ground palette)',
+        "the cell's ground-finish evidence",
+    ),
+    'trees': (
+        *_EVIDENCE,
+        _LIVE_EDIT,
+        *_LAYERS,
+        'rules/craftsmanship.md (ground palette)',
+        'rules/foliage.md',
+        "the cell's ground-finish evidence",
+    ),
+    'decor': (
+        *_EVIDENCE,
+        _LIVE_EDIT,
+        *_LAYERS,
+        'rules/process.md (per-cell pass flow)',
+        'rules/frontage-and-evidence.md (frontage work)',
+    ),
+}
+_BUILDER_EXTRA = {
+    'house': ('rules/house-builds.md#live-path', _HANDBACK, _GUARDS),
+    'feature': (
+        'rules/feature-builds.md#live-path',
+        'rules/water-body-builds.md#live-path (water features only)',
+        _HANDBACK,
+        _GUARDS,
+    ),
+    'ground': _LAYER_BUILDER,
+    'trees': _LAYER_BUILDER,
+    'decor': _LAYER_BUILDER,
+}
+
+
+def reading_list(role: str, element: str) -> tuple[str, ...]:
+    """Entries one role reads for one element type.
+
+    An entry is a repo path, optionally with ``#heading-anchor`` and a
+    parenthesised condition, or a short description of a non-rule input.
+
+    @param role: one of ``ROLES``
+    @param element: one of ``ELEMENTS``
+    @returns: entries in reading order
+    @raises ValueError: on an unknown role or element
+    """
+    if role not in ROLES:
+        raise ValueError(f'unknown role {role!r}; expected one of {ROLES}')
+    if element not in ELEMENTS:
+        raise ValueError(f'unknown element {element!r}; expected one of {ELEMENTS}')
+    if role == 'orchestrator':
+        return _ORCHESTRATOR
+    if role == 'designer':
+        return _DESIGNER[element]
+    return _BUILDER + _BUILDER_EXTRA[element]
+
+
+def format_reading_lists(element: str) -> str:
+    """Per-role reading lists for one element type, for agent prompts.
+
+    @param element: one of ``ELEMENTS``
+    @returns: prompt fragment
+    """
+    lines = [
+        f'Reading lists ({element}). Read the list for the assigned role; a session '
+        'with both roles reads both. Do not read rules/ as a whole.'
+    ]
+    for role in ROLES:
+        lines.append(f'{role.capitalize()}:')
+        lines.extend(f'- {entry}' for entry in reading_list(role, element))
+    return '\n'.join(lines)
+
 
 @dataclass(frozen=True)
 class BuildRoles:
@@ -121,10 +248,11 @@ def format_roles_line(roles: BuildRoles) -> str:
     )
 
 
-def format_roles_block(roles: BuildRoles) -> str:
+def format_roles_block(roles: BuildRoles, element: str | None = None) -> str:
     """Multi-line role brief for orchestrator / redo agent prompts.
 
     @param roles: resolved roles
+    @param element: one of ``ELEMENTS`` to append that element's reading lists
     @returns: prompt fragment naming both roles and the session rule
     """
     lines = [
@@ -146,6 +274,12 @@ def format_roles_block(roles: BuildRoles) -> str:
         '- Hand-off: non-house features → site/builds/<name>.json (feature_build); '
         'trees/decor → evidence table then layer script apply; ghosts are not AI work.'
     )
+    if element is None:
+        lines.append(
+            f'- Reading lists: rerun with --element {"|".join(ELEMENTS)}.'
+        )
+    else:
+        lines.append(format_reading_lists(element))
     return '\n'.join(lines)
 
 
@@ -170,11 +304,21 @@ def main(argv: list[str] | None = None) -> int:
         action='store_true',
         help='print the multi-line role brief for agent prompts',
     )
+    p_show.add_argument(
+        '--element',
+        choices=ELEMENTS,
+        help='with --block, append the reading list for each role',
+    )
 
     p_res = sub.add_parser('resolve', help='resolve roles with optional overrides')
     p_res.add_argument('--tool', default=None)
     p_res.add_argument('--designer', default=None)
     p_res.add_argument('--builder', default=None)
+    p_res.add_argument(
+        '--element',
+        choices=ELEMENTS,
+        help='with --block, append the reading list for each role',
+    )
     out = p_res.add_mutually_exclusive_group()
     out.add_argument(
         '--json',
@@ -188,9 +332,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     args = ap.parse_args(argv)
+    if args.element and not args.block:
+        ap.error('--element needs --block')
     if args.cmd == 'show':
         roles = resolve_roles(config_path=args.config)
-        print(format_roles_block(roles) if args.block else format_roles_line(roles))
+        print(format_roles_block(roles, args.element) if args.block else format_roles_line(roles))
         return 0
     if args.cmd == 'resolve':
         roles = resolve_roles(
@@ -205,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
             payload['split_sessions'] = roles.split_sessions
             print(json.dumps(payload, indent=2))
         elif args.block:
-            print(format_roles_block(roles))
+            print(format_roles_block(roles, args.element))
         else:
             print(format_roles_line(roles))
         return 0
