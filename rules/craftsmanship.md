@@ -163,6 +163,10 @@ rule-file copy.
   - Same gray_concrete tarmac for mapped car parks (map amenity=parking, bay markings
     white_concrete), parking aisles, and access roads — scripts/ground_layer.py
     (the live ground pass; this section is its palette).
+  - A public road is as wide as the map draws it (#679). A guess (path carried
+    across shade, shade fill, noise removal) never spreads its tarmac past that
+    width: the column beside it is pavement. Decor refuses walls and fences on
+    carriageway, so a widened road cuts frontage boundaries short.
   - A column whose live top is not ground (carpet over brick / standing structure)
     is an unrebuilt building in the street: write it unchanged, drop only the carpet,
     lay no street there (clearing holes the building).
