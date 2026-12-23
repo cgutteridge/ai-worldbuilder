@@ -351,9 +351,14 @@ class DoorPlanning:
                     f, eid, cover, face, cells, b + cover.get('height', 3),
                 ))
             dx, dz = DIRS[face]
-            for i, (cell, own) in enumerate(zip(cells, floors)):
-                if i == 0 or own < b:    # a raised second leaf needs its own step down
-                    self.step_out((cell[0] + dx, cell[1] + dz), face, b)
+            # Across a slope the two lanes meet the ground at different places: step out both.
+            split = min(floors) < max(floors)
+            for cell, own in zip(cells if split else cells[:1], floors):
+                st = (cell[0] + dx, cell[1] + dz)
+                if split:
+                    for y in range(own + 1, b):    # no gap under a stoop raised past one block
+                        self.kset(st[0], y, st[1], 'stone')
+                self.step_out(st, face, b)
             if f.door is None:
                 f.door = cells[0]
             print(

@@ -693,12 +693,13 @@ class FacadePlanEntranceBuildTest(unittest.TestCase):
         self.assertRegex(out, rf'door 18-A:.*moved {dist} .*from register')
 
     def sloped_pair(self, height, *, leaves=2, roofs=None):
-        """Build one south entrance over ground ``height(x)``; return (plan, {x: lower leaf y})."""
+        """Build one south entrance over ground ``height(x, z)``; return (plan, {x: lower leaf y})."""
         class Slope:
             def block(self, x, y, z):
-                return 'minecraft:stone' if y <= height(x) else 'minecraft:air'
+                return 'minecraft:stone' if y <= height(x, z) else 'minecraft:air'
 
-        grids = {'A': {'x0': 9, 'z0': 19, 'ground_y': np.array([[height(x) for x in range(9, 18)]] * 7)}}
+        grids = {'A': {'x0': 9, 'z0': 19, 'ground_y': np.array(
+            [[height(x, z) for x in range(9, 18)] for z in range(19, 26)])}}
         builder = F.Build(self.spec([_entrance_row(leaves=leaves, at=[13, 24])]),
                           footprints={'A': self.cells}, world=Slope(), zone_data=grids)
         cap = builder._door_floor_cap
@@ -709,30 +710,41 @@ class FacadePlanEntranceBuildTest(unittest.TestCase):
                       if 'iron_door[' in state and 'half=lower' in state}
 
     def test_double_door_across_a_slope_has_one_floor_at_the_higher_side(self):
-        left, right = sorted(self.sloped_pair(lambda x: 50)[1])
+        left, right = sorted(self.sloped_pair(lambda x, z: 50)[1])
         for low, high in ((left, right), (right, left)):
             for drop in (1, 2):
                 with self.subTest(low=low, drop=drop):
                     down = (lambda x: x <= left) if low == left else (lambda x: x >= right)
-                    plan, doors = self.sloped_pair(lambda x: 51 - drop if down(x) else 51)
+                    plan, doors = self.sloped_pair(lambda x, z: 51 - drop if down(x) else 51)
                     self.assertEqual(doors, {left: 52, right: 52})
                     for x in (left, right):
                         self.assertEqual(plan.cells[x, 51, 25], 'minecraft:smooth_stone')
                         self.assertEqual(plan.cells[x, 52, 25], 'minecraft:air')
                         self.assertEqual(plan.cells[x, 53, 25], 'minecraft:air')
+                    for y in range(52 - drop, 51):
+                        self.assertEqual(plan.cells[low, y, 25], 'minecraft:stone')
                     self.assertIn('stone_stairs[facing=north', plan.cells[low, 51, 26])
                     self.assertNotIn('stairs', plan.cells.get((high, 51, 26), ''))
 
+    def test_each_lane_steps_down_when_ground_also_falls_away_from_a_split_door(self):
+        left, right = sorted(self.sloped_pair(lambda x, z: 50)[1])
+        for high in (left, right):
+            with self.subTest(high=high):
+                up = (lambda x: x <= left) if high == left else (lambda x: x >= right)
+                plan, doors = self.sloped_pair(lambda x, z: 50 + up(x) - (z >= 27))
+                self.assertEqual(doors, {left: 52, right: 52})
+                self.assertIn('stone_stairs[facing=north', plan.cells[high, 51, 27])
+
     def test_level_pair_and_single_door_keep_their_own_floor(self):
-        plan, doors = self.sloped_pair(lambda x: 50)
+        plan, doors = self.sloped_pair(lambda x, z: 50)
         self.assertEqual(set(doors.values()), {51})
         self.assertFalse([p for p, state in plan.cells.items() if 'stairs' in state and p[2] > 24])
-        _, single = self.sloped_pair(lambda x: 50 if x <= 13 else 51, leaves=1)
+        _, single = self.sloped_pair(lambda x, z: 50 if x <= 13 else 51, leaves=1)
         self.assertEqual(single, {13: 51})
 
     def test_sloped_pair_fits_under_the_lower_of_two_roofs(self):
-        left, right = sorted(self.sloped_pair(lambda x: 50)[1])
-        _, doors = self.sloped_pair(lambda x: 50 if x <= left else 51, roofs={left: 50})
+        left, right = sorted(self.sloped_pair(lambda x, z: 50)[1])
+        _, doors = self.sloped_pair(lambda x, z: 50 if x <= left else 51, roofs={left: 50})
         self.assertEqual(doors, {left: 51, right: 51})
 
     def test_stepped_wall_double_door_two_leaves_same_plane(self):
