@@ -16,13 +16,13 @@
     {
       "id": 672,
       "title": "Street View frames: blank, retry and shared-file gaps left by the 650 and 671 reviews",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Close the small gaps the reviews of 650 and 671 left open in Street View frame handling. None gives a camera position guessed from the requested aim.\n\nSCOPE.\n1. A blank (no imagery) picture fetched by `keep` or by building-directed `execute` is stored as a usable frame with a camera. Mark it unavailable with the blank reason, as `sample` does.\n2. If a `sample` run is interrupted, a blank image already downloaded keeps its camera and a rerun does not recheck it. Check all frames, not only the new ones.\n3. Shopfront reader: when one of two views downloads and the other fails, later runs never retry the missing one.\n4. Two buildings with the same requested URL, fetched in separate runs, share an image filename although the fetched yaw now depends on the target; the second overwrites the first and leaves its record stale. Include the target in the file id, or reuse the saved record's image and yaw.\n5. `prepare` ignores positions.json, so a kept frame placed later by `positions` shows no camera on a cache hit.\n6. `positions` is silent about a sampled id whose kept record has no local image, and its dry run prints nothing when every frame is blank or unreadable.\nFiles: providers/google-streetview/get/streetview_sample.py, lib/builds/street_frame_acquisition.py, lib/builds/fascia_read.py, tests.\n\nACCEPTANCE. A synthetic-fixture test per item, no network.\n\nNOT IN SCOPE. Refetching saved photos, placing other cells, occlusion checks.\n\nBUILDER FLAG. false: provider plumbing tested on synthetic fixtures.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/672-streetview-frame-gaps"},
     {
       "id": 673,
       "title": "Decor: keep photo-read boundaries beside buildings, preview refused columns",
