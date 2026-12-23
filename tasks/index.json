@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 670,
+  "nextTaskId": 671,
   "tasks": [
     {
       "id": 599,
@@ -63,7 +63,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "World issue I-106 (S-196). The feature builder gives each leaf of a two-leaf entrance its own floor from the ground outside it, so sloping ground splits the pair: 9 of 60 built double doors are uneven, and a dry run on 2026-12-23 still splits entrance 28-A of w66696198. Use one floor for the pair, the higher of the two, capped under the lower roof, with the existing step out on a raised leaf's own lane. Single doors, level pairs, shopfronts and house doors stay unchanged. See docs/specs/level-double-door-leaves.md. Paths: lib/builds/feature_doors.py, rules/feature-builds.md and colocated tests; the ground-layer fixture for older uneven doors must keep its coverage. Rebuilds are separate world work. No model interprets place evidence, so builderTask is false.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/669"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/669"},
+    {
+      "id": 670,
+      "title": "Edge spans: keep shared corner columns, explain misplaced open spans",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Two small corrections to edge spans in street files (#668), from its final review on 2026-12-23. Neither blocked the merge.\n\n1. Corner column lost. A plot's corner column can belong to both `front` and `side_front`. An open span on one edge reserves that column, and `decor_plan.reserve_openings` then drops it from the plot's own boundary on the other edge. Case: front wall (0,0)-(12,0), none (13,0)-(20,0), with a whole-role side_front wall at (20, 0..7): column (20,0) is dropped. Only other plots' items are exempt today (`garden_barriers`, where report['openings'] is built). Likely fix: exempt every built item, since a span never builds on its own edge's open columns.\n2. Misplaced open span. `frontage()` takes any open span that matches no column to lie in the next cell, so a span drawn a few rows off removes the entrance and gives the wrong reason. Check the span's line against the cell bounds, or say that the span matches no column here.\n\nACCEPTANCE. Synthetic tests for both cases in lib/sources/test_garden_sources.py; a file without spans still plans exactly as before.\n\nNOT IN SCOPE. The rare corner-only meeting of two fence spans on a jagged rear edge (1 of 315 random edges).\n\nBUILDER FLAG. false: geometry tested on synthetic fixtures.\n"
+    }
   
     
   
