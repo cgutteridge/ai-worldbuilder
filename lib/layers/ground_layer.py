@@ -81,7 +81,7 @@ HARD = ('tarmac', 'paving', 'brick', 'gravel', 'dirt', 'mark', 'kerb', 'forecour
 FILL_REACH = 12         # how far shade/canopy columns look for ground around them
 STRUCTURE_TOPS = ('stairs', 'slab', '_wall', '_fence', 'bars', 'planks', '_carpet')
 STEP_STAIR = 'polished_andesite_stairs'   # outdoor step riser beside light_gray_concrete paving (#294)
-EAVE_GROUND = frozenset({
+GROUND_SURFACES = frozenset({
     *map(short_id, MARGIN_GROUND), *MATERIAL.values(), *gd.BARE_DIRT, *WOOD_FLOOR_BLOCKS, STEP_STAIR,
 })
 # facing of a stair that climbs toward +axis / -axis (Minecraft: east +x, south +z)
@@ -153,7 +153,7 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
             if q in fp:
                 reason = 'building footprint'
             elif (q in overhead and top and overhead[q][1] is not None
-                  and not (overhead[q][1] < top[0] <= heights[q] and top[1] in EAVE_GROUND)):
+                  and not (overhead[q][1] < top[0] <= heights[q] and top[1] in GROUND_SURFACES)):
                 reason = 'structure build'
             elif q in owned_cols and q not in overhead and not buried_under(q, top, floors, heights):
                 reason = 'structure build'
@@ -163,8 +163,10 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
                 reason = 'empty column'
             elif any(s in top[1] for s in STRUCTURE_TOPS) and not (q in steps and 'stairs' in top[1]):
                 reason = f'structure top {top[1]}'
-            elif q in bridge_edges and q in overhead and top[0] > heights[q]:
-                reason = 'obstruction above bridge ground'
+            elif q in bridge_edges and q in overhead and (
+                    top[0] > heights[q] or top[1] not in GROUND_SURFACES
+                    or (top[0] < heights[q] and not lc.is_air(world.block(x, heights[q], z)))):
+                reason = 'bridge ground obstruction'
             else:
                 live[q] = top
             if reason and q in steps:

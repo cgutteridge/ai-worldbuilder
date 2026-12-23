@@ -2337,8 +2337,9 @@ class TestLandedBridgeGround(SyntheticGroundBox, unittest.TestCase):
         return planned[0], report.call_args.args[1]['stats']['excluded_columns']
 
     def seed_terrain(self, journal):
+        x0, z0, x1, z1 = self.box((0, 0), 1)
         journal.blocks.write_many({(x, y, z): 'minecraft:stone'
-                                   for x in range(-1, 17) for z in range(-1, 9)
+                                   for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)
                                    for y in range(lc.probe_floor() + 1, 41)})
 
     def test_dry_and_apply_surface_edges_below_bridges_over_building_and_bridge(self):
@@ -2352,7 +2353,7 @@ class TestLandedBridgeGround(SyntheticGroundBox, unittest.TestCase):
         upper = {(x, 60, 4): self.STONE for x in range(3, 13)}
         upper.update({(7, y, 4): self.STONE for y in range(40, 60)})
         upper[(8, 61, 4)] = 'minecraft:iron_bars'
-        upper[(7, 60, 1)] = self.STONE
+        upper.update({(x, 60, 1): self.STONE for x in (7, 13, 14)})
         upper_air = [(x, 4, 62, 64) for x in range(3, 13)]
         upper_air += [(9, 4, 54, 59), (10, 4, 54, 59), (3, 4, 44, 45)]
         with JournalWorld() as journal:
@@ -2362,7 +2363,8 @@ class TestLandedBridgeGround(SyntheticGroundBox, unittest.TestCase):
             journal.build('upper', 'feature', upper, cell=(0, 0), meta=self.metadata(60, upper_air), strict=True)
             journal.blocks.write_many({(8, 43, 4): 'minecraft:black_concrete', (9, 43, 4): 'minecraft:black_concrete',
                                        (9, 54, 4): 'minecraft:black_concrete', (12, 42, 4): 'minecraft:water',
-                                       (4, 44, 4): 'minecraft:stone_slab', (7, 47, 1): 'minecraft:bricks'})
+                                       (4, 44, 4): 'minecraft:stone_slab', (7, 47, 1): 'minecraft:bricks',
+                                       (13, 44, 1): 'minecraft:bricks', (14, 44, 1): 'minecraft:lantern'})
             plan, exclusions = self.ground_entry_points(journal, self.Osm(bridge={(5, 4), (6, 4)}), footprint)
 
         self.assertEqual(plan[8, 44, 4], 'minecraft:grass_block')
@@ -2371,11 +2373,12 @@ class TestLandedBridgeGround(SyntheticGroundBox, unittest.TestCase):
         self.assertEqual(plan.keys() & (building.keys() | lower.keys() | upper.keys() | clearance), set())
         reasons = {(row['x'], row['z']): row['reason'] for row in exclusions}
         self.assertEqual(reasons[4, 4], 'structure top stone_slab')
-        self.assertEqual(reasons[7, 1], 'obstruction above bridge ground')
+        for q in ((7, 1), (13, 1), (14, 1)):
+            self.assertEqual(reasons[q], 'bridge ground obstruction')
         self.assertEqual(reasons[12, 4], 'water / bank')
         for q in ((3, 4), (7, 4), (10, 4)):
             self.assertEqual(reasons[q], 'structure build')
-        refused = footprint | {(3, 4), (4, 4), (7, 1), (7, 4), (10, 4), (12, 4)}
+        refused = footprint | {(3, 4), (4, 4), (7, 1), (7, 4), (10, 4), (12, 4), (13, 1), (14, 1)}
         self.assertEqual({(x, z) for x, _, z in plan} & refused, set())
 
     def test_dry_and_apply_keep_mapped_fallback_and_reject_inactive_geometry(self):
@@ -2386,6 +2389,10 @@ class TestLandedBridgeGround(SyntheticGroundBox, unittest.TestCase):
             self.seed_terrain(journal)
             journal.build('legacy', 'feature', {(2, 60, 2): self.STONE, (3, 60, 2): self.STONE},
                           cell=(0, 0), meta={'kind': 'structure'}, strict=True)
+            journal.blocks.write_many({(2, 44, 2): 'minecraft:bricks'})
+            multi = self.metadata(60)
+            multi['members'].extend(self.metadata(64)['members'])
+            journal.build('multi', 'feature', {(4, 60, 2): self.STONE}, cell=(0, 0), meta=multi, strict=True)
             reused = {(5, 60, 2): self.STONE}
             journal.build('superseded', 'feature', reused, cell=(0, 0), meta=self.metadata(60), strict=True)
             journal.build('replacement', 'feature', reused, cell=(0, 0), modifies=('superseded',), strict=True)
@@ -2404,13 +2411,57 @@ class TestLandedBridgeGround(SyntheticGroundBox, unittest.TestCase):
             journal.build('drifted', 'feature', {(13, 60, 2): self.STONE},
                           cell=(0, 0), meta=self.metadata(60), strict=True)
             journal.blocks.write_many({(13, 60, 2): 'minecraft:bricks'})
+            stair = 'minecraft:stone_brick_stairs[facing=east,half=bottom]'
+            journal.build('rotated', 'feature', {(15, 60, 2): stair},
+                          cell=(0, 0), meta=self.metadata(60), strict=True)
+            journal.blocks.write_many({(15, 60, 2): stair.replace('east', 'west')})
+            journal.build('defaulted', 'feature', {(1, 60, 2): stair.replace(',half=bottom', '')},
+                          cell=(0, 0), meta=self.metadata(60), strict=True)
+            journal.blocks.write_many({(1, 60, 2): stair})
             plan, exclusions = self.ground_entry_points(journal, self.Osm(bridge={(2, 2)}))
 
+        self.assertIn((1, 44, 2), plan)
         self.assertIn((2, 44, 2), plan)
         self.assertNotIn((2, 60, 2), plan)
-        refused = {(x, 2) for x in (3, 5, 7, 9, 11, 13)}
+        refused = {(x, 2) for x in (3, 4, 5, 7, 9, 11, 13, 15)}
         self.assertEqual({(x, z) for x, _, z in plan} & refused, set())
         self.assertEqual({(r['x'], r['z']) for r in exclusions if r['reason'] == 'structure build'}, refused)
+
+    def test_dry_and_apply_surface_the_low_wing_of_a_graded_rail_deck(self):
+        from journal_testkit import JournalWorld
+        import structure_evidence
+        import structure_feature
+        import structure_plan
+
+        self.BOX = (0, 0, 47, 7)
+        way = {'osm_id': '1', 'points': [(2, 4), (44, 4)],
+               'tags': {'railway': 'rail', 'bridge': 'yes', 'layer': '1'}}
+        ends = [{'track_index': 0, 'at': (x, 4), 'level': level, 'direction': direction,
+                 'min_step_run': 12, 'run': 0}
+                for x, level, direction in ((2, 57, 'east'), (44, 59, 'west'))]
+        structures = structure_evidence.build_structures([way])
+        doc = structure_plan.plan_structures(structures, self.lidar, rail_ends={'structure-1': ends},
+                                              params={'max_span': 128, 'deck_thickness': 1})
+        self.assertEqual(doc['failures'], [])
+        complex_doc, = doc['complexes']
+        member, = complex_doc['members']
+        self.assertEqual(member['level']['end_tops'], [56, 58])
+        self.assertEqual(member['level']['underside'], 58)
+        writes = {tuple(pos): 'minecraft:air' for pos in complex_doc['clear']}
+        writes.update({(x, y, z): block for x, y, z, block in member['blocks']})
+        wing = (5, 5)
+        self.assertEqual(writes[5, 56, 5], member['params']['deck_block'])
+        self.assertFalse(any(y >= 58 and writes[x, y, z] != 'minecraft:air'
+                             for x, y, z in writes if (x, z) == wing))
+        name = 'graded_rail_bridge'
+        meta = structure_feature.metadata({'name': name, 'cell': (0, 0), 'members': []}, doc)
+        with JournalWorld() as journal:
+            self.seed_terrain(journal)
+            journal.build(name, 'feature', writes, cell=(0, 0), meta=meta, strict=True)
+            plan, _ = self.ground_entry_points(journal, self.Osm(bridge={(x, 4) for x in range(3, 44)}))
+
+        self.assertIn((5, 44, 5), plan)
+        self.assertFalse(plan.keys() & writes.keys())
 
 
 class TestDryArtifacts(unittest.TestCase):
