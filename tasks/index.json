@@ -15,27 +15,9 @@
     },
     
     
-    {
-      "id": 674,
-      "title": "Keep double doors level when a shop front is squared",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up from the review of #669 (world issue I-106). lib/builds/feature_facade.py, where a plan door is moved to a squared shop line, calls _set_door_leaf once per moved leaf with a floor worked out for that leaf alone. A two-leaf plan door on ground that changes height across the shop front could therefore split again after plan_doors has levelled it. Found by reading only: not reproduced, and no built shop has been checked. First write a synthetic fixture (two-leaf plan door on a squared run, ground one block different between the leaves) and show whether the leaves split. If they do, give both the shared floor rule of #669 (higher side, capped so the band and door still fit) with a step out where the ground differs. If they cannot split, close with the fixture as the guard. Single doors and level fronts keep their output. Rebuilding shops is separate world work. No model interprets place evidence, so builderTask is false.\nThe same loop passes hinge 'left' for every moved leaf, so a moved pair may also lose its right-hand hinge; check that in the same fixture.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/674-level-double-doors"},
     
-    {
-      "id": 676,
-      "title": "Street View: shop front blank pictures, old kept blanks and one-run shared requests",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Small gaps left after #672 (review APPROVE at 45e0ddfe, 2026-12-23). None guesses a camera from the requested aim.\n1. lib/builds/fascia_read.py: the shop front reader does not blank-check, so a black frame is saved as usable and never retried. Mark it unavailable with the blank reason.\n2. providers/google-streetview/get/streetview_sample.py: when keep finds a blank for an id already stored as usable (saved before #672), the old record and its camera stay.\n3. lib/builds/street_frame_acquisition.py: within one run, sharing is keyed on (source, url) and ignores the target, so a second building with the same URL gets the first one's yaw and image.\nACCEPTANCE. A synthetic-fixture test per item, no network.\nNOT IN SCOPE. Refetching saved photos.\nBUILDER FLAG. false: provider plumbing tested on synthetic fixtures."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/676-streetview-blank-gaps"},
+    
+    
     {
       "id": 677,
       "title": "Undo with --skip-changed erases hand-changed blocks",
@@ -49,13 +31,13 @@
     {
       "id": 678,
       "title": "Shop and recessed door pairs take the wrong hinge letter on some faces",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A double door pair is hinged on its outer edges on every face.\nEVIDENCE (review of #674 at bdce74b3, 2026-12-23; synthetic probe, no built shop checked). _frame_shop_door (lib/builds/feature_facade.py, about line 1330) flips facing and keeps the hinge letter, so north- and east-facing shop fronts get pairs hinged at the middle with handles outside. South and west fronts are correct. plan_doors (lib/builds/feature_doors.py, about line 341) likewise inverts recessed south and west pairs.\nFIX. Pick the letter from the final facing (facing north/east: lower x/z is left; south/west: lower is right). Level-front output changes; the two #674 tests in lib/builds/test_street_faces.py (about lines 813 and 827) pin the inverted letters and need updating.\nALSO (same review, nonblocking). feature_facade.py about 890: split compares floors already raised to the column floor, not the pavement, so a moved pair can lack a step-out over a 2-block drop; about 897: an unmoved pair's floor is raised without _shop_band_fits.\nACCEPTANCE. Synthetic tests for all four faces. Rebuilding shops is separate world work.\nBUILDER FLAG. false."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/678-door-hinge-faces"}
   
     
   
