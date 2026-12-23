@@ -9,7 +9,9 @@ Read before choosing, planning or reviewing build work.
     readback with 0 mismatches (`rules/build-workflow.md` step 4); shell,
     openings and roof per `rules/craftsmanship.md`; greeblies applied as the
     feature's decor step (same file, GREEBLIES); every side built (below).
-  - Cell: registry DONE (`rules/process.md` §2e step 6).
+  - Cell: registry DONE (`rules/process.md` §2e step 6), with the clean
+    readback, per-cell patrol and visual check against aerial/photos in
+    `rules/handoff-layered-passes.md` §5.
 - When a detail is burning tokens without changing street-readable accuracy:
   stop, mark it good enough, log a short note if useful, go to the next cell.
 - Do not chase chimney pots, garden furniture, planting detail or single

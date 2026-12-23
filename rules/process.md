@@ -156,8 +156,8 @@ BUILT plan in place to “fix” the world.
  4. Features — each its own build, normal cadence (§2); registry marks built on clean apply.
  5. Layered passes — live flow per cell: claim lock; ground_layer.py --apply; trees_layer.py
     --apply; decor_layer.py --apply; per-cell patrol (docs/site-patrol.md); clean applies land
-    journal entries (CellRegistry); release lock. Redoing built layers goes through the `redo`
-    skill (redo_layer.py): only the requested layers are undone, and a ground-only redo keeps
+    journal entries (CellRegistry); release lock. Redo built layers with redo_layer.py
+    (`redo` skill §2): only the requested layers are undone, and a ground-only redo keeps
     trees and decor.
     Dry-run first and check verification/site/<plan>-kinds.png against the aerial.
     Python: .venv/bin/python. Vegetation rules: rules/foliage.md.
