@@ -95,6 +95,8 @@ def landed_doorway_sills(cell, states, exclude=()):
     Read both sides along each leaf's axis because shop door states face inward (#513).
     The journal drops ownership of ordinary air, so verify the clears in the landed entry
     that wrote the leaf. A sill must still belong to that same feature.
+
+    @returns: ``{(x, z): {sill y, ...}}``; the opening is the two blocks above each sill
     """
     from cell_registry import view_registry
 
@@ -111,7 +113,7 @@ def landed_doorway_sills(cell, states, exclude=()):
             if states.get(sill) in smooth_stone and cell_of(sill[0], sill[2]) == wanted:
                 candidates.append(((x, y, z), sill))
     if not candidates:
-        return set()
+        return {}
 
     registry = view_registry()
     cells = {wanted} | {cell_of(door[0], door[2]) for door, _ in candidates}
@@ -121,10 +123,10 @@ def landed_doorway_sills(cell, states, exclude=()):
         if door in owners and owners.get(sill) == (owners[door][0], states[sill]):
             by_plan.setdefault(owners[door][0], {}).setdefault(door, []).append(sill)
     if not by_plan:
-        return set()
+        return {}
 
     air = set(AIR_IDS) | {'minecraft:' + name for name in AIR_IDS}
-    out = set()
+    out = {}
     for entry in reversed(registry.entries(cells=cells)):
         doors = by_plan.get(entry.plan)
         if not doors or entry.kind != 'build' or entry.pass_ != 'feature' or entry.status != 'landed' or entry.undone:
@@ -136,7 +138,7 @@ def landed_doorway_sills(cell, states, exclude=()):
             for x, y, z in doors.pop(door):
                 if (blocks.get((x, y, z)) in smooth_stone
                         and all(blocks.get((x, y + dy, z)) in air for dy in (1, 2))):
-                    out.add((x, z))
+                    out.setdefault((x, z), set()).add(y)
     return out
 
 
