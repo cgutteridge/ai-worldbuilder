@@ -90,13 +90,13 @@
     {
       "id": 666,
       "title": "Preserve building doorway headroom during ground refresh",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Blocked Hartley building entrances (I-105 / S-194). Feature plans placed sills and two blocks of exterior air. Ground refresh 3512 filled the lower opening at all three doors with concrete at lidar elevation. See docs/specs/ground-refresh-door-clearance.md for synthetic end-to-end coverage and a separate post-merge owner check. Independent review added legacy record coverage and a generic margin control. Coordinate shared ground eligibility with tasks #655 and #662. No hard blocker."
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/task-666/ai-worldbuilder", "claimedChatId": "01a29ef6-0b3c-7a20-aa65-6f8a7481c449"}
   
     
   
