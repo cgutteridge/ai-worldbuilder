@@ -801,7 +801,8 @@ class StreetFaceBuildTest(unittest.TestCase):
                       if '_door[' in state and 'half=lower' in state}
 
     def _assert_level_pair(self, plan, doors, y):
-        self.assertEqual(doors, {14: (y, 'left'), 15: (y, 'right')})
+        # a north front: the panel is on the street edge, so both leaves face south
+        self.assertEqual(doors, {14: (y, 'right'), 15: (y, 'left')})
         for x in (14, 15):
             self.assertIn('half=upper', plan.cells[(x, y + 1, 20)])
             self.assertIn('_concrete', plan.cells[(x, y + 2, 20)])
@@ -822,9 +823,9 @@ class StreetFaceBuildTest(unittest.TestCase):
                     self.assertIn('stone_stairs', plan.cells[(low, 51, 18)])
                     self.assertNotIn('stairs', plan.cells.get((high, 51, 18), ''))
 
-    def test_a_moved_level_double_door_keeps_its_right_hand_hinge_and_needs_no_step(self):
+    def test_a_moved_level_double_door_is_hinged_outside_and_needs_no_step(self):
         plan, doors = self._sloped_pair(lambda x: 50)
-        self.assertEqual(doors, {14: (51, 'left'), 15: (51, 'right')})
+        self.assertEqual(doors, {14: (51, 'right'), 15: (51, 'left')})
         self.assertFalse([pos for pos, state in plan.cells.items() if 'stairs' in state and pos[2] < 20])
 
     def test_a_moved_double_door_drops_to_the_floor_where_both_bands_fit(self):
@@ -845,6 +846,65 @@ class StreetFaceBuildTest(unittest.TestCase):
                 down = (lambda x: x <= 14) if low == 14 else (lambda x: x >= 15)
                 plan, doors = self._sloped_pair(lambda x: 50 if down(x) else 51, recessed=False)
                 self._assert_level_pair(plan, doors, 52)
+
+    def _faced_pair(self, face, *, recessed):
+        """Two-leaf plan door on a level shop front facing ``face``; return {along: (facing, hinge)}.
+
+        ``along`` is the x of a north or south front and the z of an east or west one.
+        """
+        at = {'N': lambda u, d: (u, 20 + d), 'S': lambda u, d: (u, 39 - d),
+              'W': lambda u, d: (20 + d, u), 'E': lambda u, d: (39 - d, u)}[face]
+        notch = {at(14, 0), at(15, 0)} if recessed else set()
+        cells = {at(u, d) for u in range(10, 21) for d in range(10)} - notch
+        spec = fixtures.build_spec(storeys=2)
+        spec['facade_plan'] = {'A': {'entrances': [facade_fixtures._entrance(
+            face=face, at=list(at(14, 1 if recessed else 0)), leaves=2, floor_offset=0)]}}
+        level = {'ground_y': np.full((60, 60), 50), 'x0': -10, 'z0': -10}    # pavement at the column floor
+        _, plan = self._shop(cells=cells, spec=spec, streets=[street((at(-20, -8), at(50, -8)))],
+                             zone_data={'A': level})
+        along = 0 if face in 'NS' else 1
+        leaves = {}
+        for (x, y, z), state in plan.cells.items():
+            if '_door[' in state:
+                self.assertEqual((x, z), at((x, z)[along], 0), 'both leaves are on the shop line')
+                leaves.setdefault((x, z)[along], set()).add(
+                    (state.split('facing=')[1].split(',')[0], state.split('hinge=')[1].split(',')[0]))
+        self.assertEqual({u: len(states) for u, states in leaves.items()}, {14: 1, 15: 1}, 'halves agree')
+        return {u: states.pop() for u, states in leaves.items()}
+
+    def test_a_shop_double_door_is_hinged_on_its_outer_edges_on_every_face(self):
+        # Hinge sides are read looking along ``facing``; a street-edge panel faces into the shop.
+        wanted = {'N': ('south', 'right', 'left'), 'S': ('north', 'left', 'right'),
+                  'W': ('east', 'left', 'right'), 'E': ('west', 'right', 'left')}
+        for face, (facing, low, high) in wanted.items():
+            for recessed in (True, False):
+                with self.subTest(face=face, recessed=recessed):
+                    self.assertEqual(self._faced_pair(face, recessed=recessed),
+                                     {14: (facing, low), 15: (facing, high)})
+
+    def test_a_shop_double_door_on_the_inner_edge_is_hinged_on_its_outer_edges(self):
+        def only_inner(build, cell, face, layers, inward):
+            return [1] if inward else []
+
+        wanted = {'N': ('north', 'left', 'right'), 'S': ('south', 'right', 'left'),
+                  'W': ('west', 'right', 'left'), 'E': ('east', 'left', 'right')}
+        for face, (facing, low, high) in wanted.items():
+            for recessed in (True, False):
+                with self.subTest(face=face, recessed=recessed), \
+                        mock.patch.object(F.Build, '_door_framed', only_inner):
+                    self.assertEqual(self._faced_pair(face, recessed=recessed),
+                                     {14: (facing, low), 15: (facing, high)})
+
+    def test_a_moved_double_door_steps_out_when_the_column_floor_hides_the_slope(self):
+        # Both shop floors are the column floor (y=50); one lane of pavement is two blocks lower.
+        for low, high in ((14, 15), (15, 14)):
+            with self.subTest(low=low):
+                plan, doors = self._sloped_pair(lambda x: 48 if (x <= 14) == (low == 14) else 50)
+                self._assert_level_pair(plan, doors, 51)
+                self.assertEqual(plan.cells[(low, 49, 19)], 'minecraft:stone')
+                self.assertEqual(plan.cells[(low, 50, 19)], 'minecraft:smooth_stone')
+                self.assertIn('stone_stairs', plan.cells[(low, 50, 18)])
+                self.assertNotIn('stairs', plan.cells.get((high, 50, 18), ''))
 
     def _glass_rows_behind(self, plan, face_dir, cells, ys=(51, 52)):
         """Wall blocks (not air, glass or a door) directly behind the glass on ``cells``."""

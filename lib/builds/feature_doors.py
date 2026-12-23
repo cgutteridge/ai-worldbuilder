@@ -19,6 +19,20 @@ if TYPE_CHECKING:
     from feature_build import Feature
 
 
+def pair_hinge(facing: str, low: bool) -> str:
+    """Hinge that puts one leaf of a double door on the pair's outer edge.
+
+    Minecraft reads ``left`` and ``right`` looking along the door's ``facing``, so facing
+    north or east the leaf at the lower x/z is the left one, and facing south or west the
+    right one.
+
+    @param facing: ``facing`` of the leaf block state (``north``, ``south``, ``east`` or ``west``)
+    @param low: True for the leaf at the lower x (north/south) or z (east/west)
+    @returns: ``left`` or ``right``
+    """
+    return 'left' if low == (facing in ('north', 'east')) else 'right'
+
+
 class DoorPlanning:
     """Evidence-driven feature doors, approaches and entrance covers.
 
@@ -338,7 +352,7 @@ class DoorPlanning:
             # One floor for both leaves (#669): the higher side, so neither sits below the ground
             # outside, unless the lower of the two roofs needs it down.
             b = min([max(floors), *(self._door_floor_cap(f, c) for c in cells)])
-            hinges = ('left',) if leaves == 1 else ('left', 'right')
+            hinges = ('left',) if leaves == 1 else tuple(pair_hinge(FACE[face], low) for low in (True, False))
             for cell, hinge in zip(cells, hinges):
                 self._set_door_leaf(cell, face, block, hinge, b)
                 placed.add(cell)

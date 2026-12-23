@@ -396,6 +396,24 @@ class FacadePlanEntranceBuildTest(unittest.TestCase):
         self.assertIn('iron_door', out)
         self.assertIn('2-leaf', out)
 
+    def test_a_plan_double_door_is_hinged_on_its_outer_edges_on_every_face(self):
+        # A plan door faces outward, and hinge sides are read looking along ``facing``.
+        cells = {(x, z) for x in range(10, 17) for z in range(20, 27)}
+        for face, facing, low, high in (('N', 'north', 'left', 'right'), ('S', 'south', 'right', 'left'),
+                                        ('E', 'east', 'left', 'right'), ('W', 'west', 'right', 'left')):
+            with self.subTest(face=face):
+                at = [13, 20 if face == 'N' else 26] if face in 'NS' else [10 if face == 'W' else 16, 23]
+                plan, _out = self.build_plan([_entrance_row(face=face, at=at, leaves=2)], cells=cells)
+                along = 0 if face in 'NS' else 2
+                for half in ('lower', 'upper'):
+                    leaves = [state for _pos, state in sorted(
+                        (pos[along], state) for pos, state in plan.cells.items()
+                        if '_door[' in state and f'half={half}' in state)]
+                    self.assertEqual(
+                        [(state.split('facing=')[1].split(',')[0], state.split('hinge=')[1].split(',')[0])
+                         for state in leaves],
+                        [(facing, low), (facing, high)])
+
     def test_a_door_is_framed_by_the_block_beside_it_or_the_diagonal_at_its_panel_side(self):
         # #514: a closed panel hugs the edge opposite its facing. Facing east: the panel is on the west edge, so the
         # frame on each side is the block beside the door or the block diagonally to the west of it.
