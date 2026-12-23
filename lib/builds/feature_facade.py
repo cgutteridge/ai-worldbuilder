@@ -10,6 +10,7 @@ import statistics
 import textwrap
 
 from cellmath import DIRS, N4, N8, OPP, segment_distance
+from feature_doors import pair_hinge
 from feature_spec import STOREY_H
 from site_kit import AIR_IDS, bid
 from stoop import FACE
@@ -882,13 +883,15 @@ class FacadePlanning:
                 continue
             lines = [hit for _door, hit in hits]
             floors = [self._shop_floor(f, cell, face, glass_height, fascia_rows) for cell, face in lines]
+            pavement = [self._shop_pavement(f, cell, face) for cell, face in lines]
             if all(door != cell for door, (cell, _face) in hits):
                 floor = max(floors)
                 while floor > min(floors) and not all(
                         self._shop_band_fits(f, cell, glass_height, floor, fascia_rows) for cell, _face in lines):
                     floor -= 1
                 floor_of.update((cell, floor) for cell, _face in lines)
-                if min(floors) < max(floors):
+                # the column floor can hide a slope that both floors were raised over (#678)
+                if min(floors) < max(floors) or min(pavement) < max(pavement):
                     split.extend((cell, face, floor) for cell, face in lines)
                 continue
             for (door, (cell, _face)), own in zip(hits, floors):
@@ -896,6 +899,19 @@ class FacadePlanning:
                 if placed and placed[1] > own:
                     floor_of[cell] = placed[1]
         return floor_of, split
+
+    def _shop_pavement(self, f: Feature, cell: tuple[int, int], face: str) -> int:
+        """Ground outside a shop door column; the column floor when the reading is refused.
+
+        @param f: feature mass
+        @param cell: door column on the shop line
+        @param face: street-facing letter
+        @returns: pavement block y
+        """
+        try:
+            return self._outside_door_floor(f, cell, face, 0)
+        except ValueError:
+            return self._column_floor(f, cell)
 
     def _step_to_shop_door(self, f: Feature, cell: tuple[int, int], face: str, floor: int) -> None:
         """Ground one lane of a moved double door whose two sides differ (#674).
@@ -909,10 +925,7 @@ class FacadePlanning:
         @param face: street-facing letter
         @param floor: the pair's shared floor y
         """
-        try:
-            ground = self._outside_door_floor(f, cell, face, 0)
-        except ValueError:
-            ground = self._column_floor(f, cell)
+        ground = self._shop_pavement(f, cell, face)
         dx, dz = DIRS[face]
         st = (cell[0] + dx, cell[1] + dz)
         for y in range(ground + 1, floor):
@@ -940,6 +953,30 @@ class FacadePlanning:
                 if (cell[0] if horizontal else cell[1]) == along:
                     return cell, run['face']
         return None
+
+    def _hinge_shop_pairs(self, f: Feature, runs: list) -> None:
+        """Hinge each double door on the shop front on its outer edges (#678).
+
+        Moving a leaf onto the line and framing it both turn its ``facing``, so the letter is
+        picked from the facing the lower half ends with. Single doors are left alone.
+
+        @param f: feature mass
+        @param runs: dressed runs
+        """
+        low_of = {}
+        for doors in (getattr(f, 'entrance_placements', None) or {}).values():
+            if len(doors) == 2:
+                for door, low in zip(sorted(doors), (True, False)):
+                    hit = self._shop_line_for_door(runs, door)
+                    low_of[hit[0] if hit else door] = low
+        leaves = [(pos, state) for pos, state in self.p.cells.items()
+                  if (pos[0], pos[2]) in low_of and '_door[' in state]
+        for (x, y, z), state in leaves:
+            if 'half=lower' not in state:
+                continue
+            hinge = pair_hinge(re.search(r'facing=(\w+)', state)[1], low_of[x, z])
+            for pos in ((x, y, z), (x, y + 1, z)):
+                self.p.cells[pos] = re.sub(r'hinge=\w+', f'hinge={hinge}', self.p.cells[pos])
 
     def _stair_risers(self, f: Feature, runs: list, rows: dict, jambs: set) -> dict:
         """Wall blocks between two treads of a stepped shopfront, with the band rows of their treads.
@@ -1206,6 +1243,7 @@ class FacadePlanning:
         for cell in door_line:
             if cell in rows:
                 self._frame_shop_door(f, cell, face_of[cell], rows[cell], fascia, door_block, base_rows)
+        self._hinge_shop_pairs(f, runs)
         finish_cells = set(rows) | set(risers) | {cell for run in runs for cell in run['fill']}
         for cell in door_line:
             lx, lz = (1, 0) if face_of[cell] in 'NS' else (0, 1)
