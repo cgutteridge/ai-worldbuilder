@@ -43,10 +43,35 @@ Hand-off artefacts:
 - Houses / terraces → house/terrace build path as today
 - Trees / decor → evidence table, then `trees_layer` / `decor_layer` apply
 
+## Draft first for houses and shops
+
+The designer of a house, terrace or shop corrects a generated draft instead of
+writing the spec from nothing:
+
+```bash
+python3 scripts/typology_spec.py --world <world> --ways <way ids> --write
+```
+
+- Writes to `site/builds/` and never places blocks. It prints spec names,
+  `needs_designer`, warnings and summary lines; `--full` prints everything.
+- Where the planned feature has another name, give the spec and its file that
+  name.
+- It refuses to replace a spec file. Add `--out <new directory>` to draft beside
+  an existing one. `--replan` overwrites built feature plans' recorded specs
+  ([feature-reads.md](feature-reads.md)).
+- Keep the image reads (no `--no-read` or `--no-street-read`). Check the draft
+  against the evidence, fix what is wrong and add what it lacks, including the
+  questions below.
+- Hand-write a spec only for a building listed under `needs_designer`, or a
+  feature that is not a house or shop.
+
 ## Designer questions (from aerial / street level)
 
 The designer already reads aerial and street-level evidence before writing the
 hand-off. Fold these into that pass — they are not a separate step:
+
+House, terrace and shop designers start from the
+[generator draft](#draft-first-for-houses-and-shops).
 
 For opt-in prepared feature frames, use the [feature designer brief and read
 handback](feature-builds.md#opt-in-prepared-street-frames-before-designing-a-feature)

@@ -1034,7 +1034,21 @@ class LoadAndWrite(unittest.TestCase):
             printed = io.StringIO()
             with redirect_stdout(printed):
                 self.assertEqual(T.main(['--ways', '1', '2', '3', '--no-read']), 0)
+            brief = json.loads(printed.getvalue())
+            printed = io.StringIO()
+            with redirect_stdout(printed):
+                self.assertEqual(T.main(['--ways', '1', '2', '3', '--no-read', '--full']), 0)
             report = json.loads(printed.getvalue())
+            self.assertEqual(brief['specs'], [
+                {'builder': item['builder'], 'name': item['spec']['name'], 'ways': item['spec']['ways']}
+                for item in report['specs']])
+            self.assertEqual(brief['needs_designer'], report['needs_designer'])
+            self.assertNotIn('evidence_summary', brief)
+            self.assertEqual(len(brief['warnings']), len(report['evidence_summary']))
+            for line in brief['warnings']:
+                self.assertIn('street photo absent (none read)', line)
+                self.assertIn('WARNING: roof', line)
+            self.assertIn('evidence_summary', report)
             self.assertEqual(report['specs'][0]['builder'], 'house_build')
             self.assertNotIn('wrote', report)
             with redirect_stdout(io.StringIO()):
