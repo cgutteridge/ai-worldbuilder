@@ -839,7 +839,9 @@ coloured tops to judge whether the build sits on the right footprint. Before
 handoff, `python3 shims/lidar_ghost.py status --cell <home> --ring 2` should show
 ghost ground applied on frontier neighbours that still lack real ground.
 
-Greeblies and path-in-footprint are separate system tickets. After apply, run
+Greeblies are the decor step of the feature, written in its spec `details` table
+(`rules/craftsmanship.md`, GREEBLIES). The dry run also prints the path-in-footprint
+(footprint overlap) report. After apply, run
 `python3 scripts/evidence_sheet.py --world <world> <name>` (portal-facing cameras, top-down,
 aerial crop), and record the sheet path in the build review
 (`rules/frontage-and-evidence.md` §4). This is review guidance, without an automated handoff gate.
