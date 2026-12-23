@@ -10,7 +10,8 @@ show placeholder blocks under it. Both build orders are covered:
   (:func:`structure_supports`). Those blocks belong to the water body's entry, which requires
   the structure (:func:`required_structures`): the water is undone before the structure.
 * water first: the structure build extends its own support down through the owned water
-  (:func:`through_water`) and names that water in ``modifies``; undoing it restores the water.
+  (:func:`through_water`) and may overwrite that water's owner in the support column;
+  undoing it restores the water.
 """
 from __future__ import annotations
 
@@ -57,7 +58,7 @@ def structure_supports(reg, columns) -> dict:
     return out
 
 
-def required_structures(reg, cells, supports: dict) -> list:
+def required_structures(reg, extended_bases) -> list:
     """The structures whose support blocks a water plan itself writes.
 
     The water entry must name them in ``requires_features``: undoing (or re-applying) such a
@@ -65,12 +66,9 @@ def required_structures(reg, cells, supports: dict) -> list:
     journal refuses it until the water is undone. A support that already reaches the bed
     writes nothing and requires nothing.
 
-    @param cells: the water plan's ``{(x, y, z): state}``
-    @param supports: :func:`structure_supports` result
+    @param extended_bases: positions of support bases extended by the water plan
     """
-    used = {(x, base, z) for (x, y, z), state in cells.items() if (x, z) in supports
-            for base, block in [supports[(x, z)]] if y < base and state.split('[', 1)[0] == block.split('[', 1)[0]}
-    return sorted({owner for owner, _ in reg.owned(used).values()})
+    return sorted({owner for owner, _ in reg.owned(extended_bases).values()})
 
 
 def check_recorded(reg, columns: dict) -> None:
@@ -95,18 +93,18 @@ def through_water(reg, name: str, supports: dict) -> tuple:
 
     @param name: the structure's plan name; its own earlier writes are looked through
     @param supports: ``{(x, z): (base_y, block)}``
-    @returns: ``([(x, y, z, block)], (owner, ...))``
+    @returns: added block rows and ``{(x, z): frozenset of owners}``
     """
     positions = {(x, y, z) for (x, z), (base, _) in supports.items()
                  for y in range(base - REACH, base + REACH)}
     water = {p: owner for p, (owner, state) in
              reg.owned(positions, exclude=(name,), real_only=True).items() if _wet(state)}
-    blocks, owners = [], set()
+    blocks, owners = [], {}
     for (x, z), (base, block) in sorted(supports.items()):
         ys = [y for y in range(base - REACH, base + REACH) if (x, y, z) in water]
         if not ys:
             continue
-        owners.update(water[(x, y, z)] for y in ys)
+        owners[(x, z)] = frozenset(water[(x, y, z)] for y in ys)
         below = [y for y in ys if y < base]
         if not below:
             continue
@@ -114,5 +112,5 @@ def through_water(reg, name: str, supports: dict) -> tuple:
         while (x, low - 1, z) in water:
             low -= 1
         blocks += [(x, y, z, block) for y in range(low, base)]
-    return blocks, tuple(sorted(owners))
+    return blocks, owners
 

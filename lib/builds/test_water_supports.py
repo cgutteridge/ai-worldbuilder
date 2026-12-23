@@ -4,15 +4,22 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import structure_plan as sp
+import station_feature
+import structure_feature
 import water_body as W
 import water_supports as S
 from block_store import MemoryBlocks
-from cell_journal import AIR, Build, CellRegistry, Refused, Undo
+from cell_journal import AIR, Build, CellRegistry, Clash, Refused, Undo
+from journal_testkit import LiveApplyCase
+from test_station_plan import ground as station_ground, land_railway, saved_spec
+from test_structure_feature import footbridge_spec, ground as structure_ground
 from test_structure_plan import only_member, structures, way
 
 PIER = 'minecraft:stone_bricks'
@@ -107,7 +114,7 @@ class JournalSupportsTest(unittest.TestCase):
         water = {(12, y, 11): ('river', 'minecraft:water') for y in (9, 10, 11)}
         blocks, owners = S.through_water(FakeReg(owners=water), STRUCTURE, {(12, 11): (12, PIER)})
         self.assertEqual(blocks, [(12, y, 11, PIER) for y in (9, 10, 11)])
-        self.assertEqual(owners, ('river',))
+        self.assertEqual(owners, {(12, 11): {'river'}})
 
     def test_structure_extends_across_an_air_gap_above_the_water(self):
         water = {(12, y, 11): ('river', 'minecraft:water') for y in (9, 10)}
@@ -118,10 +125,10 @@ class JournalSupportsTest(unittest.TestCase):
         water = {(12, y, 11): ('river', 'minecraft:water') for y in (9, 10, 11, 12, 13)}
         blocks, owners = S.through_water(FakeReg(owners=water), STRUCTURE, {(12, 11): (12, PIER)})
         self.assertEqual([y for _, y, _, _ in blocks], [9, 10, 11])
-        self.assertEqual(owners, ('river',))
+        self.assertEqual(owners, {(12, 11): {'river'}})
 
     def test_pier_on_dry_ground_is_unchanged(self):
-        self.assertEqual(S.through_water(FakeReg(), STRUCTURE, {(12, 11): (12, PIER)}), ([], ()))
+        self.assertEqual(S.through_water(FakeReg(), STRUCTURE, {(12, 11): (12, PIER)}), ([], {}))
 
 
 class MemberSupportsTest(unittest.TestCase):
@@ -146,6 +153,82 @@ class RunWiringTest(unittest.TestCase):
         plan = apply.call_args.args[0]
         self.assertTrue(plan.cells[(12, 9, 11)].endswith('stone_bricks'))
         self.assertEqual(apply.call_args.kwargs['meta'], {'requires_features': [STRUCTURE]})
+
+    def test_matching_floor_and_bank_do_not_require_supports_that_already_reach_them(self):
+        rows = [[12, 11, 9, PIER], [9, 11, 12, PIER]]
+        reg = FakeReg([structure(rows)], {(x, y, z): (STRUCTURE, block) for x, z, y, block in rows})
+        body = spec(OUTLINE, floor=PIER, bank={'material': PIER, 'width': 1},
+                    provenance={'source': 'vector_map', 'confidence': 'high',
+                                'evidence_ids': [], 'unresolved_reason': ''})
+        with tempfile.TemporaryDirectory() as tmp, mock.patch('cell_registry.view_registry', return_value=reg), \
+                mock.patch.object(W, 'apply') as apply, mock.patch.object(W, 'preview'):
+            path = Path(tmp) / 'river.json'
+            path.write_text(json.dumps(body))
+            plan = W.run(path)
+        self.assertEqual(column(plan, 12, 11), {8: PIER})
+        self.assertEqual(column(plan, 9, 11), {11: PIER})
+        self.assertEqual(apply.call_args.kwargs['meta'], {})
+
+
+class StructureRunWiringTest(LiveApplyCase):
+    """Saved feature runs, real planning and ownership, and an in-memory block store."""
+
+    def build(self, name, pass_, cells, **kw):
+        from cell_registry import open_registry
+        registry = open_registry(self.t, blocks=self.blocks, ghosts=None)
+        return registry.change(Build(name, pass_, cells, **kw), lambda w: self.blocks.write_many(w.cells))
+
+    def check_feature(self, feature, spec, ground, *, check_clash=False):
+        dry_plan, doc = feature.build(spec, self.reg(), ground)
+        bases = feature.metadata(spec, doc)['supports']
+        below = {(x, y - 2, z) for x, z, y, _ in bases}
+        owned = self.reg().owned(below)
+        candidates = [(x, z, y, block) for x, z, y, block in bases
+                      if (x, y - 2, z) not in owned and (x, y - 2, z) not in dry_plan.cells]
+        self.assertTrue(candidates, 'fixture needs a bridge support with space for water below')
+        x, z, y, block = candidates[0]
+        extension = (x, y - 2, z)
+        water = 'minecraft:water'
+        folder = self.t / 'site' / 'builds'
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / (spec['name'] + '.json')
+        path.write_text(json.dumps(spec))
+
+        def run():
+            with mock.patch('site_lock.check'), redirect_stdout(StringIO()):
+                return feature.run(path, do_apply=True, reg=self.reg(), ground=ground)
+
+        if check_clash:
+            support_columns = {(px, pz) for px, pz, _, _ in bases}
+            deck = next(p for p, state in sorted(dry_plan.cells.items())
+                        if (p[0], p[2]) not in support_columns and state != AIR)
+            self.build('river', 'feature', {extension: water, deck: water})
+            with self.assertRaisesRegex(SystemExit, '1 cells belong to earlier builds'):
+                run()
+            self.assertEqual(self.entries(spec['name']), ())
+            self.assertEqual(self.blocks.read_many([extension, deck]), {extension: water, deck: water})
+            with redirect_stdout(StringIO()):
+                self.run_undo('river')
+
+        self.build('river', 'feature', {extension: water})
+        plan = run()
+        self.assertEqual(plan.water_modifies, {(x, z): {'river'}})
+        self.assertEqual(plan.cells[extension], block)
+        entry = self.entries(spec['name'])[-1]
+        self.assertEqual(entry.status, 'landed')
+        self.assertIn([x, z, y - 2, block], entry.meta['supports'])
+        self.assertEqual(self.blocks.read(extension), block)
+        with redirect_stdout(StringIO()):
+            self.run_undo(spec['name'])
+        self.assertEqual(self.blocks.read(extension), water)
+
+    def test_structure_apply_scopes_water_consent_and_records_the_extended_base(self):
+        self.check_feature(structure_feature, footbridge_spec(), structure_ground(), check_clash=True)
+
+    def test_station_apply_extends_its_bridge_support_and_records_the_base(self):
+        station = saved_spec()
+        land_railway(self, station)
+        self.check_feature(station_feature, station, station_ground())
 
 
 class PlannedSupportsTest(unittest.TestCase):
@@ -179,16 +262,16 @@ class JournalRoundTripTest(unittest.TestCase):
 
     def water(self):
         supports = S.structure_supports(self.reg, {tuple(q) for q in self.OUT})
-        cells = W.build(spec(self.OUT), supports=supports).cells
-        states = {p: b if ':' in b else f'minecraft:{b}' for p, b in cells.items()}
-        names = S.required_structures(self.reg, states, supports)
-        self.land('river', states, meta={'requires_features': names} if names else {})
+        plan = W.build(spec(self.OUT), supports=supports)
+        names = S.required_structures(self.reg, plan.extended_support_bases)
+        self.land('river', plan.cells, meta={'requires_features': names} if names else {})
 
     def bridge(self):
         rows, owners = S.through_water(self.reg, STRUCTURE, {(3, 3): (12, PIER)})
         cells = {**self.PIER_COLUMN, **{(x, y, z): b for x, y, z, b in rows}}
         base = min(y for _, y, _ in cells)
-        self.land(STRUCTURE, cells, modifies=owners, meta={'kind': 'structure', 'supports': [[3, 3, base, PIER]]})
+        self.land(STRUCTURE, cells, modifies_by_column=owners,
+                  meta={'kind': 'structure', 'supports': [[3, 3, base, PIER]]})
 
     def read(self, x=3):
         self.blocks.flush()
@@ -218,6 +301,13 @@ class JournalRoundTripTest(unittest.TestCase):
         self.undo(STRUCTURE)  # a support that already reaches the bed leaves no dependency
         self.water()
         self.assertEqual(self.read(), ['mud', 'water', 'water', 'water', 'air', 'air'])
+
+    def test_journal_refuses_the_same_water_owner_outside_the_support_column(self):
+        self.water()
+        support, deck = (3, 11, 3), (4, 11, 3)
+        with self.assertRaises(Clash) as caught:
+            self.land(STRUCTURE, {support: PIER, deck: PIER}, modifies_by_column={(3, 3): frozenset({'river'})})
+        self.assertEqual(set(caught.exception.clashes), {deck})
 
 
 if __name__ == '__main__':

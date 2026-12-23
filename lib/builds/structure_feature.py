@@ -753,8 +753,8 @@ def build(raw, reg, ground, *, preview_modifies=()) -> tuple:
     return plan, doc
 
 
-def supports_through_water(name, members, reg) -> tuple:
-    """Extend the planned supports down through built water; return the water's owners (#661).
+def supports_through_water(name, members, reg) -> dict:
+    """Extend the planned supports through built water; return its owners by support column.
 
     The added rows join the member holding each column, so the plan and its recorded support
     bases both carry them.
@@ -762,7 +762,7 @@ def supports_through_water(name, members, reg) -> tuple:
     import water_supports
     bases = {(x, z): (y, block) for x, z, y, block in water_supports.column_bases(members)}
     if not bases:
-        return ()
+        return {}
     rows, owners = water_supports.through_water(reg, name, bases)
     for x, y, z, block in rows:
         holder = next(m for m in members if [x, bases[(x, z)][0], z] in m['supports'])
@@ -1058,7 +1058,8 @@ def run(path, *, do_apply=False, reg=None, ground=None, preview_modifies=()) -> 
     from builder_provenance import builder_record, provenance
     from site_kit import apply
     apply(plan, dry=not do_apply, stage='feature-' + spec['name'], cell=spec['cell'],
-          modifies=tuple(spec.get('modifies', ())) + tuple(preview_modifies) + plan.water_modifies,
+          modifies=tuple(spec.get('modifies', ())) + tuple(preview_modifies),
+          modifies_by_column=plan.water_modifies,
           strict=True, readback_retries=2,
           meta={**metadata(spec, doc), 'builder': builder_record('spec', path), **provenance(BUILDER, path)})
     return plan
