@@ -16,13 +16,13 @@
     {
       "id": 671,
       "title": "Street View building photos: aim from the real camera position",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A Street View photo of a building points at the building from where the camera really is. Found 2026-12-23 after 650, asked for by the owner: the photo direction is worked out from the requested stand-off point, but the panorama is somewhere else. In cell 53,-41 the two kept building photos were taken 5 and 10 m from the requested point and point 8 and 9 degrees off the house.\n\nSCOPE. Once the lookup from 650 gives camera_mc, recompute the yaw from the camera to the building target before fetching, and record both the used yaw and the requested one. Apply to building-directed frames (lib/builds/street_frame_acquisition.py) and the shopfront reader (lib/builds/fascia_read.py), which fetches with the requested aim and no lookup. When the position is unknown, keep the requested aim as now. Kept or cached photos are reused as they are, with their recorded yaw.\nFiles: providers/google-streetview/get/streetview_sample.py, lib/builds/street_frames.py, lib/builds/street_frame_acquisition.py, lib/builds/fascia_read.py, docs/imagery-downloads.md, tests.\n\nACCEPTANCE. Synthetic-fixture tests: yaw recomputed from the camera, unknown position keeps the requested yaw, saved record holds the yaw of the image fetched, shopfront frames use it and drop a second identical view. Check line: one real building photo, fetched to a scratch folder, shows the house nearer the centre than the kept one.\n\nNOT IN SCOPE. Refetching photos already kept, choosing a different panorama when the nearest is a poor view, occlusion checks, cell sampling.\n\nBUILDER FLAG. false: photo aiming arithmetic tested on synthetic fixtures.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/671-aim-from-camera", "claimedChatId": "408770bd-c487-498e-b48e-25b82da6dada"}
   
     
   
