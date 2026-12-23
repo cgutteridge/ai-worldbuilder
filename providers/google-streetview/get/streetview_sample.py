@@ -22,8 +22,10 @@ params + note in a small committed JSON file. Do not open a browser for this.
 
 Frame ids carry the grid size (``n3-g01-y90``): point ``g01`` is a different place in
 each grid. A blank (no imagery) picture gets no camera, and ``keep`` does not
-save it. ``positions`` finds cameras for frames saved without one. It accepts a
-panorama only when that panorama's own frame matches the saved image.
+save it. An earlier kept record for that id whose own picture is blank, or not on
+this machine, loses its camera and is marked unavailable. ``positions`` finds
+cameras for frames saved without one. It accepts a panorama only when that
+panorama's own frame matches the saved image.
 
 Sheet: instance/streetview/<tx>_<tz>-sheet.png. Kept: site/cells/<tx>_<tz>-STREETVIEW.json.
 Do not loop this over many cells/panos at once (ToS); keep grids small.
@@ -143,6 +145,20 @@ def blank_picture(raw: bytes) -> bool:
         return pano_position.is_blank(raw)
     except OSError:
         return False
+
+
+def withdraw_camera(record: dict) -> dict | None:
+    """A kept record marked unavailable as blank, for an id whose new picture is blank.
+
+    @param record: earlier kept record
+    @returns: the record without a camera, or None when its own saved picture is real
+    """
+    image = REF / record['path'] if record.get('path') else None
+    if image and image.exists() and not blank_picture(image.read_bytes()):
+        return None
+    kept = {k: v for k, v in record.items() if k not in ('camera_ll', 'pano_id')}
+    return {**kept, 'camera_mc': None, 'position_reason': BLANK,
+            'status': 'unavailable', 'unavailable_reason': BLANK}
 
 
 def save_frame(tx: int, tz: int, f: dict, note: str) -> str:
@@ -450,6 +466,10 @@ def cmd_keep(a: argparse.Namespace) -> int:
     if blank:
         pano_position.write_index(sample_dir(tx, tz), blank)
         print(f'{len(blank)} blank frames (no imagery), not kept: {",".join(blank)}')
+    withdrawn = {fid: record for fid in blank if fid in kept and (record := withdraw_camera(kept[fid]))}
+    if withdrawn:
+        kept.update(withdrawn)
+        print(f'earlier kept records marked unavailable: {",".join(withdrawn)}')
     if kept:
         p = kept_path(tx, tz)
         p.write_text(json.dumps({'cell': f'{tx},{tz}', 'frames': list(kept.values())}, indent=1) + '\n')

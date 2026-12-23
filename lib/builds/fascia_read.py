@@ -95,8 +95,10 @@ def streetview_frames(tgt: dict, out_dir: Path, *, fetch=None, to_latlon=None, l
     When that position is unknown the requested yaw stands, so only the middle of the frame is kept. Points
     that snap to one pano give one frame, noted beside it as ``<id>.same.json``. Few requests per shop
     (Google ToS); frames stay under ``out_dir``. A saved view is not fetched again; a missing one is retried,
-    and a failed retry leaves the saved views usable.
+    and a failed retry leaves the saved views usable. A blank (no imagery) picture is unavailable: it is not
+    saved, the reason is printed, and a later run retries it. A blank one saved earlier counts as missing.
 
+    @raises BlankFrame: blank pictures left no usable view
     @param locate: ``frames -> [position fields]``; default is the provider's ``locate_aims`` when it also
         does the fetching
     """
@@ -108,16 +110,20 @@ def streetview_frames(tgt: dict, out_dir: Path, *, fetch=None, to_latlon=None, l
         from world_frame import mc_to_wgs84 as to_latlon
     aims = [{**aim, 'target': tgt, 'path': Path(out_dir) / f"{aim['id']}.jpg"} for aim in SF.streetview_aims(tgt)]
 
+    def usable(path: Path) -> bool:
+        return path.is_file() and not sv.blank_picture(path.read_bytes())
+
     def noted_same(aim) -> bool:
         """Whether an earlier run found that this aim shows the same view as a saved one."""
         note = aim['path'].with_suffix('.same.json')
         if not note.is_file():
             return False
         data = json.loads(note.read_text())
-        return data['target'] == tgt and (Path(out_dir) / f"{data['same_as']}.jpg").is_file()
+        return data['target'] == tgt and usable(Path(out_dir) / f"{data['same_as']}.jpg")
 
-    saved = [aim for aim in aims if aim['path'].is_file()]
+    saved = [aim for aim in aims if usable(aim['path'])]
     missing = [aim for aim in aims if aim not in saved and not noted_same(aim)]
+    blank = set()                 # URLs that returned no imagery: not asked twice in one run
     if missing:
         for aim in aims:
             aim['lat'], aim['lon'] = to_latlon(*aim['aim_mc'])
@@ -133,18 +139,26 @@ def streetview_frames(tgt: dict, out_dir: Path, *, fetch=None, to_latlon=None, l
                 aim['path'].with_suffix('.same.json').write_text(
                     json.dumps({'same_as': views[url]['id'], 'target': tgt}) + '\n')
                 continue
-            try:
-                raw = fetch(url)
-            except sv.pano_position.FETCH_ERRORS as exc:
-                if not saved:
-                    raise
-                print(f"{aim['id']}: not fetched ({exc}); using the saved view", file=sys.stderr)
-                continue
-            aim['path'].parent.mkdir(parents=True, exist_ok=True)
-            aim['path'].write_bytes(raw)
-            views[url] = aim
-    return [{'id': aim['id'], 'source': 'google-streetview', 'path': aim['path'], 'crop': (0.25, 0.75)}
-            for aim in aims if aim['path'].is_file()]
+            if url not in blank:
+                try:
+                    raw = fetch(url)
+                except sv.pano_position.FETCH_ERRORS as exc:
+                    if not saved:
+                        raise
+                    print(f"{aim['id']}: not fetched ({exc}); using the saved view", file=sys.stderr)
+                    continue
+                if not sv.blank_picture(raw):
+                    aim['path'].parent.mkdir(parents=True, exist_ok=True)
+                    aim['path'].write_bytes(raw)
+                    views[url] = aim
+                    continue
+                blank.add(url)
+            print(f"{aim['id']}: unavailable, {sv.BLANK}", file=sys.stderr)
+    frames = [{'id': aim['id'], 'source': 'google-streetview', 'path': aim['path'], 'crop': (0.25, 0.75)}
+              for aim in aims if usable(aim['path'])]
+    if blank and not frames:
+        raise SF.BlankFrame(sv.BLANK)
+    return frames
 
 
 def default_sources():

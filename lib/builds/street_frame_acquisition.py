@@ -81,6 +81,18 @@ def cached_frames(cell, *, root):
     return [by_id[key] for key in sorted(by_id)]
 
 
+def _share_key(provider, frame):
+    """Which uncached frames of one run share a download.
+
+    A provider with ``locate_aims`` turns the fetched yaw to face the target, so
+    only frames of one target may share (the id covers source, URL and target).
+    Without it the URL alone decides the picture.
+    """
+    if callable(getattr(provider, 'locate_aims', None)):
+        return frame['id']
+    return frame['source'], frame['url']
+
+
 def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None):
     """Build one aggregate request from supplied footprints, never fetch metadata/images.
 
@@ -158,8 +170,7 @@ def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None
             result['selected_count'] += 1
             result['cached_count'] += int(bool(hit))
             if not hit:
-                request = (frame['source'], frame['url'])
-                shared = pending.setdefault(request, frame)
+                shared = pending.setdefault(_share_key(provider, frame), frame)
                 # Identical requests share the first planned file even across cells.
                 frame.update(path=shared['path'], reference_path=shared['reference_path'])
     frames = list(pending.values())
@@ -186,7 +197,7 @@ def execute(plan, *, provider, root, dry_run=False):
     locate = getattr(provider, 'locate_aims', None)
     positions = {}
     if download and callable(locate):
-        pending = list({(f['source'], f['url']): f for b in plan['buildings']
+        pending = list({_share_key(provider, f): f for b in plan['buildings']
                         for f in b['selected'] if not f['cached']}.items())
         found = locate([f for _, f in pending], dry_run=dry_run, root=Path(root))
         positions = {key: fields for (key, _), fields in zip(pending, found)}
@@ -199,7 +210,7 @@ def execute(plan, *, provider, root, dry_run=False):
                 if frame['cached']:
                     continue
                 tx, tz = frame['cell']
-                key = (frame['source'], frame['url'])
+                key = _share_key(provider, frame)
                 frame.update(positions.get(key, {}))
                 if key not in done:
                     try:

@@ -467,13 +467,34 @@ class Frames(unittest.TestCase):
         self.assertAlmostEqual((left + right) / 2, 0.5, places=2)
         self.assertLess(right - left, 1.0)
 
+    def jpeg(self, shade):
+        """A black frame (``shade`` 0, as with no imagery) or one with a ``shade`` half."""
+        img = Image.new('RGB', (30, 20))
+        img.paste((shade, shade, shade), (0, 0, 15, 20))
+        buf = io.BytesIO()
+        img.save(buf, 'JPEG')
+        return buf.getvalue()
+
+    def test_streetview_blank_picture_is_unavailable_and_retried(self):
+        black, photo = self.jpeg(0), self.jpeg(200)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(FR.SF.BlankFrame, 'blank'):
+                self.views(tmp, lambda url: black)
+            self.assertEqual(list(Path(tmp).glob('*.jpg')), [])
+            answers = iter([black, photo])
+            with mock.patch('sys.stderr', new_callable=io.StringIO) as err:
+                frames = self.views(tmp, lambda url: next(answers))
+            self.assertIn('unavailable, image is blank', err.getvalue())
+            self.assertEqual(len(frames), 1)
+            frames[0]['path'].write_bytes(black)           # saved by a run before the check
+            retried = []
+            self.assertEqual(len(self.views(tmp, lambda url: retried.append(url) or photo)), 2)
+            self.assertEqual(len(retried), 2)             # the missing view and the blank one
+
     def test_streetview_aims_at_the_shop_from_its_street_side(self):
         urls = []
         with tempfile.TemporaryDirectory() as tmp:
-            import io
-            buf = io.BytesIO()
-            Image.new('RGB', (30, 20)).save(buf, 'JPEG')
-            frames = FR.streetview_frames(self.TGT, Path(tmp), fetch=lambda url: urls.append(url) or buf.getvalue(),
+            frames = FR.streetview_frames(self.TGT, Path(tmp), fetch=lambda url: urls.append(url) or self.jpeg(200),
                                           to_latlon=lambda x, z: (50.9, -1.3))
         self.assertEqual(len(frames), 2)
         self.assertIn('yaw=90', urls[0])         # west of the shop, looking east
