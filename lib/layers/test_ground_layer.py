@@ -1885,6 +1885,70 @@ class TestBuriedFeatureBlock(SyntheticGroundBox, unittest.TestCase):
         self.assertEqual(lc.owned_floors(states, {(1, 1), (2, 2)}), {(2, 2): 40})
 
 
+class TestDoorwayGround(SyntheticGroundBox, unittest.TestCase):
+    BODY = {(x, z) for x in range(4, 11) for z in range(2, 6)}
+
+    @staticmethod
+    def lidar(x, z):
+        return 47
+
+    def test_landed_legacy_feature_keeps_each_leafs_headroom_sill_and_support(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest import mock
+        import feature_build as F
+        from feature_build_fixtures import _entrance_row, build_spec
+        from journal_testkit import JournalWorld
+        from site_kit import World
+
+        doors = [_entrance_row(leaves=2, at=[7, 5])]
+        spec = build_spec(storeys=2, floor_y=44)
+        spec['facade_plan'] = {'A': {'faces': {}, 'entrances': doors}}
+        margin = (4, 6)
+        supports = {(x, x + 36, 6): 'minecraft:stone' for x in (6, 7, 8)}
+        with JournalWorld() as jw, redirect_stdout(StringIO()):
+            world = World(store=jw.blocks)
+            jw.blocks.write_many({(x, 40, z): 'minecraft:stone' for x in range(16) for z in range(8)})
+            jw.blocks.write_many(supports)
+            builder = F.Build(spec, footprints={'A': self.BODY}, world=world)
+            builder.foreign, builder.shared = set(), set()
+            house = builder.features[0]
+            house.b = 44
+            builder.shell(0, house)
+            with mock.patch.object(builder, '_outside_door_floor', side_effect=lambda f, cell, face, offset:
+                                   cell[0] + 37):
+                builder.doors(0, house)
+            builder.roof()
+            feature = builder.p
+            feature.set(margin[0], 47, margin[1], 'cave_air')
+            jw.build(feature.name, 'feature', feature.cells, cell=(0, 0), strict=True)
+            recorded = jw.reg.recorded(feature.name)
+            self.assertEqual(jw.reg.entries(plan=feature.name)[0].meta, {'covered_features': {}})
+            leaves = sorted((x, y, z) for (x, y, z), b in recorded.items() if 'half=lower' in b
+                            and 'iron_door' in b)
+            self.assertEqual(len(leaves), 2)
+            (x0, y0, z0), (x1, y1, z1) = leaves
+            self.assertEqual((x1 - x0, y1 - y0, z1 - z0), (1, 1, 0))
+
+            states = lc.neighbour_owned_states((0, 0))
+            adjacent = (x1 + 1, z1 + 1)
+            mapped = self.Osm()
+            mapped.kind.update({q: 'tarmac' for q in (adjacent, margin)})
+            mapped.pri.update({q: gl.PRI['service'] for q in (adjacent, margin)})
+            plan, *_ = self.run_plan(mapped, world, fp=self.BODY, settled_fp=self.BODY, owned_states=states)
+            for x, y, z in leaves:
+                sill, support = (x, y - 1, z + 1), (x, y - 2, z + 1)
+                opening = {(x, yy, z + dz) for yy in (y, y + 1) for dz in (-1, 1)}
+                self.assertEqual(states[sill], 'minecraft:smooth_stone')
+                self.assertEqual(world.block(*support), 'minecraft:stone')
+                for pos in opening:
+                    self.assertEqual(recorded[pos], 'minecraft:air')
+                    self.assertNotIn(pos, states)
+                self.assertEqual(({sill, support} | opening) & set(plan.cells), set())
+            self.assertEqual(plan.cells[adjacent[0], 47, adjacent[1]], 'minecraft:gray_concrete')
+            self.assertEqual(plan.cells[margin[0], 46, margin[1]], 'minecraft:gray_concrete')
+
+
 class TestRegisteredAerial(unittest.TestCase):
     """Registered user aerials (Google 3D render) as a higher-priority colour source (I-042/I-057)."""
 

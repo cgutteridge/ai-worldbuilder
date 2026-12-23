@@ -28,8 +28,9 @@ Columns this layer never touches: building footprint polygons whose feature is u
 settled building's outline columns that no build owns are surfaced like any other; task 295),
 occupied building-body columns and columns where a structure build owns the terrain or fill (a feature's air-only
 margin is surfaced, below that air, task 286; a column where a feature owns only blocks buried below
-the lidar surface, such as a door stoop, is the ground's above the feature's highest owned block, and
-the fill never overwrites them, task 297). A minor roof-only fringe outside a settled building body
+the lidar surface is the ground's above the feature's highest owned block, and the fill never
+overwrites them, task 297). A landed door's exterior sill keeps its passage open and its support
+intact (task 666). A minor roof-only fringe outside a settled building body
 does not enlarge its ground footprint: evidenced terrain below all feature writes is surfaced while
 roof blocks and intentional air remain owned and protected (task 576). Without terrain evidence
 that fringe stays excluded,
@@ -812,6 +813,7 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     those columns may be surfaced below the feature with terrain evidence (task 576).
     Without states any owned solid block keeps the whole column the structure's.
     """
+    from entrance_approach import doorway_sill_columns
     from osm_footprints import OSMIndex
 
     ev = evidence or {}
@@ -819,12 +821,15 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     rgb = ev.get('rgb') or aerial_rgb(cell)
     x0, z0, x1, z1 = cellmath.bounds(cell, 2)
     idx = OSMIndex()
-    fp = {q for q in idx.cells() if x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
+    footprint = idx.cells()
+    fp = {q for q in footprint if x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
     railway = (set(ev['railway_columns']) if 'railway_columns' in ev
                else lc.railway_reserved_columns(cell))
     owned_cols, ceilings = lc.owned_air_ceilings(neighbour_owned, owned_air)
     floors = lc.owned_floors(owned_states, owned_cols) if owned_states else {}
-    floors = {q: y for q, y in floors.items() if x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
+    sills = doorway_sill_columns(owned_states, footprint) if owned_states else set()
+    # These owned columns keep the entire immediate approach, including the sill's support.
+    floors = {q: y for q, y in floors.items() if q not in sills and x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
     floor_heights = lc.lidar_base_map(floors, ev.get('lidar_maps')) if floors else {}
     # The map body remains distinct from the written extent. Only its immediate, settled
     # fringe can be roof-only; an owned interior is never freed by overhead geometry.

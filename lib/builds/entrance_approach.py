@@ -77,29 +77,16 @@ def _footprint_distance(fp: set, cell: tuple, face: str) -> int:
     return INWARD_LOOKAHEAD + 1
 
 
-def entrances_from_blocks(blocks, footprint=()):
-    """Reconstruct entrances from a landed plan's blocks (read-only; legacy builds with no recorded door).
+def _door_leaves(blocks, fp):
+    """Yield each lower door leaf's column, Y and exterior direction.
 
-    A lower door leaf marks the door; its ``facing`` is outward, except a shop door (#513), which faces
-    into the building so its panel sits on the street edge. A door in a footprint column faces inward
-    when the next column ahead is footprint and the one behind is not; a door off the footprint (a
-    squared shop line, up to ``INWARD_LOOKAHEAD`` cells out) faces inward when the footprint is reached
-    sooner ahead than behind. The entrance is then the opposite side. Feature-generated steps/landing are
-    the consecutive outward columns (outside ``footprint``) that hold a block between the door's floor
-    and ``SCAN_DOWN`` below it. Two leaves of one double door give one entrance. The block list cannot
-    say whether the door came from evidence, so every result is ``generated`` (never verified).
-
-    @param blocks: ``{(x, y, z): block id with properties}`` from the journal's recorded plan
-    @param footprint: ``(x, z)`` footprint columns; approach scanning stops at them
-    @returns: list of ``entrance_approach`` dicts, ordered by door column
+    Shop door states face into the building (#513). Detect these from the adjacent footprint
+    or, for a squared shop front outside it, the direction that reaches the footprint first.
     """
-    fp = {tuple(c) for c in footprint}
-    column: dict = {}
     for (x, y, z), b in blocks.items():
-        column.setdefault((x, z), []).append((y, b))
-    doors = []
-    for (x, y, z), b in blocks.items():
-        m = re.match(r'(?:minecraft:)?(\w+_door)\[(.*)\]', b or '')
+        if not b or '_door[' not in b:
+            continue
+        m = re.match(r'(?:minecraft:)?(\w+_door)\[(.*)\]', b)
         if not m or 'half=lower' not in m.group(2):
             continue
         f = re.search(r'facing=(\w+)', m.group(2))
@@ -109,8 +96,40 @@ def entrances_from_blocks(blocks, footprint=()):
             behind = _footprint_distance(fp, (x, z), OPP[face])
             if ((x, z) in fp and ahead == 1 and behind != 1) or ((x, z) not in fp and ahead < behind):
                 face = OPP[face]
-            doors.append(((x, z), y, face))
-    doors.sort()
+            yield (x, z), y, face
+
+
+def doorway_sill_columns(blocks, footprint):
+    """Find immediate exterior approach columns in landed ownership states.
+
+    The journal drops ownership of ordinary air clears. Both building planners mark the
+    immediate exterior passage with a smooth-stone sill one block below the lower door leaf.
+    Check every leaf at its own Y, including the leaves of a grouped entrance.
+    """
+    out = set()
+    for (x, z), y, face in _door_leaves(blocks, footprint):
+        dx, dz = DIRS[face]
+        if blocks.get((x + dx, y - 1, z + dz)) in ('smooth_stone', 'minecraft:smooth_stone'):
+            out.add((x + dx, z + dz))
+    return out
+
+
+def entrances_from_blocks(blocks, footprint=()):
+    """Reconstruct entrances from a landed plan's blocks (read-only; legacy builds with no recorded door).
+
+    Feature-generated steps/landing are the consecutive outward columns (outside ``footprint``)
+    that hold a block between the door's floor and ``SCAN_DOWN`` below it. Two leaves of one double
+    door give one entrance. The blocks cannot establish provenance, so every result is ``generated``.
+
+    @param blocks: ``{(x, y, z): block id with properties}`` from the journal's recorded plan
+    @param footprint: ``(x, z)`` footprint columns; approach scanning stops at them
+    @returns: list of ``entrance_approach`` dicts, ordered by door column
+    """
+    fp = {tuple(c) for c in footprint}
+    column: dict = {}
+    for (x, y, z), b in blocks.items():
+        column.setdefault((x, z), []).append((y, b))
+    doors = sorted(_door_leaves(blocks, fp))
     out, used = [], set()
     for cell, y, face in doors:
         if cell in used:
