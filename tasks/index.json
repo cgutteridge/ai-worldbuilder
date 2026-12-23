@@ -67,13 +67,13 @@
     {
       "id": 670,
       "title": "Edge spans: keep shared corner columns, explain misplaced open spans",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Two small corrections to edge spans in street files (#668), from its final review on 2026-12-23. Neither blocked the merge.\n\n1. Corner column lost. A plot's corner column can belong to both `front` and `side_front`. An open span on one edge reserves that column, and `decor_plan.reserve_openings` then drops it from the plot's own boundary on the other edge. Case: front wall (0,0)-(12,0), none (13,0)-(20,0), with a whole-role side_front wall at (20, 0..7): column (20,0) is dropped. Only other plots' items are exempt today (`garden_barriers`, where report['openings'] is built). Likely fix: exempt every built item, since a span never builds on its own edge's open columns.\n2. Misplaced open span. `frontage()` takes any open span that matches no column to lie in the next cell, so a span drawn a few rows off removes the entrance and gives the wrong reason. Check the span's line against the cell bounds, or say that the span matches no column here.\n\nACCEPTANCE. Synthetic tests for both cases in lib/sources/test_garden_sources.py; a file without spans still plans exactly as before.\n\nNOT IN SCOPE. The rare corner-only meeting of two fence spans on a jagged rear edge (1 of 315 random edges).\n\nBUILDER FLAG. false: geometry tested on synthetic fixtures.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/670-edge-span-corners"}
   
     
   
