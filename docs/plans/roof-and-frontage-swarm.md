@@ -36,7 +36,7 @@ imagery (`--fascia-read`, `scripts/fascia_read.py`; I-059), #476 roof material f
 - On `main` (and `origin/main`): the ridge-clip fix (`zones.levels: auto` plus `regions` no longer flattens a ridge;
   `ridge_clip_levels` in `lib/builds/feature_roof_zones.py`) and the opt-in `zones[label].surface: "fit"` key
   (`fit_surface` in `lib/builds/roof_surface.py`, called from `fit_clean_heights` in `feature_roof_zones.py`; flat,
-  plane or gable per region; documented in `rules/feature-builds.md`).
+  plane or gable per region; documented in `rules/feature-roofs.md`).
 - Papa John's (map way 149814018, plan `w149814013`, cell 50,-36 crossing into 51,-36) is live with those fits and a
   grey tile roof (`stone_brick`). The aerial over its footprint is blue-grey, not red. The owner's hand edits were
   erased on request.

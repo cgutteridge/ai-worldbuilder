@@ -28,7 +28,7 @@ image leaves a gap; the provider and available files come from the cell's eviden
 | Trees | Ground references above, then [foliage.md](foliage.md) |
 | Decor | [process.md](process.md) per-cell pass flow, [frontage-and-evidence.md](frontage-and-evidence.md) for frontage work |
 | House | [house-builds.md](house-builds.md), [frontage-and-evidence.md](frontage-and-evidence.md), [craftsmanship.md](craftsmanship.md) |
-| Other feature | [feature-builds.md](feature-builds.md), [craftsmanship.md](craftsmanship.md); water features also use [water-body-builds.md](water-body-builds.md) |
+| Other feature | [feature-builds.md](feature-builds.md), [craftsmanship.md](craftsmanship.md); then by need [roofs](feature-roofs.md), [shop signs and fascia](feature-signs.md), [details, parts and passages](feature-details.md), [roof and row reads](feature-reads.md), [rail, crossings and structures](feature-rail-structures.md); water features also use [water-body-builds.md](water-body-builds.md) |
 | Issue or snag | The `snag` or `sherlock` skill and `scripts/issues.py` |
 | Any owner question, review or stretch request | [owner-communication.md](owner-communication.md) |
 

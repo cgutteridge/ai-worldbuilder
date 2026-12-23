@@ -27,7 +27,7 @@ Provider ids for this place live in `reference/SOURCES.txt`, place-sources catal
 
 ## Cautions
 - Roof colour is read from sampled aerial data, not by eye: record the median rgb, sample count, ranked candidates
-  and caveats with the choice (`rules/feature-builds.md`, roof colour evidence). No sample means `colour unsampled`.
+  and caveats with the choice (`rules/feature-roofs.md`, roof colour evidence). No sample means `colour unsampled`.
   The printed hue check (R-G) is read beside the distance rank: a clay roof that reads neutral, or a slate that reads red, is looked at again.
 - Aerial imagery is stitched from different dates: a greener patch can be a different season, not
   greener trees or a different species. Never infer species, density or health from aerial colour;

@@ -35,7 +35,7 @@ Church, cathedral, chapel, cinema and shopping-centre candidates (`building=chur
    later build can have left pits, holes or lidar-rim bands (a retail block left a wide pit round one edge).
    The aerial sheet shows roof greeblies (user, 2026-10-16): plant boxes, capped box vents, louvred vents, recessed skylights, hollow industrial chimneys, solar panels, lift overruns, parapets. List
    them per roof in this step and write them into the feature spec `details` table
-   (`rules/feature-builds.md`); lidar often misses small roof plant — aerial is the source for those.
+   (`rules/feature-details.md`); lidar often misses small roof plant — aerial is the source for those.
    Raised roof details seat each column on its built roof top + 1, preserving
    layer offsets and caps even when the deck is lower than the row's planned Y.
    Full blocks, slabs and stairs support them; only columns with no roof are
@@ -53,7 +53,7 @@ Church, cathedral, chapel, cinema and shopping-centre candidates (`building=chur
 
    From the same aerial (and street level when the cap shows), answer the roof-edge questions already on the designer
    list: edge on the roof? what block? outer only or steps too? Default is none — set `roofs[label].edge` only when
-   the photo shows a parapet, coping or flat overhang fringe (`rules/feature-builds.md`, `rules/evidence-order.md`).
+   the photo shows a parapet, coping or flat overhang fringe (`rules/feature-roofs.md`, `rules/evidence-order.md`).
 4. **Keep or rebuild.** Keep when nothing in the list matters at street scale (`rules/radial-good-enough.md`). Rebuild by
    reusing the feature's recorded builder and spec, clearing only the build's own recorded blocks, so
    trees stay. Claim the lock, dry run, apply with `SITE_OWNER`. Done when readback is 0, the footprint check is OK and entrances match ``facade_plan``.

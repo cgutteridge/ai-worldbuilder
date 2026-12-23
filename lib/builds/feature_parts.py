@@ -7,7 +7,7 @@ refuses the whole part and leaves the parent plan untouched; there is no partial
 
 Staged late (after the parent's shell, doors, roof, windows and details) so no existing
 planner overwrites the mass; the mass never touches parent columns above its own roof
-except the shared lower faces it closes. See rules/feature-builds.md.
+except the shared lower faces it closes. See rules/feature-details.md.
 """
 from __future__ import annotations
 

@@ -2,7 +2,7 @@
 
 Findings for the owner's review, 2026-11-24. World `southampton-build`. Code: `lib/builds/roof_read.py`,
 `lib/builds/designer_ask.py`, `scripts/roof_read.py`, tests `lib/builds/test_roof_read.py`; usage in
-`rules/feature-builds.md` ("Read step").
+`rules/feature-reads.md` ("Read step").
 
 ## Dispatch record
 

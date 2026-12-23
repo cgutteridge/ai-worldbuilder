@@ -194,7 +194,7 @@ None of these may be lost when the tickets are written. Each ticket should quote
     feature: the main line (more tracks, then more rail columns, then lowest line id) keeps its rails; each side track
     leaves a `junction` gap over its overlapping columns and over any rail stub the overlap orphans, with end records
     and a `where` coordinate listed in the feature metadata for a person. Specified in
-    [feature-builds](../../rules/feature-builds.md) ("Railway line features"). Shared columns of three lines go to the
+    [feature-rail-structures](../../rules/feature-rail-structures.md) ("Railway line features"). Shared columns of three lines go to the
     best ranked; the planner fails loudly only when an overlap covers a box join or a line is wholly overlapped.
     **Corner at the join (#480).** When the winning rail is the first or last cell of its own track (nothing beyond it),
     the side track that ends next to it is its second neighbour: the rail becomes the corner joining both, an unpowered
@@ -274,7 +274,7 @@ None of these may be lost when the tickets are written. Each ticket should quote
 18. **Join pin (#573, from the #571 diagnosis).** At a crossing, bridge or tunnel gap the planner pins the join
     formation to the lidar terrain (deviation 0 at each abutting rail) and holds it flat for 16 rail cells either side
     (`railway_plan.RAIL_JOIN_PIN_RUN`); gradient limits, junction handling and the box rules are unchanged. See
-    "Join pin" in [feature-builds](../../rules/feature-builds.md). (#585: when a diagonal approach leaves no straight
+    "Join pin" in [feature-rail-structures](../../rules/feature-rail-structures.md). (#585: when a diagonal approach leaves no straight
     cell for the one-block step before the pin, the flat run shortens to 8, 4 or 2 cells so the step sits on the
     nearest straight cell; chosen over ramping the abutment in the crossing builder, which would have to rewrite
     landed rails, and over changing the earlier feature's join level.)

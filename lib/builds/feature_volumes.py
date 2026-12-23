@@ -1,4 +1,4 @@
-"""Volumes outside the map way: ``volumes[label]`` in a feature spec (rules/feature-builds.md).
+"""Volumes outside the map way: ``volumes[label]`` in a feature spec (rules/feature-details.md).
 
 A map way can stop short of the building (a rear bin store, a single-storey rear
 extension). A volume names that mass with a polygon (from the image or the owner) and

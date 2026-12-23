@@ -44,7 +44,7 @@ had no street photo read. Weak evidence remains acceptable when reported.
 * `row_read.STEPS` is `[roof_step, roof_colour_step]`.
   `default_reader(fascia=True)` appends the fascia step; it does not make every
   feature designer read street imagery. The small correction in
-  `rules/feature-builds.md` names these two existing steps.
+  `rules/feature-signs.md` names these two existing steps.
 * The provider behind `shims/streetview_sample.py` already provides URL
   creation, image-size planning, caching/contact sheets, keep metadata and
   manifest storage. Its default 3×3 points × 4 headings is a 36-request cell
