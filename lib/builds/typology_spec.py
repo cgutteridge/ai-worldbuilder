@@ -391,11 +391,12 @@ def write_specs(report: dict, directory: Path, replace: dict | None = None) -> l
 def brief_report(report: dict) -> dict:
     """The default print: what was drafted and what still needs a designer.
 
-    Spec bodies, per-building read records (``reads``) and ``evidence_summary`` are left out.
+    Spec bodies, per-building read records (``reads``) and ``evidence_summary`` are left out, except the
+    evidence parts that say something is missing, kept as ``warnings``.
 
     @param report: :func:`generate` result, with any ``plan_summary``, ``plans_skipped`` and ``wrote`` added
-    @returns: ``specs`` as ``builder``, ``name``, ``ways`` (and ``footprints`` or ``plan`` when set), plus the
-        report's short lists unchanged
+    @returns: ``specs`` as ``builder``, ``name``, ``ways`` (and ``footprints`` or ``plan`` when set),
+        ``warnings`` as ``name / label: ...`` lines, plus the report's short lists unchanged
     """
     specs = []
     for item in report['specs']:
@@ -407,6 +408,13 @@ def brief_report(report: dict) -> dict:
             row['plan'] = item['plan']
         specs.append(row)
     brief = {'specs': specs}
+    warnings = []
+    for line in report.get('evidence_summary', []):
+        where, text = line.split(' evidence: ', 1)
+        parts = [p for p in text.split('; ') if 'WARNING' in p or p.startswith('street photo absent')]
+        if parts:
+            warnings.append(f"{where}: {'; '.join(parts)}")
+    brief['warnings'] = warnings
     for key in ('needs_designer', 'outside_selection', 'readiness_gaps', 'read_summary', 'terrace_summary',
                 'plan_summary', 'plans_skipped', 'wrote'):
         if key in report:

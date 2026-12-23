@@ -53,7 +53,7 @@ python3 scripts/typology_spec.py --world <world> --ways <way ids> --write
 ```
 
 - Writes to `site/builds/` and never places blocks. It prints spec names,
-  `needs_designer` and summary lines; `--full` prints everything.
+  `needs_designer`, warnings and summary lines; `--full` prints everything.
 - Where the planned feature has another name, give the spec and its file that
   name.
 - It refuses to replace a spec file. Add `--out <new directory>` to draft beside

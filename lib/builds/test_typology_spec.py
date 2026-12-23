@@ -1044,6 +1044,10 @@ class LoadAndWrite(unittest.TestCase):
                 for item in report['specs']])
             self.assertEqual(brief['needs_designer'], report['needs_designer'])
             self.assertNotIn('evidence_summary', brief)
+            self.assertEqual(len(brief['warnings']), len(report['evidence_summary']))
+            for line in brief['warnings']:
+                self.assertIn('street photo absent (none read)', line)
+                self.assertIn('WARNING: roof', line)
             self.assertIn('evidence_summary', report)
             self.assertEqual(report['specs'][0]['builder'], 'house_build')
             self.assertNotIn('wrote', report)
