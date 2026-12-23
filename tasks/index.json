@@ -38,13 +38,13 @@
     {
       "id": 676,
       "title": "Street View: shop front blank pictures, old kept blanks and one-run shared requests",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Small gaps left after #672 (review APPROVE at 45e0ddfe, 2026-12-23). None guesses a camera from the requested aim.\n1. lib/builds/fascia_read.py: the shop front reader does not blank-check, so a black frame is saved as usable and never retried. Mark it unavailable with the blank reason.\n2. providers/google-streetview/get/streetview_sample.py: when keep finds a blank for an id already stored as usable (saved before #672), the old record and its camera stay.\n3. lib/builds/street_frame_acquisition.py: within one run, sharing is keyed on (source, url) and ignores the target, so a second building with the same URL gets the first one's yaw and image.\nACCEPTANCE. A synthetic-fixture test per item, no network.\nNOT IN SCOPE. Refetching saved photos.\nBUILDER FLAG. false: provider plumbing tested on synthetic fixtures."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/676-streetview-blank-gaps"}
   
     
   
