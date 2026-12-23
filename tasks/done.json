@@ -7005,5 +7005,16 @@
       "builderTask": false,
       "notes": "GOAL. Registry commands take about 4 s on a large world; a profile put most of it in plan_ref_sources (lib/journal/plan_refs.py:78) with entries() (lib/journal/cell_journal.py:1260) re-sorted thousands of times. registry verify took 23 and 38 minutes in its two logged runs. Timings not re-checked.\nSCOPE. Re-profile, then cache per journal revision.\nACCEPTANCE. Before and after timings; same results; a test that the cache is dropped when the journal changes.\nBUILDER FLAG. false: library code on synthetic fixtures.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at f76d076054a771db51f3da88ef2c9370637efe73: Journal view cached per journal file identity and content hash (c8dc7bac), high-effort independent review APPROVE. Registry status and duplicate-plans roughly 5-6 s to 2 s on a scratch copy; verify and status --cell not clearly faster (time is readiness geometry). EntryView.meta is now read-only. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/690-journal-cache"}
+  ,
+    {
+      "id": 691,
+      "title": "Speed: make feature dry runs faster and briefer",
+      "status": "done",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. 779 logged feature dry runs took about 10 hours (median 32 s, 1 GB peak memory, about 3 per spec).\nSCOPE. Profile the time first. Also measure output: build sessions held 483 KB of feature_build and 377 KB of house_build output; default to warnings, counts and changes with full detail in a file.\nACCEPTANCE. Before and after time and output size; no warning or refusal dropped.\nBUILDER FLAG. false: tool code; timing uses existing specs with dry runs only, no design decision.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at 31997af1cd1241453eb18b86e80c9c2d27d85601: Feature and house dry runs print a brief report (full text in the world's instance/dryrun/, --full prints it) and run faster (ec031225, ca17e99e), independent review APPROVE after one fix round. A successful house dry run was not measured; applies and --plan-only unchanged. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/691-dry-run-speed"}
   ]
 }

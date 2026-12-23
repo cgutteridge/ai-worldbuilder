@@ -55,20 +55,7 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "GOAL. Find whether trees and decor need a separate designer. .agents/skills/redo/SKILL.md says their redos need no designer/builder hand-off; the cell-orchestrator skill and rules/build-roles.md require both roles, on different models.\nOWNER DECISION. The two-model split was decided at the close of the model bake-off (config/build-roles.json). Show the comparison before changing it.\nSCOPE. Compare one-session and two-session runs on the same cell for tokens and result, keeping the trees crown review. Then make the skills, rules and config agree.\nACCEPTANCE. Figures for both, owner verdict in game, one consistent rule.\nBUILDER FLAG. true: a model reads evidence, applies and the result is judged. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    },
-    
-    
-    
-    {
-      "id": 691,
-      "title": "Speed: make feature dry runs faster and briefer",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. 779 logged feature dry runs took about 10 hours (median 32 s, 1 GB peak memory, about 3 per spec).\nSCOPE. Profile the time first. Also measure output: build sessions held 483 KB of feature_build and 377 KB of house_build output; default to warnings, counts and changes with full detail in a file.\nACCEPTANCE. Before and after time and output size; no warning or refusal dropped.\nBUILDER FLAG. false: tool code; timing uses existing specs with dry runs only, no design decision.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/691-dry-run-speed"}
+    }
   
     
   
