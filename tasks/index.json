@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 677,
+  "nextTaskId": 679,
   "tasks": [
     {
       "id": 599,
@@ -25,16 +25,7 @@
       "builderTask": false,
       "notes": "Follow-up from the review of #669 (world issue I-106). lib/builds/feature_facade.py, where a plan door is moved to a squared shop line, calls _set_door_leaf once per moved leaf with a floor worked out for that leaf alone. A two-leaf plan door on ground that changes height across the shop front could therefore split again after plan_doors has levelled it. Found by reading only: not reproduced, and no built shop has been checked. First write a synthetic fixture (two-leaf plan door on a squared run, ground one block different between the leaves) and show whether the leaves split. If they do, give both the shared floor rule of #669 (higher side, capped so the band and door still fit) with a step out where the ground differs. If they cannot split, close with the fixture as the guard. Single doors and level fronts keep their output. Rebuilding shops is separate world work. No model interprets place evidence, so builderTask is false.\nThe same loop passes hinge 'left' for every moved leaf, so a moved pair may also lose its right-hand hinge; check that in the same fixture.\n"
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/674-level-double-doors"},
-    {
-      "id": 675,
-      "title": "House boundaries: partial-undo preview, missed door steps, joins at doors",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Small corrections to house boundaries beside buildings and the refused-columns preview (#673), from its review on 2026-12-23 (APPROVE at d7d5f7b7). None blocked the merge.\n\n1. `redo_layer.py --skip-changed` with drifted mask blocks: `preview_boundary_refusals` (lib/layers/decor_layer.py) falls back to the unmodified world on any undo conflict, so standing walls count as refusals. Reproduced on 53,-41 with one drifted block: 196 columns reported instead of 20. Plan against the partial undo, or print that the count is not known.\n2. `LayerCommands.refusal_preview` (lib/layers/layer_redo.py): print the exception type, because LookupError also covers a KeyError from a code bug. The world flush sits outside the try, so a failed save now fails a dry run that has no trees or decor to undo.\n3. `entrance_columns`: a door four or more blocks above terrain (three or more stair steps), slab steps, and stairs more than three columns from the door are missed, so a house wall can stand at the foot of those steps. The front route is reserved separately; side, back and second doors rely on this function. Synthetic cases only: none found in 53,-41, 51,-43, 53,-43 or 53,-42.\n4. Final joins (`can_place` in `plan_cell`) should also keep off `entrances`.\n5. The redo skill says \"recorded\" columns, but the list includes inferred street, class and district boundaries. Say which layer each row comes from, or correct the wording.\n\nACCEPTANCE. Synthetic tests for 1 to 4; plans for cells without house overrides are unchanged.\n\nNOT IN SCOPE. Diagonal gaps where a one-high wall climbs a step beside a house; preview run time (about 30 s).\n\nBUILDER FLAG. false: planner and report code on synthetic fixtures.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/675-boundary-corrections"},
+    
     {
       "id": 676,
       "title": "Street View: shop front blank pictures, old kept blanks and one-run shared requests",
@@ -44,7 +35,27 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Small gaps left after #672 (review APPROVE at 45e0ddfe, 2026-12-23). None guesses a camera from the requested aim.\n1. lib/builds/fascia_read.py: the shop front reader does not blank-check, so a black frame is saved as usable and never retried. Mark it unavailable with the blank reason.\n2. providers/google-streetview/get/streetview_sample.py: when keep finds a blank for an id already stored as usable (saved before #672), the old record and its camera stay.\n3. lib/builds/street_frame_acquisition.py: within one run, sharing is keyed on (source, url) and ignores the target, so a second building with the same URL gets the first one's yaw and image.\nACCEPTANCE. A synthetic-fixture test per item, no network.\nNOT IN SCOPE. Refetching saved photos.\nBUILDER FLAG. false: provider plumbing tested on synthetic fixtures."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/676-streetview-blank-gaps"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/676-streetview-blank-gaps"},
+    {
+      "id": 677,
+      "title": "Undo with --skip-changed erases hand-changed blocks",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. `--skip-changed` must leave a drifted (hand-changed) block in the world when the undo is applied.\nEVIDENCE (review of #675 at 7fbc3e8b, 2026-12-23; reproduced on a synthetic journal, not on the live world). lib/site/mask_undo.py builds to_air without the drifted positions, but the live path calls undo((cell, pass_name)); the journal erase (lib/journal/cell_journal.py, around lines 1776-1788) never reads live blocks. Decor places two blocks, one is changed to stone by hand, and the undo writes air to both. Only positions a later journal build owns are kept.\nAFFECTED TEXT. .agents/skills/redo/SKILL.md (around lines 117-118 and 148-152) and the mask_undo.run docstring state the opposite. The #675 refusal preview follows the documented behaviour, so its count can differ for an unowned drifted block until this is fixed.\nACCEPTANCE. Synthetic journal tests: an unowned hand-changed block survives the applied undo; later-build and already-air drift behave as before; the preview matches the apply. Fix the undo, not the preview.\nUNTIL FIXED. Do not use --skip-changed on a live apply.\nBUILDER FLAG. false: journal and undo code on synthetic fixtures."
+    },
+    {
+      "id": 678,
+      "title": "Shop and recessed door pairs take the wrong hinge letter on some faces",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A double door pair is hinged on its outer edges on every face.\nEVIDENCE (review of #674 at bdce74b3, 2026-12-23; synthetic probe, no built shop checked). _frame_shop_door (lib/builds/feature_facade.py, about line 1330) flips facing and keeps the hinge letter, so north- and east-facing shop fronts get pairs hinged at the middle with handles outside. South and west fronts are correct. plan_doors (lib/builds/feature_doors.py, about line 341) likewise inverts recessed south and west pairs.\nFIX. Pick the letter from the final facing (facing north/east: lower x/z is left; south/west: lower is right). Level-front output changes; the two #674 tests in lib/builds/test_street_faces.py (about lines 813 and 827) pin the inverted letters and need updating.\nALSO (same review, nonblocking). feature_facade.py about 890: split compares floors already raised to the column floor, not the pavement, so a moved pair can lack a step-out over a 2-block drop; about 897: an unmoved pair's floor is raised without _shop_band_fits.\nACCEPTANCE. Synthetic tests for all four faces. Rebuilding shops is separate world work.\nBUILDER FLAG. false."
+    }
   
     
   
