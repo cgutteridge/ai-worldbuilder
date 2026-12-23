@@ -43,6 +43,18 @@ def bearing(from_x: float, from_z: float, to_x: float, to_z: float) -> float:
     return math.degrees(math.atan2(to_x - from_x, -(to_z - from_z))) % 360
 
 
+def aim_yaw(camera_mc, tgt: dict) -> int | None:
+    """Whole-degree yaw from a real camera to a target.
+
+    @param camera_mc: (x, z) of the panorama
+    @param tgt: target with x and z
+    @returns: yaw, or None when the camera stands on the target and no direction exists
+    """
+    if math.dist(camera_mc, (tgt['x'], tgt['z'])) < 1:
+        return None
+    return round(bearing(*camera_mc, tgt['x'], tgt['z'])) % 360
+
+
 def _wrap(angle: float) -> float:
     return (angle + 180) % 360 - 180
 

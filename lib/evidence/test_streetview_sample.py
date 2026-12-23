@@ -215,6 +215,18 @@ class TestPositionCommands(unittest.TestCase):
         self.run_cmd('positions', '--cell', '0,0', '--grids', '3,5')
         self.assertEqual(self.index()['g00-y0']['camera_mc'], [50, 0])
 
+    def test_only_frames_with_a_target_are_turned_to_face_it(self):
+        self.nearest = {(1.0, 0.0): 'near'}                           # camera at (10, 0)
+        aim = {'lat': 1.0, 'lon': 0.0, 'yaw': 45}
+        lost = {**aim, 'lat': 2.0, 'target': {'x': 30, 'z': 0}}
+        turned, plain, unknown = sv.locate_aims([{**aim, 'target': {'x': 30, 'z': 0}}, aim, lost])
+        self.assertEqual((turned['yaw'], turned['requested_yaw']), (90, 45))
+        self.assertIn('yaw=90&panoid=near', turned['image_url'])
+        self.assertIn('yaw=45&panoid=near', plain['image_url'])
+        self.assertNotIn('yaw', plain)
+        self.assertNotIn('yaw', unknown)
+        self.assertNotIn('image_url', unknown)
+
     def test_blank_frames_are_never_placed(self):
         self.folder.mkdir(parents=True)
         (self.folder / 'g00-y0.jpg').write_bytes(BLANK)

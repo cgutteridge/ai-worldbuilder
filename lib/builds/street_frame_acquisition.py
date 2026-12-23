@@ -137,7 +137,8 @@ def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None
                          status='available' if hit else 'pending')
             if hit:
                 frame.update(captured=hit.get('captured'), attribution=hit.get('attribution', frame['attribution']))
-                frame.update({k: hit[k] for k in POSITION_FIELDS if k in hit})
+                # The saved image faces its recorded yaw, which may not be the requested one.
+                frame.update({k: hit[k] for k in (*POSITION_FIELDS, 'yaw', 'requested_yaw') if k in hit})
             entry['selected'].append(frame)
             result['selected_count'] += 1
             result['cached_count'] += int(bool(hit))

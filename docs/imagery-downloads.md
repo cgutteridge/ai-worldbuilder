@@ -47,6 +47,11 @@ working: the owner accepted that on 2026-12-23 (task 650), after rejecting any
 required API key. When it fails the frame is still fetched, with `camera_mc` null
 and a `position_reason`. The requested aim is never used as the camera position.
 
+A photo of a building or shopfront is turned to face its target from the real
+camera, not from the requested point. The record keeps both directions: `yaw` is
+the one fetched and `requested_yaw` the original. With no known position the
+requested direction stands. Photos already kept are reused as they are.
+
 Sample positions are stored in `instance/streetview/<cell>/positions.json`; kept
 frames carry theirs in `site/cells/`. For frames saved without one, run
 `python3 shims/streetview_sample.py --world NAME positions --cell TX,TZ --dry-run`,
