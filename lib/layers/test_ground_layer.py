@@ -1823,6 +1823,12 @@ class TestApplyReporting(unittest.TestCase):
         stats = Counter(columns=1, top=1)
         stats['excluded_columns'] = excluded
         stats['retained_positions'] = retained
+        items = [{'kind': 'cover', 'position': [x, 65, 0], 'block': 'short_grass'} for x in range(3000)]
+        nested = {'planting': [{'plot': 'p', 'cover': len(items), 'items': items}],
+                  'ground_texture': {'tufts': len(items), 'items': items},
+                  'woodland_floor': {'podzol': len(items), 'items': items}}
+        for key, full in nested.items():
+            stats[key] = full
         skipped = Counter(item['reason'] for item in excluded)
 
         def plan_cell(cell, masked, owned, plan, world, **_ownership):
@@ -1847,6 +1853,8 @@ class TestApplyReporting(unittest.TestCase):
 
         self.assertEqual(saved['stats']['excluded_columns'], excluded)
         self.assertEqual(saved['stats']['retained_positions'], retained)
+        for key, full in nested.items():
+            self.assertEqual(saved['stats'][key], full)
         self.assertEqual(saved['skipped'], dict(skipped))
         self.assertEqual(saved['planned_positions'], 1)
         self.assertEqual(saved['conflicts'], [])
@@ -1854,6 +1862,10 @@ class TestApplyReporting(unittest.TestCase):
         self.assertIn('full report:', output.getvalue())
         self.assertNotIn('excluded_columns', output.getvalue())
         self.assertNotIn('retained_positions', output.getvalue())
+        self.assertIn("'planting': 1,", output.getvalue())
+        self.assertIn("'ground_texture': {'tufts': 3000, 'items': 3000}", output.getvalue())
+        self.assertIn("'woodland_floor': {'podzol': 3000, 'items': 3000}", output.getvalue())
+        self.assertLess(len(output.getvalue()), 1000)
         self.assertLess(len(output.getvalue().splitlines()), 10)
         fresh_world.assert_called_once_with(strict=True)
         apply.assert_called_once()

@@ -1251,7 +1251,7 @@ def apply_cell(cell: tuple[int, int]) -> int:
     world = _fresh_world(strict=True)
     with timed_stage('layer planning (includes surface warm-up)'):
         _, ignored, (stats, conflicts, _, skipped) = _plan_ground(cell, plan, world)
-    from layer_reports import write_report
+    from layer_reports import list_counts, write_report
     write_report(name, {'stats': dict(stats), 'skipped': dict(skipped), 'conflicts': conflicts,
                         'planned_positions': len(plan.cells)})
     stats.pop('excluded_columns', None)
@@ -1266,7 +1266,7 @@ def apply_cell(cell: tuple[int, int]) -> int:
         report_floating(floating)
         print(f'REFUSED: {len(floating)} ground surface(s) would float over air (#296); nothing written')
         return 1
-    print(f'{name}: {len(plan.cells)} cells planned, stats {dict(stats)}')
+    print(f'{name}: {len(plan.cells)} cells planned, stats {list_counts(dict(stats))}')
     rb = apply(plan, modifies=ignored, stage='ground-layer', cell=cell,
                strict=True, meta={'note': 'first-principles ground (vector map + aerial); verify: patrol, visuals; ground redo preserves trees/decor completion'})
     print(f'readback: {rb["planned"]} planned, {rb["mismatches"]} mismatches')
