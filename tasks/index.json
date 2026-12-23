@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 674,
+  "nextTaskId": 675,
   "tasks": [
     {
       "id": 599,
@@ -32,7 +32,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A photo-read property boundary must not lose columns just because a built feature stands beside it, and a preview must show which columns a rebuild would refuse.\n\nEVIDENCE (decor rebuild of southampton-build 53,-41, journal seq 4102, 2026-12-23; 552 blocks, 0 readback mismatches). `decor_layer.place_barriers` refuses every non-hedge column in `near1`: the mapped footprints plus all neighbour-owned columns, grown by one. 35 columns of street-file boundaries were refused as 'against build'. Only 3 of them touch a mapped house footprint; the other 32 are next to blocks a landed feature owns outside the footprint. Not checked: which blocks those are (steps, paving, bays or the feature's own boundary).\n- Grosvenor Road 2: 4 wall columns at x 6826-6829, exactly where the wall should meet the fence, so there is a gap.\n- Grosvenor Road 1: 11 of 27 columns. Welbeck Avenue 95: 3. Grosvenor Road 7 and Welbeck Avenue 96: 1 each.\n- Somerset Road 50, 52, 53, 54: 15 of 16, so those fronts have almost no wall.\n`redo_layer.py` without --apply reports coverage per frontage but not these refusals, so the loss is only visible after the build.\n\nSCOPE.\n1. Let a boundary from an explicit street-file entry stand beside a building or a feature's blocks. It must still never replace an owned or live block, stand in a doorway, entrance opening or route, or stand on the carriageway. `allow_against_build` exists on plan items; the garden items do not set it.\n2. In the redo preview, print per frontage how many planned boundary columns would be refused, and why.\n\nACCEPTANCE. Synthetic tests: a photo-read wall beside a house and beside feature-owned ground blocks is placed; owned blocks, doorways, openings, routes and carriageway are still refused; aerial, map and default boundaries behave as before; the preview prints refusals. Read-only preview of 53,-41 shows the Grosvenor Road 2 wall meeting its fence.\n\nNOT IN SCOPE. Columns refused as 'on carriageway' (12 in this cell, 7 of them Welbeck Avenue 95): edge position against the built road is a separate question. Rebuilding the cell is world work.\n\nBUILDER FLAG. false: placement rule and reporting on synthetic fixtures.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/673-boundary-beside-builds"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/673-boundary-beside-builds"},
+    {
+      "id": 674,
+      "title": "Keep double doors level when a shop front is squared",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up from the review of #669 (world issue I-106). lib/builds/feature_facade.py, where a plan door is moved to a squared shop line, calls _set_door_leaf once per moved leaf with a floor worked out for that leaf alone. A two-leaf plan door on ground that changes height across the shop front could therefore split again after plan_doors has levelled it. Found by reading only: not reproduced, and no built shop has been checked. First write a synthetic fixture (two-leaf plan door on a squared run, ground one block different between the leaves) and show whether the leaves split. If they do, give both the shared floor rule of #669 (higher side, capped so the band and door still fit) with a step out where the ground differs. If they cannot split, close with the fixture as the guard. Single doors and level fronts keep their output. Rebuilding shops is separate world work. No model interprets place evidence, so builderTask is false.\n"
+    }
   
     
   
