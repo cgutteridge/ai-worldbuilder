@@ -116,7 +116,7 @@ A plus: one top-slab table column with four bench slabs at north, south, east an
 
 ## 7. Blocks and block states under rotation (question 7)
 
-Both recipes use only **rotation-invariant** states (`slab[type=...]`), so rotating offsets alone is correct; no `facing` is involved (a bench of stairs would need `facing` on the outward side and was not chosen). A test asserts that no `FOOTPRINTS` block carries `facing`, `axis`, `half` or `rotation`, so a later kind that needs one must add a rotator (rewrite `facing` by the same quarter turns) at that point; fence and wall connection states must never be written in a recipe (the engine connects them, as `street_lamp` already relies on).
+The two picnic-table recipes use only **rotation-invariant** states (`slab[type=...]`), so rotating offsets alone is correct for them. The later default bench recipe is the directional exception: its second-seat offset and stair `facing` rotate by the same quarter turns; see `docs/specs/default-bench-recipe.md`. Fence and wall connection states must never be written in a recipe (the engine connects them, as `street_lamp` already relies on).
 
 Slab gotcha: `rewrite_bottom_half_slabs` (`site_kit.py`) turns bottom-half slabs into full blocks unless the cell is in `plan.keep_slab_cells`. `plan_cell` already keeps outbuilding roof slabs (`roof_slabs`, about line 753). **Furniture bench slabs must be added the same way**, or every bench becomes a full block. Top-half slabs are untouched.
 

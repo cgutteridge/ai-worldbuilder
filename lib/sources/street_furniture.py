@@ -38,7 +38,6 @@ KINDS = (
 # Block stacks relative to the live surface: (dy_above_surface, block).
 # dy=1 is the first air cell above the top solid.
 RECIPES: dict[str, list[tuple[int, str]]] = {
-    'bench': [(1, 'spruce_stairs')],
     'waste_basket': [(1, 'cauldron'), (2, 'iron_trapdoor')],
     'bicycle_parking': [(1, 'iron_bars')],
     'street_lamp': [(1, 'oak_fence'), (2, 'oak_fence'), (3, 'lantern')],
@@ -59,11 +58,15 @@ ROADSIDE_REACH = 4
 ON_ROAD_KINDS = frozenset({'traffic_island'})
 
 # Multi-block kinds (#305, docs/specs/decor-furniture-footprints.md): rows ``(dx, dz, dy, block)``
-# anchored at the centre column (0, 0), canonical rotation 0 (long axis along x). Every column is
-# within ``FOOTPRINT_RADIUS`` of the anchor (``decor_layer.decor_columns`` warms one ring). States are
-# rotation-invariant (slab ``type`` only), so rotating the offsets is the whole rotation.
+# in canonical rotation 0. Every column is within ``FOOTPRINT_RADIUS`` of the anchor
+# (``decor_layer.decor_columns`` warms one ring). Directional block states rotate with their offsets.
 FOOTPRINT_RADIUS = 1
 FOOTPRINTS: dict[str, list[tuple[int, int, int, str]]] = {
+    # The observed coordinate is one seat. Rotation 0 faces north and extends east.
+    'bench': [
+        (0, 0, 1, 'spruce_stairs[facing=north,half=bottom]'),
+        (1, 0, 1, 'spruce_stairs[facing=north,half=bottom]'),
+    ],
     'picnic_table': (
         [(dx, 0, 1, 'spruce_slab[type=top]') for dx in (-1, 0, 1)]
         + [(dx, dz, 1, 'spruce_slab[type=bottom]') for dz in (-1, 1) for dx in (-1, 0, 1)]),
@@ -193,6 +196,21 @@ def rotate_offset(dx: int, dz: int, rotation: int) -> tuple[int, int]:
     return dx, dz
 
 
+def rotate_block_state(block: str, rotation: int) -> str:
+    """Rotate a block's ``facing`` state clockwise with its footprint offset."""
+    name, separator, raw_states = block.partition('[')
+    if not separator:
+        return block
+    states = raw_states.removesuffix(']').split(',')
+    facings = ('north', 'east', 'south', 'west')
+    turns = (rotation // 90) % 4
+    for i, state in enumerate(states):
+        key, equals, value = state.partition('=')
+        if key == 'facing' and equals and value in facings:
+            states[i] = f'facing={facings[(facings.index(value) + turns) % 4]}'
+    return f"{name}[{','.join(states)}]"
+
+
 def footprint(kind: str, rotation: int = 0) -> list[tuple[int, int, int, str]]:
     """Rows ``(dx, dz, dy, block)`` of one furniture kind at ``rotation``, about its anchor column.
 
@@ -204,7 +222,8 @@ def footprint(kind: str, rotation: int = 0) -> list[tuple[int, int, int, str]]:
     @raises KeyError: unknown kind
     """
     if kind in FOOTPRINTS:
-        return [(*rotate_offset(dx, dz, rotation), dy, block) for dx, dz, dy, block in FOOTPRINTS[kind]]
+        return [(*rotate_offset(dx, dz, rotation), dy, rotate_block_state(block, rotation))
+                for dx, dz, dy, block in FOOTPRINTS[kind]]
     return [(0, 0, dy, block) for dy, block in RECIPES[kind]]
 
 

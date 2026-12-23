@@ -120,6 +120,22 @@ class Footprints(unittest.TestCase):
         self.assertEqual(tops90, {(0, -1), (0, 0), (0, 1)})            # long axis now along z
         self.assertEqual(sorted(sf.footprint('picnic_table', 180)), sorted(sf.footprint('picnic_table', 0)))
 
+    def test_bench_rotates_both_second_seat_and_facing(self):
+        expected = {
+            0: ({(0, 0), (1, 0)}, 'north'),
+            90: ({(0, 0), (0, 1)}, 'east'),
+            180: ({(0, 0), (-1, 0)}, 'south'),
+            270: ({(0, 0), (0, -1)}, 'west'),
+        }
+        for rotation, (columns, facing) in expected.items():
+            with self.subTest(rotation=rotation):
+                rows = sf.footprint('bench', rotation)
+                self.assertEqual({(dx, dz) for dx, dz, _dy, _block in rows}, columns)
+                self.assertEqual(
+                    {block for _dx, _dz, _dy, block in rows},
+                    {f'spruce_stairs[facing={facing},half=bottom]'},
+                )
+
     def test_round_table_is_a_plus_that_rotation_leaves_alone(self):
         rows = sf.footprint('picnic_table_round')
         self.assertEqual(len(rows), 5)
@@ -127,15 +143,18 @@ class Footprints(unittest.TestCase):
         for rot in sf.ROTATIONS:
             self.assertEqual(sorted(sf.footprint('picnic_table_round', rot)), sorted(rows))
 
-    def test_footprints_stay_within_the_warm_ring_and_use_only_rotation_invariant_states(self):
+    def test_footprints_stay_within_the_warm_ring_and_use_supported_states(self):
         for kind, rows in sf.FOOTPRINTS.items():
             self.assertIn((0, 0), {(dx, dz) for dx, dz, _dy, _b in rows}, kind)
             for dx, dz, dy, block in rows:
                 self.assertLessEqual(max(abs(dx), abs(dz)), sf.FOOTPRINT_RADIUS, kind)
                 self.assertGreaterEqual(dy, 1)
                 states = block.partition('[')[2].rstrip(']')
-                for kv in filter(None, states.split(',')):
-                    self.assertEqual(kv.split('=')[0], 'type', f'{kind}: {block} needs a rotator')
+                keys = {kv.split('=')[0] for kv in filter(None, states.split(','))}
+                self.assertLessEqual(keys, {'type', 'facing', 'half'}, f'{kind}: {block} needs a rotator')
+                if 'facing' in keys:
+                    self.assertEqual(kind, 'bench')
+                    self.assertIn('half=bottom', block)
 
     def test_parse_rotation(self):
         self.assertEqual(sf.parse_rotation(None), (0, ''))
@@ -257,7 +276,7 @@ class DesignerSpec(unittest.TestCase):
             items = sf.designer_items((0, 0), path)
             obs = sf.designer_observations((0, 0), path)
         self.assertEqual([(i['kind'], i.get('rotation')) for i in items],
-                         [('picnic_table', 90), ('picnic_table_round', 0), ('picnic_table', 0), ('bench', None)])
+                         [('picnic_table', 90), ('picnic_table_round', 0), ('picnic_table', 0), ('bench', 90)])
         self.assertIn('not 0, 90, 180 or 270', items[2]['rotation_error'])
         self.assertNotIn('rotation_error', items[0])
         self.assertEqual(obs[0]['rotation'], 90)
