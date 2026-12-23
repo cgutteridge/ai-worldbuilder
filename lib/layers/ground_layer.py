@@ -65,6 +65,7 @@ from cell_marker import is_marker_wool  # noqa: E402
 from place_config import plan_name  # noqa: E402
 from site_kit import Plan, World, full  # noqa: E402
 from surface_probe import is_water, probe_floor, short_id, surface_y  # noqa: E402
+from entrance_approach import landed_doorway_sills  # noqa: E402
 import layer_common as lc
 import ground_dressing as gd
 
@@ -800,7 +801,7 @@ def path_widen_columns(cell: tuple[int, int], idx, classes: dict | None = None) 
 
 def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: Plan, world: World,
               evidence=None, *, owned_air: set = frozenset(), settled_fp: set = frozenset(),
-              owned_states: dict | None = None):
+              owned_states: dict | None = None, doorway_sills: set = frozenset()):
     """Plan the ground for one cell. Returns (stats, conflicts, kinds, skipped).
 
     ``owned_air`` (owned positions whose state is air) frees air-only columns such as a
@@ -812,8 +813,8 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     bound of roof-only writes immediately outside a settled body, or a mapped bridge/tunnel:
     those columns may be surfaced below the feature with terrain evidence (task 576).
     Without states any owned solid block keeps the whole column the structure's.
+    ``doorway_sills`` are landed feature columns that keep their opening and support (task 666).
     """
-    from entrance_approach import doorway_sill_columns
     from osm_footprints import OSMIndex
 
     ev = evidence or {}
@@ -821,15 +822,13 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     rgb = ev.get('rgb') or aerial_rgb(cell)
     x0, z0, x1, z1 = cellmath.bounds(cell, 2)
     idx = OSMIndex()
-    footprint = idx.cells()
-    fp = {q for q in footprint if x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
+    fp = {q for q in idx.cells() if x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
     railway = (set(ev['railway_columns']) if 'railway_columns' in ev
                else lc.railway_reserved_columns(cell))
     owned_cols, ceilings = lc.owned_air_ceilings(neighbour_owned, owned_air)
     floors = lc.owned_floors(owned_states, owned_cols) if owned_states else {}
-    sills = doorway_sill_columns(owned_states, footprint) if owned_states else set()
     # These owned columns keep the entire immediate approach, including the sill's support.
-    floors = {q: y for q, y in floors.items() if q not in sills and x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
+    floors = {q: y for q, y in floors.items() if q not in doorway_sills and x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
     floor_heights = lc.lidar_base_map(floors, ev.get('lidar_maps')) if floors else {}
     # The map body remains distinct from the written extent. Only its immediate, settled
     # fringe can be roof-only; an owned interior is never freed by overhead geometry.
@@ -1083,10 +1082,12 @@ def run(cell: tuple[int, int], skip_preview: bool = False) -> int:
     plan = Plan(f'{name}-dry', input_cells=[cell])
     world = _fresh_world()
     masked = lc.load_masked_positions()
-    states = lc.neighbour_owned_states(cell, lc.ignored_builds(cell))
+    ignored = lc.ignored_builds(cell)
+    states = lc.neighbour_owned_states(cell, ignored)
     owned, air = set(states), {p for p, b in states.items() if block_id(b, policy='read') in lc.AIRS}
     stats, conflicts, kind, skipped = plan_cell(cell, masked, owned, plan, world, owned_air=air,
-                                                settled_fp=settled_footprint(cell), owned_states=states)
+                                                settled_fp=settled_footprint(cell), owned_states=states,
+                                                doorway_sills=landed_doorway_sills(cell, states, ignored))
     from layer_reports import artifact_path, write_report
     kinds_path = artifact_path(name, 'kinds.png', dry=True)
     kinds_image(cell, kind, kinds_path)
@@ -1198,7 +1199,8 @@ def apply_cell(cell: tuple[int, int]) -> int:
     owned, air = set(states), {p for p, b in states.items() if block_id(b, policy='read') in lc.AIRS}
     with timed_stage('layer planning (includes surface warm-up)'):
         stats, conflicts, kind, skipped = plan_cell(cell, masked, owned, plan, world, owned_air=air,
-                                                    settled_fp=settled_footprint(cell), owned_states=states)
+                                                    settled_fp=settled_footprint(cell), owned_states=states,
+                                                    doorway_sills=landed_doorway_sills(cell, states, ignored))
     from layer_reports import write_report
     write_report(name, {'stats': dict(stats), 'skipped': dict(skipped), 'conflicts': conflicts,
                         'planned_positions': len(plan.cells)})
