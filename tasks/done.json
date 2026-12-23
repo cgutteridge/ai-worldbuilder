@@ -6904,5 +6904,16 @@
       "builderTask": false,
       "notes": "GOAL. A plan door on a squared shop front survives, with both halves facing the same way, when the pavement level differs from the column floor.\nEVIDENCE (builder and review of #678 at 96bbceaf, 2026-12-23; synthetic probes, no built shop checked). All in lib/builds/feature_facade.py, unmoved plan door on a shop front, column floor 50:\n1. SINGLE door with pavement 52: the fascia overwrites the whole door and no door remains.\n2. Pavement one below the column floor: lower and upper halves face opposite ways (single and pair).\n3. Pair floor raised without _shop_band_fits (about lines 910-913): pavement 52 leaves one fascia row, 53+ none.\nFIX DIRECTION. Extend the #674 rule for pairs already on the line (band columns rise to the door's floor) to single doors, within the band-fit cap. If the floor would have to drop below the pavement, keep the door and report it rather than changing the band design.\nALSO CHECK. A moved door over pavement below the column floor on both sides gets no new step-out (not probed).\nACCEPTANCE. Synthetic tests for 1 to 3; level fronts keep their output. Rebuilding shops is separate world work.\nBUILDER FLAG. false: builder geometry on synthetic fixtures.\n\nClosed at 2ad39592b19f05c14ebe06521eb98641f6a554bd: All listed door cases fixed (41f952ea, 06ae505a after one blocker fix), independent review APPROVE, full suite passed post-merge. Synthetic only; no built shop rebuilt. A moved door over pavement above the fascia cap still sits below it and is reported. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/680-shop-door-pavement"}
+  ,
+    {
+      "id": 688,
+      "title": "Token cost: ground apply prints counts, not its full item lists",
+      "status": "done",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. lib/layers/ground_layer.py:1269 prints the whole stats dict on one line (about 240 KB in saved apply logs, about 60k tokens when an agent reads it).\nSCOPE. Print counts per stat; keep the full lists in the report file already written. Check trees and decor layers for the same pattern.\nACCEPTANCE. Synthetic test: the printed summary stays short with thousands of planting items; full detail still on disk.\nBUILDER FLAG. false: output formatting.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at 72e9dbaf1ca4bec48a200e9361c107c88ab71386: Ground apply prints list counts; full lists stay in the report file (880aeab1), independent review APPROVE, full suite passed post-merge. 'planting' now shows the plot count. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/688-ground-counts"}
   ]
 }

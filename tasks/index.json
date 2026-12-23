@@ -112,16 +112,7 @@
       "builderTask": true,
       "notes": "GOAL. Find whether trees and decor need a separate designer. .agents/skills/redo/SKILL.md says their redos need no designer/builder hand-off; the cell-orchestrator skill and rules/build-roles.md require both roles, on different models.\nOWNER DECISION. The two-model split was decided at the close of the model bake-off (config/build-roles.json). Show the comparison before changing it.\nSCOPE. Compare one-session and two-session runs on the same cell for tokens and result, keeping the trees crown review. Then make the skills, rules and config agree.\nACCEPTANCE. Figures for both, owner verdict in game, one consistent rule.\nBUILDER FLAG. true: a model reads evidence, applies and the result is judged. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
     },
-    {
-      "id": 688,
-      "title": "Token cost: ground apply prints counts, not its full item lists",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. lib/layers/ground_layer.py:1269 prints the whole stats dict on one line (about 240 KB in saved apply logs, about 60k tokens when an agent reads it).\nSCOPE. Print counts per stat; keep the full lists in the report file already written. Check trees and decor layers for the same pattern.\nACCEPTANCE. Synthetic test: the printed summary stays short with thousands of planting items; full detail still on disk.\nBUILDER FLAG. false: output formatting.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/688-ground-counts"},
+    
     {
       "id": 689,
       "title": "Rules: fix the greeblie contradiction and the missing done-bar pointer",
