@@ -129,6 +129,29 @@ class TestGroundDecisions(unittest.TestCase):
         self.assertEqual(kind[(x0 + 1, z0)], 'grass')
         self.assertEqual(kind[(x0 + 2, z0 + 2)], 'grass')                      # shade takes the lawn around it
 
+    def test_shade_beside_a_road_does_not_widen_the_carriageway(self):
+        """#679: guessed columns off the mapped width take pavement, then lawn, never the road's tarmac."""
+        cell = (48, -44)
+        x0, z0 = 6144, -5632
+        road = {(x0 + i, z0 + j) for i in range(20) for j in range(6)}
+        osm = self.Osm({q: 'tarmac' for q in road}, {q: 90 for q in road}, road=road)
+        live = {(x0 + i, z0 + j): (50, 'stone') for i in range(20) for j in range(12)}
+        rgb = {q: (0.44, 0.39, 0.27) for q in live}                # shade everywhere
+        kind, _ = gl.classify(cell, live, osm, rgb)
+        self.assertEqual({q for q, k in kind.items() if k in ('tarmac', 'mark', 'kerb')}, road)
+        self.assertEqual({kind[(x0 + i, z0 + j)] for i in range(20) for j in (6, 7, 8)}, {'paving'})
+        self.assertEqual({kind[(x0 + i, z0 + j)] for i in range(20) for j in (9, 10, 11)}, {'grass'})
+
+    def test_shade_beside_a_drive_still_takes_tarmac(self):
+        """Tarmac from a mapped surface that is not a public road spreads under shade as before."""
+        cell = (48, -44)
+        x0, z0 = 6144, -5632
+        drive = {(x0 + i, z0) for i in range(20)}
+        osm = self.Osm({q: 'tarmac' for q in drive}, {q: 70 for q in drive})
+        live = {(x0 + i, z0 + j): (50, 'stone') for i in range(20) for j in range(3)}
+        kind, _ = gl.classify(cell, live, osm, {q: (0.44, 0.39, 0.27) for q in live})
+        self.assertEqual(set(kind.values()), {'tarmac'})
+
     def test_private_frontage_keeps_guessed_lawn_unpaved(self):
         """Guessed lawn between a road and a house is paving, unless it is a house's private frontage (#240)."""
         cell = (48, -44)
@@ -659,6 +682,29 @@ class TestGroundDecisions(unittest.TestCase):
         kind.update({(x, z): 'paving' for x in range(0, 6) for z in (20, 21)})
         gap = {(x, z) for x in range(0, 6) for z in range(2, 20)}           # ends face sideways, not each other
         self.assertEqual(gl.bridge_paths(kind, gap), {})
+
+    def test_road_is_not_carried_across_shade(self):
+        # a 3-wide road and a 3-wide brick path facing each other over a 9-long shaded gap
+        kind = {(x, z): 'brick' for x in range(0, 8) for z in (10, 11, 12)}
+        kind.update({(x, z): 'tarmac' for x in range(17, 25) for z in (10, 11, 12)})
+        kind.update({(x, z): 'grass' for x in range(0, 25) for z in list(range(4, 10)) + list(range(13, 19))})
+        gap = {(x, z) for x in range(8, 17) for z in range(4, 19)}
+        road = {q for q, k in kind.items() if k == 'tarmac'}
+        self.assertEqual(gl.bridge_paths(kind, gap)[(16, 11)], 'tarmac')           # any other tarmac way
+        out = gl.bridge_paths(kind, gap, road)
+        self.assertEqual(out[(8, 11)], 'brick')
+        self.assertNotIn('tarmac', out.values())
+
+    def test_noise_pass_does_not_turn_a_speck_beside_a_road_into_road(self):
+        notch = {(10, 5), (11, 5)}                                # off the mapped width, at the road edge
+        road = {(x, z) for x in range(30) for z in range(6)} - notch
+        kind = {q: 'tarmac' for q in road}
+        kind.update({(x, z): 'grass' for x in range(30) for z in range(6, 20)})
+        kind.update({q: 'brick' for q in notch})
+        self.assertEqual({gl.denoise(kind, road, Counter())[q] for q in notch}, {'tarmac'})
+        out = gl.denoise(kind, road, Counter(), road)
+        self.assertEqual({out[q] for q in notch}, {'paving'})
+        self.assertTrue(all(out[q] == 'tarmac' for q in road))
 
     def test_noise_pass_removes_specks_but_keeps_long_thin_paths(self):
         kind = {(x, z): 'grass' for x in range(30) for z in range(30)}
