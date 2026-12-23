@@ -6948,5 +6948,18 @@
       "builderTask": false,
       "notes": "GOAL. A designer loads only what the feature type needs. The file is 103 KB; it was read 123 times across 53 transcripts, up to 58 KB per read.\nSCOPE. Core (live path, spec keys, facade plan, windows) plus topic files, roughly: shop signs and fascia; roofs; details, parts and passages; roof and row reads; rail, crossings and structures. Move text without changing rules. Move algorithm and history passages out of the reading path (code or docs). Update rules/rules-context.md and every link, including anchors in skills, docs and code messages.\nACCEPTANCE. Core about 25 KB or less; no rule lost (compare before and after); no broken links or anchors; tests pass.\nBUILDER FLAG. false: documentation only.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at 4404083f502cdae358cfdca74bc5c8e33d3d075f: rules/feature-builds.md split into a 21 KB core plus topic files and docs/feature-build-algorithms.md (a4de660b, 37d19ad9 after one fix round), independent review APPROVE, no rule line lost. A roofed shop design still loads about 54 KB. Not trialled in a design session. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/683-split-feature-rules"}
+  ,
+    {
+      "id": 684,
+      "title": "Token cost: give each build role its own reading list",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [
+        
+      ],
+      "builderTask": false,
+      "notes": "GOAL. Agents are told which rules to read. The cell-orchestrator build step only 'points at rules/' (257 KB in all).\nSCOPE. A short list for orchestrator, designer and builder by element type (house, other feature, ground, trees, decor), printed with the role brief (scripts/build_roles.py show --block) or named in one place the skill cites. Builder list: the spec, rules/build-workflow.md and the execution section of rules/slow-commands.md, plus only what testing shows is needed.\nACCEPTANCE. Every role and element type has a list; prompts no longer say to read rules/ as a whole; a test covers the printed list if it is generated.\nBUILDER FLAG. false: brief text and script output.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at c4f290725b33cd56bfec64d06cae3e2aee6a46e1: Per-role, per-element reading lists printed by build_roles.py show --block (2fd661f0, 469a97fd after one fix round), independent review APPROVE, full suite passed post-merge. Not trialled in a real build. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/684-role-reading-lists"}
   ]
 }

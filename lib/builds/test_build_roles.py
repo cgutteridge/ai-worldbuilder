@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,72 @@ class TestResolveRoles(unittest.TestCase):
         self.assertIn('Same model', BR.format_roles_block(same))
 
 
+class TestReadingLists(unittest.TestCase):
+    def test_every_role_and_element_has_a_list(self):
+        for role in BR.ROLES:
+            for element in BR.ELEMENTS:
+                self.assertTrue(BR.reading_list(role, element), msg=(role, element))
+
+    def test_listed_paths_and_anchors_exist(self):
+        for role in BR.ROLES:
+            for element in BR.ELEMENTS:
+                for entry in BR.reading_list(role, element):
+                    target = entry.split(' ')[0]
+                    if '/' not in target:
+                        continue
+                    name, _, anchor = target.partition('#')
+                    path = BR.TOOL_ROOT / name
+                    self.assertTrue(path.is_file(), msg=entry)
+                    if anchor:
+                        slugs = {
+                            re.sub(r'[^a-z0-9 -]', '', line.lstrip('#').strip().lower())
+                            .replace(' ', '-')
+                            for line in path.read_text(encoding='utf-8').splitlines()
+                            if line.startswith('#')
+                        }
+                        self.assertIn(anchor, slugs, msg=entry)
+
+    def test_element_rules_are_listed(self):
+        for element, rule in (
+            ('house', 'rules/house-builds.md'),
+            ('feature', 'rules/feature-builds.md'),
+            ('ground', 'rules/handoff-layered-passes.md'),
+            ('trees', 'rules/foliage.md'),
+            ('decor', 'rules/process.md'),
+        ):
+            entries = BR.reading_list('designer', element)
+            self.assertTrue(any(e.startswith(rule) for e in entries), msg=element)
+
+    def test_required_sections_are_listed(self):
+        for element in BR.ELEMENTS:
+            self.assertIn(
+                'rules/radial-good-enough.md', BR.reading_list('designer', element),
+                msg=element,
+            )
+        for element in ('ground', 'trees', 'decor'):
+            entries = BR.reading_list('builder', element)
+            self.assertTrue(
+                any(e.startswith('rules/process.md (section 2a') for e in entries),
+                msg=element,
+            )
+        for element in ('house', 'feature'):
+            self.assertIn(
+                'rules/feature-builds.md#evidence-handback-lines',
+                BR.reading_list('builder', element),
+                msg=element,
+            )
+
+    def test_block_prints_lists(self):
+        roles = BR.BuildRoles(tool='cursor', designer='a', builder='b')
+        block = BR.format_roles_block(roles, 'trees')
+        for heading in ('Orchestrator:', 'Designer:', 'Builder:'):
+            self.assertIn(heading, block)
+        self.assertIn('rules/foliage.md', block)
+        self.assertIn('--element', BR.format_roles_block(roles))
+        with self.assertRaises(ValueError):
+            BR.reading_list('designer', 'labels')
+
+
 class TestBuildRolesCli(unittest.TestCase):
     def test_show_and_resolve_json(self):
         world_name = '_build_roles_cli'
@@ -141,6 +208,20 @@ class TestBuildRolesCli(unittest.TestCase):
             self.assertEqual(block.returncode, 0, msg=block.stderr)
             self.assertIn('Designer model: opus-low', block.stdout)
             self.assertIn('do not apply', block.stdout)
+
+            listed = subprocess.run(
+                [
+                    sys.executable, '-B', str(script),
+                    '--world', world_name,
+                    '--config', str(path), 'show', '--block', '--element', 'house',
+                ],
+                cwd=checkout,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(listed.returncode, 0, msg=listed.stderr)
+            self.assertIn('rules/house-builds.md', listed.stdout)
 
             resolved = subprocess.run(
                 [

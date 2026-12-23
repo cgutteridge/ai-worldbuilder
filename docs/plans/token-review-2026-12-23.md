@@ -35,6 +35,11 @@ one record per message id. No transcript text is kept here.
 - Feature dry runs in one world's step logs since 1 December: 779, about 10 hours in all,
   median 32 s and 1 GB peak memory.
 
+## Suggested but not filed
+
+Run the queue items that need no design (ground, labels, marker clear, post-raise prepare) from
+one script instead of an orchestrator session, keeping the owner stop points.
+
 ## Not worth doing for token cost
 
 Cutting images, or removing retired code and archived documents.
