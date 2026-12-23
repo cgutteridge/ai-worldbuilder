@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 669,
+  "nextTaskId": 670,
   "tasks": [
     {
       "id": 599,
@@ -62,7 +62,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A street file can record a plot edge that changes boundary kind along its length, so the Welbeck Avenue side of Grosvenor Road 2 can be a stone wall and then a timber fence. Found 2026-12-23 while reading frames for #621 in cell 53,-41 (I-070, I-071, I-088).\n\nWHY. `role_spec` in lib/sources/garden_sources.py resolves one type, block and height for a whole role, and `garden_barriers` places that kind on every column of the role's segment. A corner plot's `front` covers both streets. Four of the 24 frontages read in this cell are affected:\n- Grosvenor Road 2: open corner (about x 6812-6819), stone wall 2 high (6819-6829), close-boarded fence 2 high (6829-6841).\n- Grosvenor Road 1: low brick wall (6788-6800), close-boarded fence from about 6788 west.\n- Welbeck Avenue 95: block wall 2 high on the Upper Grosvenor Road side, low brick wall with an open forecourt on the Welbeck side.\n- Welbeck Avenue 97: block wall 2 high on the Upper Grosvenor Road side, open forecourt on the Welbeck side.\nToday each file records only the longest or already confirmed run, with the rest in `note`, so a rebuild would put a wall across open forecourts and leave the fence out.\n\nSCOPE. Add optional ordered spans to a per-house role override in site/gardens/<street>.json. Each span has its own type (including none), block, height and provenance, and a stated extent along the edge. Pick one extent form that survives small plot-geometry changes and document it. Plan one barrier item per built span, keep openings, straightening and joins working across span ends, and list the span frame ids in the frontage coverage report. A file without spans plans exactly as now. Columns no span covers are reported, never filled.\nFiles: lib/sources/garden_sources.py, lib/sources/land_use.py if resolution needs it, rules/frontage-and-evidence.md, tests.\n\nACCEPTANCE. Synthetic-fixture tests: wall then fence on one edge, an open span between two built spans, a corner plot whose front covers two streets, uncovered columns reported, and unchanged output for a file without spans.\n\nNOT IN SCOPE. Writing the four world entries as spans (#621, which waits for this), rebuilding 53,-41, naming unnumbered plots in a street file, panorama positions (#650).\n\nBUILDER FLAG. false: schema and geometry tested on synthetic fixtures.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/668-edge-spans"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/668-edge-spans"},
+    {
+      "id": 669,
+      "title": "Build both leaves of a double door at one floor height",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "World issue I-106 (S-196). The feature builder gives each leaf of a two-leaf entrance its own floor from the ground outside it, so sloping ground splits the pair: 9 of 60 built double doors are uneven, and a dry run on 2026-12-23 still splits entrance 28-A of w66696198. Use one floor for the pair, the higher of the two, capped under the lower roof, with the existing step out on a raised leaf's own lane. Single doors, level pairs, shopfronts and house doors stay unchanged. See docs/specs/level-double-door-leaves.md. Paths: lib/builds/feature_doors.py, rules/feature-builds.md and colocated tests; the ground-layer fixture for older uneven doors must keep its coverage. Rebuilds are separate world work. No model interprets place evidence, so builderTask is false.\n"
+    }
   
     
   
