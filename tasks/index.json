@@ -55,7 +55,7 @@
     {
       "id": 684,
       "title": "Token cost: give each build role its own reading list",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [
@@ -63,7 +63,7 @@
       ],
       "builderTask": false,
       "notes": "GOAL. Agents are told which rules to read. The cell-orchestrator build step only 'points at rules/' (257 KB in all).\nSCOPE. A short list for orchestrator, designer and builder by element type (house, other feature, ground, trees, decor), printed with the role brief (scripts/build_roles.py show --block) or named in one place the skill cites. Builder list: the spec, rules/build-workflow.md and the execution section of rules/slow-commands.md, plus only what testing shows is needed.\nACCEPTANCE. Every role and element type has a list; prompts no longer say to read rules/ as a whole; a test covers the printed list if it is generated.\nBUILDER FLAG. false: brief text and script output.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/684-role-reading-lists"},
     {
       "id": 685,
       "title": "Token cost: commands to view and edit specs, and a spec reference",
