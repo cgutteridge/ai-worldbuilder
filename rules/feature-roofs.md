@@ -279,6 +279,11 @@ recorded build or a live readback.
 
 ## Roof colour evidence
 
+- `feature_build` dry run prints, per roof zone, `roof colour mean rgb=... suggest <family> (distance, weak
+  runner-up); spec uses <material> (agrees|differs)` from the same palette. A hand-written spec is not rewritten:
+  read the line and set `roofs[label].material` (or `zone_materials` per plateau level) yourself.
+
+  That palette: [algorithm notes](../docs/feature-build-algorithms.md#aerial-palette).
 - **Roof colour evidence**: a roof material is never recorded from an eyeballed read alone. Every roof
   material in a feature or house spec (`roofs[label]` main, `zone_materials`, `material_regions`) carries a colour
   block at `evidence_reads[label].roof_samples[<scope>]` (scope `main`, `zone <level>`, `region <i>`): median aerial
@@ -294,9 +299,20 @@ recorded build or a live readback.
   line, a `WARNING: roof colour unsampled` line and the readiness survey (`warnings`, not blocking) say so. It warns
   and does not block because every spec written before this record would otherwise refuse to reapply; apply is never
   refused for it. Aerial patch colour is not species or material proof, and aerial dates differ.
-
-  Cast gain and calibration, changes (1) and (2) of the cast, calibration and hue check:
-  [algorithm notes](../docs/feature-build-algorithms.md#aerial-cast-and-calibration).
+  **Cast, calibration and hue check**: the aerial reads hazy with a blue cast (B 20..50 above R over a clay roof),
+  so distance alone ranked a slate or clay roof 10th to 24th. Three changes, all in `lib/builds/roof_colour_evidence.py`:
+  (1) *Cast gain*: `config/roof-materials.json` `aerial_cast` is an optional `{aerial file: {gain: [r, g, b], basis}}`
+  table (empty now: no neutral reference surface has been measured on any mosaic). When a sampled column's aerial file
+  has an entry, the gain is applied per column before the median, ranking and hue check; the block records `rgb_raw`
+  and `cast_gain` and the caveat says so. `roof_colour_evidence.fit_cast_gain(measured, expected)` makes an entry from a
+  reference of known colour (gains outside 0.7..1.4 are refused as a wrong reference). `aerial_sampled` values are
+  measured with no gain, so add a gain only together with a fresh calibration on that aerial.
+  (2) *Calibration*: a family may carry `aerial_sampled` (rgb) and `aerial_sampled_from` (which roofs, their rgb, which
+  aerial file); `basis` `sampled` outranks `aerial`, then `block`. Only roofs whose material is certain count: a street
+  frame names the roof material, not the wall. Today `deepslate_brick` (127,119,147; 8 roofs, 3 independent) and
+  `mud_brick` (153,138,155; 5 roofs, wide spread) are calibrated, both on one mosaic. `cinnabar_brick` has no
+  certain-material roof (no street frame shows a red tile roof), so it stays on its block colour (`basis block`, rank
+  20+) rather than a guess. The row-read palette (`aerial`, cast-corrected) is not touched.
   (3) *Hue check*: every printed block carries `hue check agrees|ambiguous|DISAGREES|n/a: R-G=.. reads red|neutral|ambiguous;
   <family> expects ...` next to the rank (red/clay is R-G >= 12, neutral or cool <= 6, expectation from the family's block
   colour). R-G does not move with a blue cast, so it separates clay from slate where distance cannot. A DISAGREES is a

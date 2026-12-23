@@ -42,23 +42,6 @@ There is no separate fitted-surface facing or isolated-interior-step detector in
   shift it, the `aerial` values are calibrated by eye (deepslate_tile from the Papa John's slate, rgb about
   (98,96,130)), and the pick rests on one aerial source.
 
-## Aerial cast and calibration
-
-  **Cast, calibration and hue check**: the aerial reads hazy with a blue cast (B 20..50 above R over a clay roof),
-  so distance alone ranked a slate or clay roof 10th to 24th. Three changes, all in `lib/builds/roof_colour_evidence.py`:
-  (1) *Cast gain*: `config/roof-materials.json` `aerial_cast` is an optional `{aerial file: {gain: [r, g, b], basis}}`
-  table (empty now: no neutral reference surface has been measured on any mosaic). When a sampled column's aerial file
-  has an entry, the gain is applied per column before the median, ranking and hue check; the block records `rgb_raw`
-  and `cast_gain` and the caveat says so. `roof_colour_evidence.fit_cast_gain(measured, expected)` makes an entry from a
-  reference of known colour (gains outside 0.7..1.4 are refused as a wrong reference). `aerial_sampled` values are
-  measured with no gain, so add a gain only together with a fresh calibration on that aerial.
-  (2) *Calibration*: a family may carry `aerial_sampled` (rgb) and `aerial_sampled_from` (which roofs, their rgb, which
-  aerial file); `basis` `sampled` outranks `aerial`, then `block`. Only roofs whose material is certain count: a street
-  frame names the roof material, not the wall. Today `deepslate_brick` (127,119,147; 8 roofs, 3 independent) and
-  `mud_brick` (153,138,155; 5 roofs, wide spread) are calibrated, both on one mosaic. `cinnabar_brick` has no
-  certain-material roof (no street frame shows a red tile roof), so it stays on its block colour (`basis block`, rank
-  20+) rather than a guess. The row-read palette (`aerial`, cast-corrected) is not touched.
-
 ## Adding a row read step
 
 - Adding another per-building field (fascia colour, roof material from the aerial): write a step

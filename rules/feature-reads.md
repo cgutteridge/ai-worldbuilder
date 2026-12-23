@@ -89,9 +89,6 @@ copied from a neighbour or the district default where the read has an answer.
   building, not per roof zone (zone levels are only known when the builder runs).
 
   **Palette** candidates for the colour pick: [algorithm notes](../docs/feature-build-algorithms.md#aerial-palette).
-- `feature_build` dry run prints, per roof zone, `roof colour mean rgb=... suggest <family> (distance, weak
-  runner-up); spec uses <material> (agrees|differs)` from the same palette. A hand-written spec is not rewritten:
-  read the line and set `roofs[label].material` (or `zone_materials` per plateau level) yourself.
 - **Runs built one plan at a time (`split_runs.py`)**: cell prep combines only unbuilt touching shops, so a
   run built singly stays split. `python3 scripts/split_runs.py --world <w> [--cell tx,tz] [--json]` is read-only: it lists
   touching ordinary non-house runs across building tags whose members sit in different landed plans (`split`) or one plan beside unbuilt shops

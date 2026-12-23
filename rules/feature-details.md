@@ -38,6 +38,9 @@ Optional `parts`, `details`, `passages` and `volumes` spec keys. Topic file of [
 
 ## `details`: greeblies
 
+Wall-sign back support and board contrast rules cover `sign` rows on any building:
+[feature-signs.md](feature-signs.md#signs-key).
+
 - optional `details` — per-label roof and facade greeblies from the aerial
   sheet and street photos (`rules/building-review.md`). Each row is
   `{kind, at: [x,y,z], size: [sx,sy,sz], source, face?}`:

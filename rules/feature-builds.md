@@ -11,7 +11,7 @@ Read this core file, then only the topic files the feature needs.
 | Work | Read |
 | --- | --- |
 | Any roof: `roofs`, `zones`, `roof_parts`, roof lint, roof colour evidence | [feature-roofs.md](feature-roofs.md) |
-| Shop fronts: `signs`, fascia colour from street imagery | [feature-signs.md](feature-signs.md) |
+| Shop fronts: `signs`, fascia colour from street imagery; `sign` detail rows on any building | [feature-signs.md](feature-signs.md) |
 | `details` (greeblies, dormers, chimneys), `parts`, `passages`, `volumes` | [feature-details.md](feature-details.md) |
 | `roof_read.py` roof volumes, `typology_spec.py` rows, split runs, `--replan` | [feature-reads.md](feature-reads.md) |
 | Railway, level crossing, bridge, tunnel, structures, floor/door join pins | [feature-rail-structures.md](feature-rail-structures.md) |
@@ -139,6 +139,13 @@ including both choices and the reason/evidence. Missing read fields remain
 unrecorded; a photo path or available source is no proof of a read. Typology
 generation lists read summaries but defers door/window counts to its named
 builder's dry run, which evaluates the geometry.
+
+## Photo reads on combined runs
+
+A combined `feature_build` run missing any member's photo read reports a readiness gap in generated
+output and in its dry-run survey; live apply refuses before begin. Available frames alone do not count.
+Read the complete run with `typology_spec --world W --ways ...` and review/regenerate its spec to clear it.
+This does not fetch imagery during readiness checks or apply, and house roof reads remain separate.
 
 ## Spec keys
 

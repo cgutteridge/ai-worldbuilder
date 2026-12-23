@@ -101,10 +101,6 @@ A positive, confident `front.customer_front` answer records
 `evidence_reads[label].front_street = {face, evidence_ids}`. The frame verifies the targeted
 customer frontage; the map/camera target vector supplies its cardinal direction, rather than asking a
 model to infer a compass bearing from a crop. Per-building front groups survive `--replan` relabelling.
-A combined `feature_build` run missing any member's photo read reports a readiness gap in generated
-output and in its dry-run survey; live apply refuses before begin. Available frames alone do not count.
-Read the complete run with `typology_spec --world W --ways ...` and review/regenerate its spec to clear it.
-This does not fetch imagery during readiness checks or apply, and house roof reads remain separate.
 
 When a shopfront bends or projects beyond its footprint and no fascia band is evidenced, its glass
 still gets one solid wall lintel row above it. This closes the top frame without adding a coloured sign
