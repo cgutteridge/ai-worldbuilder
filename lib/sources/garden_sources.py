@@ -170,6 +170,65 @@ def role_spec(conv: dict | None, number: str, role: str, cls: str = 'residential
             'depth': spec.get('depth')}
 
 
+SPAN_REACH = 3           # columns a plot edge may lie from a span's line and still belong to it (#668)
+
+
+def role_spans(conv: dict | None, number: str, role: str) -> list:
+    """Checked ``spans`` of a per-house role override, or ``[]`` when the role holds one kind (#668).
+
+    Each span is a normal role spec (``none`` included) plus ``line``: two or more ``[x, z]`` columns
+    in world coordinates, along the edge. Spans describe one photographed edge, so only a house number
+    may carry them.
+
+    @raises ValueError: spans on a street-wide role, beside a ``type``, or malformed
+    """
+    prop, street = _layers(conv, number)
+    if 'spans' in ((street or {}).get(role) or {}):
+        raise ValueError(f'{role}: spans need a house number; a street-wide role holds one kind')
+    spec = (prop or {}).get(role) or {}
+    if 'spans' not in spec:
+        return []
+    where = f'house {number} {role}'
+    if 'type' in spec:
+        raise ValueError(f'{where}: give type or spans, not both')
+    spans = spec['spans']
+    if not isinstance(spans, list) or not spans:
+        raise ValueError(f'{where}: spans must be a nonempty list')
+    for n, span in enumerate(spans, 1):
+        if not isinstance(span, dict) or not isinstance(span.get('type'), str):
+            raise ValueError(f'{where} span {n}: type is required (none for an open stretch)')
+        line = span.get('line')
+        if not isinstance(line, list) or len(line) < 2 or not all(
+                isinstance(q, (list, tuple)) and len(q) == 2
+                and all(isinstance(v, (int, float)) and math.isfinite(v) for v in q) for q in line):
+            raise ValueError(f'{where} span {n}: line must be two or more [x, z] columns')
+    return spans
+
+
+def span_at(q, spans) -> int | None:
+    """Index of the span whose line is nearest to column ``q``; None beyond ``SPAN_REACH``.
+
+    Equal distances go to the earlier span. Distance to a line in world coordinates keeps the answer
+    independent of how the plot edge was grown or ordered.
+    """
+    def distance(line):
+        best = math.inf
+        for (ax, az), (bx, bz) in zip(line, line[1:]):
+            dx, dz = bx - ax, bz - az
+            length = dx * dx + dz * dz
+            t = max(0.0, min(1.0, ((q[0] - ax) * dx + (q[1] - az) * dz) / length)) if length else 0.0
+            best = min(best, math.hypot(q[0] - ax - t * dx, q[1] - az - t * dz))
+        return best
+    reach, n = min((distance(span['line']), n) for n, span in enumerate(spans))
+    return n if reach <= SPAN_REACH else None
+
+
+def _span_convention(conv: dict, number: str, role: str, span: dict) -> dict:
+    """The convention as if ``span`` were the whole role, so one ladder resolves its material."""
+    overrides = conv.get('overrides') or {}
+    return {**conv, 'overrides': {**overrides, number: {**overrides[number], role: span}}}
+
+
 OPENING_WIDTH = 2        # columns of front boundary left open at an entrance without drive evidence
 MAX_OPENING_WIDTH = 4    # cap on an opening widened to a paved strip (#270)
 FRONT_GARDEN_MARGIN = 6  # plot columns this far or nearer to the house line count as front garden
@@ -309,11 +368,20 @@ def frontage(meta: dict, plot_cells, role_cells: dict, house_cells, conv: dict |
     spec = role_spec(conv, number, 'front', cls, row, district)
     if spec and front_res['layer'] == 'class':
         out['scope']['layer'] = 'class'
-    boundary = list(front if spec else (boundary_cells or ()))
+    spans = role_spans(conv, number, 'front')
+    gaps = set()                                           # columns a span records as open
+    if spans:
+        at = {tuple(q): span_at(q, spans) for q in front}
+        gaps = {q for q, k in at.items() if k is not None and land_use.is_open(spans[k])}
+        out['open_frontage'] = all(land_use.is_open(span) for span in spans)
+        built = [q for q, k in at.items() if k is not None and q not in gaps]
+        boundary = built if boundary_cells is None else list(boundary_cells)
+    else:
+        boundary = list(front if spec else (boundary_cells or ()))
     out['boundary'] = sorted(boundary) if not out['open_frontage'] else []
     if opening_kind != 'door_route':
         gate = []
-        if opening_kind == 'street_gate' and out['boundary'] and front:
+        if opening_kind == 'street_gate' and out['boundary'] and front and not gaps:
             target = min(front, key=lambda q: (math.hypot(q[0] - fx, q[1] - fz), q))
             near = sorted((q for q in front if q != target and max(abs(q[0] - target[0]), abs(q[1] - target[1])) <= 1),
                           key=lambda q: (math.hypot(q[0] - target[0], q[1] - target[1]), q))
@@ -349,6 +417,11 @@ def frontage(meta: dict, plot_cells, role_cells: dict, house_cells, conv: dict |
     if built:
         out['clearance'] = [list(c) for c in (approach.get('clearance') or {}).get('columns', ())]
     target = min(front, key=lambda q: (math.hypot(q[0] - start[0], q[1] - start[1]), q))
+    # A recorded open stretch is the way in; never cut an entrance through a wall beside it.
+    for q in sorted(gaps, key=lambda q: (math.hypot(q[0] - start[0], q[1] - start[1]), q)):
+        if not house.intersection(line4(start, q)):
+            target = q
+            break
     route = [q for q in line4(start, target)]
     blocked = [q for q in route if q in house]
     if blocked:
@@ -358,7 +431,7 @@ def frontage(meta: dict, plot_cells, role_cells: dict, house_cells, conv: dict |
         out['route'] = route
         near = sorted((q for q in front if q != target and max(abs(q[0] - target[0]), abs(q[1] - target[1])) <= 1),
                       key=lambda q: (math.hypot(q[0] - target[0], q[1] - target[1]), q))
-        if not out['boundary']:
+        if not out['boundary'] or target in gaps:
             out['opening'] = []
         elif paved is None:
             out['opening'] = sorted([target] + near[:OPENING_WIDTH - 1])
@@ -1258,20 +1331,30 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
         districts[i] = (district_profiles.boundary_layer(profile, meta_class(meta), meta['street'], str(meta['number']))
                         if not frontage_inference_reason(meta, roles, land_use.defaults(meta_class(meta))) else None)
     items, rep, front_boundaries, panels = [], [], {}, {}
-    for (i, role), cells in sorted(seg.items(), key=lambda kv: (info[kv[0][0]]['street'], kv[0][1])):
+    left_open: set = set()                 # columns no span fills: joins must not close them either
+
+    def builds_at(j, role, q) -> bool:
+        """Whether plot ``j`` puts its own ``role`` boundary on column ``q``."""
+        conv, number = load_convention(info[j]['street']) or {}, str(info[j]['number'])
+        spans = role_spans(conv, number, role)
+        if spans:
+            n = span_at(q, spans)
+            return n is not None and not land_use.is_open(spans[n])
+        return bool(role_spec(conv, number, role, meta_class(info[j]), district=districts[j]))
+
+    def add_barrier(i, role, cells, conv, raw, share, *, span=None, avoid=()) -> dict:
+        """Plan one boundary kind on ``cells`` and return its report fields.
+
+        ``span`` numbers one stretch of an edge that changes kind; ``avoid`` holds the columns of its other stretches.
+        """
         meta = info[i]
-        conv = load_convention(meta['street']) or {}
         number = str(meta['number'])
-        override = (conv.get('overrides') or {}).get(number, {})
-        property_role = role in override
-        raw = (override if property_role else conv).get(role) or {}
+        property_role = role in ((conv.get('overrides') or {}).get(number) or {})
         cls = meta_class(meta)
         district = districts[i]
         res = role_resolution(conv, number, role, cls, district=district)
         spec = role_spec(conv, number, role, cls, district=district)
         vetoed = res['open'] and res['layer'] in ('property', 'street')
-        near = [q for q in cells if math.hypot(q[0] - meta['centre'][0], q[1] - meta['centre'][1]) <= 30]
-        share = hedge_share(near, rgb, canopy=canopy, raised=raised) if len(near) >= 4 else 0.0
         src = ({'class': 'class default', 'district': 'district profile'}.get(res['layer'], 'convention')) if spec else 'none'
         if share >= HEDGE_SHARE and len(cells) >= 4 and not vetoed and not property_role:
             spec, src = {'type': 'hedge', 'block': bv.HEDGE_BLOCK, 'height': 2, 'depth': None}, 'aerial hedge'
@@ -1282,14 +1365,10 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
             cells = [q for q in cells if math.hypot(q[0] - fx, q[1] - fz) <= spec['depth'] + 12]
         if spec:
             def twin(q):
-                for a, b in cellmath.N4:
-                    j = owner.get((q[0] + a, q[1] + b))
-                    if j is not None and j < i and role != 'front' and \
-                            role_spec(load_convention(info[j]['street']), info[j]['number'], role, meta_class(info[j]),
-                                      district=districts[j]):
-                        return True
-                return False
-            cols = straighten([q for q in cells if not twin(q)])
+                return role != 'front' and any(
+                    owner.get(p) is not None and owner[p] < i and builds_at(owner[p], role, p)
+                    for p in ((q[0] + a, q[1] + b) for a, b in cellmath.N4))
+            cols = [q for q in straighten([q for q in cells if not twin(q)]) if q not in avoid]
             source = 'aerial' if src == 'aerial hedge' else ('register_entry' if property_role else 'inference')
             from_class = src == 'class default'
             from_district = src == 'district profile'
@@ -1312,6 +1391,10 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
                           'cells': [list(q) for q in cols], 'boundary_role': role,
                           'scope': {'street': meta['street'], 'property': number, 'layer': layer, 'land_use': cls},
                           'reason': reason, 'provenance': record})
+            if span is not None:
+                items[-1]['id'] += f'-{span}'
+                items[-1]['scope']['span'] = span
+                items[-1]['reason'] += f'; span {span} of the edge'
             if src != 'aerial hedge' and 'district' in res.get('material_layers', {}).values():
                 # Keep an observed/property presence separate from area-inferred material.
                 items[-1]['scope']['material_layers'] = res['material_layers']
@@ -1319,17 +1402,44 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
                     source='inference', confidence='low', evidence_ids=district['evidence_ids'])
                 items[-1]['reason'] += f'; material inferred from district {district["name"]}'
             if items[-1]['kind'] == 'plank_fence':
-                panels[items[-1]['id']] = (cols, i, role, meta['centre'])   # run after openings are known
+                panels[items[-1]['id']] = (cols, i, role, meta['centre'], avoid)   # run after openings are known
             if role == 'front':
-                front_boundaries[i] = cols
+                front_boundaries.setdefault(i, []).extend(cols)
         read = raw.get('provenance') or {}
+        return {'source': src,
+                'boundary_source': ('aerial' if src == 'aerial hedge' else 'convention'
+                                    if res['layer'] in ('property', 'street') and
+                                    (res['value'] or res['open']) else 'none'),
+                'read_frames': list(read.get('evidence_ids') or ()) if read.get('source') == 'photo_read' else [],
+                'type': spec['type'] if spec else None}
+
+    for (i, role), cells in sorted(seg.items(), key=lambda kv: (info[kv[0][0]]['street'], kv[0][1])):
+        meta = info[i]
+        conv = load_convention(meta['street']) or {}
+        number = str(meta['number'])
+        override = (conv.get('overrides') or {}).get(number, {})
+        raw = (override if role in override else conv).get(role) or {}
+        near = [q for q in cells if math.hypot(q[0] - meta['centre'][0], q[1] - meta['centre'][1]) <= 30]
+        share = hedge_share(near, rgb, canopy=canopy, raised=raised) if len(near) >= 4 else 0.0
+        spans = role_spans(conv, number, role)
+        if not spans:
+            rep.append({'plot': i, 'street': meta['street'], 'number': meta['number'], 'role': role,
+                        'cells': len(cells), 'hedge_share': round(share, 2),
+                        **add_barrier(i, role, cells, conv, raw, share)})
+            continue
+        at = {q: span_at(q, spans) for q in cells}
+        rows = []
+        for n, span in enumerate(spans):
+            mine = [q for q in at if at[q] == n]
+            row = add_barrier(i, role, mine, _span_convention(conv, number, role, span), span, 0.0, span=n + 1,
+                              avoid={q for q in at if at[q] != n})
+            rows.append({'span': n + 1, 'type': span['type'], 'cells': len(mine), 'read_frames': row['read_frames']})
         rep.append({'plot': i, 'street': meta['street'], 'number': meta['number'], 'role': role,
-                    'cells': len(cells), 'source': src, 'hedge_share': round(share, 2),
-                    'boundary_source': ('aerial' if src == 'aerial hedge' else 'convention'
-                                        if res['layer'] in ('property', 'street') and
-                                        (res['value'] or res['open']) else 'none'),
-                    'read_frames': list(read.get('evidence_ids') or ()) if read.get('source') == 'photo_read' else [],
-                    'type': spec['type'] if spec else None})
+                    'cells': len(cells), 'hedge_share': round(share, 2), 'source': 'convention',
+                    'boundary_source': 'convention', 'type': 'spans', 'spans': rows,
+                    'read_frames': sorted({f for row in rows if row['cells'] for f in row['read_frames']}),
+                    'uncovered': sorted(q for q in at if at[q] is None)})
+        left_open |= {q for q, n in at.items() if n is None or land_use.is_open(spans[n])}
     approaches = landed_approaches(cell, footprint=idx.cells())
     frontages = frontages_for_plots(owner, info, seg, idx, approaches=approaches,
                                    boundaries=front_boundaries, paved=paved_columns(rgb) if rgb else None, profile=profile)
@@ -1337,20 +1447,20 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
     keep_clear = opening | reserved_route(frontages)
     for item in items:
         if item['id'] in panels:
-            cols, i, role, centre = panels[item['id']]
+            cols, i, role, centre, others = panels[item['id']]
             observed = item['provenance']['source'] == 'vector_map'          # observed boundaries are never moved
-            run = panel_runs(cols, i, role, owner, street, centre, avoid=idx.cells(), clear=keep_clear,
+            run = panel_runs(cols, i, role, owner, street, centre, avoid=set(idx.cells()) | set(others), clear=keep_clear,
                              fit=not observed)
-            item['cells'] = [list(q) for q in run['cells']]
+            item['cells'] = [list(q) for q in run['cells'] if tuple(q) not in others]
             item['facing'], item['facing_basis'] = run['facing'], run['basis']
-            item['closers'] = [list(q) for q in run['closers']]
+            item['closers'] = [list(q) for q in run['closers'] if tuple(q) not in others]
     # Reserve after straightening. All later sources and final joins use the same clearance.
     for item in items:
         if item['provenance']['source'] == 'vector_map':
             continue  # Decor reports observed-boundary conflicts instead of erasing them.
         item['cells'] = [q for q in item['cells'] if tuple(q) not in keep_clear]
     items = [item for item in items if item['cells']]
-    join_front_diagonals(items, keep_clear, owner, street, idx.cells())
+    join_front_diagonals(items, keep_clear | left_open, owner, street, idx.cells())
     if report is not None:
         from street_frame_acquisition import cached_frames
         edges = [{'id': f'plot-{i}', 'cells': seg.get((i, 'front'), ()),
@@ -1385,6 +1495,8 @@ def frontage_coverage(frontages, edges, segments, frames, *, map_columns=()) -> 
         read = sorted(set(row.get('read_frames') or ()))
         coverage = {'source': source, 'matched_frames': matched['matched_frames'][edge['id']],
                     'read_frames': read, 'unchecked': not bool(read), 'occlusion': None}
+        if row.get('spans'):
+            coverage.update(spans=row['spans'], uncovered=[list(q) for q in row['uncovered']])
         frontage['coverage'] = coverage
         rows.append({'id': frontage['id'], 'scope': frontage['scope'], **coverage})
     return {'frontages': rows, 'unmatched_frames': matched['unmatched_frames']}
@@ -1400,6 +1512,11 @@ def print_frontage_coverage(report) -> None:
         print(f'    {scope["street"]} {scope["property"]}: source={row["source"]}; '
               f'matched={",".join(row["matched_frames"]) or "none"}; '
               f'read={",".join(row["read_frames"]) or "none"}; {status}')
+        for span in row.get('spans') or ():
+            print(f'      span {span["span"]}: {span["type"]}, {span["cells"]} columns; '
+                  f'read={",".join(span["read_frames"]) or "none"}')
+        if row.get('uncovered'):
+            print(f'      no span covers {len(row["uncovered"])} columns: nothing planned there')
     unmatched = report.get('unmatched_frames') or ()
     print(f'  unmatched street frames: {len(unmatched)} (geometric matches do not check occlusion)')
     for frame in unmatched:

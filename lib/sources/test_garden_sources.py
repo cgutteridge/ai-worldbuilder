@@ -982,6 +982,176 @@ class TestStreetRunConventions(unittest.TestCase):
             self.assertEqual(self.cited_ids(bad) - known, {'missing-1'})
 
 
+class TestEdgeSpans(unittest.TestCase):
+    """One plot edge that changes boundary kind along its length (#668)."""
+    WALL = {'type': 'brick_wall', 'block': 'stone_brick_wall', 'height': 2}
+    FENCE = {'type': 'fence', 'block': 'oak_planks', 'height': 2}
+
+    @staticmethod
+    def span(spec, *line, frame=None):
+        out = {**spec, 'line': [list(q) for q in line]}
+        if frame:
+            out['provenance'] = {'source': 'photo_read', 'confidence': 'medium', 'evidence_ids': [frame]}
+        return out
+
+    @staticmethod
+    def conv(*spans, role='front'):
+        return {'overrides': {'7': {role: {'spans': list(spans)}}}}
+
+    def garden(self, conv, edge, plot=None, role='front', house=((10, 8), (11, 8)), neighbour=None):
+        """Plan plot 1 (number 7), whose ``role`` edge is ``edge``; ``neighbour`` adds plot 2's cells."""
+        plot = plot or {(x, z) for x in range(21) for z in range(10)}
+        owner = {q: 1 for q in plot}
+        info = {1: _class_meta('residential', number='7', centre=(10, 8), foot=(10, -3))[0]}
+        seg = {(1, role): list(edge)}
+        if neighbour:
+            owner.update({q: 2 for q in neighbour})
+            info[2] = _class_meta('residential', number='9', centre=(10, 14), foot=(10, 20))[0]
+            seg[(2, role)] = list(neighbour)
+        idx = mock.Mock()
+        idx.cells.return_value = {q: 1 for q in house}
+        report = {}
+        with mock.patch.object(gs, 'plots_for', return_value=(owner, info, {}, idx)), \
+                mock.patch.object(gs, 'segments', return_value=seg), \
+                mock.patch.object(gs, 'load_convention', return_value=conv), \
+                mock.patch.object(gs, 'load_district', return_value=None), \
+                mock.patch.object(gs, 'hedge_share', return_value=0.0), \
+                mock.patch.object(gs, 'tree_canopy_columns', return_value=set()), \
+                mock.patch.object(gs, 'raised_columns', return_value=None), \
+                mock.patch.object(gs, 'landed_approaches', return_value=[]):
+            return gs.garden_barriers((0, 0), rgb={}, report=report), report
+
+    @staticmethod
+    def cols(item):
+        return {tuple(q) for q in item['cells']}
+
+    def test_wall_then_fence_on_one_edge(self):
+        edge = [(x, 0) for x in range(21)]
+        items, report = self.garden(self.conv(
+            self.span(self.WALL, (0, 0), (9, 0), frame='f1'), self.span(self.FENCE, (10, 0), (20, 0), frame='f2')), edge)
+        wall, fence = items
+        self.assertEqual((wall['kind'], wall['block'], wall['height']), ('brick_wall', 'stone_brick_wall', 2))
+        self.assertEqual((fence['kind'], fence['block'], fence['height']), ('plank_fence', 'oak_planks', 2))
+        (frontage,) = report['frontages']
+        opening = {tuple(q) for q in frontage['opening']}
+        self.assertEqual(len(opening), gs.OPENING_WIDTH)          # no recorded gap: the entrance is still cut
+        self.assertEqual(self.cols(wall), {(x, 0) for x in range(10)} - opening)
+        self.assertEqual(self.cols(fence), {(x, 0) for x in range(10, 21)} - opening)
+        self.assertNotEqual(wall['id'], fence['id'])
+        self.assertEqual([i['provenance']['evidence_ids'] for i in items], [['f1'], ['f2']])
+        row = report['frontage_coverage']['frontages'][0]
+        self.assertEqual((row['source'], row['read_frames'], row['unchecked']), ('convention', ['f1', 'f2'], False))
+        self.assertEqual([(s['type'], s['cells'], s['read_frames']) for s in row['spans']],
+                         [('brick_wall', 10, ['f1']), ('fence', 11, ['f2'])])
+
+    def test_open_span_between_built_spans_is_the_entrance(self):
+        edge = [(x, 0) for x in range(21)]
+        items, report = self.garden(self.conv(
+            self.span(self.WALL, (0, 0), (12, 0)), self.span({'type': 'none'}, (13, 0), (15, 0)),
+            self.span(self.FENCE, (16, 0), (20, 0))), edge)
+        self.assertEqual([self.cols(i) for i in items], [{(x, 0) for x in range(13)}, {(x, 0) for x in range(16, 21)}])
+        (frontage,) = report['frontages']
+        self.assertFalse(frontage['open_frontage'])
+        self.assertEqual(frontage['opening'], [])                 # the wall is not cut beside a recorded gap
+        self.assertIn(tuple(frontage['connection']['endpoints'][1]), {(13, 0), (14, 0), (15, 0)})
+
+    def test_open_span_behind_the_house_leaves_the_normal_entrance(self):
+        house = {(x, z) for x in range(4, 21) for z in range(3, 9)}
+        meta = _class_meta('residential', number='7', centre=(12, 6), foot=(12, -3))[0]
+        front = [(x, 0) for x in range(21)] + [(20, z) for z in range(1, 10)]
+        conv = self.conv(self.span(self.WALL, (0, 0), (20, 0)), self.span({'type': 'none'}, (20, 9), (20, 9)))
+        out = gs.frontage(meta, {(x, z) for x in range(21) for z in range(10)} - house, {'front': front}, house, conv,
+                          door=(12, 3))
+        self.assertEqual(out['connection']['endpoints'][1], [12, 0])
+        self.assertEqual(len(out['opening']), gs.OPENING_WIDTH)
+
+    def test_corner_plot_front_covers_two_streets(self):
+        edge = [(0, z) for z in range(9, 0, -1)] + [(x, 0) for x in range(21)]
+        items, report = self.garden(self.conv(
+            self.span(self.WALL, (0, 9), (0, 0)), self.span({'type': 'none'}, (1, 0), (20, 0))), edge)
+        (wall,) = items
+        self.assertEqual(self.cols(wall), {(0, z) for z in range(10)})
+        self.assertEqual(report['frontages'][0]['boundary'], sorted(self.cols(wall)))
+
+    def test_one_span_line_may_turn_the_corner(self):
+        edge = [(0, z) for z in range(9, 0, -1)] + [(x, 0) for x in range(21)]
+        items, _ = self.garden(self.conv(
+            self.span(self.WALL, (0, 9), (0, 0), (6, 0)), self.span({'type': 'none'}, (7, 0), (20, 0))), edge)
+        self.assertEqual(self.cols(items[0]), {(0, z) for z in range(10)} | {(x, 0) for x in range(7)})
+
+    def test_uncovered_columns_are_reported_and_never_filled(self):
+        import contextlib
+        import io
+        edge = [(x, 0) for x in range(21)]
+        items, report = self.garden(self.conv(self.span(self.WALL, (0, 0), (5, 0), frame='f1')), edge)
+        last = 5 + gs.SPAN_REACH
+        self.assertLessEqual(self.cols(items[0]), {(x, 0) for x in range(last + 1)})
+        row = report['frontage_coverage']['frontages'][0]
+        self.assertEqual(row['uncovered'], [[x, 0] for x in range(last + 1, 21)])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            gs.print_frontage_coverage(report['frontage_coverage'])
+        self.assertIn('span 1: brick_wall, 9 columns; read=f1', out.getvalue())
+        self.assertIn(f'no span covers {20 - last} columns: nothing planned there', out.getvalue())
+
+    def test_edge_that_moved_a_little_keeps_its_spans(self):
+        spans = [self.span(self.WALL, (0, 0), (9, 0)), self.span(self.FENCE, (10, 0), (20, 0))]
+        for z in (-2, 2):
+            self.assertEqual([gs.span_at((x, z), spans) for x in (0, 9, 10, 20)], [0, 0, 1, 1])
+        self.assertIsNone(gs.span_at((5, gs.SPAN_REACH + 1), spans))
+
+    def test_spans_meet_without_gap_or_overlap_on_a_diagonal_edge(self):
+        for slope in (1, 2, 3):
+            edge = [(x, x // slope) for x in range(21)]
+            plot = {(x, z) for x in range(21) for z in range(x // slope, 30)}
+            items, report = self.garden(self.conv(
+                self.span(self.WALL, edge[0], edge[9]), self.span(self.FENCE, edge[10], edge[20])), edge, plot=plot,
+                house=((10, 25),))
+            wall, fence = map(self.cols, items)
+            self.assertFalse(wall & fence, slope)
+            opening = gs.reserved_route(report['frontages']) | gs.reserved_openings(report['frontages'])
+            line = wall | fence | {q for q in opening if q in plot}
+            self.assertEqual(len(gs.cellmath.components(line, gs.cellmath.N8)), 1, slope)
+
+    def test_join_does_not_close_an_open_span(self):
+        # The open stretch is the riser of a jog that would otherwise get a closer chain.
+        edge = [(x, 0) for x in range(6)] + [(6, z) for z in range(1, 4)] + [(x, 4) for x in range(6, 21)]
+        plot = {(x, z) for x in range(6) for z in range(20)} | {(x, z) for x in range(6, 21) for z in range(1, 20)}
+        items, _ = self.garden(self.conv(
+            self.span(self.WALL, (0, 0), (5, 0)), self.span({'type': 'none'}, (6, 1), (6, 3)),
+            self.span(self.FENCE, (6, 4), (20, 4))), edge, plot=plot, house=((10, 15),))
+        built = set().union(*map(self.cols, items))
+        self.assertTrue(built.isdisjoint({(6, 1), (6, 2), (6, 3)}))
+
+    def test_neighbour_skips_only_the_shared_columns_a_span_builds(self):
+        edge, beyond = [(x, 9) for x in range(21)], [(x, 10) for x in range(21)]
+        conv = self.conv(self.span(self.WALL, (0, 9), (9, 9)), self.span({'type': 'none'}, (10, 9), (20, 9)), role='rear')
+        conv['overrides']['9'] = {'rear': dict(self.FENCE)}
+        items, _ = self.garden(conv, edge, role='rear', neighbour=beyond)
+        mine, theirs = items
+        self.assertEqual(self.cols(mine), {(x, 9) for x in range(10)})
+        self.assertEqual(self.cols(theirs), {(x, 10) for x in range(10, 21)})
+
+    def test_all_open_spans_are_an_open_frontage(self):
+        edge = [(x, 0) for x in range(21)]
+        items, report = self.garden(self.conv(self.span({'type': 'none'}, (0, 0), (20, 0))), edge)
+        self.assertEqual(items, [])
+        self.assertTrue(report['frontages'][0]['open_frontage'])
+
+    def test_malformed_spans_are_refused(self):
+        good = self.span(self.WALL, (0, 0), (5, 0))
+        for role, message in [
+                ({'spans': []}, 'nonempty list'),
+                ({'type': 'fence', 'spans': [good]}, 'not both'),
+                ({'spans': [{**good, 'line': [[0, 0]]}]}, 'two or more'),
+                ({'spans': [{**good, 'line': [[0, 0], [1, 'x']]}]}, 'two or more'),
+                ({'spans': [{'line': good['line']}]}, 'type is required')]:
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                gs.role_spans({'overrides': {'7': {'front': role}}}, '7', 'front')
+        with self.assertRaisesRegex(ValueError, 'need a house number'):
+            gs.role_spans({'front': {'spans': [good]}}, '7', 'front')
+
+
 class TestOutwardFacings(unittest.TestCase):
     """#272: plank panels face out (street / public side), with a labelled fallback."""
 
