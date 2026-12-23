@@ -86,7 +86,7 @@ At each lane 2 or lane 3 [cell boundary](../cell-orchestrator/SKILL.md#session-h
 
 - The run record is the hand-over file: put the listed items it does not already hold under **Hand-over**.
 - The prompt is: `burn: continue the run recorded in <absolute path> for world <world>.` The new session keeps the owner's original grant and limits, adds nothing to them, and starts again at lane 1.
-- Burn is unattended: if no session starts, continue here. A hand-over is not a hard stop.
+- Burn is unattended: if no session starts, continue here; the withdraw and no-further-hand-over rules still apply. A hand-over is not a hard stop.
 
 ## Hard stops
 
