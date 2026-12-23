@@ -58,16 +58,7 @@
     },
     
     
-    {
-      "id": 690,
-      "title": "Speed: cache the journal view used by registry commands",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Registry commands take about 4 s on a large world; a profile put most of it in plan_ref_sources (lib/journal/plan_refs.py:78) with entries() (lib/journal/cell_journal.py:1260) re-sorted thousands of times. registry verify took 23 and 38 minutes in its two logged runs. Timings not re-checked.\nSCOPE. Re-profile, then cache per journal revision.\nACCEPTANCE. Before and after timings; same results; a test that the cache is dropped when the journal changes.\nBUILDER FLAG. false: library code on synthetic fixtures.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/690-journal-cache"},
+    
     {
       "id": 691,
       "title": "Speed: make feature dry runs faster and briefer",
