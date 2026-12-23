@@ -1,15 +1,15 @@
 # Water-body features (ponds)
 
 Read before planning or building a pond / mapped water body. Ground leaves
-mapped water and its bank alone (`ground_layer.free_columns`); the water body
-is a **feature** on the cell plan, not a ground kind.
+mapped water and its first bank ring alone (`ground_layer.free_columns`). The
+water body is a **feature** on the cell plan.
 
-The water feature surfaces the bank at the journal-owned lidar ghost grade
-where that evidence is still present. A high shore keeps its grade and a low
-shore gets solid fill up to the bank level. The bank stays with the water
-feature so either build order finishes the same strip and undo restores the
-prior terrain. Explicit `clear_to` cuts, recorded supports and columns without
-ghost evidence use the authored bank geometry.
+The water feature surfaces the first bank ring at the journal-owned lidar ghost
+grade where that evidence is still present. A high shore keeps its grade and a
+low shore gets solid fill up to the bank level. The first ring stays with the
+water feature so either build order finishes the same strip and undo restores
+the prior terrain. Wider bank rings, explicit `clear_to` cuts, recorded supports
+and columns without ghost evidence use the authored bank geometry.
 
 ## Live path
 

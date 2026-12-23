@@ -212,6 +212,34 @@ class ShoreGradeTest(unittest.TestCase):
         if len(snapshots) == 2:
             self.assertEqual(snapshots[0], snapshots[1])
 
+    def test_wide_bank_keeps_authored_outer_ring_in_both_build_orders(self):
+        spec = self.spec()
+        spec['bank']['width'] = 2
+        outer = (4, 2)
+        high = self.LEVEL + 3
+        shared = ground_layer.lc.column_ring(self.OUTLINE)
+        original_grade = self.grade
+        for water_first in (False, True):
+            with self.subTest(water_first=water_first), JournalWorld() as jw, \
+                    mock.patch.object(cellmath, 'cell_size', return_value=8), \
+                    mock.patch('cell_registry.view_registry', return_value=jw.reg), \
+                    mock.patch.object(self, 'grade', side_effect=lambda x, z:
+                                      original_grade(x, z) if (x, z) in shared else high):
+                self.seed_ghost(jw)
+                if not water_first:
+                    self.build_ground(jw)
+                plan = self.run_water(jw, spec, apply_plan=True)
+                if water_first:
+                    self.build_ground(jw)
+
+                x, z = self.ABOVE
+                self.assertEqual(plan.get(x, high, z), self.EDGE)
+                x, z = outer
+                self.assertEqual(plan.get(x, self.LEVEL, z), self.BANK)
+                self.assertIsNone(plan.get(x, high, z))
+                self.assertEqual(jw.blocks.read((x, self.LEVEL, z)), self.BANK)
+                self.assertEqual(jw.blocks.read((x, high, z)), 'minecraft:grass_block')
+
     def test_missing_ghost_keeps_authored_bank_and_explicit_cut_still_applies(self):
         x, z = self.ABOVE
         with JournalWorld() as jw, mock.patch.object(cellmath, 'cell_size', return_value=8), \

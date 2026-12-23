@@ -47,10 +47,11 @@ A run is a JSON spec in ``site/builds/<name>.json``:
                  does not build, and top_y at or below the surface, are ignored.
   bank           {"material": "<block>", "width"?: 1, "rise"?: 0} shore ring
                  (N8 × width) at least water_level + rise; rise lifts the coping
-                 to paving height around a sunken pond. Where a recorded lidar
-                 ghost still gives the shore grade, surface it in place or fill
-                 from that grade up to the bank. An explicit clear_to cut or a
-                 structure support keeps its existing bank treatment.
+                 to paving height around a sunken pond. In the first ring,
+                 where a recorded lidar ghost still gives the shore grade,
+                 surface it in place or fill from that grade up to the bank.
+                 An explicit clear_to cut or a structure support keeps its
+                 existing bank treatment.
   edge           optional {"material": "<block>"} shoreline rim on bank cells
                  that touch water; absent → bank material only
   clip           optional {"cell": [tx, tz]} (#321): build only this cell's part of a
@@ -677,14 +678,16 @@ def _supports_for(reg, plan: Plan) -> dict:
 
 
 def _bank_grades(reg, spec: Mapping[str, Any], plan: Plan) -> dict:
-    """Terrain grade proven by a currently owned lidar ghost surface in a bank column."""
+    """Terrain grade proven by currently owned lidar ghost surfaces in the first bank ring."""
     from cell_journal import ghost_name
     from lidar_ghost import FEATURE_HIGH_BLOCK, FEATURE_LOW_BLOCK, GROUND_BLOCK
     from site_kit import full
 
     tops = {full(s) for s in (GROUND_BLOCK, FEATURE_LOW_BLOCK, FEATURE_HIGH_BLOCK)}
     outline = {tuple(q) for q in spec['outline']}
-    bank = {(x, z) for x, _, z in plan.cells} - outline
+    # Ground reserves only the first ring. Use the outline with its neighbour
+    # context to find that ring, then limit the lookup to this plan's columns.
+    bank = _bank_ring(outline, 1) & {(x, z) for x, _, z in plan.cells}
     tops_by_position = {}
     for cell in {cellmath.cell_of(*q) for q in bank}:
         name = ghost_name(cell, 'ground')
