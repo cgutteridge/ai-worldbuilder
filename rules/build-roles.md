@@ -15,6 +15,10 @@ python3 scripts/build_roles.py --world <world> resolve --tool cursor --builder c
 python3 scripts/build_roles.py --world <world> resolve --tool cursor --builder composer --block
 ```
 
+Add `--element house|feature|ground|trees|decor` to a `--block` command to
+print the reading list for the orchestrator, designer and builder. The lists
+live in `lib/builds/build_roles.py`.
+
 `show` prints one line. `show --block` (and `resolve --block`) prints the
 multi-line brief to paste into an agent prompt: both models, who applies, and
 the hand-off.

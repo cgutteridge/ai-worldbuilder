@@ -24,11 +24,7 @@ image leaves a gap; the provider and available files come from the cell's eviden
 | Work | Read |
 | --- | --- |
 | Any live edit | [radial-good-enough.md](radial-good-enough.md), [process.md](process.md) cadence and undo sections |
-| Ground | [handoff-layered-passes.md](handoff-layered-passes.md), [layered-pass decisions](../docs/adr/010-layered-pass-decisions.md), [craftsmanship.md](craftsmanship.md) ground palette; the cell's ground-finish evidence |
-| Trees | Ground references above, then [foliage.md](foliage.md) |
-| Decor | [process.md](process.md) per-cell pass flow, [frontage-and-evidence.md](frontage-and-evidence.md) for frontage work |
-| House | [house-builds.md](house-builds.md), [frontage-and-evidence.md](frontage-and-evidence.md), [craftsmanship.md](craftsmanship.md) |
-| Other feature | [feature-builds.md](feature-builds.md), [craftsmanship.md](craftsmanship.md); then by need [roofs](feature-roofs.md), [shop signs and fascia](feature-signs.md), [details, parts and passages](feature-details.md), [roof and row reads](feature-reads.md), [rail, crossings and structures](feature-rail-structures.md); water features also use [water-body-builds.md](water-body-builds.md) |
+| House, other feature, ground, trees or decor | The per-role lists printed by `python3 scripts/build_roles.py --world <world> show --block --element <house\|feature\|ground\|trees\|decor>` |
 | Issue or snag | The `snag` or `sherlock` skill and `scripts/issues.py` |
 | Any owner question, review or stretch request | [owner-communication.md](owner-communication.md) |
 
