@@ -284,7 +284,8 @@ def _furniture_item(
     """Furniture plan item at an anchor column.
 
     A multi-block kind (``street_furniture.FOOTPRINTS``) carries ``rotation`` (0, 90, 180 or 270 degrees
-    clockwise from above, default 0) and ``rotation_source``; its anchor is the centre column.
+    clockwise from above, default 0) and ``rotation_source``. Table anchors are centre columns; a bench
+    anchor is one observed seat, and its second-seat offset and stair facing rotate together.
     """
     import street_furniture as sf
 
