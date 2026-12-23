@@ -1504,6 +1504,21 @@ class TestRoofOverhangGround(SyntheticGroundBox, unittest.TestCase):
         self.assertEqual(stats['below_overhead_feature'], 1)
         self.assertEqual(stats['above_buried_feature'], 1)
         self.assertEqual(stats['floating_columns'], [])
+        rerun, _, _, _ = self.roof_plan(states, extra=plan.cells)
+        self.assertEqual(rerun.cells[(x, 44, z)], 'minecraft:grass_block')
+
+    def test_real_probe_preserves_obstacle_at_terrain_height_under_eaves(self):
+        x, z = self.FRINGE
+        states = {**self.states(), (x, 43, z): 'minecraft:stone'}
+        obstacle = {(x, 44, z): 'minecraft:lantern'}
+        world = self.world({**states, **obstacle})
+        self.assertEqual(gl.surface_y(world, x, z), (54, 'brick_stairs'))
+        self.assertEqual(gl.surface_y(world, x, z, top=53), (44, 'lantern'))
+
+        plan, stats, _, _ = self.roof_plan(states, extra=obstacle)
+
+        self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
+        self.assertIn({'x': x, 'z': z, 'reason': 'structure build'}, stats['excluded_columns'])
 
     def test_owned_terrain_air_and_exposed_foundation_remain_protected(self):
         x, z = self.FRINGE

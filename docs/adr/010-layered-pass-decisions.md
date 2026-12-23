@@ -16,9 +16,9 @@ Trees and decor place only into air and record a mask. Ground replaces the surfa
 - Ground excludes occupied building-body columns. A minor roof-only fringe outside a
   settled body does not enlarge its ground footprint: terrain evidence may surface
   below it, preserving every feature block and intentional air position. Ground can
-  also surface above buried margin fill if the probe finds an unowned surface above the
-  fill at or below the evidenced terrain height. Exposed foundations and missing evidence
-  keep the whole-column exclusion. A bridge or tunnel reserves its three-dimensional structure and required clear air
+  also surface above buried margin fill if the probe finds unowned terrain, a lidar placeholder
+  or finished ground above the fill at or below the evidenced terrain height. Exposed foundations
+  and missing evidence keep the whole-column exclusion. A bridge or tunnel reserves its three-dimensional structure and required clear air
   ([ADR 009](009-structure-features.md)). Ground may remain below a bridge or above
   a tunnel, including partly exposed entrances; later passes preserve that volume.
 - If this cell's trees and decor already exist, re-run them after the ground step. Ground may therefore replace this cell's trees and decor, and never a neighbour's.

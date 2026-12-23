@@ -62,8 +62,10 @@ from ground_sources import (OSMGround, PRI, RegRGB, aerial_class, aerial_rgb,  #
 import cellmath  # noqa: E402
 from bay_lines import mark_car_park_bays  # noqa: E402
 from cell_marker import is_marker_wool  # noqa: E402
+from land_use import WOOD_FLOOR_BLOCKS  # noqa: E402
 from place_config import plan_name  # noqa: E402
 from site_kit import Plan, World, full  # noqa: E402
+from stoop import GROUND as MARGIN_GROUND  # noqa: E402
 from surface_probe import is_water, probe_floor, short_id, surface_y  # noqa: E402
 from entrance_approach import landed_doorway_sills  # noqa: E402
 import layer_common as lc
@@ -79,6 +81,9 @@ HARD = ('tarmac', 'paving', 'brick', 'gravel', 'dirt', 'mark', 'kerb', 'forecour
 FILL_REACH = 12         # how far shade/canopy columns look for ground around them
 STRUCTURE_TOPS = ('stairs', 'slab', '_wall', '_fence', 'bars', 'planks', '_carpet')
 STEP_STAIR = 'polished_andesite_stairs'   # outdoor step riser beside light_gray_concrete paving (#294)
+EAVE_GROUND = frozenset({
+    *map(short_id, MARGIN_GROUND), *MATERIAL.values(), *gd.BARE_DIRT, *WOOD_FLOOR_BLOCKS, STEP_STAIR,
+})
 # facing of a stair that climbs toward +axis / -axis (Minecraft: east +x, south +z)
 STEP_FACING = {('x', 1): 'east', ('x', -1): 'west', ('z', 1): 'south', ('z', -1): 'north'}
 
@@ -99,7 +104,8 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
     every owned block below the column's surface: lidar ``heights``, else the live surface (task 297),
     or ``overhead`` identifies evidenced terrain below a roof-only fringe or mapped structure.
     In the latter case the surface probe skips only overhead ``owned_positions``. Eaves above
-    buried margin fill need an unowned surface between the fill and the evidenced terrain Y.
+    buried margin fill need a recognized terrain, ghost or finished ground surface between
+    the fill and the evidenced terrain Y.
 
     A mapped bridge or tunnel does not take its columns out: the ground under a bridge is the
     ground's, at lidar terrain height, and the surface above a tunnel is ground as normal (#298). The
@@ -147,7 +153,7 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
             if q in fp:
                 reason = 'building footprint'
             elif (q in overhead and top and overhead[q][1] is not None
-                  and not overhead[q][1] < top[0] <= heights[q]):
+                  and not (overhead[q][1] < top[0] <= heights[q] and top[1] in EAVE_GROUND)):
                 reason = 'structure build'
             elif q in owned_cols and q not in overhead and not buried_under(q, top, floors, heights):
                 reason = 'structure build'
