@@ -53,6 +53,7 @@ import json
 import math
 import sys
 from collections import Counter
+from collections.abc import Collection
 from pathlib import Path
 
 from block_store import block_id
@@ -64,7 +65,7 @@ from bay_lines import mark_car_park_bays  # noqa: E402
 from cell_marker import is_marker_wool  # noqa: E402
 from land_use import WOOD_FLOOR_BLOCKS  # noqa: E402
 from place_config import plan_name  # noqa: E402
-from site_kit import Plan, World, full  # noqa: E402
+from site_kit import Plan, World, full, same  # noqa: E402
 from stoop import GROUND as MARGIN_GROUND  # noqa: E402
 from surface_probe import is_water, probe_floor, short_id, surface_y  # noqa: E402
 from entrance_approach import landed_doorway_sills  # noqa: E402
@@ -815,8 +816,8 @@ def path_widen_columns(cell: tuple[int, int], idx, classes: dict | None = None) 
 
 def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: Plan, world: World,
               evidence=None, *, owned_air: set = frozenset(), settled_fp: set = frozenset(),
-              owned_states: dict | None = None, doorway_sills: set = frozenset(),
-              built_bridge: set = frozenset()):
+              owned_states: dict | None = None, doorway_sills: Collection = frozenset(),
+              doorway_leftovers: set = frozenset(), built_bridge: set = frozenset()):
     """Plan the ground for one cell. Returns (stats, conflicts, kinds, skipped).
 
     ``owned_air`` (owned positions whose state is air) frees air-only columns such as a
@@ -829,6 +830,7 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     Beneath eaves, evidenced unowned terrain can sit above buried solid margin fill (task 655).
     Without states any owned solid block keeps the whole column the structure's.
     ``doorway_sills`` are landed feature columns that keep their opening and support (task 666).
+    ``doorway_leftovers`` (:func:`leftover_doorway_blocks`) are set to air (task 667).
     ``built_bridge`` supplies deck columns confirmed by current landed ownership and live blocks.
     The mapped deck remains a candidate, and both sources require terrain below all ownership.
     """
@@ -1011,6 +1013,9 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
             plan.set(x, y, z, 'air')
             stats['clear'] += 1
     stats['cavity_columns'] = len(cavity_cols)
+    for pos in sorted(doorway_leftovers):
+        plan.set(*pos, 'air')
+        stats['doorway_cleared'] += 1
     plots = ev['plots'] if 'plots' in ev else gs.plots_for(cellmath.bounds(cell))
     owner, info, street, idx = plots
     segments = ev['segments'] if 'segments' in ev else gs.segments(owner, info, street, idx, cellmath.bounds(cell))
@@ -1097,6 +1102,22 @@ def _fresh_world(strict: bool = False) -> World:
     return fresh_planning_world(strict=strict)
 
 
+def leftover_doorway_blocks(registry, name: str, sills: dict, block) -> set:
+    """Blocks an earlier apply of ground plan ``name`` left in a landed doorway's opening (task 667).
+
+    Ground skips doorway columns, so nothing else would remove them. Only a position this plan
+    owns now, whose live block still matches the journal, counts.
+
+    @param registry: cell journal
+    @param sills: :func:`landed_doorway_sills` result
+    @param block: live reader ``(x, y, z) -> state``
+    @returns: positions to set to air
+    """
+    opening = {(x, y + dy, z) for (x, z), ys in sills.items() for y in ys for dy in (1, 2)}
+    return {pos for pos, (owner, state) in registry.owned(opening).items()
+            if owner == name and block_id(state, policy='read') not in lc.AIRS and same(state, block(*pos))}
+
+
 def _plan_ground(cell, plan, world):
     """Load ownership and landed geometry for either ground entry point."""
     from cell_registry import view_registry
@@ -1106,10 +1127,13 @@ def _plan_ground(cell, plan, world):
     ignored = lc.ignored_builds(cell)
     states = lc.neighbour_owned_states(cell, ignored)
     air = {p for p, b in states.items() if block_id(b, policy='read') in lc.AIRS}
-    bridge = landed_bridge_columns(view_registry(), cellmath.bounds(cell, 1), world.block, ignored)
+    registry = view_registry()
+    sills = landed_doorway_sills(cell, states, ignored)
+    leftovers = leftover_doorway_blocks(registry, plan_name(cell, 'ground'), sills, world.block) - masked.keys()
+    bridge = landed_bridge_columns(registry, cellmath.bounds(cell, 1), world.block, ignored)
     result = plan_cell(cell, masked, set(states), plan, world, owned_air=air, settled_fp=settled_footprint(cell),
-                       owned_states=states, doorway_sills=landed_doorway_sills(cell, states, ignored),
-                       built_bridge=bridge)
+                       owned_states=states, doorway_sills=sills,
+                       doorway_leftovers=leftovers, built_bridge=bridge)
     return masked, ignored, result
 
 
@@ -1138,6 +1162,7 @@ def run(cell: tuple[int, int], skip_preview: bool = False) -> int:
     print(f'  planned cells {len(plan.cells)}  would change {len(changes)}')
     print(f'  bridges: {stats["bridge_ground"]} column(s) surfaced under a built or mapped deck; '
           f'tunnels: {stats["tunnel_ground"]} surfaced above')
+    print(f'  doorways: {stats["doorway_cleared"]} leftover ground block(s) cleared from landed openings')
     print(f'  cavities: {stats["cavity_filled"]} air block(s) filled under a crust in {stats["cavity_columns"]} column(s)')
     print(f'  inferred shrubs: {stats["shrubs"]}, flowers: {stats["flowers"]}, cover: {stats["cover"]} '
           '(low confidence; see per-plot planting report)')

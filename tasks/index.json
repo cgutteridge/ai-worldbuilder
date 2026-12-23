@@ -68,17 +68,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Problem: a water body's bank is built at the water level, while the shore beside it can stand higher. The ground layer leaves the one-column strip beside water to the water body (ground_layer.free_columns, reason \"water / bank\"), so where the ghost ground is above the bank, the strip stays as ghost blocks after both water and ground are built: a border ring along the shore.\n\nFound 2026-12-22 by dry run (nothing applied) on the River Itchen at Northam Bridge, cells 54,-26 and 54,-27, map ref w3534881: 317 bank columns at y11; live ghost tops on them are y11 (13), y12 (135), y13 (106), y14 (27), y17-18 (36, under or beside the bridge). The draft specs carried no clear_to, and lidar ground heights on those columns are y11-15. Water level 11 is taken from the ghost river surface and is unverified.\n\nWanted: after water and ground are built, in either order, no ghost block is left visible along a shore. Decide where the fix belongs (the bank follows the shore height, the ground layer surfaces the strip above the water, or both) and record why. A bank lowered with clear_to alone leaves a trench 1-4 deep beside the ground, so consider how the edge looks. Generic over place and water body; keep water contained (no leak where ground is below the level).\n\nAcceptance (synthetic fixtures, no AI-judged build): shore above, level with and below the water level; no ghost column left and no water able to flow out; both build orders; undo leaves no stray blocks; clips across a cell edge behave the same.\n"
-    , "claimedBy": "codex", "workingIn": "/private/tmp/worldbuilder-665.HE40Om", "claimedChatId": "01a29ef6-0b3c-7a20-aa65-6f8a7481c449"},
-    {
-      "id": 667,
-      "title": "Ground refresh clears its own leftover blocks from protected doorways",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up to #666 (I-105 / S-194). Ground now skips landed doorway columns, so blocks an earlier ground pass left in the two-block clearance stay there. A scan of all 24 cells with landed ground on 2026-12-23 found five: three in 49,-44, one in 48,-45, one in 48,-44. Ground planning should set such a block to air only when the cell's own ground plan owns it and the live block still matches the journal. Sills, other owners' blocks, masked positions and unowned blocks stay. See docs/specs/ground-clears-leftover-doorway-blocks.md for routes ruled out, synthetic acceptance and the separate world check. Paths: lib/builds/entrance_approach.py, lib/layers/ground_layer.py and colocated tests. No model interprets place evidence, so builderTask is false.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/667"}
+    , "claimedBy": "codex", "workingIn": "/private/tmp/worldbuilder-665.HE40Om", "claimedChatId": "01a29ef6-0b3c-7a20-aa65-6f8a7481c449"}
   
     
   

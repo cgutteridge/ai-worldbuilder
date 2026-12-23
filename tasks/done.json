@@ -6737,5 +6737,16 @@
       "builderTask": false,
       "notes": "Bridge-ground issue I-103, original ghost strip S-190 and black border lines S-195. The 60 sampled ghost columns passed the vertical test but fell outside the mapped deck while carrying built bridge blocks overhead. See docs/specs/ground-beneath-bridge-edges.md for evidence, scope, synthetic bridge-over-building and bridge-over-bridge tests, and later owner checks. Related to house-eaves task #655 through shared ground eligibility and fixtures. Coordinate shared code, without a hard dependency. Preserve water and supports. Water-body generation remains #661. Independent review added entry-point coverage for landed geometry and clearance, older-record fallback and concrete no-write assertions for stacked structures.\n\nClosed at 75e3e895a2e07bd05bbba983c276cfd95ac8978e: Dry-run and apply share verified landed bridge edges. Synthetic stacked crossings preserve piers, structure volume and reserved air; graded rail wings, state drift, terrain obstacles and mapped fallback are covered. Reviewed 2b854fca; full branch and main suites passed. In-world checks remain separate.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder", "claimedChatId": "01a29ef6-0b3c-7a20-aa65-6f8a7481c449"}
+  ,
+    {
+      "id": 667,
+      "title": "Ground refresh clears its own leftover blocks from protected doorways",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up to #666 (I-105 / S-194). Ground now skips landed doorway columns, so blocks an earlier ground pass left in the two-block clearance stay there. A scan of all 24 cells with landed ground on 2026-12-23 found five: three in 49,-44, one in 48,-45, one in 48,-44. Ground planning should set such a block to air only when the cell's own ground plan owns it and the live block still matches the journal. Sills, other owners' blocks, masked positions and unowned blocks stay. See docs/specs/ground-clears-leftover-doorway-blocks.md for routes ruled out, synthetic acceptance and the separate world check. Paths: lib/builds/entrance_approach.py, lib/layers/ground_layer.py and colocated tests. No model interprets place evidence, so builderTask is false.\n\n\nClosed at fd3815cc39c51029a120416fd08c5ad52e0240f4: Ground planning sets to air blocks the cell's own ground plan still owns in a landed doorway's two-block opening. Independent review approved 09bcfce2; full suite passed. Previews find the five known blocks (49,-44 three, 48,-45 one, 48,-44 one). No live refresh yet.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/667"}
   ]
 }
