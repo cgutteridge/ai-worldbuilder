@@ -72,13 +72,13 @@
     {
       "id": 667,
       "title": "Ground refresh clears its own leftover blocks from protected doorways",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up to #666 (I-105 / S-194). Ground now skips landed doorway columns, so blocks an earlier ground pass left in the two-block clearance stay there. A scan of all 24 cells with landed ground on 2026-12-23 found five: three in 49,-44, one in 48,-45, one in 48,-44. Ground planning should set such a block to air only when the cell's own ground plan owns it and the live block still matches the journal. Sills, other owners' blocks, masked positions and unowned blocks stay. See docs/specs/ground-clears-leftover-doorway-blocks.md for routes ruled out, synthetic acceptance and the separate world check. Paths: lib/builds/entrance_approach.py, lib/layers/ground_layer.py and colocated tests. No model interprets place evidence, so builderTask is false.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/667"}
   
     
   
