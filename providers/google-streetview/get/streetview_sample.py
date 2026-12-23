@@ -49,6 +49,7 @@ from imagery_download import photo_plan, planned_download, report_download
 from cellmath import cell_bbox  # noqa: E402
 from world_frame import osgb_batch_to_wgs84  # noqa: E402
 from osgb import to_osgb  # noqa: E402
+from street_frames import aim_yaw  # noqa: E402
 from ref_manifest import REF, append_manifest, find_dup, load_manifest, sha256_file  # noqa: E402
 
 pano_position = load_provider('google-streetview', 'get', 'pano_position')
@@ -194,9 +195,11 @@ def locate_aims(frames: list[dict], *, dry_run: bool = False, root=None, **detai
     """Look up the real camera for frames, once per distinct aim point.
 
     Prints and logs the metadata plan first. A located frame also gets
-    ``image_url``, which fetches that exact panorama.
+    ``image_url``, which fetches that exact panorama. A frame with a ``target`` is
+    turned to face it from the real camera: ``yaw`` is then the direction fetched
+    and ``requested_yaw`` the one worked out from the aim point.
 
-    @param frames: records with lat, lon and yaw
+    @param frames: records with lat, lon and yaw, and optionally target (x, z)
     @param dry_run: report the plan only
     @param root: world root for the log (default: selected world)
     @returns: position fields per frame, in order; empty for a dry run
@@ -213,7 +216,10 @@ def locate_aims(frames: list[dict], *, dry_run: bool = False, root=None, **detai
     for f in frames:
         fields = dict(found[f['lat'], f['lon']])
         if fields.get('pano_id'):
-            fields['image_url'] = pano_url(fields['pano_id'], f['yaw'])
+            yaw = aim_yaw(fields['camera_mc'], f['target']) if f.get('target') else None
+            if yaw is not None:
+                fields.update(yaw=yaw, requested_yaw=f['yaw'])
+            fields['image_url'] = pano_url(fields['pano_id'], fields.get('yaw', f['yaw']))
         out.append(fields)
     return out
 

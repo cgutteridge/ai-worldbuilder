@@ -87,28 +87,40 @@ def _kartaview_download(row: dict, path: Path) -> None:
     kv.download_photo(row, path)
 
 
-def streetview_frames(tgt: dict, out_dir: Path, *, fetch=None, to_latlon=None) -> list[dict]:
+def streetview_frames(tgt: dict, out_dir: Path, *, fetch=None, to_latlon=None, locate=None) -> list[dict]:
     """Street View frames aimed at the shop from a point in front of it (two yaws a few blocks apart).
 
-    The thumbnail service returns the nearest pano facing the yaw, so the camera is nominal and only the
-    middle of the frame is kept. Few requests per shop (Google ToS); frames stay under ``out_dir``.
+    Each point snaps to the nearest pano, which is then turned to face the shop from its real position.
+    When that position is unknown the requested yaw stands, so only the middle of the frame is kept. Points
+    that snap to one pano give one frame. Few requests per shop (Google ToS); frames stay under ``out_dir``
+    and a shop with saved frames is not fetched again.
+
+    @param locate: ``frames -> [position fields]``; default is the provider's ``locate_aims`` when it also
+        does the fetching
     """
     import streetview_sample as sv
     if fetch is None:
         fetch = sv.fetch_bytes
+        locate = locate or sv.locate_aims
     if to_latlon is None:
         from world_frame import mc_to_wgs84 as to_latlon
-    frames = []
-    for aim in SF.streetview_aims(tgt):
-        cam_x, cam_z = aim['aim_mc']
-        yaw, fid = aim['yaw'], aim['id']
-        path = Path(out_dir) / f'{fid}.jpg'
-        if not path.is_file():
-            lat, lon = to_latlon(cam_x, cam_z)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(fetch(sv.frame_url(lat, lon, yaw)))
-        frames.append({'id': fid, 'source': 'google-streetview', 'path': path, 'crop': (0.25, 0.75)})
-    return frames
+    aims = [{**aim, 'target': tgt, 'path': Path(out_dir) / f"{aim['id']}.jpg"} for aim in SF.streetview_aims(tgt)]
+    saved = [aim for aim in aims if aim['path'].is_file()]
+    if not saved:
+        for aim in aims:
+            aim['lat'], aim['lon'] = to_latlon(*aim['aim_mc'])
+        for aim, fields in zip(aims, locate(aims) if locate else ()):
+            aim.update(fields)
+        views = {}
+        for aim in aims:
+            views.setdefault(aim.get('image_url') or sv.frame_url(aim['lat'], aim['lon'], aim['yaw']), aim)
+        for url, aim in views.items():
+            raw = fetch(url)
+            aim['path'].parent.mkdir(parents=True, exist_ok=True)
+            aim['path'].write_bytes(raw)
+        saved = list(views.values())
+    return [{'id': aim['id'], 'source': 'google-streetview', 'path': aim['path'], 'crop': (0.25, 0.75)}
+            for aim in saved]
 
 
 def default_sources():

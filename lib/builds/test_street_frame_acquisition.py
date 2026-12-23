@@ -246,6 +246,20 @@ class Acquisition(unittest.TestCase):
         self.assertEqual(again['metadata_requests'], 0)
         self.assertEqual(again['buildings'][0]['selected'][0]['camera_mc'], [7, -9])
 
+    def test_saved_record_and_cache_hit_hold_the_yaw_of_the_fetched_image(self):
+        self.provider.locate_aims = lambda frames, **_: [
+            {'camera_mc': [7, -9], 'yaw': 171, 'requested_yaw': f['yaw']} for f in frames]
+        plan = self.plan(1)
+        requested = plan['buildings'][0]['selected'][0]['yaw']
+        result, _ = self.run_plan(plan)
+        frame = result['buildings'][0]['selected'][0]
+        self.assertEqual((frame['yaw'], frame['requested_yaw']), (171, requested))
+        hit = self.plan(1)['buildings'][0]['selected'][0]
+        self.assertTrue(hit['cached'])
+        self.assertEqual((hit['yaw'], hit['requested_yaw']), (171, requested))
+        saved = acquisition.cached_frames(tuple(frame['cell']), root=self.root)
+        self.assertEqual(saved[0]['yaw'], 171)
+
     def test_sample_index_supplies_positions_and_unrecorded_images_stay_unknown(self):
         folder = self.root / 'instance' / 'streetview' / '0_0'
         folder.mkdir(parents=True)

@@ -207,6 +207,37 @@ class BuildingPlan(unittest.TestCase):
                           to_latlon=lambda *_: self.fail('cache should avoid conversion'))
             self.assertEqual(FR.streetview_frames(Positioned.TGT, Path(tmp), **kwargs), frames)
 
+    def test_aim_yaw_faces_the_target_from_the_real_camera(self):
+        tgt = {'x': 10.0, 'z': 0.0}
+        for camera, yaw in (((0, 0), 90), ((10, 10), 0), ((20, 0), 270), ((0, -10), 135)):
+            self.assertEqual(SF.aim_yaw(camera, tgt), yaw)
+        self.assertEqual(SF.aim_yaw((10.1, 30), tgt), 0)              # 359.8 degrees is north, not 360
+        self.assertIsNone(SF.aim_yaw((10, 0), tgt))
+
+    def test_fascia_streetview_fetches_located_views_once_and_then_uses_the_cache(self):
+        urls = []
+
+        def locate(aims):
+            self.assertTrue(all(a['target'] is Positioned.TGT and 'lat' in a for a in aims))
+            return [{'camera_mc': [80, 90], 'image_url': 'https://images.example/one'}] * 2
+
+        with tempfile.TemporaryDirectory() as tmp:
+            kwargs = dict(fetch=lambda url: urls.append(url) or b'image', to_latlon=lambda *_: (1, 2))
+            frames = FR.streetview_frames(Positioned.TGT, Path(tmp), locate=locate, **kwargs)
+            self.assertEqual((urls, len(frames)), (['https://images.example/one'], 1))
+            again = FR.streetview_frames(Positioned.TGT, Path(tmp), locate=lambda _: self.fail('cached'), **kwargs)
+            self.assertEqual(again, frames)
+
+    def test_fascia_streetview_keeps_requested_aims_when_positions_are_unknown(self):
+        urls = []
+        with tempfile.TemporaryDirectory() as tmp:
+            frames = FR.streetview_frames(
+                Positioned.TGT, Path(tmp), fetch=lambda url: urls.append(url) or b'image',
+                to_latlon=lambda *_: (1, 2), locate=lambda aims: [{'camera_mc': None}] * len(aims))
+        self.assertEqual(len(frames), 2)
+        self.assertIn('yaw=90&', urls[0])
+        self.assertIn('yaw=118&', urls[1])
+
     def test_planning_has_no_socket_or_filesystem_mutations(self):
         # The child audit hook rejects writes anywhere and all socket activity.
         # Explicit synthetic WorldFrame avoids reading active-world configuration.
