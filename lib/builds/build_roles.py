@@ -27,6 +27,7 @@ ROLES = ('orchestrator', 'designer', 'builder')
 ELEMENTS = ('house', 'feature', 'ground', 'trees', 'decor')
 
 _EVIDENCE = ('rules/evidence-order.md', 'rules/reference-token-budget.md')
+_LIVE_EDIT = 'rules/radial-good-enough.md'
 _DESIGNER_QUESTIONS = 'rules/build-roles.md#designer-questions-from-aerial--street-level'
 _LAYERS = (
     'rules/handoff-layered-passes.md',
@@ -47,11 +48,17 @@ _BUILDER = (
     'rules/owner-confirmation.md (only when a command asks for confirmation)',
 )
 _GUARDS = 'rules/build-roles.md#guard-refusals-and-what-a-builder-may-change'
+_HANDBACK = 'rules/feature-builds.md#evidence-handback-lines'
+_LAYER_BUILDER = (
+    'rules/handoff-layered-passes.md',
+    'rules/process.md (section 2a, undo and repair)',
+)
 
 _DESIGNER = {
     'house': (
         _DESIGNER_QUESTIONS,
         *_EVIDENCE,
+        _LIVE_EDIT,
         'rules/build-workflow.md',
         'rules/house-builds.md',
         'rules/frontage-and-evidence.md',
@@ -61,6 +68,7 @@ _DESIGNER = {
     'feature': (
         _DESIGNER_QUESTIONS,
         *_EVIDENCE,
+        _LIVE_EDIT,
         'rules/build-workflow.md',
         'rules/feature-builds.md (core; then only the topic files its table names)',
         'rules/craftsmanship.md',
@@ -69,33 +77,38 @@ _DESIGNER = {
     ),
     'ground': (
         *_EVIDENCE,
+        _LIVE_EDIT,
         *_LAYERS,
         'rules/craftsmanship.md (ground palette)',
         "the cell's ground-finish evidence",
     ),
     'trees': (
         *_EVIDENCE,
+        _LIVE_EDIT,
         *_LAYERS,
         'rules/craftsmanship.md (ground palette)',
         'rules/foliage.md',
+        "the cell's ground-finish evidence",
     ),
     'decor': (
         *_EVIDENCE,
+        _LIVE_EDIT,
         *_LAYERS,
         'rules/process.md (per-cell pass flow)',
         'rules/frontage-and-evidence.md (frontage work)',
     ),
 }
 _BUILDER_EXTRA = {
-    'house': ('rules/house-builds.md#live-path', _GUARDS),
+    'house': ('rules/house-builds.md#live-path', _HANDBACK, _GUARDS),
     'feature': (
         'rules/feature-builds.md#live-path',
         'rules/water-body-builds.md#live-path (water features only)',
+        _HANDBACK,
         _GUARDS,
     ),
-    'ground': ('rules/handoff-layered-passes.md',),
-    'trees': ('rules/handoff-layered-passes.md',),
-    'decor': ('rules/handoff-layered-passes.md',),
+    'ground': _LAYER_BUILDER,
+    'trees': _LAYER_BUILDER,
+    'decor': _LAYER_BUILDER,
 }
 
 

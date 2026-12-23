@@ -144,6 +144,25 @@ class TestReadingLists(unittest.TestCase):
             entries = BR.reading_list('designer', element)
             self.assertTrue(any(e.startswith(rule) for e in entries), msg=element)
 
+    def test_required_sections_are_listed(self):
+        for element in BR.ELEMENTS:
+            self.assertIn(
+                'rules/radial-good-enough.md', BR.reading_list('designer', element),
+                msg=element,
+            )
+        for element in ('ground', 'trees', 'decor'):
+            entries = BR.reading_list('builder', element)
+            self.assertTrue(
+                any(e.startswith('rules/process.md (section 2a') for e in entries),
+                msg=element,
+            )
+        for element in ('house', 'feature'):
+            self.assertIn(
+                'rules/feature-builds.md#evidence-handback-lines',
+                BR.reading_list('builder', element),
+                msg=element,
+            )
+
     def test_block_prints_lists(self):
         roles = BR.BuildRoles(tool='cursor', designer='a', builder='b')
         block = BR.format_roles_block(roles, 'trees')
