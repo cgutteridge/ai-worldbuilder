@@ -42,13 +42,13 @@
     {
       "id": 680,
       "title": "Shop front doors on uneven pavement: fascia erases a door, split facings, low fascia",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A plan door on a squared shop front survives, with both halves facing the same way, when the pavement level differs from the column floor.\nEVIDENCE (builder and review of #678 at 96bbceaf, 2026-12-23; synthetic probes, no built shop checked). All in lib/builds/feature_facade.py, unmoved plan door on a shop front, column floor 50:\n1. SINGLE door with pavement 52: the fascia overwrites the whole door and no door remains.\n2. Pavement one below the column floor: lower and upper halves face opposite ways (single and pair).\n3. Pair floor raised without _shop_band_fits (about lines 910-913): pavement 52 leaves one fascia row, 53+ none.\nFIX DIRECTION. Extend the #674 rule for pairs already on the line (band columns rise to the door's floor) to single doors, within the band-fit cap. If the floor would have to drop below the pavement, keep the door and report it rather than changing the band design.\nALSO CHECK. A moved door over pavement below the column floor on both sides gets no new step-out (not probed).\nACCEPTANCE. Synthetic tests for 1 to 3; level fronts keep their output. Rebuilding shops is separate world work.\nBUILDER FLAG. false: builder geometry on synthetic fixtures."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/680-shop-door-pavement"}
   
     
   
