@@ -998,12 +998,16 @@ class TestEdgeSpans(unittest.TestCase):
     def conv(*spans, role='front'):
         return {'overrides': {'7': {role: {'spans': list(spans)}}}}
 
-    def garden(self, conv, edge, plot=None, role='front', house=((10, 8), (11, 8)), neighbour=None):
-        """Plan plot 1 (number 7), whose ``role`` edge is ``edge``; ``neighbour`` adds plot 2's cells."""
+    def garden(self, conv, edge, plot=None, role='front', house=((10, 8), (11, 8)), neighbour=None,
+               extra=None):
+        """Plan plot 1 (number 7), whose ``role`` edge is ``edge``; ``neighbour`` adds plot 2's cells.
+
+        ``extra`` maps further roles of plot 1 to their edges.
+        """
         plot = plot or {(x, z) for x in range(21) for z in range(10)}
         owner = {q: 1 for q in plot}
         info = {1: _class_meta('residential', number='7', centre=(10, 8), foot=(10, -3))[0]}
-        seg = {(1, role): list(edge)}
+        seg = {(1, role): list(edge), **{(1, r): list(cells) for r, cells in (extra or {}).items()}}
         if neighbour:
             owner.update({q: 2 for q in neighbour})
             info[2] = _class_meta('residential', number='9', centre=(10, 14), foot=(10, 20))[0]
@@ -1197,16 +1201,55 @@ class TestEdgeSpans(unittest.TestCase):
             self.assertEqual(self.cols(after), self.cols(theirs), spec['type'])
 
     def test_gap_in_the_next_cell_cuts_no_entrance_here(self):
-        spans = (self.span(self.WALL, (0, 0), (12, 0)), self.span({'type': 'none'}, (13, 0), (15, 0)),
-                 self.span(self.FENCE, (16, 0), (20, 0)))
-        house = ((10, 8), (11, 8))
-        whole, report = self.garden(self.conv(*spans), [(x, 0) for x in range(21)], house=house)
-        self.assertEqual(self.cols(whole[0]), {(x, 0) for x in range(13)})
-        self.assertEqual(tuple(report['frontages'][0]['route'][-1]), (13, 0))
-        clipped, report = self.garden(self.conv(*spans), [(x, 0) for x in range(13)], house=house)
-        self.assertEqual(self.cols(clipped[0]), {(x, 0) for x in range(13)})
+        end = gs.cellmath.bounds((0, 0))[2]                       # the front runs on across this border
+        left = end - 12
+        plot = {(x, z) for x in range(left, end + 9) for z in range(10)}
+        house = ((end - 2, 8), (end - 1, 8))
+        spans = (self.span(self.WALL, (left, 0), (end, 0)), self.span({'type': 'none'}, (end + 1, 0), (end + 3, 0)),
+                 self.span(self.FENCE, (end + 4, 0), (end + 8, 0)))
+        wall = {(x, 0) for x in range(left, end + 1)}
+        whole, report = self.garden(self.conv(*spans), [(x, 0) for x in range(left, end + 9)], plot=plot, house=house)
+        self.assertEqual(self.cols(whole[0]), wall)
+        self.assertEqual(tuple(report['frontages'][0]['route'][-1]), (end + 1, 0))
+        clipped, report = self.garden(self.conv(*spans), sorted(wall), plot=plot, house=house)
+        self.assertEqual(self.cols(clipped[0]), wall)
         self.assertEqual((report['frontages'][0]['route'], report['frontages'][0]['opening']), ([], []))
-        self.assertIn('outside this cell', report['frontages'][0]['connection']['reason'])
+        self.assertIn('past the cell border', report['frontages'][0]['connection']['reason'])
+
+    def test_open_span_that_misses_the_front_keeps_the_entrance_and_is_reported(self):
+        import contextlib
+        import io
+        edge = [(x, 40) for x in range(40, 61)]
+        plot = {(x, z) for x in range(40, 61) for z in range(40, 50)}
+        for gap in (((48, 34), (50, 34)), ((48, 41), (50, 41))):          # rows off; one off and lost to the wall
+            items, report = self.garden(self.conv(
+                self.span(self.WALL, (40, 40), (60, 40)), self.span({'type': 'none'}, *gap)), edge, plot=plot,
+                house=((50, 48), (51, 48)))
+            (frontage,) = report['frontages']
+            self.assertEqual(len(frontage['opening']), gs.OPENING_WIDTH, gap)
+            self.assertTrue(frontage['route'], gap)
+            self.assertNotIn('cell border', frontage['connection']['reason'])
+            self.assertEqual(self.cols(items[0]), set(edge) - {tuple(q) for q in frontage['opening']})
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                gs.print_frontage_coverage(report['frontage_coverage'])
+            self.assertIn('front span 2: none, matches no column in this cell', out.getvalue())
+
+    def test_shared_corner_column_stays_with_the_edge_that_builds_it(self):
+        front, side = [(x, 0) for x in range(21)], [(20, z) for z in range(8)]
+        none = {'type': 'none'}
+        for spec in (self.WALL, self.FENCE):
+            open_front = self.conv(self.span(self.WALL, (0, 0), (12, 0)), self.span(none, (13, 0), (20, 0)))
+            open_front['overrides']['7']['side_front'] = dict(spec)
+            open_side = self.conv(self.span(none, (20, 0), (20, 3)), self.span(self.WALL, (20, 4), (20, 7)), role='side_front')
+            open_side['overrides']['7']['front'] = dict(spec)
+            for conv, role in ((open_front, 'side_front'), (open_side, 'front')):
+                items, report = self.garden(conv, front, extra={'side_front': side})
+                kept = dplan.reserve_openings(items, set(report['openings']))['items']
+                before, after = (next(i for i in found if i['boundary_role'] == role) for found in (items, kept))
+                self.assertIn((20, 0), self.cols(before), (spec['type'], role))
+                self.assertEqual(self.cols(after), self.cols(before), (spec['type'], role))
+                self.assertIn((15, 0) if role == 'side_front' else (20, 2), report['openings'])
 
     def test_route_takes_the_nearest_gap_even_round_a_bend(self):
         edge = [(x, 0) for x in range(31)] + [(30, z) for z in range(1, 12)]

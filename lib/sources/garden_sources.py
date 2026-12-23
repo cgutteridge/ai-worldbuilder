@@ -223,6 +223,14 @@ def span_at(q, spans) -> int | None:
     return n if reach <= SPAN_REACH else None
 
 
+def _reaches_border(line, box) -> bool:
+    """Whether a span line comes within ``SPAN_REACH`` of the edge of ``box`` or passes it."""
+    if box is None:
+        return True
+    x0, z0, x1, z1 = box
+    return any(min(x - x0, x1 - x, z - z0, z1 - z) < SPAN_REACH for x, z in line)
+
+
 def split_edge(cells, spans) -> tuple[list, set]:
     """Straighten a whole edge, then share it out: ``([columns per span], columns no span builds)``.
 
@@ -334,7 +342,7 @@ def frontage_inference_reason(meta: dict, role_cells: dict, row: dict) -> str:
 def frontage(meta: dict, plot_cells, role_cells: dict, house_cells, conv: dict | None,
              *, door: tuple[int, int] | None = None, approach: dict | None = None,
              evidence_ids=(), boundary_cells=None, row: dict | None = None,
-             paved=None, district: dict | None = None) -> dict:
+             paved=None, district: dict | None = None, box=None) -> dict:
     """One shared description of a property's private frontage, any land-use class (#240, #254).
 
     The class comes from ``meta['land_use']`` (#253 classifier); ``row`` overrides the table row
@@ -372,6 +380,8 @@ def frontage(meta: dict, plot_cells, role_cells: dict, house_cells, conv: dict |
     @param paved: aerial-paved columns (None = no aerial read: the opening keeps ``OPENING_WIDTH``);
         otherwise the opening is widened to the paved strip meeting the front boundary, capped at
         ``MAX_OPENING_WIDTH`` and labelled inference in ``opening_provenance`` (#270)
+    @param box: inclusive bbox the role cells were clipped to; it tells an open span in the next cell
+        from one whose line misses the front (None = any open span without columns lies elsewhere)
     @returns: dict with eligible, reason, extent, boundary, opening, route, door, connection, provenance,
         land_use, private_surface, pavement, forecourt, surface_keep
     """
@@ -418,13 +428,13 @@ def frontage(meta: dict, plot_cells, role_cells: dict, house_cells, conv: dict |
     if spec and front_res['layer'] == 'class':
         out['scope']['layer'] = 'class'
     spans = role_spans(conv, number, 'front')
-    gaps, way_in_elsewhere = set(), False                  # columns recorded open; an open span outside these cells
+    gaps, way_in_elsewhere = set(), False                  # columns recorded open; an open span past the border
     if spans:
         runs, _ = split_edge(front, spans)
         at = {tuple(q): span_at(q, spans) for q in front}
         opens = {n for n, span in enumerate(spans) if land_use.is_open(span)}
         gaps = {q for q, n in at.items() if n in opens}
-        way_in_elsewhere = bool(opens - set(at.values()))
+        way_in_elsewhere = any(_reaches_border(spans[n]['line'], box) for n in opens - set(at.values()))
         out['open_frontage'] = all(land_use.is_open(span) for span in spans)
         boundary = [q for run in runs for q in run]        # the same columns for ground and decor
     else:
@@ -475,7 +485,7 @@ def frontage(meta: dict, plot_cells, role_cells: dict, house_cells, conv: dict |
             route, target = way, way[-1]
             way_in_elsewhere = False
     if way_in_elsewhere:
-        out['connection'] = {'status': 'none', 'reason': 'the recorded open stretch lies outside this cell; '
+        out['connection'] = {'status': 'none', 'reason': 'the recorded open stretch lies past the cell border; '
                                                          'no entrance is cut in the boundary here'}
         out['provenance'] = prov.provenance_record(source='inference', confidence='low', evidence_ids=evidence_ids)
         return out
@@ -528,7 +538,7 @@ def frontages_for_cell(cell: tuple[int, int]) -> list:
     except Exception:                                      # no journal (tests, fresh world): inferred doors
         approaches = []
     return frontages_for_plots(owner, info, segments(owner, info, street, idx, box), idx,
-                               approaches=approaches, profile=load_district(cell))
+                               approaches=approaches, profile=load_district(cell), box=box)
 
 
 def paved_columns(rgb: dict | None) -> set:
@@ -1408,7 +1418,7 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
         districts[i] = (district_profiles.boundary_layer(profile, meta_class(meta), meta['street'], str(meta['number']))
                         if not frontage_inference_reason(meta, roles, land_use.defaults(meta_class(meta))) else None)
     items, rep, front_boundaries, panels = [], [], {}, {}
-    left_open: dict = {}                   # {edge column recorded open or covered by no span: its plot}
+    left_open: set = set()                 # edge columns recorded open or covered by no span
 
     def builds_at(j, role, q) -> bool:
         """Whether plot ``j`` puts its own ``role`` boundary on column ``q``."""
@@ -1509,7 +1519,7 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
             continue
         at = {q: span_at(q, spans) for q in cells}
         runs, unbuilt = split_edge([q for q in cells if not twin(i, role, q)], spans)
-        left_open.update(dict.fromkeys(unbuilt, i))
+        left_open |= unbuilt
         rows = []
         for n, span in enumerate(spans):
             others = unbuilt.union(*(run for k, run in enumerate(runs) if k != n), (q for q in at if at[q] != n))
@@ -1524,7 +1534,8 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
                     'uncovered': sorted(q for q in at if at[q] is None)})
     approaches = landed_approaches(cell, footprint=idx.cells())
     frontages = frontages_for_plots(owner, info, seg, idx, approaches=approaches,
-                                   boundaries=front_boundaries, paved=paved_columns(rgb) if rgb else None, profile=profile)
+                                   boundaries=front_boundaries, paved=paved_columns(rgb) if rgb else None, profile=profile,
+                                   box=box)
     opening = reserved_openings(frontages)
     keep_clear = opening | reserved_route(frontages)
     for item in items:
@@ -1551,7 +1562,7 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
             continue  # Decor reports observed-boundary conflicts instead of erasing them.
         item['cells'] = [q for q in item['cells'] if tuple(q) not in keep_clear]
     items = [item for item in items if item['cells']]
-    join_front_diagonals(items, keep_clear | set(left_open), owner, street, idx.cells())
+    join_front_diagonals(items, keep_clear | left_open, owner, street, idx.cells())
     if report is not None:
         from street_frame_acquisition import cached_frames
         edges = [{'id': f'plot-{i}', 'cells': seg.get((i, 'front'), ()),
@@ -1560,10 +1571,10 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
             frontages, edges, rep, cached_frames(cell, root=ROOT), map_columns=map_columns)
         report['segments'] = rep
         report['frontages'] = frontages
-        # Later joins and furniture keep off recorded gaps too, but a neighbour's own boundary stays.
-        built = {(tuple(q), _plot(item)) for item in items for q in item['cells']}
-        neighbours = {q for q, plot in built if q in left_open and plot != left_open[q]}
-        report['openings'] = sorted(opening | (set(left_open) - neighbours))
+        # Later joins and furniture keep off recorded gaps too, but a boundary another edge or a
+        # neighbour builds on a shared column stays: no span builds on its own edge's gaps.
+        built = {tuple(q) for item in items for q in item['cells']}
+        report['openings'] = sorted(opening | (left_open - built))
         report['route_reserved'] = sorted(reserved_route(frontages))
         report['plots'] = owner
     return items
@@ -1617,7 +1628,8 @@ def print_frontage_coverage(report) -> None:
               f'read={",".join(row["read_frames"]) or "none"}; {status}')
         for edge in row.get('mixed_edges', ()):
             for span in edge['spans']:
-                print(f'      {edge["role"]} span {span["span"]}: {span["type"]}, {span["cells"]} columns; '
+                size = f'{span["cells"]} columns' if span['cells'] else 'matches no column in this cell'
+                print(f'      {edge["role"]} span {span["span"]}: {span["type"]}, {size}; '
                       f'read={",".join(span["read_frames"]) or "none"}')
             if edge['uncovered']:
                 print(f'      {edge["role"]}: no span covers {len(edge["uncovered"])} columns; nothing planned there')
@@ -1637,7 +1649,8 @@ def frontage_coverage_for_cell(cell) -> dict:
 
 
 def frontages_for_plots(owner: dict, info: dict, seg: dict, idx, doors: dict | None = None,
-                        approaches=(), boundaries=None, paved=None, profile: dict | None = None) -> list:
+                        approaches=(), boundaries=None, paved=None, profile: dict | None = None,
+                        box=None) -> list:
     """``residential_frontage`` for every plot, from the plots/segments ``garden_barriers`` already built.
 
     @param owner: ``{cell: plot id}`` from ``plots_for``
@@ -1648,6 +1661,7 @@ def frontages_for_plots(owner: dict, info: dict, seg: dict, idx, doors: dict | N
     @param approaches: ``entrance_approach`` dicts of landed features; each joins the plot whose house
         holds (or touches) its door
     @param profile: already loaded district profile (boundary sections only)
+    @param box: inclusive bbox ``seg`` was clipped to
     @returns: list of frontage dicts, one per plot, ordered by id
     """
     fp = idx.cells()
@@ -1691,7 +1705,7 @@ def frontages_for_plots(owner: dict, info: dict, seg: dict, idx, doors: dict | N
             meta, plot_cells[i], roles[i], house_cells[i], conv,
             door=(doors or {}).get(i), approach=by_plot.get(i),
             evidence_ids=evidence_ids,
-            boundary_cells=(boundaries or {}).get(i), paved=paved, district=district))
+            boundary_cells=(boundaries or {}).get(i), paved=paved, district=district, box=box))
     return out
 
 
