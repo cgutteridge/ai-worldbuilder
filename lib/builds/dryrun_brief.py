@@ -30,10 +30,9 @@ RECORD = '  record: python3 scripts/roof_colour.py record '
 def _windows_line(label: str, faces: list) -> str:
     reasons = Counter()
     for match in faces:
-        for part in (match[8] or '').split(', '):
-            if part:
-                key, _, count = part.rpartition('=')
-                reasons[key] += int(count)
+        # A reason can itself hold ", " ("unbounded opening: jamb, sill").
+        for key, count in re.findall(r'(.+?)=(\d+)(?:, |$)', match[8] or ''):
+            reasons[key] += int(count)
     counts = ', '.join(f'{m[2]} {m[4]}/{m[3]}' for m in faces)
     panes, solid, omitted = (sum(int(m[i]) for m in faces) for i in (5, 6, 7))
     why = ', '.join(f'{k}={v}' for k, v in sorted(reasons.items()))
@@ -155,6 +154,10 @@ def brief_report(path):
             sys.stdout.write(full)
             print(f'full output not saved: {exc}')
         else:
-            sys.stdout.write(condense(full))
+            try:
+                shown = condense(full)
+            except Exception as exc:  # warnings and refusals matter more than the brief form
+                shown = f'{full}brief form failed ({exc!r}); printed whole\n'
+            sys.stdout.write(shown)
             print(f'full output: {path}{note}; --full prints it')
         sys.stdout.flush()

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dryrun_brief import brief_report, condense  # noqa: E402
@@ -54,6 +55,11 @@ class CondenseTest(unittest.TestCase):
         self.assertIn('A windows selected/intended: E 4/10, N 0/4; panes=0 solid-glass=4 '
                       'omitted=10 (corner=9, sill=1)', self.brief)
         self.assertIn('A glazed % by storey, ground first: E 25; E 4,0 (no evidence read)', self.brief)
+
+    def test_a_reason_naming_two_bounds_is_counted_whole(self):
+        line = ('A face E: windows intended=9 selected=2 (22.2%) panes=0 solid-glass=2 omitted=7 '
+                '(sill=3, unbounded opening: jamb, sill=4)')
+        self.assertIn('(sill=3, unbounded opening: jamb, sill=4)', condense(line))
 
     def test_supporting_detail_is_hidden(self):
         text = '\n'.join(self.brief)
@@ -107,6 +113,13 @@ class BriefReportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = self.run_report(Path(tmp) / 'demo.txt', 'run split: yes', SystemExit('refused'))
             self.assertIn('run split: yes\n', out)
+
+    def test_a_failed_brief_form_prints_everything(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch('dryrun_brief.condense', side_effect=ValueError('bad line')):
+            out = self.run_report(Path(tmp) / 'demo.txt', ROOF)
+            self.assertIn(ROOF + '\n', out)
+            self.assertIn('brief form failed', out)
 
     def test_unwritable_file_prints_everything(self):
         with tempfile.TemporaryDirectory() as tmp:
