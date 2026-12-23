@@ -293,6 +293,41 @@ class TestPositionCommands(unittest.TestCase):
         row = self.index()['n2-g00-y0']
         self.assertEqual((row['camera_mc'], row['position_reason']), (None, sv.BLANK))
 
+    def test_keep_withdraws_the_camera_of_an_earlier_blank_record(self):
+        self.nearest = {(2.0, 0.0): 'blank', (2.0, 1.0): 'blank'}
+        (self.root / 'cells').mkdir()
+        reference = self.root / 'reference'
+        reference.mkdir()
+        (reference / 'old-blank.jpg').write_bytes(BLANK)
+        (reference / 'old-real.jpg').write_bytes(picture(20))
+        old = {'x': 0, 'z': 2, 'yaw': 0, 'note': 'n', 'camera_mc': [1, 2], 'camera_ll': [1.0, 2.0],
+               'pano_id': 'old'}
+        sv.kept_path(0, 0).write_text(json.dumps({'frames': [
+            {**old, 'id': 'n2-g00-y0', 'path': 'old-blank.jpg'},
+            {**old, 'id': 'n2-g01-y0', 'path': 'old-real.jpg'}]}))
+        with mock.patch.object(sv, 'ROOT', self.root):
+            out = self.run_cmd('keep', '--cell', '0,0', '--grid', '2', '--yaws', '0',
+                               '--ids', 'n2-g00-y0,n2-g01-y0')
+        self.assertIn('marked unavailable: n2-g00-y0\n', out)
+        blank, real = sv.load_kept(0, 0)
+        self.assertEqual((blank['camera_mc'], blank['status'], blank['unavailable_reason']),
+                         (None, 'unavailable', sv.BLANK))
+        self.assertNotIn('pano_id', blank)
+        self.assertNotIn('camera_ll', blank)
+        self.assertEqual(real, {**old, 'id': 'n2-g01-y0', 'path': 'old-real.jpg'})
+
+    def test_keep_leaves_a_record_whose_saved_picture_is_missing(self):
+        self.nearest = {(1.0, 0.0): 'blank'}
+        (self.root / 'cells').mkdir()
+        old = {'id': 'n1-g00-y0', 'x': 0, 'z': 3, 'yaw': 0, 'note': 'n', 'camera_mc': [1, 2],
+               'pano_id': 'old', 'path': 'not-on-this-machine.jpg'}
+        sv.kept_path(0, 0).write_text(json.dumps({'frames': [old]}))
+        with mock.patch.object(sv, 'ROOT', self.root):
+            out = self.run_cmd('keep', '--cell', '0,0', '--grid', '1', '--yaws', '0', '--ids', old['id'])
+        self.assertIn('not kept: n1-g00-y0', out)
+        self.assertNotIn('marked unavailable', out)
+        self.assertEqual(sv.load_kept(0, 0), [old])
+
     def test_rerun_after_interrupted_sample_rechecks_saved_images(self):
         self.nearest = {(1.0, 0.0): 'blank'}
         argv = ['sample', '--cell', '0,0', '--grid', '1', '--yaws', '0,90']

@@ -319,6 +319,27 @@ class Acquisition(unittest.TestCase):
         self.assertEqual(Path(again['path']).read_text(), str(again['yaw']))
         self.assertEqual(len(self.fetches), 2)
 
+    def test_same_url_for_another_target_in_one_run_keeps_its_own_yaw_and_file(self):
+        self.provider.frame_url = lambda *_: 'https://images.example/shared?w=900&h=600'
+        self.provider.locate_aims = lambda frames, **_: [
+            {'camera_mc': [7, -9], 'yaw': round(f['target']['x'])} for f in frames]
+
+        def save(tx, tz, frame, note):
+            rel = self.save(tx, tz, frame, note)
+            (self.root / 'reference' / rel).write_text(str(frame['yaw']))
+            return rel
+        self.provider.save_frame = save
+        plan = self.plan()
+        self.assertEqual(plan['image_requests'], 2)
+        self.run_plan(plan)
+        first, second = [b['selected'][0] for b in plan['buildings']]
+        self.assertEqual(first['url'], second['url'])
+        self.assertNotEqual((first['yaw'], first['path']), (second['yaw'], second['path']))
+        for frame in (first, second):
+            self.assertEqual(frame['yaw'], round(frame['target']['x']))
+            self.assertEqual(Path(frame['path']).read_text(), str(frame['yaw']))
+        self.assertEqual(len(self.fetches), 2)
+
     def test_cache_hit_takes_a_camera_placed_later_by_positions(self):
         self.provider.locate_aims = lambda frames, **_: [
             {'camera_mc': None, 'position_reason': 'lookup failed'} for _ in frames]
