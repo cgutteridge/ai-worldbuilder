@@ -139,8 +139,11 @@ Synthetic format example (not a real profile):
   the coverage report counts it. Record an open stretch as a `none` span. The
   entrance route goes to the nearest one it can reach, bending round the house and the built spans if
   it must, and no opening is cut in the wall or fence beside it; the usual opening is cut only when
-  no open span can be reached. If the open span lies in the next cell, no opening is cut in this one. Later joins and furniture keep off open and uncovered columns. Material fallback,
-  provenance and notes work per span as they do for a whole role.
+  no open span can be reached. If the open span's line reaches the cell border and no column here
+  matches it, no opening is cut in this cell. A span whose line misses the edge is printed as
+  matching no column; correct its line. Later joins and furniture keep off open and uncovered
+  columns, but a corner column that the plot's other edge or a neighbour builds on stays built.
+  Material fallback, provenance and notes work per span as they do for a whole role.
 - `density` is the share of whole property-role frontages, from 0 to 1. A stable hash of district,
   street, house number, class and role selects a frontage, so reruns agree. It never scatters holes
   along a boundary or removes a street/per-house boundary. A density miss supplies no boundary
