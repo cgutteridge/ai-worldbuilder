@@ -205,7 +205,11 @@ ground stale (task 285) until the ground is redone.
    ```
 
    `<element>` is `house` (houses and terraces), `feature` (any other feature), `ground`, `trees` or `decor`. Paste that output into every agent prompt so both models and the reading lists are named; the Orchestrator list is this session's own. In default mode, same designer and builder → **one** blocking agent that still does evidence table then apply. Different models → **two** blocking agents in order: (1) designer only — evidence table + hand-off artefact, no apply; (2) builder only — claim lock, apply from the hand-off, readback, release. Swarm mode follows the separate-session rule above. Hand-off: non-house feature → `site/builds/<name>.json` (`feature_build`); trees/decor → evidence table then layer script. Ground ghost apply stays mechanical (`lidar_ghost`) — no designer/builder. A `ground` layer task has one agent: run the same command with `--element ground` and have it read both the Designer and Builder lists. Labels need no reading list.
-3. Build: dispatch general-purpose agent(s) using the selected execution mode. Prompt names the task JSON, gives the agent its role and that role's reading list from the step 2 output (never `rules/` as a whole), and says: claim the lock with a unique owner (builder only), SITE_OWNER, readback 0 mismatches, clean apply lands the journal entry, release the lock, report in under 200 words. After each apply and its readback finish, the builder runs exactly the per-cell patrol:
+3. Build: dispatch designer and builder agent(s) using the selected execution mode. Use the
+   `cell-builder` agent type (`.claude/agents/cell-builder.md`, a short tool list with a smaller
+   starting context). Use a general-purpose agent where that type is not offered (other hosts, or
+   a session started before the file existed) or the brief needs a tool it lacks, such as a
+   browser or web search. Prompt names the task JSON, gives the agent its role and that role's reading list from the step 2 output (never `rules/` as a whole), and says: claim the lock with a unique owner (builder only), SITE_OWNER, readback 0 mismatches, clean apply lands the journal entry, release the lock, report in under 200 words. After each apply and its readback finish, the builder runs exactly the per-cell patrol:
 
    ```bash
    python3 scripts/site_patrol.py --world <world> --cell <tx,tz>
