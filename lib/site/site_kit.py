@@ -1217,9 +1217,11 @@ def ensure_live_identity(m) -> str:
 
 @confirmation_scope()
 @player_hop_session()
-def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, meta=None, strict=False, mask=None, readback_retries=0):
+def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, meta=None, strict=False, mask=None,
+          readback_retries=0, *, modifies_by_column=None):
     """protect: optional callable(pos, existing_state) -> bool; True = refuse to overwrite.
     Cells owned by earlier builds are always protected unless that build is in `modifies`.
+    `modifies_by_column` supplies additional consent for specific (x, z) columns.
 
     Recording (ADR 004): the cell journal (``cell_journal.CellRegistry``) is the only record.
     Before the first live block write the plan is journalled ``begun`` (fsynced) as a Build of
@@ -1245,6 +1247,7 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
             or not 0 <= readback_retries <= 3):
         raise ValueError('readback_retries must be an integer from 0 to 3')
     _ensure_world_config()
+    modifies_by_column = modifies_by_column or {}
     pass_ = stage_pass(stage)
     timings = {}
     input_cells = dict(plan.cells)
@@ -1265,7 +1268,7 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
         survey = survey_feature_dry(
             readiness_view,
             Build(plan.name, pass_, plan.cells, cell=cell, payload=plan, meta=meta,
-                  modifies=tuple(modifies)),
+                  modifies=tuple(modifies), modifies_by_column=modifies_by_column),
             touched)
         print(format_feature_dry_readiness(survey))
         if not survey['ready']:
@@ -1279,7 +1282,8 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
             from readiness_evidence import enforce_live
             try:
                 enforce_live(readiness_view, Build(plan.name, pass_, plan.cells, cell=cell,
-                                                   payload=plan, meta=meta, modifies=tuple(modifies)), touched)
+                                                   payload=plan, meta=meta, modifies=tuple(modifies),
+                                                   modifies_by_column=modifies_by_column), touched)
             except CellJournalError as exc:
                 raise _journal_refusal(plan.name, exc) from exc
     OUT.mkdir(parents=True, exist_ok=True)
@@ -1355,7 +1359,8 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
     # clash report from the journal's ownership: ghost owners yield (never clash); begun excluded.
     # ``plan.keep`` (door openings / keep_edits stoops) may overwrite earlier builds (#143).
     keep = set(getattr(plan, 'keep', ()) or ())
-    owned = view.owned(plan.cells, exclude=set(modifies) | {plan.name}, real_only=True)
+    owned = view.owned(plan.cells, exclude=set(modifies) | {plan.name}, real_only=True,
+                       exclude_by_column=modifies_by_column)
     clash = {str(q): [owned[q][0], owned[q][1], st] for q, st in plan.cells.items()
              if q in owned and owned[q][1] != st and q not in keep}
     if clash:
@@ -1431,7 +1436,7 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
                     'count': mask.get('count'), 'sha256': mask.get('sha256')}
     build = Build(plan.name, pass_, dict(plan.cells), modifies=tuple(sorted(set(modifies))), strict=bool(strict),
                   mask=mask_ref, cell=cell, payload=plan, meta=record,
-                  ground_layer=plan.ground_layer)
+                  ground_layer=plan.ground_layer, modifies_by_column=modifies_by_column)
     try:
         with timed_stage('registry.begin guard reads and journal write', timings):
             ticket = registry.begin(build)       # journal 'begun' (fsynced) before the first block write

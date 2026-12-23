@@ -79,7 +79,7 @@ import cellmath
 from cellmath import N8
 import provenance as prov
 from water_level import LevelSegment, level_at_distance
-from site_kit import Plan, apply, full, preview  # noqa: E402
+from site_kit import Plan, apply, preview  # noqa: E402
 
 DEFAULT_DEPTH = 1
 DEFAULT_FLOOR = 'dirt'
@@ -608,6 +608,7 @@ def build(spec: Mapping[str, Any], *, supports: Mapping[tuple[int, int], tuple[i
         bank = {q for q in bank if cellmath.cell_of(*q) == cell}
 
     plan = Plan(str(spec['name']))
+    plan.extended_support_bases = set()
     ground_top = {(int(x), int(z)): int(top) for x, z, top in spec.get('clear_to') or []}
     supports = supports or {}
     for x, z in outline:
@@ -622,7 +623,8 @@ def build(spec: Mapping[str, Any], *, supports: Mapping[tuple[int, int], tuple[i
         put(bed_y, floor)
         for y in range(bed_y + 1, local + 1):
             put(y, 'water')
-        if base is not None:
+        if base is not None and bed_y + 1 < base:
+            plan.extended_support_bases.add((x, base, z))
             for y in range(bed_y + 1, base):
                 put(y, block)
         for y in range(local + 1, max(local + int(spec.get('clear_above', 0)), ground_top.get((x, z), 0)) + 1):
@@ -638,7 +640,8 @@ def build(spec: Mapping[str, Any], *, supports: Mapping[tuple[int, int], tuple[i
         if base is None:
             for y in range(bank_y + 1, ground_top.get((x, z), 0) + 1):
                 plan.set(x, y, z, 'air')
-        else:
+        elif bank_y + 1 < base:
+            plan.extended_support_bases.add((x, base, z))
             for y in range(bank_y + 1, base):
                 plan.set(x, y, z, block)
     # Stamp against every cell the water body and bank touch (task 232); one cell when clipped.
@@ -660,15 +663,14 @@ def _supports_for(spec: Mapping[str, Any]) -> dict:
     return water_supports.structure_supports(reg, columns)
 
 
-def _support_meta(plan: Plan, supports: dict) -> dict:
+def _support_meta(plan: Plan) -> dict:
     """``requires_features`` for the structures whose supports the plan carries to the bed."""
-    if not supports:
+    if not plan.extended_support_bases:
         return {}
     import water_supports
     from cell_registry import view_registry
 
-    cells = {p: full(s) for p, s in plan.cells.items()}
-    names = water_supports.required_structures(view_registry(), cells, supports)
+    names = water_supports.required_structures(view_registry(), plan.extended_support_bases)
     return {'requires_features': names} if names else {}
 
 
@@ -686,7 +688,7 @@ def run(path: str | Path, *, do_apply: bool = False, root: Path | None = None) -
     out = Path(path).with_suffix('.png')
     preview(plan, out, scale=4)
     print(json.dumps(plan.summary())[:600])
-    apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']), meta=_support_meta(plan, supports))
+    apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']), meta=_support_meta(plan))
     return plan
 
 

@@ -155,6 +155,7 @@ class Build:
     @param entities: ``((entity_type, pos, snbt|None), ...)`` journalled and replayed on reconcile/recover
     @param ground_layer: the plan writes ground-layer things (markings, surfaces); refused unless every
         cell it writes into has a landed ground pass (#327). Moot for the ground pass itself.
+    @param modifies_by_column: additional owners this build may overwrite in each (x, z) column
     """
 
     plan: str
@@ -170,6 +171,7 @@ class Build:
     signs: tuple = ()
     entities: tuple = ()
     ground_layer: bool = False
+    modifies_by_column: Mapping[tuple[int, int], frozenset[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, eq=False)
@@ -1131,14 +1133,18 @@ class CellRegistry:
         return owners
 
     def _owners_in(self, positions: Iterable[Pos], *, exclude: frozenset[str] = frozenset(),
-                   skip: frozenset[int] = frozenset()) -> dict[Pos, _Owner]:
+                   skip: frozenset[int] = frozenset(),
+                   exclude_by_column: Mapping[tuple[int, int], frozenset[str]] | None = None) -> dict[Pos, _Owner]:
         size = self.cell_size if self.cell_size is not None else cellmath.cell_size()
-        by_cell: dict[Cell, list[Pos]] = {}
+        no_scope = frozenset()
+        by_cell: dict[tuple[Cell, frozenset[str]], list[Pos]] = {}
         for p in positions:
-            by_cell.setdefault((p[0] // size, p[2] // size), []).append(p)
+            x, _, z = p
+            scoped = exclude_by_column.get((x, z), no_scope) if exclude_by_column else no_scope
+            by_cell.setdefault(((x // size, z // size), scoped), []).append(p)
         out: dict[Pos, _Owner] = {}
-        for cell, plist in by_cell.items():
-            states, seqs = self._cell_table(cell, exclude=exclude, skip=skip)
+        for (cell, scoped), plist in by_cell.items():
+            states, seqs = self._cell_table(cell, exclude=exclude | scoped if scoped else exclude, skip=skip)
             for p in plist:
                 s = states.get(p)
                 if s is not None:
@@ -1146,16 +1152,18 @@ class CellRegistry:
         return out
 
     def owned(self, within: Iterable[Pos], exclude: Iterable[str] = (), *,
-              real_only: bool = False) -> dict[Pos, tuple[str, str]]:
+              real_only: bool = False,
+              exclude_by_column: Mapping[tuple[int, int], frozenset[str]] | None = None) -> dict[Pos, tuple[str, str]]:
         """Current owners of positions, like the old ``built_cells(exclude, within)``.
 
         @param within: positions to look up
         @param exclude: plan names to ignore (their blocks show earlier owners)
         @param real_only: drop ghost owners (they yield and never clash)
+        @param exclude_by_column: additional plan names to ignore in a given (x, z) column
         @returns: ``{pos: (plan, state)}`` for owned positions (ghost owners included unless ``real_only``)
         """
         self._sync()
-        got = self._owners_in(within, exclude=frozenset(exclude))
+        got = self._owners_in(within, exclude=frozenset(exclude), exclude_by_column=exclude_by_column)
         return {p: (o.plan, o.state) for p, o in got.items() if not (real_only and o.ghost)}
 
     def owners(self, cells: Iterable[Cell], exclude: Iterable[str] = (), *,
@@ -1672,7 +1680,8 @@ class CellRegistry:
                               'run the ground pass there, or drop the ground-layer blocks')
         if b.pass_ == 'ghost-features':
             raise Refused('ghost-features is withdrawn; use coloured ghost ground tops (task #68)')
-        owners = self._owners_in(positions, exclude=frozenset(b.modifies) | {b.plan})
+        owners = self._owners_in(positions, exclude=frozenset(b.modifies) | {b.plan},
+                                 exclude_by_column=b.modifies_by_column)
         # ``payload.keep`` (door openings / keep_edits) may overwrite earlier owners (#143).
         keep = set(getattr(b.payload, 'keep', ()) or ()) if b.payload is not None else set()
         clash = {p: (o.plan, o.state, positions[p]) for p, o in owners.items()

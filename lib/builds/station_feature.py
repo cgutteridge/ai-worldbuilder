@@ -666,7 +666,8 @@ def run(path, *, do_apply=False, reg=None, ground=None) -> Plan:
     from builder_provenance import builder_record, provenance
     from site_kit import apply
     apply(site, dry=not do_apply, stage='feature-' + spec['name'], cell=spec['cell'],
-          modifies=tuple(spec.get('modifies', ())) + site.water_modifies, strict=True, readback_retries=2,
+          modifies=tuple(spec.get('modifies', ())), modifies_by_column=site.water_modifies,
+          strict=True, readback_retries=2,
           meta={**metadata(spec, doc), 'builder': builder_record('spec', path), **provenance(BUILDER, path)})
     return site
 
