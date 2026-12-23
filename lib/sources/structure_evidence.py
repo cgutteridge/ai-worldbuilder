@@ -238,9 +238,10 @@ def build_structures(
     # A way's layer decides what it crosses, structure or not.
     layers = {str(w.get('osm_id') or ''): _layer(w.get('tags') or {}, None)[0] for w in ways}
     ids = {item['osm_id']: 'structure-' + item['osm_id'] for item in items}
+    routes = _routes(ways)
     built = []
     for item in items:
-        crosses = _crossings(item, ways, layers, ids)
+        crosses = _crossings(item, routes, layers, ids)
         masked = set()
         if item['kind'] == 'bridge':
             for other in items:
@@ -462,22 +463,32 @@ def _columns(item: dict) -> frozenset[tuple[int, int]]:
     return frozenset(line_cells(item['points'], half))
 
 
-def _crossings(item: dict, ways, layers: dict, ids: dict) -> tuple[Crossed, ...]:
-    """Ways this structure passes over (bridge) or under (tunnel), by layer."""
-    found = []
+def _routes(ways) -> list[tuple]:
+    """Each way that carries something, prepared once: (id, tags, carrier, points, bounds)."""
+    out = []
     for way in ways:
-        osm_id = str(way.get('osm_id') or '')
         tags = way.get('tags') or {}
         carrier = _carrier(tags)
-        if osm_id == item['osm_id'] or carrier is None:
+        pts = [tuple(p) for p in way.get('points') or ()]
+        if carrier is not None and pts:
+            out.append((str(way.get('osm_id') or ''), tags, carrier, pts, _bounds(pts)))
+    return out
+
+
+def _crossings(item: dict, routes: list, layers: dict, ids: dict) -> tuple[Crossed, ...]:
+    """Ways this structure passes over (bridge) or under (tunnel), by layer."""
+    found = []
+    line = item['points']
+    reach = _bounds(line)
+    for osm_id, tags, carrier, pts, box in routes:
+        if _boxes_apart(reach, box) or osm_id == item['osm_id']:
             continue
         other = layers[osm_id]
         if item['kind'] == 'bridge' and not other < item['layer']:
             continue
         if item['kind'] == 'tunnel' and not other > item['layer']:
             continue
-        pts = [tuple(p) for p in way.get('points') or ()]
-        at = _first_crossing(item['points'], pts)
+        at = _first_crossing(line, pts)
         if at is not None:
             extra = {}
             if carrier[0] == 'road':
@@ -493,10 +504,29 @@ def _crossings(item: dict, ways, layers: dict, ids: dict) -> tuple[Crossed, ...]
     return tuple(found)
 
 
+def _bounds(points) -> tuple[float, float, float, float]:
+    """(min x, min z, max x, max z) of a line."""
+    xs, zs = [p[0] for p in points], [p[1] for p in points]
+    return min(xs), min(zs), max(xs), max(zs)
+
+
+def _boxes_apart(a, b) -> bool:
+    """Whether two bounds are too far apart for their segments to meet.
+
+    The margin is well above the intersection test's endpoint tolerance, so skipping
+    never changes a result.
+    """
+    return a[0] > b[2] + 0.01 or b[0] > a[2] + 0.01 or a[1] > b[3] + 0.01 or b[1] > a[3] + 0.01
+
+
 def _first_crossing(a, b) -> tuple[float, float] | None:
     """Where two centre lines first meet along ``a``, or None."""
+    rows = [(r, s, _bounds((r, s))) for r, s in zip(b, b[1:])]
     for p, q in zip(a, a[1:]):
-        for r, s in zip(b, b[1:]):
+        span = _bounds((p, q))
+        for r, s, box in rows:
+            if _boxes_apart(span, box):
+                continue
             got = _seg_intersect(p, q, r, s)
             if got is not None:
                 return got[0]

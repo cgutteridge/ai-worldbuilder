@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from contextlib import nullcontext
 import json
 import math
 import sys
@@ -58,6 +59,7 @@ from pathlib import Path
 
 from script_env import ROOT  # noqa: E402
 import place_config  # noqa: E402
+from dryrun_brief import brief_report  # noqa: E402
 import osm_footprints  # noqa: E402
 from roof_geometry import (edge_distance_field, pitched_roof_states, roof_block_y,  # noqa: E402
                            SlopeStairRule, hip_roof_gradient, align_stair_shapes, rotated_hip_depth,
@@ -1277,6 +1279,9 @@ def main(argv=None):
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--plan-only', action='store_true',
                       help='build and summarize without apply (including dry apply) or preview PNG')
+    ap.add_argument('--full', action='store_true',
+                    help='dry run: print the whole report (default: brief, whole report in '
+                         'instance/dryrun/<spec>.txt)')
     ap.add_argument('--column', action='append', type=parse_column, default=[], metavar='X,Z',
                     help='print planned blocks and earlier owners in this column (repeatable)')
     ap.add_argument('--compact-windows', action='store_true',
@@ -1288,9 +1293,11 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.allow_missing_door_frames and not a.plan_only:
         ap.error('--allow-missing-door-frames requires --plan-only')
-    run(a.spec, do_apply=a.apply, overwrite=a.overwrite, plan_only=a.plan_only,
-        columns=a.column, compact_windows=a.compact_windows,
-        allow_missing_door_frames=a.allow_missing_door_frames)
+    with (nullcontext() if a.apply or a.plan_only or a.full
+          else brief_report(ROOT / f'instance/dryrun/{Path(a.spec).stem}.txt')):
+        run(a.spec, do_apply=a.apply, overwrite=a.overwrite, plan_only=a.plan_only,
+            columns=a.column, compact_windows=a.compact_windows,
+            allow_missing_door_frames=a.allow_missing_door_frames)
 
 
 if __name__ == '__main__':

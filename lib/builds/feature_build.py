@@ -12,12 +12,15 @@ Usage: python3 scripts/feature_build.py --world <world> site/builds/<name>.json
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import nullcontext
 import argparse
 import json
 import math
+from pathlib import Path
 
 from block_store import state_props
 from cellmath import DIRS, N4, N8
+from dryrun_brief import brief_report
 from feature_details import DetailPlanning
 from feature_doors import DoorPlanning
 from feature_facade import FacadePlanning
@@ -1313,6 +1316,9 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('spec', help='site/builds/<name>.json')
     ap.add_argument('--apply', action='store_true')
+    ap.add_argument('--full', action='store_true',
+                    help='dry run: print the whole report (default: brief, whole report in '
+                         'instance/dryrun/<spec>.txt)')
     ap.add_argument('--overwrite', action='store_true',
                     help='apply over a plan that already has a landed build (leaves stale blocks)')
     ap.add_argument(
@@ -1338,5 +1344,7 @@ if __name__ == '__main__':
         run_split = a.allow_run_split.strip()
         if not run_split:
             raise SystemExit('--allow-run-split needs a non-empty reason')
-    run(a.spec, do_apply=a.apply, overwrite=a.overwrite, landmark_override=override,
-        allow_run_split=run_split)
+    with (nullcontext() if a.apply or a.full
+          else brief_report(ROOT / f'instance/dryrun/{Path(a.spec).stem}.txt')):
+        run(a.spec, do_apply=a.apply, overwrite=a.overwrite, landmark_override=override,
+            allow_run_split=run_split)

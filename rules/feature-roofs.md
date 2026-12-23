@@ -291,7 +291,8 @@ recorded build or a live readback.
   families ranked by colour distance (`basis` `aerial` = the family's measured look from the air; `block` = only the
   block's own colour is known, so rougher), the chosen family and its rank and distance, and a `caveat` (shadow,
   leaf or moss, partial coverage, aerial date unrecorded, one source). The dry run prints a live block per building
-  (`roof colour evidence <label> main ...`) with a `record:` command; `python3 scripts/roof_colour.py --world <w> record
+  (`roof colour evidence <label> main ...`) with a `record:` command (in the full report,
+  `instance/dryrun/<spec>.txt`); `python3 scripts/roof_colour.py --world <w> record
   <spec> --label L --scope main --block '<json>'` stores it and a `Roof colour ...` sentence in the spec `notes`.
   Sampling is `feature_roof_zones.sample_columns_detail`, the same sampler as the zone lines (no second sampler).
   The block is evidence, not a verdict: the chosen material stands and a rank far from 1 is a reason to look at the
