@@ -21,35 +21,35 @@
     {
       "id": 677,
       "title": "Undo with --skip-changed erases hand-changed blocks",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. `--skip-changed` must leave a drifted (hand-changed) block in the world when the undo is applied.\nEVIDENCE (review of #675 at 7fbc3e8b, 2026-12-23; reproduced on a synthetic journal, not on the live world). lib/site/mask_undo.py builds to_air without the drifted positions, but the live path calls undo((cell, pass_name)); the journal erase (lib/journal/cell_journal.py, around lines 1776-1788) never reads live blocks. Decor places two blocks, one is changed to stone by hand, and the undo writes air to both. Only positions a later journal build owns are kept.\nAFFECTED TEXT. .agents/skills/redo/SKILL.md (around lines 117-118 and 148-152) and the mask_undo.run docstring state the opposite. The #675 refusal preview follows the documented behaviour, so its count can differ for an unowned drifted block until this is fixed.\nACCEPTANCE. Synthetic journal tests: an unowned hand-changed block survives the applied undo; later-build and already-air drift behave as before; the preview matches the apply. Fix the undo, not the preview.\nUNTIL FIXED. Do not use --skip-changed on a live apply.\nBUILDER FLAG. false: journal and undo code on synthetic fixtures."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/677-undo-keeps-drift"},
     
     {
       "id": 679,
       "title": "Boundaries on the carriageway: find why plot edges overlap built roads",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Find out why boundary columns recorded for a house fall on the built carriageway, and fix the side that is wrong, so walls along a road are not cut short. Generic over place: southampton-build 53,-41 is the evidence, not the scope.\n\nEVIDENCE. After #673, the decor dry run and the rebuild of southampton-build 53,-41 on 2026-12-23 (journal seq 4127) refuse 12 columns with 'on carriageway' (`place_barriers_from_plan`, lib/layers/decor_layer.py):\n- Welbeck Avenue 95, side-road wall: (6802, -5184) to (6802, -5178), 7 columns in one line.\n- Grosvenor Road 2: wall (6819, -5148), (6820, -5148); fence (6839, -5144), (6840, -5144).\n- Welbeck Avenue 97: (6813, -5178).\nThe photographs show a boundary along these frontages. Record: southampton-build site/trials/621-street-boundaries/FINDINGS.md.\n\nNOT YET KNOWN. No cause has been checked. Candidates: the road is built wider than the real one; the pavement between road and plot is missing or too narrow; the plot edge used for the boundary is out of place; or rounding both to whole blocks makes them share a column.\n\nSCOPE.\n1. Diagnose first, read-only: at each column compare the mapped road line and width, the built surface, the plot edge and the aerial, and say which one is wrong and by how much. Measure how common the overlap is in a few other built cells with house overrides.\n2. Then fix the rule that is wrong. If the cause is only shared rounding, decide which side gives way.\n\nACCEPTANCE. The cause is recorded for all 12 columns. A synthetic test covers the fixed rule. No wall or fence is ever placed on a carriageway block. Plans for cells without the overlap are unchanged.\n\nNOT IN SCOPE. Relaxing the carriageway refusal; rebuilding any cell (world work, needs the owner's go-ahead).\n\nBUILDER FLAG. false: planner and evidence code on synthetic fixtures.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/679-carriageway-edges"},
     
     {
       "id": 681,
       "title": "Token cost: shrink the fixed starting context of build sessions",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Cut what every build call re-reads before any task text (75.7k tokens main, 50.3k subagent; about 43% of build cache read).\nSCOPE. Measure first-call context with a no-op agent. List what fills it: skills, deferred tool names, connectors, plugins. Try a slim builder agent definition under .claude/agents/ holding only the tools a builder uses, and measure again. Connectors and plugins are the owner's settings: report which to turn off for this project; do not change them.\nACCEPTANCE. Before and after figures recorded; agent definition committed if it lowers first-call context; the orchestrator skill uses it only if it keeps every tool a builder needs.\nBUILDER FLAG. false: no-op agents only, no place evidence or build.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/681-start-context"},
     
     
     {
@@ -67,13 +67,13 @@
     {
       "id": 685,
       "title": "Token cost: commands to view and edit specs, and a spec reference",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Replace hand-written inline scripts and engine-source reading. Build sessions ran 2,559 inline scripts (1,184 touching site specs) and read 2.95 MB of tool source.\nSCOPE. First sample those commands to find the common questions and edits. Then add brief show and set commands for site specs (validated on write) and a compact spec reference for house, feature and facade builders (--help or a schema command). Generic over place. Name them where designers and builders will look.\nACCEPTANCE. Synthetic tests; the most common sampled queries each have a one-line command; default output is brief.\nBUILDER FLAG. false: tool code on synthetic fixtures.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/685-spec-commands"},
     {
       "id": 686,
       "title": "Token cost: draft house and shop specs with the generator first (trial on one cell)",
@@ -99,23 +99,23 @@
     {
       "id": 690,
       "title": "Speed: cache the journal view used by registry commands",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Registry commands take about 4 s on a large world; a profile put most of it in plan_ref_sources (lib/journal/plan_refs.py:78) with entries() (lib/journal/cell_journal.py:1260) re-sorted thousands of times. registry verify took 23 and 38 minutes in its two logged runs. Timings not re-checked.\nSCOPE. Re-profile, then cache per journal revision.\nACCEPTANCE. Before and after timings; same results; a test that the cache is dropped when the journal changes.\nBUILDER FLAG. false: library code on synthetic fixtures.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/690-journal-cache"},
     {
       "id": 691,
       "title": "Speed: make feature dry runs faster and briefer",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. 779 logged feature dry runs took about 10 hours (median 32 s, 1 GB peak memory, about 3 per spec).\nSCOPE. Profile the time first. Also measure output: build sessions held 483 KB of feature_build and 377 KB of house_build output; default to warnings, counts and changes with full detail in a file.\nACCEPTANCE. Before and after time and output size; no warning or refusal dropped.\nBUILDER FLAG. false: tool code; timing uses existing specs with dry runs only, no design decision.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/691-dry-run-speed"}
   
     
   
