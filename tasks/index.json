@@ -78,13 +78,13 @@
     {
       "id": 663,
       "title": "Build default benches with two aligned stairs and a continuous backrest",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner-approved follow-up to the confirmed Hartley bench issue (I-098), separate from evidence association (#656). Replace the single stair with two side-by-side spruce stairs facing the same way. See docs/specs/default-bench-recipe.md. Use the existing whole-item footprint checks and designer rotation contract. Synthetic tests cover all rotations, two-seat placement, blocked second seat, cell edges and overlapping observations. Independent review clarified anchor, rotation and whole-item overlap behavior. World updates are separate."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/task-663/ai-worldbuilder"},
     {
       "id": 664,
       "title": "Water under supports: false dependency on matching floor material, and untested structure/station wiring",
