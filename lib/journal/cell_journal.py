@@ -181,11 +181,13 @@ class Undo:
     @param target: plan name, or ``(cell, pass_)``
     @param strict: leave the entry ``begun`` when the erase readback fails (default True)
     @param meta: small JSON-able dict journalled on the ``begin`` line
+    @param keep_changed: leave hand-changed blocks (see :meth:`CellRegistry._drop_changed`)
     """
 
     target: str | tuple[Cell, str]
     strict: bool = True
     meta: Mapping[str, Any] | None = None
+    keep_changed: bool = False
 
 
 @dataclass(frozen=True)
@@ -219,6 +221,7 @@ class Writes:
     @param signs: recorded sign text to rewrite after the blocks (empty for undo/repair of cells only)
     @param entities: recorded summons to rewrite after the blocks
     @param ghost_filled: undo positions restored to ghost ground instead of the (air) prior
+    @param kept: hand-changed positions an ``Undo(keep_changed=True)`` leaves out of ``cells``
     """
 
     plan: str
@@ -230,6 +233,7 @@ class Writes:
     signs: tuple = ()
     entities: tuple = ()
     ghost_filled: frozenset = frozenset()
+    kept: frozenset = frozenset()
 
 
 @dataclass(frozen=True, eq=False)
@@ -1741,6 +1745,26 @@ class CellRegistry:
                     out.append(e)
         return out
 
+    def _drop_changed(self, erase: dict[Pos, str], owners: Mapping[Pos, _Owner]) -> list[Pos]:
+        """Remove hand-changed positions from an undo's erase plan (#677).
+
+        A position is hand-changed when its block is not air and no longer matches what the targeted
+        build owning it put there; a block that cannot be read is left alone too. Air positions stay
+        in the plan. The targets are still voided whole, so a kept block goes to the owner underneath,
+        or to no owner.
+
+        @param erase: ``{pos: state}`` the undo would write; edited in place
+        @param owners: current owners, covering every erase position
+        @returns: the removed positions, sorted
+        """
+        self.blocks.flush()
+        actual = self.blocks.read_many(erase)
+        kept = sorted(p for p in erase if not same_state(owners[p].state, actual[p])
+                      and (actual[p] is None or block_id(actual[p]) not in AIR_IDS))
+        for p in kept:
+            del erase[p]
+        return kept
+
     def _prepare_undo(self, u: Undo) -> _Prepared:
         self._sync()
         targets = self._resolve_targets(u.target)
@@ -1782,6 +1806,7 @@ class CellRegistry:
             prior_cells = self._blob(prior)
             erase.update((p, prior_cells.get(p, AIR)) for p in fallback)
             del prior_cells
+        kept = self._drop_changed(erase, current) if u.keep_changed else []
         # A feature built before its cell's ghost left those columns outside the ghost plan, so
         # nothing owns them and the prior is air: undo would dig a pit under the footprint.
         # Fall back to the ghost (lidar height) the cell is meant to have.
@@ -1809,7 +1834,11 @@ class CellRegistry:
         }
         if u.meta:
             record['meta'] = dict(u.meta)
-        return _Prepared(record, Writes(record['plan'], first.pass_, erase, 'undo', u, ghost_filled=frozenset(ghost_filled)), bool(u.strict))
+        if kept:
+            record.setdefault('meta', {})['kept'] = [list(p) for p in kept]
+        writes = Writes(record['plan'], first.pass_, erase, 'undo', u,
+                        ghost_filled=frozenset(ghost_filled), kept=frozenset(kept))
+        return _Prepared(record, writes, bool(u.strict))
 
     def _begin(self, prep: _Prepared) -> Ticket:
         record = dict(prep.record, blob=self._store_blob(prep.writes.cells))
@@ -1819,13 +1848,13 @@ class CellRegistry:
         return Ticket(self, seq, replace(prep.writes, seq=seq), prep.strict,
                       prep.observed if record['kind'] == 'build' else None)
 
-    def preview_undo(self, target: str | tuple[Cell, str]) -> Writes:
+    def preview_undo(self, target: str | tuple[Cell, str], *, keep_changed: bool = False) -> Writes:
         """Check an undo and return its erase plan without journalling or writing blocks.
 
         Uses the live undo's target, in-flight and dependency checks. Callers must
         still use ``begin(Undo(...))`` at apply time to recheck the current journal.
         """
-        return self._prepare_undo(Undo(target)).writes
+        return self._prepare_undo(Undo(target, keep_changed=keep_changed)).writes
 
     def begin(self, intent: Build | Undo) -> Ticket:
         """Journal ``begun`` (fsynced) and return the ticket; no block has been written yet.

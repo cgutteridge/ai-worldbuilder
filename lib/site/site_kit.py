@@ -1657,7 +1657,7 @@ def _before_footprints(registry, names):
     return out
 
 
-def undo(target, *, strict=True, meta=None):
+def undo(target, *, strict=True, meta=None, keep_changed=False):
     """Live Undo through the cell journal: erase a plan (name) or a cell pass ``((tx, tz), pass)``
     back to the earlier owners (air where none), with the same gates as :func:`apply`.
 
@@ -1672,6 +1672,7 @@ def undo(target, *, strict=True, meta=None):
     @param target: plan name or ``(cell, pass_)``
     @param strict: a readback mismatch raises and leaves the entry 'begun'
     @param meta: extra meta journalled with the entry
+    @param keep_changed: leave hand-changed blocks in the world (``cell_journal.Undo``)
     @returns: Receipt
     @raises SystemExit: refused, nothing to undo, readback mismatch, or before_<plan> drift
     """
@@ -1706,7 +1707,7 @@ def undo(target, *, strict=True, meta=None):
             m, name, lo, hi, positions=positions, tiled=any(st.get('tiles') for _n, st, _p in footprints))
     writer = McpWriter(m)
     try:
-        ticket = registry.begin(Undo(target, strict=strict, meta=record))
+        ticket = registry.begin(Undo(target, strict=strict, meta=record, keep_changed=keep_changed))
     except (InFlight, Refused) as exc:
         raise _journal_refusal(f'undo {label}', exc) from exc
     try:
@@ -1729,6 +1730,8 @@ def undo(target, *, strict=True, meta=None):
     from frontier_ghost import preview_frontier, format_preview
     print(format_preview(preview_frontier(registry)), flush=True)
     print(f'undo {label}: entry {receipt.seq} {receipt.status}, {receipt.planned} blocks')
+    if ticket.writes.kept:
+        print(f'undo {label}: left {len(ticket.writes.kept)} hand-changed block(s) in place')
     return receipt
 
 def _apply_readback(plan, blocks):

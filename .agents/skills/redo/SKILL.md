@@ -145,11 +145,12 @@ sequence lock. Wait for its final JSON as well as its exit status.
 - Drifted mask positions: a trees/decor undo refuses when a masked block no longer
   holds its masked block (for example grass turned to dirt under decor): the dry run
   says `N undo mask conflicts; nothing undone` and the redo changes nothing. Adding
-  `--skip-changed` (dry run and `--apply`) undoes every other mask position, leaves
-  those in place, and reports them under `left_changed` (count plus the first 100
-  positions with masked and live block). Use it only after deciding the drifted
-  blocks are not this layer's to clear; the left positions stay as they are and drop
-  out of the archived mask. The option reaches only the trees and decor undo steps.
+  `--skip-changed` (dry run and `--apply`) undoes every other mask position and
+  reports the drifted ones under `left_changed` (count plus the first 100 positions
+  with masked and live block). Hand-changed and later-build blocks stay in the world;
+  positions already air are undone as usual. Use it only after deciding the drifted
+  blocks are not this layer's to clear; a kept hand-changed block is no longer owned
+  by this layer. The option reaches only the trees and decor undo steps.
 - `cell_registry.py next` and `check` run the same readiness and mask checks before
   offering a trees, decor or ground redo. A redo that would be refused is not
   offered: the cell is passed over (`skipped (redo_layer would refuse; not offered)`)

@@ -101,15 +101,16 @@ def run(cell: tuple[int, int], pass_name: str, live: bool, skip_changed: bool = 
     returning, so a calling script cannot carry on and overwrite the mask. After a mismatch the
     journal Undo entry stays 'begun' (site_recover.py).
 
-    ``skip_changed`` (element_undo ``--skip-changed``): a masked position that no longer holds its masked block (already air because
-    another pass cleared it, or replaced by a later build, e.g. a roof over an old crown) is not ours any more: it is
-    listed and left alone, and the rest is undone. Without it any such position stops the undo (an aborted run goes
-    through site_recover.py, not through this flag).
+    ``skip_changed`` (element_undo ``--skip-changed``): masked positions that no longer hold their masked block are
+    listed and the rest is undone. A hand-changed block and a later build's block (e.g. a roof over an old crown)
+    are left in the world; a position that is already air is undone as usual. A kept hand-changed block is no
+    longer owned by this pass. Without the flag any such position stops the undo (an aborted run goes through
+    site_recover.py, not through this flag).
 
     @param cell: ``(tx, tz)``
     @param pass_name: trees or decor
     @param live: when True, write the undo; otherwise dry-run
-    @param skip_changed: leave positions that no longer hold the masked block
+    @param skip_changed: leave hand-changed and later-build blocks instead of stopping
     @returns: 0 on success
     @raises SystemExit: conflict, flush failure, or readback mismatch
     """
@@ -160,7 +161,7 @@ def run(cell: tuple[int, int], pass_name: str, live: bool, skip_changed: bool = 
         return 0
     if not os.environ.get('SITE_OWNER'):
         raise SystemExit('SITE_OWNER is not set; claim the lock first (scripts/site_lock.py claim <owner> ...)')
-    rec = undo((cell, pass_name), strict=True,
+    rec = undo((cell, pass_name), strict=True, keep_changed=skip_changed,
                meta={'undo_plan': name, 'mask_backup': str(archive_path(path, name))})
     print(f'readback: {rec.planned} planned, {rec.mismatches} mismatches')
     finish_undo(cell, pass_name, name)
