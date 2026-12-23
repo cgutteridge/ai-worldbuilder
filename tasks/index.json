@@ -30,63 +30,63 @@
     {
       "id": 686,
       "title": "Token cost: draft house and shop specs with the generator first (trial on one cell)",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
       "notes": "GOAL. Designers correct a generated draft instead of writing a spec from nothing. scripts/typology_spec.py drafts house and shop specs, but the cell-orchestrator skill, redo skill, rules/house-builds.md and rules/build-roles.md never mention it.\nSCOPE. Give its full JSON dump a brief default. Route designers to it, hand-writing only needs-designer cases. Trial on one cell and compare tokens and the built result with the current way. Image reads stay.\nACCEPTANCE. Token figures recorded for both ways; owner judges the built result in game; routing kept only if quality holds.\nBUILDER FLAG. true: a model designs specs, runs dry runs and the result is judged in game. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nReturned to todo: Offline half merged (fe459be4, review APPROVE). Remaining: the trial on a real cell, which needs the owner's judgement in game.\n\n[tasks CLI] Status update recorded; subject to human review."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
     {
       "id": 687,
       "title": "Token cost: trial one model session for tree and decor passes",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": true,
       "notes": "GOAL. Find whether trees and decor need a separate designer. .agents/skills/redo/SKILL.md says their redos need no designer/builder hand-off; the cell-orchestrator skill and rules/build-roles.md require both roles, on different models.\nOWNER DECISION. The two-model split was decided at the close of the model bake-off (config/build-roles.json). Show the comparison before changing it.\nSCOPE. Compare one-session and two-session runs on the same cell for tokens and result, keeping the trees crown review. Then make the skills, rules and config agree.\nACCEPTANCE. Figures for both, owner verdict in game, one consistent rule.\nBUILDER FLAG. true: a model reads evidence, applies and the result is judged. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
     {
       "id": 692,
       "title": "Angled walls drop windows and can leave a building with no door",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. feature_build keeps windows and at least one door on walls that run at an angle to the grid. SEEN. Cell 50,-42, St Anns Court flats (2026-12-23): no door and many front windows dropped on angled walls; snag S-199 on I-109. SCOPE. Reproduce on synthetic footprints; fix in the generic planner, not one spec; report any opening still dropped. ACCEPTANCE. Tests on an angled footprint; dry run of the affected spec shows a door."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/692-angled-wall-windows"},
     {
       "id": 693,
       "title": "A house apply holds the site lock for about 27 minutes",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Cut the time a multi-house apply holds the site lock, which stalls other builders. SEEN. 2026-12-23, 14 Welbeck Avenue houses (cell 50,-42, house_build) held it about 27 minutes, with 0 percent CPU and no log output for part of that. SCOPE. Profile from step logs and synthetic data; move work that needs no lock outside it; print progress. Keep journal, readback and ownership guarantees. No live-world calls. ACCEPTANCE. Before and after figures."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/693-apply-lock-time"},
     {
       "id": 694,
       "title": "Registry readiness checks take 11-17 s per cell",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Make cell_registry.py verify, next and status --cell fast. SEEN. While building task 690 (2026-12-23): the time is readiness evidence geometry, mostly structure and station crossing detection, 11-17 s per cell check, unchanged by journal caching. SCOPE. Cache or speed that geometry with sound invalidation; identical results. ACCEPTANCE. Timings before and after; same readiness output."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/694-readiness-speed"},
     {
       "id": 695,
       "title": "Mapped streams are not built, leaving dry channels",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "l",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Build water along mapped waterway lines. SEEN. Owner snag S-198 on I-108 (cell 52,-44): OSM way 160484800 waterway=stream has a 2.5 m lidar channel and no water; water bodies come only from water polygons (lib/journal/cell_features.py:18, task 163), and the ground layer skips the bank strip. SCOPE. A generic step for open waterway lines (not tunnel or culvert) that fills the lidar channel without flooding neighbours, journalled, with dry run; respects existing bridges. No live-world apply in the build task. ACCEPTANCE. Synthetic tests; dry run on the named stream; owner judges it in game."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/695-stream-water"}
   
     
   
