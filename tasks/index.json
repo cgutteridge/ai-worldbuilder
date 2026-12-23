@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 680,
+  "nextTaskId": 681,
   "tasks": [
     {
       "id": 599,
@@ -28,16 +28,7 @@
       "builderTask": false,
       "notes": "GOAL. `--skip-changed` must leave a drifted (hand-changed) block in the world when the undo is applied.\nEVIDENCE (review of #675 at 7fbc3e8b, 2026-12-23; reproduced on a synthetic journal, not on the live world). lib/site/mask_undo.py builds to_air without the drifted positions, but the live path calls undo((cell, pass_name)); the journal erase (lib/journal/cell_journal.py, around lines 1776-1788) never reads live blocks. Decor places two blocks, one is changed to stone by hand, and the undo writes air to both. Only positions a later journal build owns are kept.\nAFFECTED TEXT. .agents/skills/redo/SKILL.md (around lines 117-118 and 148-152) and the mask_undo.run docstring state the opposite. The #675 refusal preview follows the documented behaviour, so its count can differ for an unowned drifted block until this is fixed.\nACCEPTANCE. Synthetic journal tests: an unowned hand-changed block survives the applied undo; later-build and already-air drift behave as before; the preview matches the apply. Fix the undo, not the preview.\nUNTIL FIXED. Do not use --skip-changed on a live apply.\nBUILDER FLAG. false: journal and undo code on synthetic fixtures."
     },
-    {
-      "id": 678,
-      "title": "Shop and recessed door pairs take the wrong hinge letter on some faces",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. A double door pair is hinged on its outer edges on every face.\nEVIDENCE (review of #674 at bdce74b3, 2026-12-23; synthetic probe, no built shop checked). _frame_shop_door (lib/builds/feature_facade.py, about line 1330) flips facing and keeps the hinge letter, so north- and east-facing shop fronts get pairs hinged at the middle with handles outside. South and west fronts are correct. plan_doors (lib/builds/feature_doors.py, about line 341) likewise inverts recessed south and west pairs.\nFIX. Pick the letter from the final facing (facing north/east: lower x/z is left; south/west: lower is right). Level-front output changes; the two #674 tests in lib/builds/test_street_faces.py (about lines 813 and 827) pin the inverted letters and need updating.\nALSO (same review, nonblocking). feature_facade.py about 890: split compares floors already raised to the column floor, not the pavement, so a moved pair can lack a step-out over a 2-block drop; about 897: an unmoved pair's floor is raised without _shop_band_fits.\nACCEPTANCE. Synthetic tests for all four faces. Rebuilding shops is separate world work.\nBUILDER FLAG. false."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/678-door-hinge-faces"},
+    
     {
       "id": 679,
       "title": "Boundaries on the carriageway: find why plot edges overlap built roads",
@@ -47,6 +38,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Find out why boundary columns recorded for a house fall on the built carriageway, and fix the side that is wrong, so walls along a road are not cut short. Generic over place: southampton-build 53,-41 is the evidence, not the scope.\n\nEVIDENCE. After #673, the decor dry run and the rebuild of southampton-build 53,-41 on 2026-12-23 (journal seq 4127) refuse 12 columns with 'on carriageway' (`place_barriers_from_plan`, lib/layers/decor_layer.py):\n- Welbeck Avenue 95, side-road wall: (6802, -5184) to (6802, -5178), 7 columns in one line.\n- Grosvenor Road 2: wall (6819, -5148), (6820, -5148); fence (6839, -5144), (6840, -5144).\n- Welbeck Avenue 97: (6813, -5178).\nThe photographs show a boundary along these frontages. Record: southampton-build site/trials/621-street-boundaries/FINDINGS.md.\n\nNOT YET KNOWN. No cause has been checked. Candidates: the road is built wider than the real one; the pavement between road and plot is missing or too narrow; the plot edge used for the boundary is out of place; or rounding both to whole blocks makes them share a column.\n\nSCOPE.\n1. Diagnose first, read-only: at each column compare the mapped road line and width, the built surface, the plot edge and the aerial, and say which one is wrong and by how much. Measure how common the overlap is in a few other built cells with house overrides.\n2. Then fix the rule that is wrong. If the cause is only shared rounding, decide which side gives way.\n\nACCEPTANCE. The cause is recorded for all 12 columns. A synthetic test covers the fixed rule. No wall or fence is ever placed on a carriageway block. Plans for cells without the overlap are unchanged.\n\nNOT IN SCOPE. Relaxing the carriageway refusal; rebuilding any cell (world work, needs the owner's go-ahead).\n\nBUILDER FLAG. false: planner and evidence code on synthetic fixtures.\n"
+    },
+    {
+      "id": 680,
+      "title": "Shop front doors on uneven pavement: fascia erases a door, split facings, low fascia",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A plan door on a squared shop front survives, with both halves facing the same way, when the pavement level differs from the column floor.\nEVIDENCE (builder and review of #678 at 96bbceaf, 2026-12-23; synthetic probes, no built shop checked). All in lib/builds/feature_facade.py, unmoved plan door on a shop front, column floor 50:\n1. SINGLE door with pavement 52: the fascia overwrites the whole door and no door remains.\n2. Pavement one below the column floor: lower and upper halves face opposite ways (single and pair).\n3. Pair floor raised without _shop_band_fits (about lines 910-913): pavement 52 leaves one fascia row, 53+ none.\nFIX DIRECTION. Extend the #674 rule for pairs already on the line (band columns rise to the door's floor) to single doors, within the band-fit cap. If the floor would have to drop below the pavement, keep the door and report it rather than changing the band design.\nALSO CHECK. A moved door over pavement below the column floor on both sides gets no new step-out (not probed).\nACCEPTANCE. Synthetic tests for 1 to 3; level fronts keep their output. Rebuilding shops is separate world work.\nBUILDER FLAG. false: builder geometry on synthetic fixtures."
     }
   
     

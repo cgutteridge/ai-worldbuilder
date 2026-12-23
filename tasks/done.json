@@ -6882,5 +6882,16 @@
       "builderTask": false,
       "notes": "GOAL. Small gaps left after #672 (review APPROVE at 45e0ddfe, 2026-12-23). None guesses a camera from the requested aim.\n1. lib/builds/fascia_read.py: the shop front reader does not blank-check, so a black frame is saved as usable and never retried. Mark it unavailable with the blank reason.\n2. providers/google-streetview/get/streetview_sample.py: when keep finds a blank for an id already stored as usable (saved before #672), the old record and its camera stay.\n3. lib/builds/street_frame_acquisition.py: within one run, sharing is keyed on (source, url) and ignores the target, so a second building with the same URL gets the first one's yaw and image.\nACCEPTANCE. A synthetic-fixture test per item, no network.\nNOT IN SCOPE. Refetching saved photos.\nBUILDER FLAG. false: provider plumbing tested on synthetic fixtures.\n\nClosed at 45cb6a79c63b31689463f23d5f7915df372072ce: All three gaps closed (aa897af5, a7c4fac7 after one blocker fix), independent review APPROVE, full suite passed post-merge. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/676-streetview-blank-gaps"}
+  ,
+    {
+      "id": 678,
+      "title": "Shop and recessed door pairs take the wrong hinge letter on some faces",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A double door pair is hinged on its outer edges on every face.\nEVIDENCE (review of #674 at bdce74b3, 2026-12-23; synthetic probe, no built shop checked). _frame_shop_door (lib/builds/feature_facade.py, about line 1330) flips facing and keeps the hinge letter, so north- and east-facing shop fronts get pairs hinged at the middle with handles outside. South and west fronts are correct. plan_doors (lib/builds/feature_doors.py, about line 341) likewise inverts recessed south and west pairs.\nFIX. Pick the letter from the final facing (facing north/east: lower x/z is left; south/west: lower is right). Level-front output changes; the two #674 tests in lib/builds/test_street_faces.py (about lines 813 and 827) pin the inverted letters and need updating.\nALSO (same review, nonblocking). feature_facade.py about 890: split compares floors already raised to the column floor, not the pavement, so a moved pair can lack a step-out over a 2-block drop; about 897: an unmoved pair's floor is raised without _shop_band_fits.\nACCEPTANCE. Synthetic tests for all four faces. Rebuilding shops is separate world work.\nBUILDER FLAG. false.\n\nClosed at daadb1cc2e8e33b3df7d279eed4b73f13dbbd6d8: Hinge letters follow the final facing for plan and shop pairs on all four faces (96bbceaf), independent review APPROVE, full suite passed post-merge. Letters checked against repository evidence and a reviewer's recall of vanilla placement, not in game. Step-out split fixed. Unmoved pair raised without _shop_band_fits left open and filed. No built shop rebuilt. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/678-door-hinge-faces"}
   ]
 }
