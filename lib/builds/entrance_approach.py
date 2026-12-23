@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from site_kit import AIR_IDS
-from cellmath import DIRS, OPP  # noqa: E402
+from cellmath import DIRS, OPP, cell_of  # noqa: E402
 FACING_FACE = {'north': 'N', 'south': 'S', 'west': 'W', 'east': 'E'}   # door facing = outward
 SCAN_DOWN = 5          # steps/landings are looked for this far below the door's floor
 MAX_APPROACH = 8       # outward columns scanned for feature steps
@@ -77,17 +77,75 @@ def _footprint_distance(fp: set, cell: tuple, face: str) -> int:
     return INWARD_LOOKAHEAD + 1
 
 
+def _lower_door_facing(state):
+    """Facing letter of a lower door leaf, or None for other states."""
+    if not state or '_door[' not in state:
+        return None
+    match = re.fullmatch(r'(?:minecraft:)?\w+_door\[(.*)\]', state)
+    if match is None or 'half=lower' not in match[1]:
+        return None
+    facing = re.search(r'facing=(\w+)', match[1])
+    return FACING_FACE.get(facing[1]) if facing else None
+
+
+def landed_doorway_sills(cell, states, exclude=()):
+    """Read sill columns from current landed feature ownership and recorded opening clears.
+
+    Both building planners write a smooth-stone sill and two blocks of air on the approach.
+    Read both sides along each leaf's axis because shop door states face inward (#513).
+    The journal drops ownership of ordinary air, so verify the clears in the landed entry
+    that wrote the leaf. A sill must still belong to that same feature.
+    """
+    from cell_registry import view_registry
+
+    wanted = tuple(cell)
+    smooth_stone = ('smooth_stone', 'minecraft:smooth_stone')
+    candidates = []
+    for (x, y, z), state in states.items():
+        face = _lower_door_facing(state)
+        if face is None:
+            continue
+        dx, dz = DIRS[face]
+        for side in (-1, 1):
+            sill = (x + side * dx, y - 1, z + side * dz)
+            if states.get(sill) in smooth_stone and cell_of(sill[0], sill[2]) == wanted:
+                candidates.append(((x, y, z), sill))
+    if not candidates:
+        return set()
+
+    registry = view_registry()
+    cells = {wanted} | {cell_of(door[0], door[2]) for door, _ in candidates}
+    owners = registry.owners(cells, exclude=exclude, landed_features_only=True)
+    by_plan = {}
+    for door, sill in candidates:
+        if door in owners and owners.get(sill) == (owners[door][0], states[sill]):
+            by_plan.setdefault(owners[door][0], {}).setdefault(door, []).append(sill)
+    if not by_plan:
+        return set()
+
+    air = set(AIR_IDS) | {'minecraft:' + name for name in AIR_IDS}
+    out = set()
+    for entry in reversed(registry.entries(cells=cells)):
+        doors = by_plan.get(entry.plan)
+        if not doors or entry.kind != 'build' or entry.pass_ != 'feature' or entry.status != 'landed' or entry.undone:
+            continue
+        blocks = registry.cells_at(entry.seq)
+        for door in list(doors):
+            if blocks.get(door) != owners[door][1]:
+                continue
+            for x, y, z in doors.pop(door):
+                if (blocks.get((x, y, z)) in smooth_stone
+                        and all(blocks.get((x, y + dy, z)) in air for dy in (1, 2))):
+                    out.add((x, z))
+    return out
+
+
 def entrances_from_blocks(blocks, footprint=()):
     """Reconstruct entrances from a landed plan's blocks (read-only; legacy builds with no recorded door).
 
-    A lower door leaf marks the door; its ``facing`` is outward, except a shop door (#513), which faces
-    into the building so its panel sits on the street edge. A door in a footprint column faces inward
-    when the next column ahead is footprint and the one behind is not; a door off the footprint (a
-    squared shop line, up to ``INWARD_LOOKAHEAD`` cells out) faces inward when the footprint is reached
-    sooner ahead than behind. The entrance is then the opposite side. Feature-generated steps/landing are
-    the consecutive outward columns (outside ``footprint``) that hold a block between the door's floor
-    and ``SCAN_DOWN`` below it. Two leaves of one double door give one entrance. The block list cannot
-    say whether the door came from evidence, so every result is ``generated`` (never verified).
+    Feature-generated steps/landing are the consecutive outward columns (outside ``footprint``)
+    that hold a block between the door's floor and ``SCAN_DOWN`` below it. Two leaves of one double
+    door give one entrance. The blocks cannot establish provenance, so every result is ``generated``.
 
     @param blocks: ``{(x, y, z): block id with properties}`` from the journal's recorded plan
     @param footprint: ``(x, z)`` footprint columns; approach scanning stops at them
@@ -98,18 +156,16 @@ def entrances_from_blocks(blocks, footprint=()):
     for (x, y, z), b in blocks.items():
         column.setdefault((x, z), []).append((y, b))
     doors = []
-    for (x, y, z), b in blocks.items():
-        m = re.match(r'(?:minecraft:)?(\w+_door)\[(.*)\]', b or '')
-        if not m or 'half=lower' not in m.group(2):
+    for (x, y, z), state in blocks.items():
+        face = _lower_door_facing(state)
+        if face is None:
             continue
-        f = re.search(r'facing=(\w+)', m.group(2))
-        if f and f.group(1) in FACING_FACE:
-            face = FACING_FACE[f.group(1)]
-            ahead = _footprint_distance(fp, (x, z), face)
-            behind = _footprint_distance(fp, (x, z), OPP[face])
-            if ((x, z) in fp and ahead == 1 and behind != 1) or ((x, z) not in fp and ahead < behind):
-                face = OPP[face]
-            doors.append(((x, z), y, face))
+        cell = (x, z)
+        ahead = _footprint_distance(fp, cell, face)
+        behind = _footprint_distance(fp, cell, OPP[face])
+        if (cell in fp and ahead == 1 and behind != 1) or (cell not in fp and ahead < behind):
+            face = OPP[face]
+        doors.append((cell, y, face))
     doors.sort()
     out, used = [], set()
     for cell, y, face in doors:

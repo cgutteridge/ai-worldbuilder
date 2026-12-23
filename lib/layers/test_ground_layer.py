@@ -1413,7 +1413,7 @@ class SyntheticGroundBox:
         blocks.update(extra or {})
         return World(store=MemoryBlocks(blocks, default='air'))
 
-    def run_plan(self, vmap, world=None, fp=(), settled_fp=(), owned=(), owned_states=None):
+    def run_plan(self, vmap, world=None, fp=(), settled_fp=(), owned=(), owned_states=None, doorway_sills=frozenset()):
         from types import SimpleNamespace
         from unittest import mock
         from site_kit import Plan
@@ -1435,7 +1435,8 @@ class SyntheticGroundBox:
             owned_air = {q for q, b in (owned_states or {}).items() if block_id(b, policy='read') in lc.AIRS}
             stats, conflicts, kind, skipped = gl.plan_cell((0, 0), {}, owned, plan, world or self.world(),
                                                            evidence=ev, settled_fp=set(settled_fp),
-                                                           owned_air=owned_air, owned_states=owned_states)
+                                                           owned_air=owned_air, owned_states=owned_states,
+                                                           doorway_sills=doorway_sills)
         self.assertEqual(conflicts, [])
         return plan, stats, kind, skipped
 
@@ -1777,7 +1778,7 @@ class TestApplyReporting(unittest.TestCase):
         stats['retained_positions'] = retained
         skipped = Counter(item['reason'] for item in excluded)
 
-        def plan_cell(cell, masked, owned, plan, world, owned_air=(), settled_fp=(), owned_states=None):
+        def plan_cell(cell, masked, owned, plan, world, **_ownership):
             plan.set(0, 64, 0, 'grass_block')
             return stats, [], {(0, 0): 'grass'}, skipped
 
@@ -1883,6 +1884,96 @@ class TestBuriedFeatureBlock(SyntheticGroundBox, unittest.TestCase):
     def test_owned_water_is_never_a_buried_floor(self):
         states = {(1, 40, 1): 'minecraft:water', (1, 39, 1): 'minecraft:smooth_stone', (2, 40, 2): 'minecraft:stone'}
         self.assertEqual(lc.owned_floors(states, {(1, 1), (2, 2)}), {(2, 2): 40})
+
+
+class TestDoorwayGround(SyntheticGroundBox, unittest.TestCase):
+    BODY = {(x, z) for x in range(4, 11) for z in range(2, 6)}
+
+    @staticmethod
+    def lidar(x, z):
+        return 47
+
+    def test_landed_legacy_feature_keeps_each_leafs_headroom_sill_and_support(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest import mock
+        import feature_build as F
+        from feature_build_fixtures import _entrance_row, build_spec
+        from journal_testkit import JournalWorld
+        from site_kit import World
+
+        doors = [_entrance_row(leaves=2, at=[7, 5])]
+        spec = build_spec(storeys=2, floor_y=44)
+        spec['facade_plan'] = {'A': {'faces': {}, 'entrances': doors}}
+        margin = (4, 6)
+        supports = {(x, x + 36, 6): 'minecraft:stone' for x in (6, 7, 8)}
+        with JournalWorld() as jw, redirect_stdout(StringIO()):
+            world = World(store=jw.blocks)
+            jw.blocks.write_many({(x, 40, z): 'minecraft:stone' for x in range(16) for z in range(8)})
+            jw.blocks.write_many(supports)
+            builder = F.Build(spec, footprints={'A': self.BODY}, world=world)
+            builder.foreign, builder.shared = set(), set()
+            house = builder.features[0]
+            house.b = 44
+            builder.shell(0, house)
+            with mock.patch.object(builder, '_outside_door_floor', side_effect=lambda f, cell, face, offset:
+                                   cell[0] + 37):
+                builder.doors(0, house)
+            builder.roof()
+            feature = builder.p
+            feature.set(margin[0], 47, margin[1], 'cave_air')
+            jw.build(feature.name, 'feature', feature.cells, cell=(0, 0), strict=True)
+            recorded = jw.reg.recorded(feature.name)
+            self.assertEqual(jw.reg.entries(plan=feature.name)[0].meta, {'covered_features': {}})
+            leaves = sorted((x, y, z) for (x, y, z), b in recorded.items() if 'half=lower' in b
+                            and 'iron_door' in b)
+            self.assertEqual(len(leaves), 2)
+            (x0, y0, z0), (x1, y1, z1) = leaves
+            self.assertEqual((x1 - x0, y1 - y0, z1 - z0), (1, 1, 0))
+
+            states = lc.neighbour_owned_states((0, 0))
+            adjacent = (x1 + 1, z1 + 1)
+            mapped = self.Osm()
+            mapped.kind.update({q: 'tarmac' for q in (adjacent, margin)})
+            mapped.pri.update({q: gl.PRI['service'] for q in (adjacent, margin)})
+            plan, *_ = self.run_plan(mapped, world, fp=self.BODY, settled_fp=self.BODY, owned_states=states,
+                                     doorway_sills=gl.landed_doorway_sills((0, 0), states))
+            for x, y, z in leaves:
+                sill, support = (x, y - 1, z + 1), (x, y - 2, z + 1)
+                opening = {(x, yy, z + dz) for yy in (y, y + 1) for dz in (-1, 1)}
+                self.assertEqual(states[sill], 'minecraft:smooth_stone')
+                self.assertEqual(world.block(*support), 'minecraft:stone')
+                for pos in opening:
+                    self.assertEqual(recorded[pos], 'minecraft:air')
+                    self.assertNotIn(pos, states)
+                self.assertEqual(({sill, support} | opening) & set(plan.cells), set())
+            self.assertEqual(plan.cells[adjacent[0], 47, adjacent[1]], 'minecraft:gray_concrete')
+            self.assertEqual(plan.cells[margin[0], 46, margin[1]], 'minecraft:gray_concrete')
+
+    def test_squared_shop_uses_its_own_opening_and_neighbour_owned_margin_can_surface(self):
+        from journal_testkit import JournalWorld
+        from site_kit import World
+
+        footprint = {(x, z) for x in range(5, 9) for z in (2, 3)} | {(6, 7)}
+        door = 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]'
+        feature = {(6, 44, 6): 'minecraft:smooth_stone', (6, 44, 4): 'minecraft:smooth_stone'}
+        for x in (6, 7):
+            feature[(x, 45, 5)] = door
+            feature[(x, 46, 5)] = door.replace('lower', 'upper')
+            for y in (45, 46):
+                feature[(x, y, 6)] = 'minecraft:air'
+        with JournalWorld() as jw:
+            jw.blocks.write_many({(x, 40, z): 'minecraft:stone' for x in range(16) for z in range(8)})
+            jw.build('shop', 'feature', feature, cell=(0, 0), strict=True)
+            jw.build('neighbour', 'feature', {(7, 44, 6): 'minecraft:smooth_stone'}, cell=(0, 0), strict=True)
+            states = lc.neighbour_owned_states((0, 0))
+            sills = gl.landed_doorway_sills((0, 0), states)
+            self.assertEqual(sills, {(6, 6)})
+            plan, *_ = self.run_plan(self.Osm(), World(store=jw.blocks), fp=footprint, settled_fp=footprint,
+                                     owned_states=states, doorway_sills=sills)
+            self.assertNotIn((6, 45, 6), plan.cells)
+            self.assertNotIn((6, 46, 6), plan.cells)
+            self.assertIn((7, 47, 6), plan.cells)
 
 
 class TestRegisteredAerial(unittest.TestCase):
@@ -1996,7 +2087,7 @@ class TestFloatingSurface(SyntheticGroundBox, unittest.TestCase):
         stats = Counter(columns=1, top=1)
         stats['floating_columns'] = [{'x': 0, 'z': 0, 'surface_y': 49, 'support_y': 36, 'air': 12}]
 
-        def plan_cell(cell, masked, owned, plan, world, owned_air=(), settled_fp=(), owned_states=None):
+        def plan_cell(cell, masked, owned, plan, world, **_ownership):
             plan.set(0, 49, 0, 'grass_block')
             return stats, [], {(0, 0): 'grass'}, Counter()
 
@@ -2026,7 +2117,7 @@ class TestFloatingSurface(SyntheticGroundBox, unittest.TestCase):
 
         stats = Counter(columns=1, top=1)
 
-        def plan_cell(cell, masked, owned, plan, world, owned_air=(), settled_fp=(), owned_states=None):
+        def plan_cell(cell, masked, owned, plan, world, **_ownership):
             plan.set(0, 64, 0, 'grass_block')
             return stats, [], {(0, 0): 'grass'}, Counter()
 
