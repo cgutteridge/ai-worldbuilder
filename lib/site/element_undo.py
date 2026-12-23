@@ -172,17 +172,18 @@ def _plan_mask_passes(plan: str) -> set[tuple[tuple[int, int], str]]:
             and e.pass_ in MASK_PASSES and e.cell is not None}
 
 
-def _apply_journal(target) -> int:
+def _apply_journal(target, *, keep_changed: bool = False) -> int:
     """Live ``site_kit.undo`` after SITE_OWNER check.
 
     @param target: plan name or ``(cell, pass)``
+    @param keep_changed: leave hand-changed blocks in the world
     @returns: 0
     @raises SystemExit: owner missing or undo refused
     """
     if not os.environ.get('SITE_OWNER'):
         raise SystemExit('SITE_OWNER is not set; claim the lock first (scripts/site_lock.py run ...)')
     from site_kit import undo
-    receipt = undo(target, strict=True)
+    receipt = undo(target, strict=True, keep_changed=keep_changed)
     if isinstance(target, str):
         from mask_undo import finish_plan_undo
         finish_plan_undo(receipt.seq)
@@ -222,7 +223,7 @@ def _run_one_pass(cell: tuple[int, int], pass_name: str, *, live: bool,
     @param cell: ``(tx, tz)``
     @param pass_name: one of :data:`ELEMENTS`
     @param live: write when True
-    @param skip_changed: trees/decor mask path only
+    @param skip_changed: trees/decor only
     @returns: 0 on success
     @raises SystemExit: nothing to undo or apply refused
     """
@@ -239,7 +240,7 @@ def _run_one_pass(cell: tuple[int, int], pass_name: str, *, live: bool,
     if not live:
         print('(dry run; pass --apply to write)')
         return 0
-    return _apply_journal(target)
+    return _apply_journal(target, keep_changed=skip_changed and pass_name in MASK_PASSES)
 
 
 def run_whole_cell(cell: tuple[int, int], *, live: bool = False,
@@ -304,7 +305,7 @@ def run(*, plan: str | None = None, cell: tuple[int, int] | None = None,
     @param cell: ``(tx, tz)`` for a cell pass or whole-cell undo
     @param pass_name: feature | ground | trees | decor, or None for whole cell
     @param live: when True, write through the journal (needs SITE_OWNER + lock)
-    @param skip_changed: passed to mask_undo for trees/decor only
+    @param skip_changed: trees/decor only; leave hand-changed blocks
     @param force: skip rebuild readiness checks for deliberate destructive cleanup
     @returns: 0 on success
     @raises SystemExit: nothing to undo, lock/owner missing, or apply failure
@@ -330,7 +331,8 @@ def run(*, plan: str | None = None, cell: tuple[int, int] | None = None,
     if not live:
         print('(dry run; pass --apply to write)')
         return 0
-    _apply_journal(target)
+    trees_or_decor = bool(stale) if isinstance(target, str) else target[1] in MASK_PASSES
+    _apply_journal(target, keep_changed=skip_changed and trees_or_decor)
     return 0
 
 
@@ -349,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
                     help='LIVE: needs SITE_OWNER + claimed lock')
     ap.add_argument('--force', action='store_true', help='undo even when rebuild inputs are not ready')
     ap.add_argument('--skip-changed', action='store_true',
-                    help='trees/decor only: leave mask positions that no longer match')
+                    help='trees/decor only: undo the rest and leave hand-changed or later-build blocks')
     args = ap.parse_args(argv)
     cell = None
     if args.cell:

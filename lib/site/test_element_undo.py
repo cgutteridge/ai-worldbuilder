@@ -135,6 +135,142 @@ class TestGroundUndo(ElementUndoCase):
         self.assertIn('nothing to undo', str(ctx.exception))
 
 
+class TestSkipChangedUndo(ElementUndoCase):
+    """#677: ``--skip-changed`` leaves hand-changed blocks in the world when the undo is applied."""
+
+    A, B, C, D = ((X0 + i, 61, Z0) for i in range(4))
+    LANTERN = 'minecraft:lantern'
+    STONE = 'minecraft:stone'
+
+    def setUp(self):
+        super().setUp()
+        import mask_undo
+        import pass_mask
+        self.pm = pass_mask
+        self.masks = self.t / 'masks'
+        mp = lambda p, c, d=None: self.masks / f'{p}-{c[0]}_{c[1]}.mask.json'
+        real_shared = pass_mask.shared_positions
+        for patch in (mock.patch.object(mask_undo, 'mask_path', mp),
+                      mock.patch('pass_mask.mask_path', mp),
+                      mock.patch.object(mask_undo, 'shared_positions', lambda m: real_shared(m, self.masks)),
+                      mock.patch.object(mask_undo, 'World', site_kit.World),
+                      mock.patch.object(mask_undo, 'ignored_builds', lambda c: ())):
+            patch.start()
+            self.addCleanup(patch.stop)
+        ground = site_kit.Plan('g')
+        ground.set(X0 + 5, 59, Z0, 'minecraft:grass_block')
+        self.run_apply(ground, stage='ground-layer', cell=CELL)
+
+    def landed_decor(self, *positions, mask=True):
+        plan = site_kit.Plan('dp')
+        for p in positions:
+            plan.set(*p, self.LANTERN)
+        self.run_apply(plan, stage='decor', cell=CELL)
+        if mask:
+            self.pm.write_mask(self.pm.build_mask('decor', CELL, 'dp', dict(plan.cells), lambda p: True),
+                               self.masks)
+
+    def hand(self, pos, state):
+        self.blocks.write(pos, state)
+        self.blocks.flush()
+
+    def undo_decor(self, **kw):
+        return self.run_live(cell=CELL, pass_name='decor', live=True, skip_changed=True, **kw)
+
+    def owner(self, pos):
+        return self.reg().owned([pos]).get(pos)
+
+    def test_hand_changed_block_survives_and_is_no_longer_owned(self):
+        self.landed_decor(self.A, self.B)
+        self.hand(self.A, self.STONE)
+
+        self.assertEqual(self.undo_decor(), 0)
+
+        self.assertEqual(self.blocks.read(self.A), self.STONE)
+        self.assertEqual(self.blocks.read(self.B), AIR)
+        self.assertIsNone(self.owner(self.A))
+        self.assertIsNone(self.owner(self.B))
+        self.assertFalse(self.reg().cell(CELL).decor)
+        entry = self.reg().entries()[-1]
+        self.assertEqual((entry.kind, entry.status, entry.meta['kept']), ('undo', 'landed', [list(self.A)]))
+        self.assertEqual(self.reg().cells_at(entry.seq), {self.B: AIR})
+        self.assertFalse((self.masks / 'decor-48_-44.mask.json').exists())
+
+    def test_every_block_hand_changed_lands_an_empty_undo(self):
+        self.landed_decor(self.A, self.B)
+        self.hand(self.A, self.STONE)
+        self.hand(self.B, self.STONE)
+
+        self.assertEqual(self.undo_decor(), 0)
+
+        self.assertEqual([self.blocks.read(p) for p in (self.A, self.B)], [self.STONE, self.STONE])
+        self.assertEqual(self.reg().entries()[-1].status, 'landed')
+        self.assertFalse(self.reg().cell(CELL).decor)
+
+    def test_preview_matches_apply_for_every_kind_of_drift(self):
+        from layer_planning import plan_after_undo
+
+        positions = (self.A, self.B, self.C, self.D)          # hand, later build, air, untouched
+        self.landed_decor(*positions)
+        later = site_kit.Plan('later')
+        later.set(*self.B, 'minecraft:bricks')
+        self.run_apply(later, stage='other', cell=CELL, modifies=('dp',))
+        self.hand(self.A, self.STONE)
+        self.hand(self.C, AIR)
+        preview = plan_after_undo('decor', CELL, site_kit.World(), mask_dir=self.masks, skip_changed=True)
+        planned = {p: preview.world.block(*p) for p in positions}
+
+        self.assertEqual(self.undo_decor(), 0)
+
+        actual = {p: self.blocks.read(p) for p in positions}
+        self.assertEqual(actual, {self.A: self.STONE, self.B: 'minecraft:bricks', self.C: AIR, self.D: AIR})
+        self.assertEqual(planned, actual)
+        self.assertEqual(self.owner(self.B)[0], 'later')
+        self.assertIsNone(self.owner(self.C))
+
+    def test_hand_changed_shared_position_keeps_the_block_and_the_other_owner(self):
+        other = site_kit.Plan('neighbour')
+        other.set(*self.A, self.LANTERN)
+        self.run_apply(other, stage='other', cell=CELL)
+        self.landed_decor(self.A, self.B)
+        self.pm.write_mask(self.pm.build_mask('decor', (49, -44), 'neighbour', {self.A: self.LANTERN},
+                                              lambda p: True), self.masks)
+        self.hand(self.A, self.STONE)
+
+        self.assertEqual(self.undo_decor(), 0)
+
+        self.assertEqual(self.blocks.read(self.A), self.STONE)
+        self.assertEqual(self.owner(self.A)[0], 'neighbour')
+
+    def test_without_a_mask_the_journal_undo_keeps_the_hand_change(self):
+        self.landed_decor(self.A, self.B, mask=False)
+        self.hand(self.A, self.STONE)
+
+        self.assertEqual(self.undo_decor(), 0)
+
+        self.assertEqual([self.blocks.read(p) for p in (self.A, self.B)], [self.STONE, AIR])
+
+    def test_undo_by_plan_name_keeps_the_hand_change(self):
+        self.landed_decor(self.A, self.B)
+        self.hand(self.A, self.STONE)
+
+        self.assertEqual(self.run_live(plan='dp', live=True, skip_changed=True), 0)
+
+        self.assertEqual([self.blocks.read(p) for p in (self.A, self.B)], [self.STONE, AIR])
+
+    def test_unknown_live_block_is_not_written(self):
+        self.landed_decor(self.A, self.B, mask=False)
+        read_many = self.blocks.read_many
+        with mock.patch.object(self.blocks, 'read_many',
+                               lambda ps: {p: None if p == self.A else s for p, s in read_many(ps).items()}):
+            writes = self.reg_with_blocks().preview_undo((CELL, 'decor'), keep_changed=True)
+        self.assertEqual(writes.cells, {self.B: AIR})
+
+    def reg_with_blocks(self):
+        import cell_registry
+        return cell_registry.open_registry(blocks=self.blocks)
+
+
 class TestPlanNameUndoArchivesMasks(ElementUndoCase):
     """#570: undoing a trees/decor plan by name must retire its mask, like the cell-path route."""
 
