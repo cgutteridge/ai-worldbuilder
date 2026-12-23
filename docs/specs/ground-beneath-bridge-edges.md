@@ -12,6 +12,8 @@ In `lib/layers/ground_layer.py`, extend the bridge candidate set using supported
 
 Keep the change bounded to ground eligibility and its inputs. Reuse `layer_common.py` and `structure_feature.py` where suitable. Document the landed-data source and precedence. Keep one shared path for eligibility so the dry and apply planners receive the same inputs. Bridge geometry changes, pier extensions, water-body generation and world rebuilds are outside this task.
 
+Ground planning reads deck levels and the written blocks from the latest active, landed structure journal entry. A bridge-only entry with usable levels can extend the mapped candidate area where a deck-level block still matches the current owner and the saved world. Mixed records and records without usable levels rely on the mapped outline. At a built edge, the bridge clearance check takes precedence over the eave allowance for buried margin fill. Current block ownership and protected air from every neighboring structure govern the ground height check.
+
 ## Acceptance
 
 - A synthetic landed deck extends past its mapped outline. The ground pass plans evidenced terrain beneath the built edge at the correct height. A pier or other obstruction at terrain still refuses the column. The existing mapped-only case still passes.

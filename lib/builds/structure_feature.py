@@ -1005,6 +1005,62 @@ def active_structures(reg):
             yield entry
 
 
+def landed_bridge_columns(reg, bounds, block_at, exclude=()) -> set:
+    """Columns with a current bridge block at a deck level recorded on its landed entry.
+
+    The journal stores written blocks for the whole complex. Bridge-only entries with
+    deck levels can supply a hint even when the mapped outline is narrower. Mixed or
+    older records without usable levels leave the ground layer's mapped fallback in place.
+    """
+    x0, z0, x1, z1 = bounds
+    tx0, tz0 = cellmath.cell_of(x0, z0)
+    tx1, tz1 = cellmath.cell_of(x1, z1)
+    wanted = {(tx, tz) for tx in range(tx0, tx1 + 1) for tz in range(tz0, tz1 + 1)}
+    bridges = []
+    for entry in active_structures(reg):
+        touched = wanted.intersection(entry.cells)
+        if not touched or entry.plan in exclude or entry.meta.get('kind') != KIND:
+            continue
+        levels = []
+        members = entry.meta.get('members')
+        if not isinstance(members, (list, tuple)):
+            continue
+        for member in members:
+            if not isinstance(member, dict) or member.get('kind') != 'bridge':
+                break
+            level = member.get('level') or {}
+            if not isinstance(level, dict):
+                break
+            top, underside, rise = level.get('top'), level.get('underside'), level.get('rise', 0)
+            if (any(type(y) is not int for y in (top, underside, rise))
+                    or underside > top or rise < 0):
+                break
+            levels.append((underside - rise, top))
+        else:
+            if levels:
+                bridges.append((entry, touched, levels))
+    if not bridges:
+        return set()
+
+    from block_store import block_id
+    from site_kit import AIR_IDS
+
+    owners = reg.owners({cell for _, touched, _ in bridges for cell in touched}, exclude=exclude,
+                        landed_features_only=True)
+    out = set()
+    for entry, _, levels in bridges:
+        for pos, state in reg.cells_at(entry.seq).items():
+            x, y, z = pos
+            q = (x, z)
+            if (q in out or not (x0 <= x <= x1 and z0 <= z <= z1)
+                    or owners.get(pos) != (entry.plan, state) or not any(lo <= y <= hi for lo, hi in levels)):
+                continue
+            material = block_id(state)
+            if material.removeprefix('minecraft:') not in AIR_IDS and block_id(block_at(*pos) or 'air') == material:
+                out.add(q)
+    return out
+
+
 def protected_states(reg, cells, exclude=()) -> dict:
     """Air positions landed structures keep clear inside whole cells, as owned ``air`` states.
 
