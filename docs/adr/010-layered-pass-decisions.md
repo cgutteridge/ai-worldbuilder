@@ -21,7 +21,7 @@ Trees and decor place only into air and record a mask. Ground replaces the surfa
   and missing evidence keep the whole-column exclusion. A bridge or tunnel reserves its three-dimensional structure and required clear air
   ([ADR 009](009-structure-features.md)). Ground may remain below a bridge or above
   a tunnel, including partly exposed entrances; later passes preserve that volume.
-- If this cell's trees and decor already exist, re-run them after the ground step. Ground may therefore replace this cell's trees and decor, and never a neighbour's.
+- If this cell's trees and decor already exist, re-run them after the ground step. Ground may therefore replace this cell's trees and decor, and never a neighbour's. (Superseded for a ground redo by the owner rule of 2026-10-30, task #217: it keeps this cell's trees and decor and their completion.)
 - Do the work with scripts and checks, not by hand.
 
 ### Major features and trees

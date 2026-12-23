@@ -98,8 +98,9 @@ docs/adr/004-cell-journal.md.
 entries; finish as `landed` / `mismatched`. Interrupted apply → `site_recover.py`.
 Drift from recorded plans → `cell_registry.py reconcile [--fix]`.
 A cell is done when the journal view says DONE (layers + features + no open
-warnings/issues), readback was clean, patrol found no clashes, and a visual check
-against aerial/photos passed.
+warnings/issues), readback was clean, the per-cell patrol ran (its findings are filed
+as snags and do not block, docs/site-patrol.md), and a visual check against
+aerial/photos passed.
 
 ------------------------------------------------------------------------
 6. CLIPPING AND NEIGHBOURS

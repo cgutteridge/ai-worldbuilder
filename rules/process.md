@@ -34,9 +34,11 @@ BUILT plan in place to “fix” the world.
  Stop rule          a new build that needs a fix build for its own geometry
                      (blocked doors, wall in road) → revert + re-survey; never
                      stack _b/_c patches.
- Every session start GLITCH PATROL when refining built cells:
-                     scripts/site_patrol.py sweep (+ views N when useful).
-                     Log in REVIEWS.txt; file snags via scripts/issues.py.
+ After every apply   GLITCH PATROL of the cell just built:
+                     scripts/site_patrol.py --world <world> --cell tx,tz
+                     (docs/site-patrol.md). Log in REVIEWS.txt; file snags via
+                     scripts/issues.py. The whole-world `sweep` and `views` are
+                     owner-started only.
  Every 3 phases      scripts/cell_registry.py reconcile: drift from the journal.
                      Log REVIEWS; file snags.
  After a place done  FULL REVIEW of that place against photos / aerial.
@@ -152,9 +154,11 @@ BUILT plan in place to “fix” the world.
     Light character pass: note distinctive local features as snags (`scripts/issues.py`).
  3. Plan — `cell_registry.py next` picks the next layer or feature (snags never steer next).
  4. Features — each its own build, normal cadence (§2); registry marks built on clean apply.
- 5. Layered passes — live flow per cell: claim lock; scripts/element_undo.py (decor then
-    trees) if masks exist; ground_layer.py --apply; trees_layer.py --apply; decor_layer.py --apply;
-    patrol sweep; clean applies land journal entries (CellRegistry); release lock.
+ 5. Layered passes — live flow per cell: claim lock; ground_layer.py --apply; trees_layer.py
+    --apply; decor_layer.py --apply; per-cell patrol (docs/site-patrol.md); clean applies land
+    journal entries (CellRegistry); release lock. Redoing built layers goes through the `redo`
+    skill (redo_layer.py): only the requested layers are undone, and a ground-only redo keeps
+    trees and decor.
     Dry-run first and check verification/site/<plan>-kinds.png against the aerial.
     Python: .venv/bin/python. Vegetation rules: rules/foliage.md.
  6. Cell complete — registry DONE (layers + features + no open coverage warnings). Only then
@@ -178,8 +182,7 @@ BUILT plan in place to “fix” the world.
 ------------------------------------------------------------------------
 2d. GOOD ENOUGH — see rules/radial-good-enough.md (the one home for this rule)
 ------------------------------------------------------------------------
- Default bar is NOTES §8 (done-bar). Prefer finishing the next contiguous cell over
- polishing one property forever.
+ Prefer finishing the next contiguous cell over polishing one property forever.
 
 ------------------------------------------------------------------------
 2d-i. NEWER THAN MAP / LIDAR (user rule, 2026-10-15)
@@ -228,7 +231,8 @@ BUILT plan in place to “fix” the world.
  Whole       every house: all elevations, roof form, floors + stair. Gardens
              and boundaries are ground/trees/decor (HANDOFF-LAYERED-PASSES §1).
  Privacy     rules/frontage-and-evidence.md (floors + stair only, no interiors).
- Done-bar    meets NOTES §8 per property (not chimney pots / garden furniture).
+ Done-bar    meets rules/radial-good-enough.md per property (not chimney pots /
+             garden furniture).
  Evidence    client view from reference photo camera beside the photo;
              top-down view beside the aerial;
              3 written matches/mismatches in REVIEWS.

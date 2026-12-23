@@ -3,7 +3,13 @@
 Read before choosing, planning or reviewing build work.
 
 ## Good enough (the one home for this rule)
-- Hit the done-bar (`site/NOTES.txt` §8) and move on. This is a big city.
+- Hit the done-bar and move on. This is a big city. The done-bar is what the
+  owning rules require:
+  - Feature: the "Done needs" list in `rules/frontage-and-evidence.md` §4;
+    readback with 0 mismatches (`rules/build-workflow.md` step 4); shell,
+    openings and roof per `rules/craftsmanship.md`; greeblies applied as the
+    feature's decor step (same file, GREEBLIES); every side built (below).
+  - Cell: registry DONE (`rules/process.md` §2e step 6).
 - When a detail is burning tokens without changing street-readable accuracy:
   stop, mark it good enough, log a short note if useful, go to the next cell.
 - Do not chase chimney pots, garden furniture, planting detail or single
