@@ -15,17 +15,37 @@ that name fallback: a trailing ref is not a reliable record of a terrace's exten
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
 NAME_REF = re.compile(r'(?:^|_)([wr]\d+)$')
 SPEC_REFS, NOTE_REFS, NAME_REFS, NO_REFS = 'spec', 'note', 'name', 'none'
+# spec path -> (file signature, refs): specs change without the journal, so each file is its own revision
+_SPEC_CACHE: dict[str, tuple[tuple[int, ...], frozenset[str]]] = {}
 
 
 def norm_ref(ref) -> str:
     """Map ref in comparable form: ``w123`` (a bare ``123`` from a spec is a way id)."""
     r = str(ref)
     return r if r[:1] in ('w', 'r') else 'w' + r
+
+
+def _file_refs(path) -> set[str] | None:
+    """:func:`refs_from_spec` of a spec file, parsed again only when the file changes.
+
+    @param path: spec JSON path
+    @returns: a fresh set, or None when the spec names no refs
+    @raises OSError: the file cannot be read
+    @raises ValueError: it is not JSON (never cached)
+    """
+    st = os.stat(path)
+    seen = st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+    got = _SPEC_CACHE.get(str(path))
+    if got is None or got[0] != seen:
+        refs = refs_from_spec(json.loads(Path(path).read_text(encoding='utf-8')))
+        got = _SPEC_CACHE[str(path)] = seen, frozenset(refs or ())
+    return set(got[1]) or None
 
 
 def spec_refs(root, plan_id: str) -> set[str] | None:
@@ -36,10 +56,9 @@ def spec_refs(root, plan_id: str) -> set[str] | None:
     @returns: refs like ``w176658456``, or None when there is no readable spec to say
     """
     try:
-        data = json.loads((Path(root) / 'site' / 'builds' / f'{plan_id}.json').read_text(encoding='utf-8'))
+        return _file_refs(Path(root) / 'site' / 'builds' / f'{plan_id}.json')
     except (OSError, ValueError):
         return None
-    return refs_from_spec(data)
 
 
 def refs_from_spec(data):
@@ -97,8 +116,7 @@ def plan_ref_sources(root, plan_ids, *, registry=None, cells=None) -> dict[str, 
             builder = describe_builder(pid, registry.entries(plan=pid))
             if builder['kind'] == 'spec' and builder['available']:
                 try:
-                    spec = json.loads(resolve_builder_path(builder['path']).read_text())
-                    refs = refs_from_spec(spec)
+                    refs = _file_refs(resolve_builder_path(builder['path']))
                     if refs:
                         refs_by_plan[pid] = (refs, SPEC_REFS)
                 except (OSError, ValueError, AttributeError):
