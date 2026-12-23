@@ -6937,5 +6937,16 @@
       "builderTask": false,
       "notes": "GOAL. Remove two defects that can cause rework.\n1. rules/feature-builds.md:842 calls greeblies separate system tickets; rules/craftsmanship.md says they are the decor step of a feature (owner, 2026-10-16). Make the former agree.\n2. rules/radial-good-enough.md:6 and rules/process.md:181,231 point to a done-bar in NOTES section 8, which neither the new-world NOTES template nor the Southampton NOTES has. State the bar in radial-good-enough.md or point somewhere that exists.\nALSO CHECK (reported by the review, not verified): per-cell versus whole-world patrol wording; ground redo order in process.md versus the redo skill; process.md asks for a client view from the photo camera while build-workflow.md says never move the player.\nBUILDER FLAG. false: documentation.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at 6f30f2c040a05a0d141ea7c83224c9ecb566304f: Greeblie, done-bar, patrol and ground-redo contradictions fixed (916fce06, 45a5a7ae after one blocker fix), independent review APPROVE. Left for the owner: photo-camera client view vs 'never move the player', and handoff §5 'no open warnings/issues' vs snags not blocking DONE. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/689-rule-fixes"}
+  ,
+    {
+      "id": 683,
+      "title": "Token cost: split rules/feature-builds.md into a short core and topic files",
+      "status": "done",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A designer loads only what the feature type needs. The file is 103 KB; it was read 123 times across 53 transcripts, up to 58 KB per read.\nSCOPE. Core (live path, spec keys, facade plan, windows) plus topic files, roughly: shop signs and fascia; roofs; details, parts and passages; roof and row reads; rail, crossings and structures. Move text without changing rules. Move algorithm and history passages out of the reading path (code or docs). Update rules/rules-context.md and every link, including anchors in skills, docs and code messages.\nACCEPTANCE. Core about 25 KB or less; no rule lost (compare before and after); no broken links or anchors; tests pass.\nBUILDER FLAG. false: documentation only.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at 4404083f502cdae358cfdca74bc5c8e33d3d075f: rules/feature-builds.md split into a 21 KB core plus topic files and docs/feature-build-algorithms.md (a4de660b, 37d19ad9 after one fix round), independent review APPROVE, no rule line lost. A roofed shop design still loads about 54 KB. Not trialled in a design session. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/683-split-feature-rules"}
   ]
 }
