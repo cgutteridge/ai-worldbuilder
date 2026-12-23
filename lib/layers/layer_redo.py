@@ -324,6 +324,24 @@ class LayerCommands:
             if left:
                 self.left_changed[layer] = left
                 print(f'redo: {layer}: --skip-changed leaves {len(left)} drifted mask position(s) in place', flush=True)
+        if not live and 'decor' in layers:
+            self.refusal_preview(cell, layers, world)
+
+    def refusal_preview(self, cell, layers, world=None):
+        """Print the boundary columns a decor redo would leave out, on the world after the decor undo.
+
+        Information only: evidence missing for the plan is reported and leaves the readiness result alone.
+        """
+        from decor_layer import preview_boundary_refusals
+        from site_kit import fresh_planning_world
+        others = [layer for layer in layers if layer != 'decor']
+        if others:
+            print(f'redo: boundary preview keeps {" and ".join(others)} as they stand now', flush=True)
+        world = world or fresh_planning_world(strict=True)
+        try:
+            preview_boundary_refusals(cell, world)
+        except (LookupError, OSError, RuntimeError, ValueError) as exc:
+            print(f'redo: refused boundary columns not known: {exc}', flush=True)
 
     def undo(self, cell, layer):
         """Undo one trees or decor pass through element_undo."""

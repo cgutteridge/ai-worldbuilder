@@ -144,6 +144,11 @@ Synthetic format example (not a real profile):
   matching no column; correct its line. Later joins and furniture keep off open and uncovered
   columns, but a corner column that the plot's other edge or a neighbour builds on stays built.
   Material fallback, provenance and notes work per span as they do for a whole role.
+- A boundary recorded for one house (`overrides`) may stand right beside a building. It is still refused
+  on a footprint, on a column a feature stands on, in front of a feature's door or at the foot of its
+  steps, on the carriageway and on any owned or live block. Street, district, class, map and aerial
+  walls and fences keep one block off buildings. The decor redo dry run prints refused columns per
+  property under `refused boundary columns`; read it before `--apply`.
 - `density` is the share of whole property-role frontages, from 0 to 1. A stable hash of district,
   street, house number, class and role selects a frontage, so reruns agree. It never scatters holes
   along a boundary or removes a street/per-house boundary. A density miss supplies no boundary
