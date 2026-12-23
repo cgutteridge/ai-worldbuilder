@@ -27,6 +27,19 @@ def reason_summary(reasons) -> dict[str, int]:
     return dict(Counter(reasons).most_common())
 
 
+def list_counts(value):
+    """A console copy of a report value with every list replaced by its length.
+
+    @param value: a report value; dicts are followed, scalars pass through
+    @returns: counts only; the report file keeps the items
+    """
+    if isinstance(value, dict):
+        return {key: list_counts(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return len(value)
+    return value
+
+
 def apply_counts(plan: dict, writes: dict, before: dict, actual: dict) -> dict[str, int]:
     """Account for final positions, not unlike candidate-item or request counts.
 
