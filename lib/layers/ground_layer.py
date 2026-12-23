@@ -81,7 +81,7 @@ HARD = ('tarmac', 'paving', 'brick', 'gravel', 'dirt', 'mark', 'kerb', 'forecour
 FILL_REACH = 12         # how far shade/canopy columns look for ground around them
 STRUCTURE_TOPS = ('stairs', 'slab', '_wall', '_fence', 'bars', 'planks', '_carpet')
 STEP_STAIR = 'polished_andesite_stairs'   # outdoor step riser beside light_gray_concrete paving (#294)
-EAVE_GROUND = frozenset({
+GROUND_SURFACES = frozenset({
     *map(short_id, MARGIN_GROUND), *MATERIAL.values(), *gd.BARE_DIRT, *WOOD_FLOOR_BLOCKS, STEP_STAIR,
 })
 # facing of a stair that climbs toward +axis / -axis (Minecraft: east +x, south +z)
@@ -97,12 +97,12 @@ def _deck(vmap) -> set:
 
 
 def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, owned_cols: set, details=None,
-                 floors=None, heights=None, overhead=None, owned_positions=None):
+                 floors=None, heights=None, overhead=None, owned_positions=None, bridge_edges=frozenset()):
     """Columns this layer may surface, with their live surface (y, block).
 
     An owned structure column stays the structure's unless ``floors`` (:func:`layer_common.owned_floors`) puts
     every owned block below the column's surface: lidar ``heights``, else the live surface (task 297),
-    or ``overhead`` identifies evidenced terrain below a roof-only fringe or mapped structure.
+    or ``overhead`` identifies evidenced terrain below a roof-only fringe, built bridge edge or mapped structure.
     In the latter case the surface probe skips only overhead ``owned_positions``. Eaves above
     buried margin fill need a recognized terrain, ghost or finished ground surface between
     the fill and the evidenced terrain Y.
@@ -153,7 +153,7 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
             if q in fp:
                 reason = 'building footprint'
             elif (q in overhead and top and overhead[q][1] is not None
-                  and not (overhead[q][1] < top[0] <= heights[q] and top[1] in EAVE_GROUND)):
+                  and not (overhead[q][1] < top[0] <= heights[q] and top[1] in GROUND_SURFACES)):
                 reason = 'structure build'
             elif q in owned_cols and q not in overhead and not buried_under(q, top, floors, heights):
                 reason = 'structure build'
@@ -163,6 +163,10 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
                 reason = 'empty column'
             elif any(s in top[1] for s in STRUCTURE_TOPS) and not (q in steps and 'stairs' in top[1]):
                 reason = f'structure top {top[1]}'
+            elif q in bridge_edges and q in overhead and (
+                    top[0] > heights[q] or top[1] not in GROUND_SURFACES
+                    or (top[0] < heights[q] and not lc.is_air(world.block(x, heights[q], z)))):
+                reason = 'bridge ground obstruction'
             else:
                 live[q] = top
             if reason and q in steps:
@@ -811,7 +815,8 @@ def path_widen_columns(cell: tuple[int, int], idx, classes: dict | None = None) 
 
 def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: Plan, world: World,
               evidence=None, *, owned_air: set = frozenset(), settled_fp: set = frozenset(),
-              owned_states: dict | None = None, doorway_sills: set = frozenset()):
+              owned_states: dict | None = None, doorway_sills: set = frozenset(),
+              built_bridge: set = frozenset()):
     """Plan the ground for one cell. Returns (stats, conflicts, kinds, skipped).
 
     ``owned_air`` (owned positions whose state is air) frees air-only columns such as a
@@ -820,10 +825,12 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     built or dismissed; ownership still decides each one (task 295).
     ``owned_states`` (``{pos: state}`` for ``neighbour_owned``) lets a column whose owned blocks all
     lie below the lidar surface be filled above them (task 297). It also establishes the lower
-    bound of roof-only writes immediately outside a settled body, or a mapped bridge/tunnel.
+    bound of roof-only writes immediately outside a settled body, or below a bridge or tunnel.
     Beneath eaves, evidenced unowned terrain can sit above buried solid margin fill (task 655).
     Without states any owned solid block keeps the whole column the structure's.
     ``doorway_sills`` are landed feature columns that keep their opening and support (task 666).
+    ``built_bridge`` supplies deck columns confirmed by current landed ownership and live blocks.
+    The mapped deck remains a candidate, and both sources require terrain below all ownership.
     """
     from osm_footprints import OSMIndex
 
@@ -845,8 +852,10 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     deck = _deck(vmap)
     tunnel = set(getattr(vmap, 'tunnel', ()))
     mapped_structures = deck | tunnel
-    eaves = lc.column_ring(fp & set(settled_fp)) - fp - mapped_structures
-    overhead = lc.overhead_bounds(owned_states or {}, (eaves | mapped_structures) & set(floors),
+    bridge_edges = built_bridge - mapped_structures - fp
+    structure_candidates = mapped_structures | bridge_edges
+    eaves = lc.column_ring(fp & set(settled_fp)) - fp - structure_candidates
+    overhead = lc.overhead_bounds(owned_states or {}, (eaves | structure_candidates) & set(floors),
                                   floor_heights, eaves)
     # Incomplete ownership states must retain the conservative whole-column exclusion.
     for x, y, z in neighbour_owned:
@@ -855,7 +864,7 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     excluded = []
     live, skipped = free_columns(cell, world, vmap, (fp - set(settled_fp)) | railway, owned_cols, excluded,
                                  floors=floors, heights=floor_heights, overhead=overhead,
-                                 owned_positions=neighbour_owned)
+                                 owned_positions=neighbour_owned, bridge_edges=bridge_edges)
     buried = {q: floors[q] for q in live if q in owned_cols and q in floors and q not in overhead}
     buried.update({q: support for q, (_, support) in overhead.items() if q in live and support is not None})
     if 'private_frontage' in ev or 'frontage_route' in ev:
@@ -918,7 +927,7 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
         'settled_footprint_surfaced': sum(1 for q in live if q in fp),
         'steps_stairs': len(stairs),
         'above_buried_feature': len(buried),
-        'bridge_ground': sum(1 for q in live if q in deck),
+        'bridge_ground': sum(1 for q in live if q in deck or (q in bridge_edges and q in overhead)),
         'tunnel_ground': sum(1 for q in live if q in tunnel and q not in deck),
     })
     below_overhead = sum(q in overhead for q in live)
@@ -1088,18 +1097,28 @@ def _fresh_world(strict: bool = False) -> World:
     return fresh_planning_world(strict=strict)
 
 
+def _plan_ground(cell, plan, world):
+    """Load ownership and landed geometry for either ground entry point."""
+    from cell_registry import view_registry
+    from structure_feature import landed_bridge_columns
+
+    masked = lc.load_masked_positions()
+    ignored = lc.ignored_builds(cell)
+    states = lc.neighbour_owned_states(cell, ignored)
+    air = {p for p, b in states.items() if block_id(b, policy='read') in lc.AIRS}
+    bridge = landed_bridge_columns(view_registry(), cellmath.bounds(cell, 1), world.block, ignored)
+    result = plan_cell(cell, masked, set(states), plan, world, owned_air=air, settled_fp=settled_footprint(cell),
+                       owned_states=states, doorway_sills=landed_doorway_sills(cell, states, ignored),
+                       built_bridge=bridge)
+    return masked, ignored, result
+
+
 def run(cell: tuple[int, int], skip_preview: bool = False) -> int:
     """Dry-run one cell. Returns the number of conflicts (0 means it is safe to apply)."""
     name = plan_name(cell, 'ground')
     plan = Plan(f'{name}-dry', input_cells=[cell])
     world = _fresh_world()
-    masked = lc.load_masked_positions()
-    ignored = lc.ignored_builds(cell)
-    states = lc.neighbour_owned_states(cell, ignored)
-    owned, air = set(states), {p for p, b in states.items() if block_id(b, policy='read') in lc.AIRS}
-    stats, conflicts, kind, skipped = plan_cell(cell, masked, owned, plan, world, owned_air=air,
-                                                settled_fp=settled_footprint(cell), owned_states=states,
-                                                doorway_sills=landed_doorway_sills(cell, states, ignored))
+    masked, _, (stats, conflicts, kind, skipped) = _plan_ground(cell, plan, world)
     from layer_reports import artifact_path, write_report
     kinds_path = artifact_path(name, 'kinds.png', dry=True)
     kinds_image(cell, kind, kinds_path)
@@ -1117,8 +1136,8 @@ def run(cell: tuple[int, int], skip_preview: bool = False) -> int:
     print(f'  top {stats["top"]}  raise {stats["raise"]}  clear {stats["clear"]}  '
           f'(kept: neighbour {stats["kept_neighbour"]}, masked {stats["kept_masked"]})')
     print(f'  planned cells {len(plan.cells)}  would change {len(changes)}')
-    print(f'  bridges: {stats["bridge_ground"]} column(s) surfaced under a mapped bridge (deck is a structure\'s; '
-          f'unbuilt unless a feature holds it); tunnels: {stats["tunnel_ground"]} surfaced above')
+    print(f'  bridges: {stats["bridge_ground"]} column(s) surfaced under a built or mapped deck; '
+          f'tunnels: {stats["tunnel_ground"]} surfaced above')
     print(f'  cavities: {stats["cavity_filled"]} air block(s) filled under a crust in {stats["cavity_columns"]} column(s)')
     print(f'  inferred shrubs: {stats["shrubs"]}, flowers: {stats["flowers"]}, cover: {stats["cover"]} '
           '(low confidence; see per-plot planting report)')
@@ -1205,14 +1224,8 @@ def apply_cell(cell: tuple[int, int]) -> int:
     require_ready([cell], 'ground', redoing=(name,))    # a re-apply may pass its own mismatch (#284)
     plan = Plan(name, input_cells=[cell])
     world = _fresh_world(strict=True)
-    masked = lc.load_masked_positions()
-    ignored = lc.ignored_builds(cell)
-    states = lc.neighbour_owned_states(cell, ignored)
-    owned, air = set(states), {p for p, b in states.items() if block_id(b, policy='read') in lc.AIRS}
     with timed_stage('layer planning (includes surface warm-up)'):
-        stats, conflicts, kind, skipped = plan_cell(cell, masked, owned, plan, world, owned_air=air,
-                                                    settled_fp=settled_footprint(cell), owned_states=states,
-                                                    doorway_sills=landed_doorway_sills(cell, states, ignored))
+        _, ignored, (stats, conflicts, _, skipped) = _plan_ground(cell, plan, world)
     from layer_reports import write_report
     write_report(name, {'stats': dict(stats), 'skipped': dict(skipped), 'conflicts': conflicts,
                         'planned_positions': len(plan.cells)})

@@ -120,7 +120,7 @@ def owned_air_ceilings(neighbour_owned: set, owned_air: set) -> tuple[set, dict]
     A feature's margin clear owns only air beside its walls. Features now land before the cell's
     ground (task 286), so ground must still surface those columns, below the lowest owned air;
     A solid-bearing column is a candidate structure column; ground separately checks for
-    buried features and evidenced terrain beneath a roof-only fringe or mapped structure.
+    buried features and evidenced terrain beneath a roof-only fringe, bridge or mapped tunnel.
 
     @param neighbour_owned: owned positions
     @param owned_air: the subset whose owned state is air
@@ -139,7 +139,7 @@ def overhead_bounds(states: dict, candidates: set, heights: dict, eaves: set) ->
 
     For eaves outside a settled building body, solid margin fill can sit below terrain.
     Owned water, a write at terrain Y or intentional air below terrain blocks the exception.
-    Mapped bridge and tunnel candidates still require all ownership above terrain.
+    Bridge and tunnel candidates require all ownership above terrain.
 
     @returns: ``{(x, z): (lowest overhead y, highest buried y or None)}``
     """

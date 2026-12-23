@@ -1413,28 +1413,32 @@ class SyntheticGroundBox:
         blocks.update(extra or {})
         return World(store=MemoryBlocks(blocks, default='air'))
 
+    def box(self, cell, margin=0):
+        x0, z0, x1, z1 = self.BOX
+        return (x0 - margin, z0 - margin, x1 + margin, z1 + margin)
+
+    def ground_evidence(self, vmap):
+        from types import SimpleNamespace
+        x0, z0, x1, z1 = self.BOX
+        cols = [(x, z) for x in range(x0 - 4, x1 + 5) for z in range(z0 - 4, z1 + 5)]
+        return {'vmap': vmap, 'rgb': {q: (.64, .60, .54) for q in cols},
+                'private_frontage': set(), 'frontage_route': set(), 'forecourt': set(), 'pavement': set(),
+                'unmapped_paving': {}, 'path_widen': {}, 'frontages': [],
+                'plots': ({}, {}, {}, SimpleNamespace(cells=lambda: {})), 'segments': {},
+                'lidar_maps': SimpleNamespace(get=lambda x, z, field='h': self.lidar(x, z))}
+
     def run_plan(self, vmap, world=None, fp=(), settled_fp=(), owned=(), owned_states=None, doorway_sills=frozenset()):
         from types import SimpleNamespace
         from unittest import mock
         from site_kit import Plan
-        x0, z0, x1, z1 = self.BOX
-
-        def box(cell, margin=0):
-            return (x0 - margin, z0 - margin, x1 + margin, z1 + margin)
-
-        cols = [(x, z) for x in range(x0 - 4, x1 + 5) for z in range(z0 - 4, z1 + 5)]
-        ev = {'vmap': vmap, 'rgb': {q: (.64, .60, .54) for q in cols},
-              'private_frontage': set(), 'frontage_route': set(), 'forecourt': set(), 'pavement': set(),
-              'unmapped_paving': {}, 'path_widen': {}, 'frontages': [], 'plots': ({}, {}, {}, SimpleNamespace(cells=lambda: {})), 'segments': {},
-              'lidar_maps': SimpleNamespace(get=lambda x, z, field='h': self.lidar(x, z))}
         plan = Plan('steps-test')
         with mock.patch('osm_footprints.OSMIndex', return_value=SimpleNamespace(cells=lambda: set(fp))), \
-                mock.patch.object(gl.cellmath, 'bounds', side_effect=box), \
+                mock.patch.object(gl.cellmath, 'bounds', side_effect=self.box), \
                 mock.patch.object(gl, 'stitch_seams', return_value=0):
             owned = set(owned) | set(owned_states or {})
             owned_air = {q for q, b in (owned_states or {}).items() if block_id(b, policy='read') in lc.AIRS}
             stats, conflicts, kind, skipped = gl.plan_cell((0, 0), {}, owned, plan, world or self.world(),
-                                                           evidence=ev, settled_fp=set(settled_fp),
+                                                           evidence=self.ground_evidence(vmap), settled_fp=set(settled_fp),
                                                            owned_air=owned_air, owned_states=owned_states,
                                                            doorway_sills=doorway_sills)
         self.assertEqual(conflicts, [])
@@ -2279,6 +2283,185 @@ class TestBridgeTunnelAndCavity(SyntheticGroundBox, unittest.TestCase):
         self.assertEqual(gl.hollow_ys(block, 0, 0, 52, owned_floor=40), list(range(41, 49)))
         self.assertEqual(gl.hollow_ys(block, 0, 0, None), [])
         self.assertEqual(gl.hollow_ys(block, 0, 0, 36), [])                    # solid all the way down
+
+
+class TestLandedBridgeGround(SyntheticGroundBox, unittest.TestCase):
+    """Task 662: durable deck geometry extends the existing ground eligibility check."""
+
+    STONE = 'minecraft:stone_bricks'
+
+    @staticmethod
+    def lidar(x, z):
+        return 44
+
+    @staticmethod
+    def metadata(top, clearance=()):
+        return {'kind': 'structure', 'members': [{'kind': 'bridge', 'level': {'top': top, 'underside': top}}],
+                'protected_air': list(clearance)}
+
+    def ground_entry_points(self, journal, vmap, footprint=frozenset()):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from types import SimpleNamespace
+        from unittest import mock
+        from site_kit import World
+
+        evidence = self.ground_evidence(vmap)
+        planned = []
+        plan_cell = gl.plan_cell
+
+        def plan_with_evidence(cell, masked, owned, plan, world, **ownership):
+            result = plan_cell(cell, masked, owned, plan, world, evidence=evidence, **ownership)
+            planned.append(dict(plan.cells))
+            return result
+
+        with mock.patch.object(gl.cellmath, 'bounds', side_effect=self.box), \
+                mock.patch('osm_footprints.OSMIndex', return_value=SimpleNamespace(cells=lambda: footprint)), \
+                mock.patch.object(gl, 'settled_footprint', return_value=footprint), \
+                mock.patch.object(gl, 'stitch_seams', return_value=0), \
+                mock.patch.object(gl, '_fresh_world', side_effect=lambda **kw: World(store=journal.blocks)), \
+                mock.patch.object(gl, 'plan_cell', side_effect=plan_with_evidence), \
+                mock.patch.object(gl, 'kinds_image'), mock.patch.object(gl, 'report_journal_floats'), \
+                mock.patch.object(lc, 'load_masked_positions', return_value={}), \
+                mock.patch.object(lc, 'mask_plan_overlaps', return_value=[]), \
+                mock.patch('layer_reports.artifact_path'), mock.patch('layer_reports.write_report') as report, \
+                mock.patch('readiness_evidence.require_ready'), mock.patch.dict('os.environ', SITE_OWNER='test'), \
+                mock.patch('site_kit.apply', return_value={'planned': 1, 'mismatches': 0}) as apply, \
+                redirect_stdout(StringIO()):
+            self.assertEqual(gl.run((0, 0), skip_preview=True), 0)
+            self.assertEqual(gl.apply_cell((0, 0)), 0)
+        self.assertEqual(len(planned), 2)
+        self.assertEqual(planned[0], planned[1])
+        self.assertEqual(planned[1], apply.call_args.args[0].cells)
+        self.assertEqual(report.call_args_list[0].args[1]['stats'], report.call_args_list[1].args[1]['stats'])
+        return planned[0], report.call_args.args[1]['stats']['excluded_columns']
+
+    def seed_terrain(self, journal):
+        x0, z0, x1, z1 = self.box((0, 0), 1)
+        journal.blocks.write_many({(x, y, z): 'minecraft:stone'
+                                   for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)
+                                   for y in range(lc.probe_floor() + 1, 41)})
+
+    def test_dry_and_apply_surface_edges_below_bridges_over_building_and_bridge(self):
+        from journal_testkit import JournalWorld
+
+        footprint = {(5, 4), (6, 4)}
+        building = {(x, y, z): 'minecraft:bricks' for x, z in footprint for y in range(40, 56)}
+        lower = {(x, 51, z): self.STONE for x in (9, 10) for z in range(3, 6)}
+        lower.update({(10, y, 4): self.STONE for y in range(40, 51)})
+        lower_air = [(x, z, 52, 53) for x in (9, 10) for z in range(3, 6)]
+        upper = {(x, 60, 4): self.STONE for x in range(3, 13)}
+        upper.update({(7, y, 4): self.STONE for y in range(40, 60)})
+        upper[(8, 61, 4)] = 'minecraft:iron_bars'
+        upper.update({(x, 60, 1): self.STONE for x in (7, 13, 14)})
+        upper_air = [(x, 4, 62, 64) for x in range(3, 13)]
+        upper_air += [(9, 4, 54, 59), (10, 4, 54, 59), (3, 4, 44, 45)]
+        with JournalWorld() as journal:
+            self.seed_terrain(journal)
+            journal.build('building', 'feature', building, cell=(0, 0), strict=True)
+            journal.build('lower', 'feature', lower, cell=(0, 0), meta=self.metadata(51, lower_air), strict=True)
+            journal.build('upper', 'feature', upper, cell=(0, 0), meta=self.metadata(60, upper_air), strict=True)
+            journal.blocks.write_many({(8, 43, 4): 'minecraft:black_concrete', (9, 43, 4): 'minecraft:black_concrete',
+                                       (9, 54, 4): 'minecraft:black_concrete', (12, 42, 4): 'minecraft:water',
+                                       (4, 44, 4): 'minecraft:stone_slab', (7, 47, 1): 'minecraft:bricks',
+                                       (13, 44, 1): 'minecraft:bricks', (14, 44, 1): 'minecraft:lantern'})
+            plan, exclusions = self.ground_entry_points(journal, self.Osm(bridge={(5, 4), (6, 4)}), footprint)
+
+        self.assertEqual(plan[8, 44, 4], 'minecraft:grass_block')
+        self.assertEqual(plan[9, 44, 4], 'minecraft:grass_block')
+        clearance = {(x, y, z) for x, z, lo, hi in lower_air + upper_air for y in range(lo, hi + 1)}
+        self.assertEqual(plan.keys() & (building.keys() | lower.keys() | upper.keys() | clearance), set())
+        reasons = {(row['x'], row['z']): row['reason'] for row in exclusions}
+        self.assertEqual(reasons[4, 4], 'structure top stone_slab')
+        for q in ((7, 1), (13, 1), (14, 1)):
+            self.assertEqual(reasons[q], 'bridge ground obstruction')
+        self.assertEqual(reasons[12, 4], 'water / bank')
+        for q in ((3, 4), (7, 4), (10, 4)):
+            self.assertEqual(reasons[q], 'structure build')
+        refused = footprint | {(3, 4), (4, 4), (7, 1), (7, 4), (10, 4), (12, 4), (13, 1), (14, 1)}
+        self.assertEqual({(x, z) for x, _, z in plan} & refused, set())
+
+    def test_dry_and_apply_keep_mapped_fallback_and_reject_inactive_geometry(self):
+        from cell_journal import Build, Undo
+        from journal_testkit import JournalWorld
+
+        with JournalWorld() as journal:
+            self.seed_terrain(journal)
+            journal.build('legacy', 'feature', {(2, 60, 2): self.STONE, (3, 60, 2): self.STONE},
+                          cell=(0, 0), meta={'kind': 'structure'}, strict=True)
+            journal.blocks.write_many({(2, 44, 2): 'minecraft:bricks'})
+            multi = self.metadata(60)
+            multi['members'].extend(self.metadata(64)['members'])
+            journal.build('multi', 'feature', {(4, 60, 2): self.STONE}, cell=(0, 0), meta=multi, strict=True)
+            reused = {(5, 60, 2): self.STONE}
+            journal.build('superseded', 'feature', reused, cell=(0, 0), meta=self.metadata(60), strict=True)
+            journal.build('replacement', 'feature', reused, cell=(0, 0), modifies=('superseded',), strict=True)
+            undone = {(7, 60, 2): self.STONE}
+            journal.build('undone', 'feature', undone, cell=(0, 0), meta=self.metadata(60), strict=True)
+            journal.reg.change(Undo('undone'), journal.apply)
+            journal.build('other_owner', 'feature', undone, cell=(0, 0), strict=True)
+            mismatched = Build('unlanded', 'feature', {(9, 60, 2): self.STONE, (9, 61, 2): self.STONE},
+                               cell=(0, 0), meta=self.metadata(60))
+            receipt = journal.reg.change(mismatched, lambda writes:
+                                         journal.blocks.write_many({(9, 60, 2): self.STONE}))
+            self.assertEqual(receipt.status, 'mismatched')
+            mixed = self.metadata(60)
+            mixed['members'].append({'kind': 'tunnel', 'level': {'floor_start': 55}})
+            journal.build('mixed', 'feature', {(11, 60, 2): self.STONE}, cell=(0, 0), meta=mixed, strict=True)
+            journal.build('drifted', 'feature', {(13, 60, 2): self.STONE},
+                          cell=(0, 0), meta=self.metadata(60), strict=True)
+            journal.blocks.write_many({(13, 60, 2): 'minecraft:bricks'})
+            stair = 'minecraft:stone_brick_stairs[facing=east,half=bottom]'
+            journal.build('rotated', 'feature', {(15, 60, 2): stair},
+                          cell=(0, 0), meta=self.metadata(60), strict=True)
+            journal.blocks.write_many({(15, 60, 2): stair.replace('east', 'west')})
+            journal.build('defaulted', 'feature', {(1, 60, 2): stair.replace(',half=bottom', '')},
+                          cell=(0, 0), meta=self.metadata(60), strict=True)
+            journal.blocks.write_many({(1, 60, 2): stair})
+            plan, exclusions = self.ground_entry_points(journal, self.Osm(bridge={(2, 2)}))
+
+        self.assertIn((1, 44, 2), plan)
+        self.assertIn((2, 44, 2), plan)
+        self.assertNotIn((2, 60, 2), plan)
+        refused = {(x, 2) for x in (3, 4, 5, 7, 9, 11, 13, 15)}
+        self.assertEqual({(x, z) for x, _, z in plan} & refused, set())
+        self.assertEqual({(r['x'], r['z']) for r in exclusions if r['reason'] == 'structure build'}, refused)
+
+    def test_dry_and_apply_surface_the_low_wing_of_a_graded_rail_deck(self):
+        from journal_testkit import JournalWorld
+        import structure_evidence
+        import structure_feature
+        import structure_plan
+
+        self.BOX = (0, 0, 47, 7)
+        way = {'osm_id': '1', 'points': [(2, 4), (44, 4)],
+               'tags': {'railway': 'rail', 'bridge': 'yes', 'layer': '1'}}
+        ends = [{'track_index': 0, 'at': (x, 4), 'level': level, 'direction': direction,
+                 'min_step_run': 12, 'run': 0}
+                for x, level, direction in ((2, 57, 'east'), (44, 59, 'west'))]
+        structures = structure_evidence.build_structures([way])
+        doc = structure_plan.plan_structures(structures, self.lidar, rail_ends={'structure-1': ends},
+                                              params={'max_span': 128, 'deck_thickness': 1})
+        self.assertEqual(doc['failures'], [])
+        complex_doc, = doc['complexes']
+        member, = complex_doc['members']
+        self.assertEqual(member['level']['end_tops'], [56, 58])
+        self.assertEqual(member['level']['underside'], 58)
+        writes = {tuple(pos): 'minecraft:air' for pos in complex_doc['clear']}
+        writes.update({(x, y, z): block for x, y, z, block in member['blocks']})
+        wing = (5, 5)
+        self.assertEqual(writes[5, 56, 5], member['params']['deck_block'])
+        self.assertFalse(any(y >= 58 and writes[x, y, z] != 'minecraft:air'
+                             for x, y, z in writes if (x, z) == wing))
+        name = 'graded_rail_bridge'
+        meta = structure_feature.metadata({'name': name, 'cell': (0, 0), 'members': []}, doc)
+        with JournalWorld() as journal:
+            self.seed_terrain(journal)
+            journal.build(name, 'feature', writes, cell=(0, 0), meta=meta, strict=True)
+            plan, _ = self.ground_entry_points(journal, self.Osm(bridge={(x, 4) for x in range(3, 44)}))
+
+        self.assertIn((5, 44, 5), plan)
+        self.assertFalse(plan.keys() & writes.keys())
 
 
 class TestDryArtifacts(unittest.TestCase):
