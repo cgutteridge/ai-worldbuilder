@@ -53,13 +53,13 @@
     {
       "id": 682,
       "title": "Token cost: start a fresh orchestrator session for each cell",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Stop long orchestrator sessions re-reading large context. Context above 100k is 47% of build main-session cache read; the largest sessions passed 500 calls.\nSCOPE. In .agents/skills/cell-orchestrator/SKILL.md (and burn if it loops cells), end or hand over the session at a cell boundary. The registry already holds progress, so the next session needs only the world name and any open owner questions. Say how to hand over in each host, and how swarm and unattended runs continue.\nACCEPTANCE. Skill text states the boundary and hand-over; no owner stop point or open question is lost; skill stubs checked.\nBUILDER FLAG. false: skill text only.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/682-session-per-cell"},
     {
       "id": 683,
       "title": "Token cost: split rules/feature-builds.md into a short core and topic files",
@@ -115,23 +115,23 @@
     {
       "id": 688,
       "title": "Token cost: ground apply prints counts, not its full item lists",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. lib/layers/ground_layer.py:1269 prints the whole stats dict on one line (about 240 KB in saved apply logs, about 60k tokens when an agent reads it).\nSCOPE. Print counts per stat; keep the full lists in the report file already written. Check trees and decor layers for the same pattern.\nACCEPTANCE. Synthetic test: the printed summary stays short with thousands of planting items; full detail still on disk.\nBUILDER FLAG. false: output formatting.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/688-ground-counts"},
     {
       "id": 689,
       "title": "Rules: fix the greeblie contradiction and the missing done-bar pointer",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Remove two defects that can cause rework.\n1. rules/feature-builds.md:842 calls greeblies separate system tickets; rules/craftsmanship.md says they are the decor step of a feature (owner, 2026-10-16). Make the former agree.\n2. rules/radial-good-enough.md:6 and rules/process.md:181,231 point to a done-bar in NOTES section 8, which neither the new-world NOTES template nor the Southampton NOTES has. State the bar in radial-good-enough.md or point somewhere that exists.\nALSO CHECK (reported by the review, not verified): per-cell versus whole-world patrol wording; ground redo order in process.md versus the redo skill; process.md asks for a client view from the photo camera while build-workflow.md says never move the player.\nBUILDER FLAG. false: documentation.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/689-rule-fixes"},
     {
       "id": 690,
       "title": "Speed: cache the journal view used by registry commands",
