@@ -17,6 +17,9 @@ import street_frames as picker
 from cellmath import cell_of
 from imagery_download import photo_plan, planned_download, report_download
 
+# Written by a provider's optional ``locate_aims``; camera_mc is None when unknown.
+POSITION_FIELDS = ('camera_mc', 'camera_ll', 'pano_id', 'captured', 'position_reason')
+
 
 def selected_provider(source, catalogue=None):
     """Resolve an explicit street-level catalogue row and its package home.
@@ -44,17 +47,24 @@ def selected_provider(source, catalogue=None):
 def cached_frames(cell, *, root):
     """List existing sample/kept frame metadata without reading or fetching images.
 
-    Legacy sample JPEGs have no persisted panorama metadata. Keep them in the
-    report with an unknown camera rather than re-deriving requested aim points.
-    Existing #523 records carry camera_mc when known, never inferred from x/z.
+    Real panorama positions come from the kept record or the sample folder's
+    ``positions.json``. A JPEG in neither stays in the report with an unknown
+    camera; camera_mc is never inferred from the requested aim point (x/z).
     """
     root = Path(root)
     name = f'{cell[0]}_{cell[1]}'
     kept = root / 'site' / 'cells' / f'{name}-STREETVIEW.json'
     records = json.loads(kept.read_text())['frames'] if kept.exists() else []
     by_id = {row['id']: dict(row) for row in records}
-    for path in sorted((root / 'instance' / 'streetview' / name).glob('*.jpg')):
+    folder = root / 'instance' / 'streetview' / name
+    index = folder / 'positions.json'
+    positions = json.loads(index.read_text())['frames'] if index.exists() else {}
+    for path in sorted(folder.glob('*.jpg')):
         by_id.setdefault(path.stem, {'id': path.stem, 'camera_mc': None})
+    for key, row in by_id.items():
+        if not row.get('camera_mc') and key in positions:
+            row.update({k: positions[key][k] for k in POSITION_FIELDS if k in positions[key]})
+            row.setdefault('yaw', positions[key].get('yaw'))
     return [by_id[key] for key in sorted(by_id)]
 
 
@@ -127,6 +137,7 @@ def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None
                          status='available' if hit else 'pending')
             if hit:
                 frame.update(captured=hit.get('captured'), attribution=hit.get('attribution', frame['attribution']))
+                frame.update({k: hit[k] for k in POSITION_FIELDS if k in hit})
             entry['selected'].append(frame)
             result['selected_count'] += 1
             result['cached_count'] += int(bool(hit))
@@ -137,6 +148,9 @@ def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None
                 frame.update(path=shared['path'], reference_path=shared['reference_path'])
     frames = list(pending.values())
     result['image_requests'] = len(frames)
+    if callable(getattr(provider, 'locate_aims', None)):
+        result['metadata_requests'] = len({(f['lat'], f['lon']) for f in frames})
+        result['metadata_discovery'] = 'panorama position per uncached aim point'
     result['download'] = photo_plan(row['id'], frames) if frames else None
     result['estimated_bytes'] = result['download']['estimated_bytes'] if frames else 0
     result['actual_hosts'] = sorted({urlsplit(f['url']).hostname for b in result['buildings'] for f in b['candidates']})
@@ -153,6 +167,13 @@ def execute(plan, *, provider, root, dry_run=False):
     download = plan['download']
     if download:
         report_download(download, dry_run=dry_run, root=Path(root))
+    locate = getattr(provider, 'locate_aims', None)
+    positions = {}
+    if download and callable(locate):
+        pending = list({(f['source'], f['url']): f for b in plan['buildings']
+                        for f in b['selected'] if not f['cached']}.items())
+        found = locate([f for _, f in pending], dry_run=dry_run, root=Path(root))
+        positions = {key: fields for (key, _), fields in zip(pending, found)}
     if dry_run or not download:
         return plan
     done = {}
@@ -163,6 +184,7 @@ def execute(plan, *, provider, root, dry_run=False):
                     continue
                 tx, tz = frame['cell']
                 key = (frame['source'], frame['url'])
+                frame.update(positions.get(key, {}))
                 if key not in done:
                     try:
                         rel = provider.save_frame(tx, tz, frame, frame['reason'])

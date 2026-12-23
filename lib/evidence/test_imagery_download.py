@@ -134,6 +134,8 @@ class ImageToolBoundaryTest(unittest.TestCase):
     def test_streetview_dry_run_and_real_cli(self):
         frames = [{'id': str(i), 'url': 'https://street.example/?w=900&h=600'} for i in range(247)]
         with mock.patch.object(streetview_sample, 'build_frames', return_value=frames), \
+                mock.patch.object(streetview_sample, 'SHEETS', self.root), \
+                mock.patch.object(streetview_sample, 'locate_aims', return_value=[]), \
                 mock.patch.object(streetview_sample, 'write_sheet', return_value=self.root / 'out.png') as write:
             self.assertEqual(streetview_sample.main(['sample', '--cell', '0,0', '--dry-run']), 0)
             write.assert_not_called()

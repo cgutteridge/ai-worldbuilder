@@ -1,8 +1,15 @@
 """Unit tests for streetview_sample contact-sheet maths (no network)."""
 from __future__ import annotations
 
+import contextlib
+import io
+import json
+import tempfile
 import unittest
+from http.client import IncompleteRead
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.error import URLError
 from unittest import mock
 
 from PIL import Image
@@ -55,6 +62,208 @@ class TestContactSheet(unittest.TestCase):
             self.assertEqual(path.suffix, '.png')
             self.assertTrue(path.exists())
             self.assertTrue((tmp / '9_9' / 'g00-y0.jpg').exists())
+
+
+def lookup_response(pano_id='pano-a', lat=50.5, lon=-1.5, captured=(2024, 7)):
+    """Synthetic lookup body holding only the fields the reader uses."""
+    details = [None] * 6 + [None, list(captured)] if captured else None
+    message = [[1], [2, pano_id], None, None, None,
+               [[[1], [[None, None, lat, lon], [20.0], [283.0, 96.0, 355.0]]]], details]
+    return json.dumps([[0], message]).encode()
+
+
+def blank():
+    """Encoded uniform frame, as served where there is no imagery."""
+    buf = io.BytesIO()
+    Image.new('RGB', (60, 40)).save(buf, format='JPEG')
+    return buf.getvalue()
+
+
+BLANK = blank()
+
+
+def picture(shade, quality=90):
+    """Encoded synthetic frame with a vertical edge, at a grey level."""
+    im = Image.new('RGB', (60, 40), (shade,) * 3)
+    im.paste((255 - shade,) * 3, (30, 0, 60, 40))
+    buf = io.BytesIO()
+    im.save(buf, format='JPEG', quality=quality)
+    return buf.getvalue()
+
+
+class TestPanoPosition(unittest.TestCase):
+    pp = sv.pano_position
+
+    def test_parses_id_position_and_month(self):
+        self.assertEqual(self.pp.parse_lookup(lookup_response()),
+                         {'pano_id': 'pano-a', 'lat': 50.5, 'lon': -1.5, 'captured': '2024-07'})
+        self.assertIsNone(self.pp.parse_lookup(lookup_response(captured=None))['captured'])
+
+    def test_request_carries_the_aim_and_radius(self):
+        body = json.loads(self.pp.request_body(50.5, -1.5, 30))
+        self.assertEqual(body[1], [[None, None, 50.5, -1.5], 30])
+
+    def test_every_failure_is_an_unknown_position_with_a_reason(self):
+        cases = {b'[[5, "generic", "none"]]': 'no panorama near', b'[[13]]': 'status 13',
+                 b'<html>': 'unrecognised', b'[[0], [[1]]]': 'unrecognised',
+                 b'[[0], null]': 'unrecognised'}
+        for raw, reason in cases.items():
+            with self.subTest(raw=raw), mock.patch.object(self.pp, 'fetch_lookup', return_value=raw):
+                fields = self.pp.locate(50.5, -1.5)
+                self.assertIsNone(fields['camera_mc'])
+                self.assertIn(reason, fields['position_reason'])
+        for error, reason in ((URLError('offline'), 'offline'), (IncompleteRead(b''), 'IncompleteRead')):
+            with mock.patch.object(self.pp, 'fetch_lookup', side_effect=error):
+                self.assertIn(reason, self.pp.locate(50.5, -1.5)['position_reason'])
+
+    def test_same_image_allows_reencoding_only(self):
+        self.assertTrue(self.pp.same_image(picture(40), picture(40, quality=60)))
+        self.assertFalse(self.pp.same_image(picture(40), picture(200)))
+
+    def test_blank_placeholders_never_match_even_each_other(self):
+        self.assertFalse(self.pp.same_image(BLANK, BLANK))
+
+
+class TestPositionCommands(unittest.TestCase):
+    """Sampling and placing saved frames, with the network and world frame faked."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.views = {}            # pano id -> shade its frames show
+        self.nearest = {}          # (lat, lon) -> pano id
+        self.fetched, self.lookups, self.plans = [], [], []
+        for target, name, value in (
+                (sv, 'SHEETS', self.root / 'sheets'), (sv, 'CELLS', self.root / 'cells'),
+                (sv, 'REF', self.root / 'reference'), (sv, 'sample_points', self.points),
+                (sv, 'fetch_bytes', self.fetch), (sv.pano_position, 'fetch_lookup', self.lookup),
+                (sv.pano_position, 'wgs84_to_mc', lambda lat, lon: (int(lat), int(lon))),
+                (sv, 'report_download', lambda plan, **kw: self.plans.append(plan))):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.folder = self.root / 'sheets' / '0_0'
+
+    @staticmethod
+    def points(tx, tz, grid):
+        return [{'pid': f'g0{c}', 'x': c, 'z': grid, 'lat': float(grid), 'lon': float(c)} for c in range(grid)]
+
+    def lookup(self, lat, lon):
+        self.lookups.append((lat, lon))
+        pano = self.nearest.get((lat, lon))
+        return lookup_response(pano, lat * 10, lon * 10) if pano else b'[[5]]'
+
+    def fetch(self, url):
+        self.fetched.append(url)
+        if url.endswith('panoid=blank'):
+            return BLANK
+        return picture(next((shade for pano, shade in self.views.items() if url.endswith(f'panoid={pano}')), 100))
+
+    def run_cmd(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(sv.main([*argv]), 0)
+        return out.getvalue()
+
+    def index(self):
+        return sv.pano_position.read_index(self.folder)
+
+    def test_sample_records_camera_and_fetches_that_panorama(self):
+        self.views, self.nearest = {'near': 20}, {(2.0, 0.0): 'near'}
+        self.run_cmd('sample', '--cell', '0,0', '--grid', '2', '--yaws', '0,90')
+        self.assertEqual(self.lookups, [(2.0, 0.0), (2.0, 1.0)])      # once per point, not per yaw
+        rows = self.index()
+        self.assertEqual((rows['n2-g00-y90']['camera_mc'], rows['n2-g00-y90']['yaw']), ([20, 0], 90))
+        self.assertIsNone(rows['n2-g01-y0']['camera_mc'])
+        self.assertIn('no panorama', rows['n2-g01-y0']['position_reason'])
+        self.assertEqual(sum('panoid=near' in u for u in self.fetched), 2)
+        self.assertEqual(sum('&ll=' in u for u in self.fetched), 2)   # sampling survives a failed lookup
+
+    def test_a_different_grid_never_reuses_images_of_the_first(self):
+        self.run_cmd('sample', '--cell', '0,0', '--grid', '1', '--yaws', '0')
+        self.run_cmd('sample', '--cell', '0,0', '--grid', '2', '--yaws', '0')
+        self.assertEqual(sorted(p.stem for p in self.folder.glob('*.jpg')),
+                         ['n1-g00-y0', 'n2-g00-y0', 'n2-g01-y0'])
+        before = len(self.fetched), len(self.lookups)
+        self.run_cmd('sample', '--cell', '0,0', '--grid', '2', '--yaws', '0')
+        self.assertEqual((len(self.fetched), len(self.lookups)), before)
+
+    def test_dry_runs_send_nothing(self):
+        self.folder.mkdir(parents=True)
+        (self.folder / 'g00-y0.jpg').write_bytes(picture(20))
+        self.run_cmd('sample', '--cell', '0,0', '--grid', '2', '--dry-run')
+        self.run_cmd('positions', '--cell', '0,0', '--dry-run')
+        self.assertEqual((self.fetched, self.lookups), ([], []))
+        self.assertEqual([p.get('metadata_requests') for p in self.plans], [2, None, 3, None])
+        self.assertFalse((self.folder / 'positions.json').exists())
+
+    def test_positions_accepts_only_a_matching_panorama_from_any_grid(self):
+        self.folder.mkdir(parents=True)
+        (self.folder / 'g00-y0.jpg').write_bytes(picture(20))         # really from the 5 grid
+        (self.folder / 'g01-y0.jpg').write_bytes(picture(20))         # replaced since: no match
+        (self.folder / 'g02-y0.jpg').write_bytes(picture(20))         # no panorama at all
+        self.views = {'three': 90, 'five': 20, 'newer': 200}
+        self.nearest = {(3.0, 0.0): 'three', (5.0, 0.0): 'five', (3.0, 1.0): 'newer', (5.0, 1.0): 'newer'}
+        out = self.run_cmd('positions', '--cell', '0,0', '--grids', '3,5')
+        rows = self.index()
+        self.assertEqual((rows['g00-y0']['pano_id'], rows['g00-y0']['camera_mc']), ('five', [50, 0]))
+        self.assertIsNone(rows['g01-y0']['camera_mc'])
+        self.assertIn('differs', rows['g01-y0']['position_reason'])
+        self.assertIn('no panorama', rows['g02-y0']['position_reason'])
+        self.assertIn('1 of 3 saved frames placed', out)
+        self.assertEqual(len(self.fetched), 3)                        # 'newer' fetched once
+        self.run_cmd('positions', '--cell', '0,0', '--grids', '3,5')
+        self.assertEqual(self.index()['g00-y0']['camera_mc'], [50, 0])
+
+    def test_blank_frames_are_never_placed(self):
+        self.folder.mkdir(parents=True)
+        (self.folder / 'g00-y0.jpg').write_bytes(BLANK)
+        (self.folder / 'g01-y0.jpg').write_bytes(b'not an image')
+        self.nearest = {(3.0, 0.0): 'blank', (3.0, 1.0): 'blank'}
+        self.run_cmd('positions', '--cell', '0,0', '--grids', '3')
+        rows = self.index()
+        self.assertEqual((rows['g00-y0']['camera_mc'], rows['g00-y0']['position_reason']), (None, sv.BLANK))
+        self.assertIn('unreadable', rows['g01-y0']['position_reason'])
+        self.assertEqual((self.lookups, self.fetched), ([], []))
+        self.nearest = {(1.0, 0.0): 'blank'}
+        self.run_cmd('sample', '--cell', '0,0', '--grid', '1', '--yaws', '0')
+        row = self.index()['n1-g00-y0']
+        self.assertEqual((row['camera_mc'], row['position_reason']), (None, sv.BLANK))
+
+    def test_id_both_sampled_and_kept_is_placed_once_from_the_kept_image(self):
+        self.folder.mkdir(parents=True)
+        (self.folder / 'g00-y0.jpg').write_bytes(picture(200))
+        kept = self.root / 'reference' / 'k.jpg'
+        kept.parent.mkdir()
+        kept.write_bytes(picture(20))
+        (self.root / 'cells').mkdir()
+        sv.kept_path(0, 0).write_text(json.dumps({'frames': [
+            {'id': 'g00-y0', 'x': 0, 'z': 3, 'lat': 3.0, 'lon': 0.0, 'yaw': 0, 'path': 'k.jpg'}]}))
+        self.views, self.nearest = {'near': 20}, {(3.0, 0.0): 'near'}
+        out = self.run_cmd('positions', '--cell', '0,0', '--grids', '3,5')
+        self.assertIn('1 of 1 saved frames placed', out)
+        self.assertEqual(self.lookups, [(3.0, 0.0)])
+
+    def test_interrupted_placement_keeps_settled_frames(self):
+        self.folder.mkdir(parents=True)
+        for name in ('g00-y0', 'g01-y0'):
+            (self.folder / f'{name}.jpg').write_bytes(picture(20))
+        self.views, self.nearest = {'a': 20, 'b': 20}, {(3.0, 0.0): 'a', (3.0, 1.0): 'b'}
+        with mock.patch.object(sv, 'fetch_bytes', side_effect=[picture(20), KeyboardInterrupt]), \
+             self.assertRaises(KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
+            sv.main(['positions', '--cell', '0,0', '--grids', '3'])
+        self.assertEqual(list(self.index()), ['g00-y0'])
+
+    def test_keep_carries_the_sampled_camera_into_the_kept_file(self):
+        self.views, self.nearest = {'near': 20}, {(1.0, 0.0): 'near'}
+        self.run_cmd('sample', '--cell', '0,0', '--grid', '1', '--yaws', '0')
+        (self.root / 'cells').mkdir()
+        with mock.patch.object(sv, 'save_frame', return_value='photos/a.jpg') as save, \
+             mock.patch.object(sv, 'ROOT', self.root):
+            self.run_cmd('keep', '--cell', '0,0', '--grid', '1', '--yaws', '0', '--ids', 'n1-g00-y0')
+        self.assertIn('panoid=near', save.call_args.args[2]['image_url'])
+        self.assertEqual(sv.load_kept(0, 0)[0]['camera_mc'], [10, 0])
+        self.assertEqual(len(self.lookups), 1)
 
 
 if __name__ == '__main__':

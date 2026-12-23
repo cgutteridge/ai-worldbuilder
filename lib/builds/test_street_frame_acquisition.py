@@ -197,6 +197,8 @@ class Acquisition(unittest.TestCase):
         with patch.object(legacy, 'REF', self.root / 'reference'), \
              patch.object(legacy, 'CELLS', self.root / 'site' / 'cells'), \
              patch.object(legacy, 'fetch_bytes', return_value=b'fixture bytes') as fetch, \
+             patch.object(legacy.pano_position, 'locate', return_value={
+                 'camera_mc': None, 'position_reason': 'fixture lookup down'}) as locate, \
              patch.object(legacy, 'load_manifest', partial(ref_manifest.load_manifest, manifest)), \
              patch.object(legacy, 'append_manifest', lambda row: ref_manifest.append_manifest(row, manifest)):
             self.resolve.return_value = (self.row, legacy, None)
@@ -209,11 +211,53 @@ class Acquisition(unittest.TestCase):
             rows = ref_manifest.load_manifest(manifest)
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]['url'], frame['url'])
+            self.assertEqual(locate.call_count, 1)
+            self.assertEqual((frame['camera_mc'], frame['position_reason']), (None, 'fixture lookup down'))
             self.assertEqual(rows[0]['bbox_mc'], [frame['x'], frame['z'], frame['x'], frame['z']])
             self.assertEqual(self.plan(1)['image_requests'], 0)
             self.assertEqual(fetch.call_count, 1)
             legacy.save_frame(*frame['cell'], frame, 'duplicate fixture')
             self.assertEqual(len(ref_manifest.load_manifest(manifest)), 1)
+
+    def test_provider_positions_are_saved_with_kept_frames(self):
+        calls = []
+
+        def locate_aims(frames, *, dry_run, root):
+            calls.append((len(frames), dry_run))
+            return [] if dry_run else [
+                {'camera_mc': [7, -9], 'pano_id': 'pano-a', 'captured': '2024-07'},
+                {'camera_mc': None, 'position_reason': 'no panorama near the requested point'}]
+
+        self.provider.locate_aims = locate_aims
+        plan = self.plan()
+        self.assertEqual(plan['metadata_requests'], 2)
+        self.run_plan(plan, dry_run=True)
+        self.assertEqual((calls, self.fetches), ([(2, True)], []))
+        result, _ = self.run_plan(plan)
+        first, second = [b['selected'][0] for b in result['buildings']]
+        self.assertEqual((first['camera_mc'], first['pano_id'], first['captured']), ([7, -9], 'pano-a', '2024-07'))
+        self.assertIsNone(second['camera_mc'])
+        self.assertEqual(second['status'], 'available')
+        cells = {tuple(f['cell']) for f in (first, second)}
+        saved = {f['id']: f for cell in cells for f in acquisition.cached_frames(cell, root=self.root)}
+        self.assertEqual(saved[first['id']]['camera_mc'], [7, -9])
+        self.assertEqual(saved[second['id']]['position_reason'], 'no panorama near the requested point')
+        again = self.plan()
+        self.assertEqual(again['metadata_requests'], 0)
+        self.assertEqual(again['buildings'][0]['selected'][0]['camera_mc'], [7, -9])
+
+    def test_sample_index_supplies_positions_and_unrecorded_images_stay_unknown(self):
+        folder = self.root / 'instance' / 'streetview' / '0_0'
+        folder.mkdir(parents=True)
+        for name in ('g00-y0', 'g00-y90', 'g01-y0'):
+            (folder / f'{name}.jpg').write_bytes(b'')
+        legacy.pano_position.write_index(folder, {
+            'g00-y0': {'id': 'g00-y0', 'yaw': 0, 'x': 1, 'z': 2, 'camera_mc': [5, 6]},
+            'g00-y90': {'id': 'g00-y90', 'yaw': 90, 'camera_mc': None, 'position_reason': 'differs'}})
+        rows = {f['id']: f for f in acquisition.cached_frames((0, 0), root=self.root)}
+        self.assertEqual(rows['g00-y0'], {'id': 'g00-y0', 'camera_mc': [5, 6], 'yaw': 0})
+        self.assertEqual((rows['g00-y90']['camera_mc'], rows['g00-y90']['position_reason']), (None, 'differs'))
+        self.assertEqual(rows['g01-y0'], {'id': 'g01-y0', 'camera_mc': None})
 
     def test_unaffected_legacy_keep_still_fetches_all_explicit_ids(self):
         frames = [{'id': 'one', 'url': 'https://images.example/frame?w=900&h=600'},
@@ -222,6 +266,8 @@ class Acquisition(unittest.TestCase):
         with patch.object(legacy, 'build_frames', return_value=frames), patch.object(legacy, 'load_kept', return_value=[]), \
              patch.object(legacy, 'save_frame', return_value='fixture.jpg') as save, \
              patch.object(legacy, 'kept_path', return_value=self.root / 'legacy.json'), \
+             patch.object(legacy, 'SHEETS', self.root), \
+             patch.object(legacy, 'locate_aims', return_value=[{'camera_mc': None}] * 2), \
              patch.object(legacy, 'ROOT', self.root), patch.object(legacy, 'report_download'), \
              contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(legacy.cmd_keep(args), 0)
