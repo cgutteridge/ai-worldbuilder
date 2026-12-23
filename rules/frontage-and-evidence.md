@@ -137,8 +137,9 @@ Synthetic format example (not a real profile):
   edge column takes the nearest line, the earlier span on a tie, so a small change in plot geometry
   keeps the spans. A column more than 3 from every line belongs to none: nothing is planned there and
   the coverage report counts it. Record an open stretch as a `none` span. The
-  entrance route uses the nearest one it can reach in a straight line clear of the house, and then no
-  opening is cut in the wall or fence beside it; otherwise the usual opening is cut. Material fallback,
+  entrance route goes to the nearest one it can reach, bending round the house and the built spans if
+  it must, and no opening is cut in the wall or fence beside it; the usual opening is cut only when
+  no open span can be reached. Later joins and furniture keep off open and uncovered columns. Material fallback,
   provenance and notes work per span as they do for a whole role.
 - `density` is the share of whole property-role frontages, from 0 to 1. A stable hash of district,
   street, house number, class and role selects a frontage, so reruns agree. It never scatters holes
