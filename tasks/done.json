@@ -7016,5 +7016,16 @@
       "builderTask": false,
       "notes": "GOAL. 779 logged feature dry runs took about 10 hours (median 32 s, 1 GB peak memory, about 3 per spec).\nSCOPE. Profile the time first. Also measure output: build sessions held 483 KB of feature_build and 377 KB of house_build output; default to warnings, counts and changes with full detail in a file.\nACCEPTANCE. Before and after time and output size; no warning or refusal dropped.\nBUILDER FLAG. false: tool code; timing uses existing specs with dry runs only, no design decision.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at 31997af1cd1241453eb18b86e80c9c2d27d85601: Feature and house dry runs print a brief report (full text in the world's instance/dryrun/, --full prints it) and run faster (ec031225, ca17e99e), independent review APPROVE after one fix round. A successful house dry run was not measured; applies and --plan-only unchanged. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/691-dry-run-speed"}
+  ,
+    {
+      "id": 685,
+      "title": "Token cost: commands to view and edit specs, and a spec reference",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Replace hand-written inline scripts and engine-source reading. Build sessions ran 2,559 inline scripts (1,184 touching site specs) and read 2.95 MB of tool source.\nSCOPE. First sample those commands to find the common questions and edits. Then add brief show and set commands for site specs (validated on write) and a compact spec reference for house, feature and facade builders (--help or a schema command). Generic over place. Name them where designers and builders will look.\nACCEPTANCE. Synthetic tests; the most common sampled queries each have a one-line command; default output is brief.\nBUILDER FLAG. false: tool code on synthetic fixtures.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at df97d42697f0d682c29688449487923c6ce8aad3: site_spec.py views and edits build specs without reading whole files; edits confined to plain files under the world's site/builds. Independent review APPROVE after one fix round (14600670), squashed onto main with a trivial conflict resolution in build_roles.py. No live-world use. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/685-spec-commands"}
   ]
 }

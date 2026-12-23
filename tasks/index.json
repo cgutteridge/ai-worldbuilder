@@ -26,16 +26,7 @@
     
     
     
-    {
-      "id": 685,
-      "title": "Token cost: commands to view and edit specs, and a spec reference",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Replace hand-written inline scripts and engine-source reading. Build sessions ran 2,559 inline scripts (1,184 touching site specs) and read 2.95 MB of tool source.\nSCOPE. First sample those commands to find the common questions and edits. Then add brief show and set commands for site specs (validated on write) and a compact spec reference for house, feature and facade builders (--help or a schema command). Generic over place. Name them where designers and builders will look.\nACCEPTANCE. Synthetic tests; the most common sampled queries each have a one-line command; default output is brief.\nBUILDER FLAG. false: tool code on synthetic fixtures.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/685-spec-commands"},
+    
     {
       "id": 686,
       "title": "Token cost: draft house and shop specs with the generator first (trial on one cell)",
