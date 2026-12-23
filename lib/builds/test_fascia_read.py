@@ -349,7 +349,7 @@ class GenerationPresence(unittest.TestCase):
                 mock.patch('osm_footprints.OSMIndex'), \
                 mock.patch.object(RW, 'default_reader', side_effect=AssertionError('unexpected reader')), \
                 redirect_stdout(output):
-            self.assertEqual(T.main(['--ways', '1', '--no-read']), 0)
+            self.assertEqual(T.main(['--ways', '1', '--no-read', '--full']), 0)
         self.assert_omitted(json.loads(output.getvalue()))
 
     def test_skipped_fascia_reads_keep_the_omission_reason_when_split_into_an_existing_plan(self):

@@ -77,7 +77,7 @@ copied from a neighbour or the district default where the read has an answer.
   class default (`no aerial image over the plot`); a failed ask means the same; an unreadable building keeps
   its class default (`read unavailable`). The trust flags of the main volume (`height rests on lidar alone`
   and the like) are listed as `unsure`.
-- The dry-run report gains `reads` (per building: status, fields with value, `rests_on`, flags and evidence,
+- The full report (`--full`) gains `reads` (per building: status, fields with value, `rests_on`, flags and evidence,
   asks with model, effort, tokens, cost, elapsed seconds and `cached`, unsure, patch) and `read_summary`
   (one line per building and a total of tokens, dollars and seconds actually spent).
 - **Commercial roof material from measured aerial colour**: `row_read.roof_colour_step` (after the read, no

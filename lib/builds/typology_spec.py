@@ -388,8 +388,34 @@ def write_specs(report: dict, directory: Path, replace: dict | None = None) -> l
     return [str(path) for path in paths]
 
 
+def brief_report(report: dict) -> dict:
+    """The default print: what was drafted and what still needs a designer.
+
+    Spec bodies, per-building read records (``reads``) and ``evidence_summary`` are left out.
+
+    @param report: :func:`generate` result, with any ``plan_summary``, ``plans_skipped`` and ``wrote`` added
+    @returns: ``specs`` as ``builder``, ``name``, ``ways`` (and ``footprints`` or ``plan`` when set), plus the
+        report's short lists unchanged
+    """
+    specs = []
+    for item in report['specs']:
+        spec = item['spec']
+        row = {'builder': item['builder'], 'name': spec['name'], 'ways': spec['ways']}
+        if spec.get('footprints'):
+            row['footprints'] = sorted(spec['footprints'])
+        if item.get('plan'):
+            row['plan'] = item['plan']
+        specs.append(row)
+    brief = {'specs': specs}
+    for key in ('needs_designer', 'outside_selection', 'readiness_gaps', 'read_summary', 'terrace_summary',
+                'plan_summary', 'plans_skipped', 'wrote'):
+        if key in report:
+            brief[key] = report[key]
+    return brief
+
+
 def main(argv=None) -> int:
-    """Print specs, or write them with ``--write``. Never places blocks.
+    """Print a brief report (``--full`` for all of it); write specs with ``--write``. Never places blocks.
 
     The world is already selected by the scripts wrapper (``--world``).
 
@@ -406,6 +432,9 @@ def main(argv=None) -> int:
                         help='inclusive block box')
     parser.add_argument('--out', type=Path, help='spec directory (default: the world site/builds)')
     parser.add_argument('--write', action='store_true', help='write spec files (default: print only)')
+    parser.add_argument('--full', action='store_true',
+                        help='print the whole report, with spec bodies, read records and evidence lines '
+                             '(default: names, needs_designer and summary lines)')
     parser.add_argument('--no-read', action='store_true',
                         help='skip per-building house roof and shop reads (lidar, aerial and cached designer asks); '
                              'use class and district defaults, omitting unsupported shop fascias')
@@ -469,7 +498,7 @@ def main(argv=None) -> int:
         from script_env import ROOT
         out = args.out or (Path(ROOT) / 'site' / 'builds')
         report = {**report, 'wrote': write_specs(report, out, replace)}
-    print(json.dumps(report, indent=2))
+    print(json.dumps(report if args.full else brief_report(report), indent=2))
     return 0
 
 
