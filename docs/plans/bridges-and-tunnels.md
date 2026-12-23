@@ -135,7 +135,7 @@ use the shared world-frame/cell and provider interfaces. No live build or AI jud
 ## Follow-up B: structure recipe planner (#597, implemented)
 
 **builderTask: false.** Implemented in `lib/builds/structure_plan.py` (see
-[feature-builds](../../rules/feature-builds.md#structure-plans-bridge-footbridge-viaduct-culvert-tunnel));
+[feature-rail-structures](../../rules/feature-rail-structures.md#structure-plans-bridge-footbridge-viaduct-culvert-tunnel));
 C and D remain unfiled drafts. Original draft text follows.
 
 **Goal:** a pure deterministic planner turning evidence records (one or several

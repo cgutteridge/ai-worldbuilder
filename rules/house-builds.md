@@ -31,7 +31,7 @@ docstring):
 - `roofs` — `{label: roof_material}` (e.g. brick, mud_brick, deepslate_tile).
   The same flat(ish)/pitched rule as features: rise/run up to 1 in 2 may be
   any full block or slab in `config/roof-materials.json`; steeper than that
-  needs a triad (full block, slab and stairs). See `rules/feature-builds.md`.
+  needs a triad (full block, slab and stairs). See `rules/feature-roofs.md`.
 - Stair shapes: every stair in a house or feature plan, a roof stair or a step, is given its
   shape at the end of the build from the stairs beside it at the same height in the plan and in
   the world, whatever their material (`roof_geometry.align_stair_shapes`). The dry run names
@@ -113,7 +113,7 @@ planting DECOR.
   **type** first (`red_clay_tile`, `grey_slate`, `grey_tile`, `brown_tile`,
   `weathered_copper`, `flat_deck`); `roof_type_blocks(<type>)` in
   `lib/builds/roof_material.py` gives the family and alternates (see
-  `rules/feature-builds.md`). The catalogue maps a type to blocks by how they look:
+  `rules/feature-roofs.md`). The catalogue maps a type to blocks by how they look:
   `red_clay_tile` is cinnabar brick (deep red), `weathered_copper` is the green
   oxidised copper. Copper is a choice from the aerial, never a default for a street.
   A typology terrace does not invent pair alternation from the class
