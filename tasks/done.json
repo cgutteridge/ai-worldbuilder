@@ -6926,5 +6926,16 @@
       "builderTask": false,
       "notes": "GOAL. Stop long orchestrator sessions re-reading large context. Context above 100k is 47% of build main-session cache read; the largest sessions passed 500 calls.\nSCOPE. In .agents/skills/cell-orchestrator/SKILL.md (and burn if it loops cells), end or hand over the session at a cell boundary. The registry already holds progress, so the next session needs only the world name and any open owner questions. Say how to hand over in each host, and how swarm and unattended runs continue.\nACCEPTANCE. Skill text states the boundary and hand-over; no owner stop point or open question is lost; skill stubs checked.\nBUILDER FLAG. false: skill text only.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at 9f46a1e5ed3130e057d6cdac1530f78f3c4c05bf: cell-orchestrator hands over to a fresh session at each cell boundary (4373aded, ef5a5d58 after one fix round), independent review APPROVE. Skill text only; no hand-over has been trialled. Unverified in Claude Code: whether the new session inherits UNATTENDED, permission mode and owner authorization, so unattended runs may see no saving. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/682-session-per-cell"}
+  ,
+    {
+      "id": 689,
+      "title": "Rules: fix the greeblie contradiction and the missing done-bar pointer",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Remove two defects that can cause rework.\n1. rules/feature-builds.md:842 calls greeblies separate system tickets; rules/craftsmanship.md says they are the decor step of a feature (owner, 2026-10-16). Make the former agree.\n2. rules/radial-good-enough.md:6 and rules/process.md:181,231 point to a done-bar in NOTES section 8, which neither the new-world NOTES template nor the Southampton NOTES has. State the bar in radial-good-enough.md or point somewhere that exists.\nALSO CHECK (reported by the review, not verified): per-cell versus whole-world patrol wording; ground redo order in process.md versus the redo skill; process.md asks for a client view from the photo camera while build-workflow.md says never move the player.\nBUILDER FLAG. false: documentation.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at 6f30f2c040a05a0d141ea7c83224c9ecb566304f: Greeblie, done-bar, patrol and ground-redo contradictions fixed (916fce06, 45a5a7ae after one blocker fix), independent review APPROVE. Left for the owner: photo-camera client view vs 'never move the player', and handoff §5 'no open warnings/issues' vs snags not blocking DONE. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/689-rule-fixes"}
   ]
 }

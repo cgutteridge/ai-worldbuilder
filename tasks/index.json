@@ -54,13 +54,13 @@
     {
       "id": 683,
       "title": "Token cost: split rules/feature-builds.md into a short core and topic files",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A designer loads only what the feature type needs. The file is 103 KB; it was read 123 times across 53 transcripts, up to 58 KB per read.\nSCOPE. Core (live path, spec keys, facade plan, windows) plus topic files, roughly: shop signs and fascia; roofs; details, parts and passages; roof and row reads; rail, crossings and structures. Move text without changing rules. Move algorithm and history passages out of the reading path (code or docs). Update rules/rules-context.md and every link, including anchors in skills, docs and code messages.\nACCEPTANCE. Core about 25 KB or less; no rule lost (compare before and after); no broken links or anchors; tests pass.\nBUILDER FLAG. false: documentation only.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/683-split-feature-rules"},
     {
       "id": 684,
       "title": "Token cost: give each build role its own reading list",
@@ -104,16 +104,7 @@
       "notes": "GOAL. Find whether trees and decor need a separate designer. .agents/skills/redo/SKILL.md says their redos need no designer/builder hand-off; the cell-orchestrator skill and rules/build-roles.md require both roles, on different models.\nOWNER DECISION. The two-model split was decided at the close of the model bake-off (config/build-roles.json). Show the comparison before changing it.\nSCOPE. Compare one-session and two-session runs on the same cell for tokens and result, keeping the trees crown review. Then make the skills, rules and config agree.\nACCEPTANCE. Figures for both, owner verdict in game, one consistent rule.\nBUILDER FLAG. true: a model reads evidence, applies and the result is judged. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
     },
     
-    {
-      "id": 689,
-      "title": "Rules: fix the greeblie contradiction and the missing done-bar pointer",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Remove two defects that can cause rework.\n1. rules/feature-builds.md:842 calls greeblies separate system tickets; rules/craftsmanship.md says they are the decor step of a feature (owner, 2026-10-16). Make the former agree.\n2. rules/radial-good-enough.md:6 and rules/process.md:181,231 point to a done-bar in NOTES section 8, which neither the new-world NOTES template nor the Southampton NOTES has. State the bar in radial-good-enough.md or point somewhere that exists.\nALSO CHECK (reported by the review, not verified): per-cell versus whole-world patrol wording; ground redo order in process.md versus the redo skill; process.md asks for a client view from the photo camera while build-workflow.md says never move the player.\nBUILDER FLAG. false: documentation.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/689-rule-fixes"},
+    
     {
       "id": 690,
       "title": "Speed: cache the journal view used by registry commands",
