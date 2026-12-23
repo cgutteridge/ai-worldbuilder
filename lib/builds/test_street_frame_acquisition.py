@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from PIL import Image
+
 import street_frame_acquisition as acquisition
 import streetview_sample as legacy
 import cell_sources
@@ -272,6 +274,64 @@ class Acquisition(unittest.TestCase):
         self.assertEqual(rows['g00-y0'], {'id': 'g00-y0', 'camera_mc': [5, 6], 'yaw': 0})
         self.assertEqual((rows['g00-y90']['camera_mc'], rows['g00-y90']['position_reason']), (None, 'differs'))
         self.assertEqual(rows['g01-y0'], {'id': 'g01-y0', 'camera_mc': None})
+
+    def test_blank_picture_is_unavailable_without_a_camera_and_is_not_stored(self):
+        buf = io.BytesIO()
+        Image.new('RGB', (60, 40)).save(buf, format='JPEG')
+        self.resolve.return_value = (self.row, legacy, None)
+        with patch.object(legacy, 'REF', self.root / 'reference'), \
+             patch.object(legacy, 'CELLS', self.root / 'site' / 'cells'), \
+             patch.object(legacy, 'fetch_bytes', return_value=buf.getvalue()), \
+             patch.object(legacy, 'locate_aims', lambda frames, **_: [{'camera_mc': [7, -9]} for _ in frames]), \
+             patch.object(legacy, 'append_manifest') as logged:
+            plan = self.plan(1)
+            with contextlib.redirect_stdout(io.StringIO()):
+                acquisition.execute(plan, provider=legacy, root=self.root)
+        frame = plan['buildings'][0]['selected'][0]
+        self.assertEqual((frame['status'], frame['unavailable_reason']), ('unavailable', legacy.BLANK))
+        self.assertEqual((frame['camera_mc'], frame['position_reason']), (None, legacy.BLANK))
+        self.assertFalse(Path(frame['path']).exists())
+        self.assertFalse(self.kept(0, 0).exists())
+        logged.assert_not_called()
+
+    def test_same_url_for_another_target_in_a_later_run_keeps_its_own_file(self):
+        self.provider.frame_url = lambda *_: 'https://images.example/shared?w=900&h=600'
+        self.provider.locate_aims = lambda frames, **_: [
+            {'camera_mc': [7, -9], 'yaw': round(f['target']['x'])} for f in frames]
+
+        def save(tx, tz, frame, note):
+            rel = self.save(tx, tz, frame, note)
+            (self.root / 'reference' / rel).write_text(str(frame['yaw']))
+            return rel
+        self.provider.save_frame = save
+        first_building, second_building = self.buildings()
+
+        def fetch(building):
+            plan = acquisition.prepare([building], source='fixture-street', root=self.root,
+                                       to_latlon=lambda x, z: (z / 100, x / 100))
+            return self.run_plan(plan)[0]['buildings'][0]['selected'][0]
+
+        first, second = fetch(first_building), fetch(second_building)
+        self.assertEqual(first['url'], second['url'])
+        self.assertNotEqual(first['path'], second['path'])
+        again = fetch(first_building)
+        self.assertTrue(again['cached'])
+        self.assertEqual(Path(again['path']).read_text(), str(again['yaw']))
+        self.assertEqual(len(self.fetches), 2)
+
+    def test_cache_hit_takes_a_camera_placed_later_by_positions(self):
+        self.provider.locate_aims = lambda frames, **_: [
+            {'camera_mc': None, 'position_reason': 'lookup failed'} for _ in frames]
+        self.run_plan(self.plan(1))
+        record = json.loads(self.kept(0, 0).read_text())['frames'][0]
+        record['id'] = 'older-id'       # positions.json is keyed by the saved record's id
+        self.kept(0, 0).write_text(json.dumps({'frames': [record]}))
+        legacy.pano_position.write_index(self.root / 'instance' / 'streetview' / '0_0', {
+            'older-id': {'id': 'older-id', 'yaw': record['yaw'], 'camera_mc': [5, 6], 'pano_id': 'pano-b'}})
+        frame = self.plan(1)['buildings'][0]['selected'][0]
+        self.assertTrue(frame['cached'])
+        self.assertEqual((frame['camera_mc'], frame['pano_id']), ([5, 6], 'pano-b'))
+        self.assertNotIn('position_reason', frame)
 
     def test_unaffected_legacy_keep_still_fetches_all_explicit_ids(self):
         frames = [{'id': 'one', 'url': 'https://images.example/frame?w=900&h=600'},
