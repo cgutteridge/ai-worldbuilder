@@ -1963,9 +1963,9 @@ class TestDoorwayGround(SyntheticGroundBox, unittest.TestCase):
             house = builder.features[0]
             house.b = 44
             builder.shell(0, house)
-            with mock.patch.object(builder, '_outside_door_floor', side_effect=lambda f, cell, face, offset:
-                                   cell[0] + 37):
-                builder.doors(0, house)
+            # Leaves at different heights: builds from before #669 still stand in the world.
+            for x, hinge in ((7, 'left'), (8, 'right')):
+                builder._set_door_leaf((x, 5), 'S', 'iron_door', hinge, x + 37)
             builder.roof()
             feature = builder.p
             feature.set(margin[0], 47, margin[1], 'cave_air')
