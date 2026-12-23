@@ -22,7 +22,7 @@ with zero labels must still land in the journal. Completion requires that record
 owner approval alone cannot replace it. Existing finished cells are previewed without cost by
 `road_labels.py --world <world> --backfill`; its explicit `--apply` runs normal passes.
 
-Use the cell registry journal for progress; retired queue / aerial-review / focus files, coverage sign-offs and `site/ISSUES.txt` lines are not progress sources. A handoff is just a fresh session that runs `next` again. Mess in a cell → `python3 scripts/cell_registry.py --world <world> reconcile [--fix]`.
+Use the cell registry journal for progress; retired queue / aerial-review / focus files, coverage sign-offs and `site/ISSUES.txt` lines are not progress sources. A fresh session picks up progress by running `next`; run state travels by [Session hand-over](#session-hand-over). Mess in a cell → `python3 scripts/cell_registry.py --world <world> reconcile [--fix]`.
 
 ## Stop point
 
@@ -73,7 +73,7 @@ setting only marks the run as unattended (deferred-group confirmation). It does 
 Keep a run-local set of excluded cells.
 For `needs-prep`, write the cell and all reasons to the run log, add it to that set, and request
 `next` again with one `--exclude-cell tx,tz` per excluded cell. A readiness skip is not a build
-attempt or failure. Keep exclusions in the run context: they never become permanent holds or snags.
+attempt or failure. Keep exclusions in the run context and its hand-over: they never become permanent holds or snags.
 When `next` returns `blocked`, report that unfinished cells remain but none are runnable and stop.
 A null task means the existing registry universe is complete/empty; do not invent new cells.
 Preparation and missing tiles remain explicit human-directed work. Overnight runs may fetch
@@ -237,4 +237,26 @@ Snags go to issues via the `snag` skill (`scripts/issues.py add`); they never bl
 
 ## Context hygiene
 
-Keep notes to one line per task. If this session grows past a comfortable size, tell the user it is safe to start a fresh orchestrator session that runs `next` again.
+Keep notes to one line per task.
+
+## Session hand-over
+
+One orchestrator session per cell. **Cell boundary:** the cell this session built in is completed (logged, marker moved) or excluded for the run, no designer or builder is running, the lock is released and no apply needs recovery. In swarm mode, start no more designers and let the running ones return. If the stop point allows more work, hand over at the boundary, before the next item. A hand-over never widens the stop point or replaces a stop above, and a question now being asked is waited on here.
+
+1. Write `worlds/<world>/site/handover/<UTC run start>.md` (overwrite at each hand-over):
+   - world, run start and the owner's invocation in their words
+   - owner limits and instructions given during the run (such as "no trees today"), in their words
+   - what is left of the stop point: items or cells, or the deadline with its date
+   - mode: attended or unattended (`UNATTENDED`), swarm, model and effort ceiling
+   - excluded cells with reasons, consecutive failed cells, API/tool errors seen
+   - every open owner question (fields from [owner confirmation](../../../rules/owner-confirmation.md)), pending verdict and answer already given, with its scope
+   - run-summary items not in the site log (model mismatches, skipped steps)
+   - swarm: hand-off artefacts designed but not built
+2. The new session's prompt is: `Run the cell-orchestrator skill for world <world>; continue the run recorded in <absolute path>.` It reads that file first, restores the state above, then runs Preflight. End-of-run steps run once, in the last session.
+3. Start it at the same model and effort:
+   - **Claude Code:** `start_session`, if the session has it, with `initiation: "own_initiative"` (a card the owner starts; never `user_asked`), `context: "fresh"`, the prompt, a `background` of 80 characters or more, `use_worktree: false` (so it sees `worlds/`) and `model` naming this session's model. Unverified: whether the new session inherits `UNATTENDED`, the permission mode and the owner's authorization.
+   - **Codex, Cursor, others:** the repository documents no way for a session to start another (unverified).
+
+Once a new session has started, this one does no more work. **Attended with a card:** end here; the card is the hand-over. Otherwise (unattended, no card, or the owner would rather paste), first withdraw any unstarted card (`dismiss_task`). "Not withdrawn" means it has started: end this session and build nothing. Then:
+- **Attended:** give the owner the prompt as a copyable block for a new thread, and end.
+- **Unattended:** continue the run in this session, attempt no further hand-over and say so in the run summary.

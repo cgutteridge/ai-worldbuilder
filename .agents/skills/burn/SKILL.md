@@ -24,7 +24,7 @@ It does not authorize: pushing, committing hand-edits to hand-made cells, cleari
 
 1. `python3 scripts/which_world.py`, then confirm the world with `--world <name>`. Unknown or ambiguous: the only pre-start stop.
 2. `python3 scripts/ship_branch.py sweep`; note leftover branches in the parked list, do not merge code.
-3. Create the run record `worlds/<world>/site/burn/<UTC start>.md` with sections **Done**, **Parked**, **Skipped (stretch)**, **Needs owner eyes**, **Rebuild queue**. Every other lane writes there as it goes: the file is the memory, not chat.
+3. Create the run record `worlds/<world>/site/burn/<UTC start>.md` with sections **Done**, **Parked**, **Skipped (stretch)**, **Needs owner eyes**, **Rebuild queue**. Every other lane writes there as it goes: the file is the memory, not chat. A continued run reuses the record named in its prompt.
 4. Record the stop condition if the owner gave one (time, rounds, item count). Otherwise run until a hard stop.
 
 ## The loop
@@ -79,6 +79,14 @@ Follow `cell-orchestrator` Per task, with these changes:
 5. A fresh cell that exposes a tool gap becomes a snag plus a tracker task as in lane 2; it re-enters lane 1.
 
 A cell that fails twice, or stays over budget, is excluded; it does not stop the run.
+
+## Session hand-over
+
+At each lane 2 or lane 3 [cell boundary](../cell-orchestrator/SKILL.md#session-hand-over) (lane 2: after the cell's last target), follow that hand-over with these differences:
+
+- The run record is the hand-over file: put the listed items it does not already hold under **Hand-over**.
+- The prompt is: `burn: continue the run recorded in <absolute path> for world <world>.` The new session keeps the owner's original grant and limits, adds nothing to them, and starts again at lane 1.
+- Burn is unattended: if no session starts, continue here; the withdraw and no-further-hand-over rules still apply. A hand-over is not a hard stop.
 
 ## Hard stops
 
