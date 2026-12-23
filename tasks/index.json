@@ -50,16 +50,7 @@
       "builderTask": false,
       "notes": "GOAL. Cut what every build call re-reads before any task text (75.7k tokens main, 50.3k subagent; about 43% of build cache read).\nSCOPE. Measure first-call context with a no-op agent. List what fills it: skills, deferred tool names, connectors, plugins. Try a slim builder agent definition under .claude/agents/ holding only the tools a builder uses, and measure again. Connectors and plugins are the owner's settings: report which to turn off for this project; do not change them.\nACCEPTANCE. Before and after figures recorded; agent definition committed if it lowers first-call context; the orchestrator skill uses it only if it keeps every tool a builder needs.\nBUILDER FLAG. false: no-op agents only, no place evidence or build.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
     },
-    {
-      "id": 682,
-      "title": "Token cost: start a fresh orchestrator session for each cell",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Stop long orchestrator sessions re-reading large context. Context above 100k is 47% of build main-session cache read; the largest sessions passed 500 calls.\nSCOPE. In .agents/skills/cell-orchestrator/SKILL.md (and burn if it loops cells), end or hand over the session at a cell boundary. The registry already holds progress, so the next session needs only the world name and any open owner questions. Say how to hand over in each host, and how swarm and unattended runs continue.\nACCEPTANCE. Skill text states the boundary and hand-over; no owner stop point or open question is lost; skill stubs checked.\nBUILDER FLAG. false: skill text only.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/682-session-per-cell"},
+    
     {
       "id": 683,
       "title": "Token cost: split rules/feature-builds.md into a short core and topic files",

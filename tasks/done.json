@@ -6915,5 +6915,16 @@
       "builderTask": false,
       "notes": "GOAL. lib/layers/ground_layer.py:1269 prints the whole stats dict on one line (about 240 KB in saved apply logs, about 60k tokens when an agent reads it).\nSCOPE. Print counts per stat; keep the full lists in the report file already written. Check trees and decor layers for the same pattern.\nACCEPTANCE. Synthetic test: the printed summary stays short with thousands of planting items; full detail still on disk.\nBUILDER FLAG. false: output formatting.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at 72e9dbaf1ca4bec48a200e9361c107c88ab71386: Ground apply prints list counts; full lists stay in the report file (880aeab1), independent review APPROVE, full suite passed post-merge. 'planting' now shows the plot count. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/688-ground-counts"}
+  ,
+    {
+      "id": 682,
+      "title": "Token cost: start a fresh orchestrator session for each cell",
+      "status": "done",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Stop long orchestrator sessions re-reading large context. Context above 100k is 47% of build main-session cache read; the largest sessions passed 500 calls.\nSCOPE. In .agents/skills/cell-orchestrator/SKILL.md (and burn if it loops cells), end or hand over the session at a cell boundary. The registry already holds progress, so the next session needs only the world name and any open owner questions. Say how to hand over in each host, and how swarm and unattended runs continue.\nACCEPTANCE. Skill text states the boundary and hand-over; no owner stop point or open question is lost; skill stubs checked.\nBUILDER FLAG. false: skill text only.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at 9f46a1e5ed3130e057d6cdac1530f78f3c4c05bf: cell-orchestrator hands over to a fresh session at each cell boundary (4373aded, ef5a5d58 after one fix round), independent review APPROVE. Skill text only; no hand-over has been trialled. Unverified in Claude Code: whether the new session inherits UNATTENDED, permission mode and owner authorization, so unattended runs may see no saving. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/682-session-per-cell"}
   ]
 }
