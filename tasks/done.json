@@ -6961,5 +6961,16 @@
       "builderTask": false,
       "notes": "GOAL. Agents are told which rules to read. The cell-orchestrator build step only 'points at rules/' (257 KB in all).\nSCOPE. A short list for orchestrator, designer and builder by element type (house, other feature, ground, trees, decor), printed with the role brief (scripts/build_roles.py show --block) or named in one place the skill cites. Builder list: the spec, rules/build-workflow.md and the execution section of rules/slow-commands.md, plus only what testing shows is needed.\nACCEPTANCE. Every role and element type has a list; prompts no longer say to read rules/ as a whole; a test covers the printed list if it is generated.\nBUILDER FLAG. false: brief text and script output.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at c4f290725b33cd56bfec64d06cae3e2aee6a46e1: Per-role, per-element reading lists printed by build_roles.py show --block (2fd661f0, 469a97fd after one fix round), independent review APPROVE, full suite passed post-merge. Not trialled in a real build. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/684-role-reading-lists"}
+  ,
+    {
+      "id": 681,
+      "title": "Token cost: shrink the fixed starting context of build sessions",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Cut what every build call re-reads before any task text (75.7k tokens main, 50.3k subagent; about 43% of build cache read).\nSCOPE. Measure first-call context with a no-op agent. List what fills it: skills, deferred tool names, connectors, plugins. Try a slim builder agent definition under .claude/agents/ holding only the tools a builder uses, and measure again. Connectors and plugins are the owner's settings: report which to turn off for this project; do not change them.\nACCEPTANCE. Before and after figures recorded; agent definition committed if it lowers first-call context; the orchestrator skill uses it only if it keeps every tool a builder needs.\nBUILDER FLAG. false: no-op agents only, no place evidence or build.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at e33220469f9ceda20ebe17856f6eafa25178eab8: Slim cell-builder agent definition added and dispatched by cell-orchestrator (7629a317, rebased onto #684 with a conflict resolution), independent review APPROVE of the pre-rebase commit 0803154a. Measured in CLI only: 11.5k first-call context vs 26.8k general-purpose; desktop not measured and no real build tried. Connectors and plugins left for the owner to turn off. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/681-start-context"}
   ]
 }
