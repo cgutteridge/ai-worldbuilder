@@ -2015,12 +2015,104 @@ class TestDoorwayGround(SyntheticGroundBox, unittest.TestCase):
             jw.build('neighbour', 'feature', {(7, 44, 6): 'minecraft:smooth_stone'}, cell=(0, 0), strict=True)
             states = lc.neighbour_owned_states((0, 0))
             sills = gl.landed_doorway_sills((0, 0), states)
-            self.assertEqual(sills, {(6, 6)})
+            self.assertEqual(sills, {(6, 6): {44}})
             plan, *_ = self.run_plan(self.Osm(), World(store=jw.blocks), fp=footprint, settled_fp=footprint,
                                      owned_states=states, doorway_sills=sills)
             self.assertNotIn((6, 45, 6), plan.cells)
             self.assertNotIn((6, 46, 6), plan.cells)
             self.assertIn((7, 47, 6), plan.cells)
+
+    def doorway_world(self, jw, ground=None, ground_name='box_ground'):
+        """A landed door with a sill at (6, 44, 6), then a landed ground pass writing ``ground``."""
+        door = 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]'
+        feature = {(6, 44, 6): 'minecraft:smooth_stone', (6, 45, 5): door,
+                   (6, 46, 5): door.replace('lower', 'upper'),
+                   (6, 45, 6): 'minecraft:air', (6, 46, 6): 'minecraft:air'}
+        jw.blocks.write_many({(x, 40, z): 'minecraft:stone' for x in range(16) for z in range(8)})
+        jw.build('shop', 'feature', feature, cell=(0, 0), strict=True)
+        if ground:
+            jw.build(ground_name, 'ground', ground, cell=(0, 0), strict=True)
+
+    def plan_doorway(self, jw, masked=()):
+        """Plan ground through the shared dry/live entry point, on the synthetic box."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from site_kit import Plan, World
+
+        footprint = {(6, 4), (6, 5)}
+        plan, real = Plan('box_ground'), gl.plan_cell
+        with mock.patch('osm_footprints.OSMIndex', return_value=SimpleNamespace(cells=lambda: footprint)), \
+                mock.patch.object(gl.cellmath, 'bounds', side_effect=self.box), \
+                mock.patch.object(gl, 'stitch_seams', return_value=0), \
+                mock.patch.object(gl, 'plan_name', return_value='box_ground'), \
+                mock.patch.object(gl, 'settled_footprint', return_value=footprint), \
+                mock.patch.object(gl.lc, 'load_masked_positions', return_value=dict.fromkeys(masked, 'decor 0,0')), \
+                mock.patch.object(gl, 'plan_cell', side_effect=lambda *a, **k: real(
+                    *a, evidence=self.ground_evidence(self.Osm()), **k)), \
+                mock.patch('structure_feature.landed_bridge_columns', return_value=set()):
+            _, _, (stats, conflicts, *_) = gl._plan_ground((0, 0), plan, World(store=jw.blocks))
+        self.assertEqual(conflicts, [])
+        return plan, stats
+
+    def test_ground_clears_its_own_leftovers_from_a_doorway_once(self):
+        from journal_testkit import JournalWorld
+        from site_kit import World
+
+        leftovers = {(6, 45, 6): 'minecraft:gray_concrete', (6, 46, 6): 'minecraft:gray_concrete'}
+        with JournalWorld() as jw:
+            self.doorway_world(jw, leftovers)
+            plan, stats = self.plan_doorway(jw)
+            self.assertEqual({p: b for p, b in plan.cells.items() if (p[0], p[2]) == (6, 6)},
+                             dict.fromkeys(leftovers, 'minecraft:air'))
+            self.assertEqual(stats['doorway_cleared'], 2)
+            self.assertIn((8, 47, 6), plan.cells)
+
+            jw.build('box_ground', 'ground', plan.cells, cell=(0, 0), strict=True)
+            world = World(store=jw.blocks)
+            self.assertEqual(lc.full(world.block(6, 45, 6)), 'minecraft:air')
+            self.assertEqual(lc.full(world.block(6, 44, 6)), 'minecraft:smooth_stone')
+            again, stats = self.plan_doorway(jw)
+            self.assertFalse([p for p in again.cells if (p[0], p[2]) == (6, 6)])
+            self.assertEqual(stats['doorway_cleared'], 0)
+
+    def test_ground_leaves_doorway_blocks_it_does_not_own_or_that_changed(self):
+        from journal_testkit import JournalWorld
+
+        pos = (6, 45, 6)
+
+        def clean(jw):
+            self.doorway_world(jw)
+
+        def unowned(jw):
+            self.doorway_world(jw)
+            jw.blocks.write_many({pos: 'minecraft:gray_concrete'})
+
+        def drifted(jw):
+            self.doorway_world(jw, {pos: 'minecraft:gray_concrete'})
+            jw.blocks.write_many({pos: 'minecraft:oak_planks'})
+
+        def other_ground(jw):
+            self.doorway_world(jw, {pos: 'minecraft:gray_concrete'}, ground_name='next_ground')
+
+        def decor(jw):
+            self.doorway_world(jw, {(12, 41, 2): 'minecraft:dirt'})
+            jw.build('box_decor', 'decor', {pos: 'minecraft:lantern'}, cell=(0, 0), strict=True)
+
+        for setup in (clean, unowned, drifted, other_ground, decor):
+            with self.subTest(setup.__name__), JournalWorld() as jw:
+                setup(jw)
+                plan, stats = self.plan_doorway(jw)
+                self.assertFalse([p for p in plan.cells if (p[0], p[2]) == (6, 6)])
+                self.assertEqual(stats['doorway_cleared'], 0)
+
+    def test_ground_leaves_a_masked_doorway_block(self):
+        from journal_testkit import JournalWorld
+
+        with JournalWorld() as jw:
+            self.doorway_world(jw, {(6, 45, 6): 'minecraft:gray_concrete'})
+            plan, stats = self.plan_doorway(jw, masked=[(6, 45, 6)])
+            self.assertNotIn((6, 45, 6), plan.cells)
+            self.assertEqual(stats['doorway_cleared'], 0)
 
 
 class TestRegisteredAerial(unittest.TestCase):
