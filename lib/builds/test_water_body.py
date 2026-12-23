@@ -4,13 +4,22 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from copy import deepcopy
+from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
+import cellmath
 import decision_record as dr
+import ground_layer
 import provenance as prov
 import water_body as W
 import water_level as WL
+from cell_journal import AIR, Undo, ghost_name
+from journal_testkit import JournalWorld
+from site_kit import Plan, World
 
 
 class LoadSpecTest(unittest.TestCase):
@@ -86,6 +95,165 @@ class LoadSpecTest(unittest.TestCase):
         self.assertIn('prov.provenance_record', src)
         for private in ('source_kind', 'confidence_score', 'evidence_refs'):
             self.assertNotIn(private, src)
+
+
+class ShoreGradeTest(unittest.TestCase):
+    """A water feature replaces the lidar ghost on the shore in either layer order (#665)."""
+
+    LEVEL = 11
+    CELLS = ((0, 0), (1, 0))
+    OUTLINE = {(6, 2), (6, 3), (7, 2), (7, 3), (8, 2)}
+    ABOVE, EQUAL, BELOW = (5, 2), (5, 3), (8, 3)
+    GHOST = 'minecraft:black_concrete'
+    BANK = 'minecraft:coarse_dirt'
+    EDGE = 'minecraft:cobblestone'
+
+    def spec(self):
+        return {
+            'name': 'synthetic_river',
+            'outline': [list(q) for q in sorted(self.OUTLINE)],
+            'water_level': self.LEVEL,
+            'depth': 3,
+            'bank': {'material': self.BANK},
+            'edge': {'material': self.EDGE},
+            'provenance': {'source': 'vector_map', 'confidence': 'high', 'evidence_ids': []},
+        }
+
+    def grade(self, x, z):
+        return {self.ABOVE: self.LEVEL + 3, self.BELOW: self.LEVEL - 4}.get((x, z), self.LEVEL)
+
+    def seed_ghost(self, jw):
+        for cell in self.CELLS:
+            x0, z0, x1, z1 = cellmath.bounds(cell)
+            ghost = {}
+            for x in range(x0, x1 + 1):
+                for z in range(z0, z1 + 1):
+                    top = self.grade(x, z)
+                    ghost.update({(x, y, z): 'minecraft:stone' for y in range(1, top)})
+                    ghost[x, top, z] = self.GHOST
+            jw.build(ghost_name(cell, 'ground'), 'ghost-ground', ghost, cell=cell)
+
+    def build_ground(self, jw):
+        vmap = SimpleNamespace(kind={}, pri={}, feat={}, soft=set(), road=set(), marks=set(),
+                               water=self.OUTLINE, water_line=set(), deck=set(), tunnel=set(),
+                               hedge=set(), wall=set(), fence=set())
+        evidence = {
+            'vmap': vmap, 'rgb': {(x, z): (.64, .60, .54) for x in range(16) for z in range(8)},
+            'lidar_maps': SimpleNamespace(get=lambda x, z, field: self.grade(x, z)),
+            'railway_columns': set(), 'private_frontage': set(), 'frontage_route': set(),
+            'forecourt': set(), 'pavement': set(), 'unmapped_paving': {}, 'path_widen': {},
+            'plots': ({}, {}, {}, SimpleNamespace(cells=lambda: {})), 'segments': {},
+            'woodland_floor': ({}, set()),
+        }
+        with mock.patch('osm_footprints.OSMIndex', return_value=SimpleNamespace(cells=set)):
+            for cell in self.CELLS:
+                plan = Plan(f'ground_{cell[0]}')
+                states = jw.reg.owner_states(self.CELLS, real_only=True)
+                _, conflicts, _, _ = ground_layer.plan_cell(
+                    cell, {}, set(states), plan, World(store=jw.blocks),
+                    evidence=evidence, owned_states=states)
+                self.assertEqual(conflicts, [])
+                self.assertGreater(len(plan.cells), 0)
+                jw.build(plan.name, 'ground', plan.cells, cell=cell, strict=True)
+
+    def run_water(self, jw, spec, *, apply_plan=False):
+        def land(plan, *, dry, modifies, meta):
+            if not dry:
+                jw.build(plan.name, 'feature', plan.cells, modifies=modifies, meta=meta, strict=True)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(W, 'preview'), \
+                mock.patch.object(W, 'apply', side_effect=land), redirect_stdout(StringIO()):
+            path = Path(tmp) / 'river.json'
+            path.write_text(json.dumps(spec))
+            return W.run(path, do_apply=apply_plan)
+
+    def test_build_orders_and_clips_surface_the_same_contained_shore_and_undo(self):
+        snapshots = []
+        for water_first in (False, True):
+            with self.subTest(water_first=water_first), JournalWorld() as jw, \
+                    mock.patch.object(cellmath, 'cell_size', return_value=8), \
+                    mock.patch('cell_registry.view_registry', return_value=jw.reg):
+                self.seed_ghost(jw)
+                positions = {(x, y, z) for x in range(16) for z in range(8) for y in range(1, 16)}
+                original = jw.blocks.read_many(positions)
+                if not water_first:
+                    self.build_ground(jw)
+                whole = self.run_water(jw, self.spec())
+                clip_plans = []
+                for cell in self.CELLS:
+                    clip = self.run_water(jw, {**self.spec(), 'name': f'river_clip_{cell[0]}',
+                                               'clip': {'cell': cell}}, apply_plan=True)
+                    self.assertEqual({cellmath.cell_of(x, z) for x, _, z in clip.cells}, {cell})
+                    clip_plans.append(clip)
+                self.assertEqual({p: s for plan in clip_plans for p, s in plan.cells.items()}, whole.cells)
+                if water_first:
+                    self.build_ground(jw)
+
+                for q in (self.ABOVE, self.EQUAL, self.BELOW):
+                    x, z = q
+                    top = max(self.LEVEL, self.grade(x, z))
+                    self.assertEqual(jw.blocks.read((x, top, z)), self.EDGE)
+                    self.assertEqual(jw.blocks.read((x, top + 1, z)), AIR)
+                    self.assertNotEqual(jw.blocks.read((x, self.grade(x, z), z)), self.GHOST)
+                for x, y, z in whole.cells:
+                    if whole.cells[x, y, z] != 'minecraft:water':
+                        continue
+                    for dx, dz in cellmath.N4:
+                        if (x + dx, z + dz) not in self.OUTLINE:
+                            self.assertNotEqual(jw.blocks.read((x + dx, y, z + dz)), AIR)
+                snapshots.append(jw.blocks.read_many(positions))
+
+                # Undo one layer while the other remains, then undo both.
+                names = [plan.name for plan in clip_plans] + [f'ground_{cell[0]}' for cell in self.CELLS]
+                for name in (names if water_first else reversed(names)):
+                    jw.reg.change(Undo(name, strict=True), jw.apply)
+                self.assertEqual(jw.blocks.read_many(positions), original)
+        self.assertEqual(len(snapshots), 2)
+        if len(snapshots) == 2:
+            self.assertEqual(snapshots[0], snapshots[1])
+
+    def test_missing_ghost_keeps_authored_bank_and_explicit_cut_still_applies(self):
+        x, z = self.ABOVE
+        with JournalWorld() as jw, mock.patch.object(cellmath, 'cell_size', return_value=8), \
+                mock.patch('cell_registry.view_registry', return_value=jw.reg):
+            self.seed_ghost(jw)
+            # Real blocks that share the ghost palette do not establish terrain grade.
+            jw.build('roof', 'feature', {(x, self.grade(x, z), z): self.GHOST})
+            plan = self.run_water(jw, self.spec())
+            self.assertEqual(plan.get(x, self.LEVEL, z), self.EDGE)
+            self.assertIsNone(plan.get(x, self.grade(x, z), z))
+            with_cut = {**self.spec(), 'clear_to': [[x, z, self.grade(x, z)]]}
+            self.assertEqual(self.run_water(jw, with_cut).get(x, self.grade(x, z), z), AIR)
+
+    def test_inferred_bank_fill_refuses_owned_blocks_and_structure_clearance(self):
+        x, z = self.BELOW
+        for occupied in (False, True):
+            with self.subTest(occupied=occupied), JournalWorld() as jw, \
+                    mock.patch.object(cellmath, 'cell_size', return_value=8), \
+                    mock.patch('cell_registry.view_registry', return_value=jw.reg):
+                self.seed_ghost(jw)
+                p = (x, self.LEVEL - 2, z)
+                jw.build('structure', 'feature', {p: self.BANK if occupied else AIR}, cell=(1, 0),
+                         meta={'kind': 'structure', 'supports': [],
+                               'protected_air': [] if occupied else [[x, z, p[1], p[1]]]})
+                with self.assertRaisesRegex(W.WaterBodyError, 'inferred bank intersects'):
+                    self.run_water(jw, self.spec(), apply_plan=True)
+                self.assertEqual(jw.blocks.read(p), self.BANK if occupied else AIR)
+
+    def test_inferred_bank_refuses_a_recorded_doorway_opening(self):
+        x, z = self.ABOVE
+        y = self.grade(x, z)
+        with JournalWorld() as jw, mock.patch.object(cellmath, 'cell_size', return_value=8), \
+                mock.patch('cell_registry.view_registry', return_value=jw.reg):
+            jw.build('house', 'feature', {
+                (x - 1, y - 1, z): 'minecraft:oak_door[facing=east,half=lower,hinge=left,open=false]',
+                (x, y - 2, z): 'minecraft:smooth_stone', (x, y - 1, z): AIR, (x, y, z): AIR,
+            }, cell=(0, 0))
+            # A ghost generated after the door can still occupy its recorded opening.
+            jw.build(ghost_name((0, 0), 'ground'), 'ghost-ground', {(x, y, z): self.GHOST})
+            with self.assertRaisesRegex(W.WaterBodyError, 'inferred bank intersects.*feature clearance'):
+                self.run_water(jw, self.spec(), apply_plan=True)
+            self.assertEqual(jw.blocks.read((x, y, z)), self.GHOST)
 
 
 class PlanItemTest(unittest.TestCase):

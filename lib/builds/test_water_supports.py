@@ -32,8 +32,8 @@ class FakeReg:
     def __init__(self, entries=(), owners=None):
         self._entries, self.owners = list(entries), dict(owners or {})
 
-    def entries(self):
-        return self._entries
+    def entries(self, *, plan=None):
+        return self._entries if plan is None else [e for e in self._entries if e.plan == plan]
 
     def owned(self, positions, *, exclude=(), real_only=False):
         return {p: self.owners[p] for p in positions if p in self.owners and self.owners[p][0] not in exclude}

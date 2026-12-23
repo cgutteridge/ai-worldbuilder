@@ -46,8 +46,11 @@ A run is a JSON spec in ``site/builds/<name>.json``:
                  low bridge deck above the ground is never cleared. Columns the body
                  does not build, and top_y at or below the surface, are ignored.
   bank           {"material": "<block>", "width"?: 1, "rise"?: 0} shore ring
-                 (N8 × width) at water_level + rise; rise lifts the coping to
-                 paving height around a sunken pond
+                 (N8 × width) at least water_level + rise; rise lifts the coping
+                 to paving height around a sunken pond. Where a recorded lidar
+                 ghost still gives the shore grade, surface it in place or fill
+                 from that grade up to the bank. An explicit clear_to cut or a
+                 structure support keeps its existing bank treatment.
   edge           optional {"material": "<block>"} shoreline rim on bank cells
                  that touch water; absent → bank material only
   clip           optional {"cell": [tx, tz]} (#321): build only this cell's part of a
@@ -567,7 +570,8 @@ def _bank_levels(levels: Mapping[tuple[int, int], int],
     return {q: levels[(source[1], source[2])] for q, source in owners.items() if q not in levels}
 
 
-def build(spec: Mapping[str, Any], *, supports: Mapping[tuple[int, int], tuple[int, str]] | None = None) -> Plan:
+def build(spec: Mapping[str, Any], *, supports: Mapping[tuple[int, int], tuple[int, str]] | None = None,
+          bank_grades: Mapping[tuple[int, int], int] | None = None) -> Plan:
     """Build a water-body ``Plan`` from a validated spec.
 
     Places floor, water and air using each column's local profile level (or
@@ -581,6 +585,7 @@ def build(spec: Mapping[str, Any], *, supports: Mapping[tuple[int, int], tuple[i
 
     @param spec: output of :func:`load_spec` / :func:`load_spec_dict`
     @param supports: ``{(x, z): (base_y, block)}`` (:func:`water_supports.structure_supports`)
+    @param bank_grades: ``{(x, z): terrain_y}`` for banks with current lidar ghost tops
     @returns: offline ``Plan`` ready for preview/apply
     """
     outline = {(int(x), int(z)) for x, z in spec['outline']}
@@ -611,6 +616,7 @@ def build(spec: Mapping[str, Any], *, supports: Mapping[tuple[int, int], tuple[i
     plan.extended_support_bases = set()
     ground_top = {(int(x), int(z)): int(top) for x, z, top in spec.get('clear_to') or []}
     supports = supports or {}
+    bank_grades = bank_grades or {}
     for x, z in outline:
         local = levels[(x, z)]
         bed_y = local - depth
@@ -630,10 +636,19 @@ def build(spec: Mapping[str, Any], *, supports: Mapping[tuple[int, int], tuple[i
         for y in range(local + 1, max(local + int(spec.get('clear_above', 0)), ground_top.get((x, z), 0)) + 1):
             put(y, 'air')
     for x, z in bank:
-        bank_y = bank_levels.get((x, z), level) + int(bank_spec.get('rise', 0))
-        base, block = supports.get((x, z), (None, None))
+        q = (x, z)
+        bank_y = bank_levels.get(q, level) + int(bank_spec.get('rise', 0))
+        base, block = supports.get(q, (None, None))
+        grade = bank_grades.get(q)
+        if grade is not None and base is None and q not in ground_top:
+            # Ground skips this strip in either build order. Keep its existing terrain
+            # grade above the water, and build a solid bank up from lower terrain.
+            # All these writes are solid, so journal undo restores the ghost and any air.
+            bank_y = max(bank_y, grade)
+            for y in range(grade, bank_y):
+                plan.set(x, y, z, bank_spec['material'])
         if base is None or bank_y < base:
-            if (x, z) in shore and edge_spec:
+            if q in shore and edge_spec:
                 plan.set(x, bank_y, z, edge_spec['material'])
             else:
                 plan.set(x, bank_y, z, bank_spec['material'])
@@ -649,28 +664,72 @@ def build(spec: Mapping[str, Any], *, supports: Mapping[tuple[int, int], tuple[i
     return plan
 
 
-def _supports_for(spec: Mapping[str, Any]) -> dict:
+def _supports_for(reg, plan: Plan) -> dict:
     """The landed structure supports the body and its bank would otherwise flood (#661)."""
     import water_supports
-    from cell_registry import view_registry
 
-    reg = view_registry()
     columns: dict = {}
-    for x, y, z in build(spec).cells:
+    for x, y, z in plan.cells:
         columns.setdefault((x, z), []).append(y)
     water_supports.check_recorded(reg, {q: range(min(ys), min(ys) + water_supports.REACH)
                                         for q, ys in columns.items()})
     return water_supports.structure_supports(reg, columns)
 
 
-def _support_meta(plan: Plan) -> dict:
+def _bank_grades(reg, spec: Mapping[str, Any], plan: Plan) -> dict:
+    """Terrain grade proven by a currently owned lidar ghost surface in a bank column."""
+    from cell_journal import ghost_name
+    from lidar_ghost import FEATURE_HIGH_BLOCK, FEATURE_LOW_BLOCK, GROUND_BLOCK
+    from site_kit import full
+
+    tops = {full(s) for s in (GROUND_BLOCK, FEATURE_LOW_BLOCK, FEATURE_HIGH_BLOCK)}
+    outline = {tuple(q) for q in spec['outline']}
+    bank = {(x, z) for x, _, z in plan.cells} - outline
+    tops_by_position = {}
+    for cell in {cellmath.cell_of(*q) for q in bank}:
+        name = ghost_name(cell, 'ground')
+        entry = next((e for e in reversed(reg.entries(plan=name)) if not e.undone), None)
+        if entry is None or entry.pass_ != 'ghost-ground' or entry.status != 'landed':
+            continue
+        for (x, y, z), state in reg.cells_at(entry.seq).items():
+            if (x, z) in bank and state in tops:
+                tops_by_position[(x, y, z)] = (name, state)
+    if not tops_by_position:
+        return {}
+    owned = reg.owned(tops_by_position, exclude=(plan.name,))
+    return {(x, z): y for (x, y, z), owner in tops_by_position.items() if owned.get((x, y, z)) == owner}
+
+
+def _check_bank_space(reg, plan: Plan, draft: Plan, bank_grades: Mapping, supports: Mapping) -> None:
+    """Inferred bank blocks must leave real owners and recorded structure air in place."""
+    from entrance_approach import landed_doorway_sills
+    from structure_feature import protected_states
+
+    positions = {p for p in plan.cells.keys() - draft.cells.keys()
+                 if (p[0], p[2]) in bank_grades and (p[0], p[2]) not in supports}
+    if not positions:
+        return
+    cells = {cellmath.cell_of(x, z) for x, _, z in positions}
+    blocked = positions & protected_states(reg, cells).keys()
+    blocked.update(reg.owned(positions, exclude=(plan.name,), real_only=True))
+    # An inferred block could also land in the two-block opening above an
+    # exterior sill. Look up those sills and their adjacent lower door leaves.
+    sills = {(x, y - dy, z) for x, y, z in positions for dy in (1, 2)}
+    doors = {(x + dx, y + 1, z + dz) for x, y, z in sills for dx, dz in cellmath.N4}
+    states = {p: state for p, (_, state) in reg.owned(sills | doors, real_only=True).items()}
+    doorway_columns = {q for cell in cells for q in landed_doorway_sills(cell, states)}
+    blocked.update((x, y, z) for x, y, z in positions if (x, z) in doorway_columns)
+    if blocked:
+        _fail(None, f'{plan.name}: inferred bank intersects owned blocks or feature clearance at {min(blocked)}')
+
+
+def _support_meta(reg, plan: Plan) -> dict:
     """``requires_features`` for the structures whose supports the plan carries to the bed."""
     if not plan.extended_support_bases:
         return {}
     import water_supports
-    from cell_registry import view_registry
 
-    names = water_supports.required_structures(view_registry(), plan.extended_support_bases)
+    names = water_supports.required_structures(reg, plan.extended_support_bases)
     return {'requires_features': names} if names else {}
 
 
@@ -682,13 +741,19 @@ def run(path: str | Path, *, do_apply: bool = False, root: Path | None = None) -
     @param root: optional world root for evidence checks
     @returns: the built ``Plan``
     """
+    from cell_registry import view_registry
+
     spec = load_spec(path, root=root)
-    supports = _supports_for(spec)
-    plan = build(spec, supports=supports)
+    reg = view_registry()
+    draft = build(spec)
+    supports = _supports_for(reg, draft)
+    bank_grades = _bank_grades(reg, spec, draft)
+    plan = build(spec, supports=supports, bank_grades=bank_grades)
+    _check_bank_space(reg, plan, draft, bank_grades, supports)
     out = Path(path).with_suffix('.png')
     preview(plan, out, scale=4)
     print(json.dumps(plan.summary())[:600])
-    apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']), meta=_support_meta(plan))
+    apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']), meta=_support_meta(reg, plan))
     return plan
 
 

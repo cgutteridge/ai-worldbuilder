@@ -4,6 +4,13 @@ Read before planning or building a pond / mapped water body. Ground leaves
 mapped water and its bank alone (`ground_layer.free_columns`); the water body
 is a **feature** on the cell plan, not a ground kind.
 
+The water feature surfaces the bank at the journal-owned lidar ghost grade
+where that evidence is still present. A high shore keeps its grade and a low
+shore gets solid fill up to the bank level. The bank stays with the water
+feature so either build order finishes the same strip and undo restores the
+prior terrain. Explicit `clear_to` cuts, recorded supports and columns without
+ghost evidence use the authored bank geometry.
+
 ## Live path
 
 Every water-body apply uses **`scripts/water_body_build.py`** with a JSON spec
