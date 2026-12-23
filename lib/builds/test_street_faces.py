@@ -776,16 +776,17 @@ class StreetFaceBuildTest(unittest.TestCase):
             self.assertEqual(plan.cells[(jx, 51, 20)], 'minecraft:glass')
             self.assertEqual(plan.cells[(jx, 52, 20)], 'minecraft:glass')
 
-    def _sloped_pair(self, pavement, *, recessed=True):
-        """Two-leaf plan door on a north front over ``pavement(x)``; return (plan, {x: (y, hinge)}).
+    def _sloped_pair(self, pavement, *, recessed=True, leaves=2):
+        """Plan door on a north front over ``pavement(x)``; return (plan, {x: (y, hinge)}).
 
-        ``recessed`` notches the two door columns one block back, so the squared run moves both leaves.
+        Two leaves unless ``leaves`` is 1. ``recessed`` notches the columns at x 14 and 15 one block
+        back, so the squared run moves the door. The build log is left on ``self.log``.
         """
         notch = {(14, 20), (15, 20)} if recessed else set()
         cells = {(x, z) for x in range(10, 21) for z in range(20, 30)} - notch
         spec = fixtures.build_spec(storeys=2)
         spec['facade_plan'] = {'A': {'entrances': [facade_fixtures._entrance(
-            face='N', at=[14, 21 if recessed else 20], leaves=2, floor_offset=0)]}}
+            face='N', at=[14, 21 if recessed else 20], leaves=leaves, floor_offset=0)]}}
 
         def height(x, z):
             return pavement(x) if z < 20 else 49
@@ -795,8 +796,9 @@ class StreetFaceBuildTest(unittest.TestCase):
                 return 'minecraft:stone' if y <= height(x, z) else 'minecraft:air'
 
         grid = np.array([[height(x, z) for x in range(-10, 50)] for z in range(-10, 50)])
-        _, plan = self._shop(cells=cells, spec=spec, world=Slope(),
-                             zone_data={'A': {'ground_y': grid, 'x0': -10, 'z0': -10}})
+        builder, plan = self._shop(cells=cells, spec=spec, world=Slope(),
+                                   zone_data={'A': {'ground_y': grid, 'x0': -10, 'z0': -10}})
+        self.log = builder.output
         return plan, {x: (y, state.split('hinge=')[1].split(',')[0]) for (x, y, z), state in plan.cells.items()
                       if '_door[' in state and 'half=lower' in state}
 
@@ -905,6 +907,77 @@ class StreetFaceBuildTest(unittest.TestCase):
                 self.assertEqual(plan.cells[(low, 50, 19)], 'minecraft:smooth_stone')
                 self.assertIn('stone_stairs', plan.cells[(low, 50, 18)])
                 self.assertNotIn('stairs', plan.cells.get((high, 50, 18), ''))
+
+    def _assert_whole_door(self, plan, x, lower):
+        """Both halves of the leaf on (x, 20) stand from ``lower`` and face the same way."""
+        leaf = {y: state for (cx, y, z), state in plan.cells.items() if (cx, z) == (x, 20) and '_door[' in state}
+        self.assertEqual(sorted(leaf), [lower, lower + 1])
+        for y, half in ((lower, 'lower'), (lower + 1, 'upper')):
+            self.assertIn(f'facing=south,half={half}', leaf[y])
+
+    def test_a_door_on_raised_pavement_is_never_overwritten_by_the_fascia(self):
+        # column floor 50 under a roof at 56: the band fits no higher than floor 51 (#680)
+        for leaves in (1, 2):
+            columns = (14, 15)[:leaves]
+            for pavement in (51, 52, 53, 54):
+                with self.subTest(leaves=leaves, pavement=pavement):
+                    plan = self._sloped_pair(lambda x: pavement, recessed=False, leaves=leaves)[0]
+                    door = min(pavement, 53)    # plan_doors caps the leaf three under the roof
+                    for x in columns:
+                        self._assert_whole_door(plan, x, door + 1)
+                        for y in range(door + 3, 56):    # the two fascia rows of the highest band
+                            self.assertIn('_concrete', plan.cells[(x, y, 20)], (x, y))
+                    self.assertEqual('door kept' in self.log, pavement > 51, self.log)
+                    if pavement > 51:
+                        for x in (13, columns[-1] + 1):    # no hole in the fascia beside the kept door
+                            for y in (53, 54):
+                                self.assertIn('_concrete', plan.cells[(x, y, 20)], (x, y))
+
+    def test_a_door_over_pavement_below_the_column_floor_rises_to_it_and_steps_out(self):
+        for leaves in (1, 2):
+            for recessed in (False, True):
+                for pavement in (49, 48):
+                    with self.subTest(leaves=leaves, recessed=recessed, pavement=pavement):
+                        plan, doors = self._sloped_pair(lambda x: pavement, recessed=recessed, leaves=leaves)
+                        columns = (14, 15)[:leaves]
+                        self.assertEqual(sorted(doors), list(columns))
+                        for x in columns:
+                            self._assert_whole_door(plan, x, 51)
+                            self.assertNotIn(plan.cells.get((x, 50, 20), 'air'), ('air', 'minecraft:air'))
+                            self.assertIn('_concrete', plan.cells[(x, 53, 20)])
+                            self.assertEqual(plan.cells[(x, 50, 19)], 'minecraft:smooth_stone')
+                        self.assertIn('stone_stairs', plan.cells[(14, 50, 18)])
+
+    def test_a_low_door_with_no_room_for_the_band_is_kept_with_no_raised_step(self):
+        fits = F.Build._shop_band_fits
+
+        def low_eave(build, f, cell, glass_height, floor=None, fascia_rows=None):
+            return cell != (14, 20) and fits(build, f, cell, glass_height, floor, fascia_rows)
+
+        for leaves in (1, 2):
+            for pavement in (48, 49):
+                with self.subTest(leaves=leaves, pavement=pavement), \
+                        mock.patch.object(F.Build, '_shop_band_fits', low_eave):
+                    plan = self._sloped_pair(lambda x: pavement, recessed=False, leaves=leaves)[0]
+                    facings = set()
+                    for x in (14, 15)[:leaves]:
+                        leaf = {y: state for (cx, y, z), state in plan.cells.items()
+                                if (cx, z) == (x, 20) and '_door[' in state}
+                        self.assertEqual(sorted(leaf), [pavement + 1, pavement + 2])
+                        facings.update(state.split('facing=')[1].split(',')[0] for state in leaf.values())
+                        self.assertEqual(plan.cells[(x, pavement, 19)], 'minecraft:smooth_stone')
+                        for y in (pavement + 1, pavement + 2):
+                            self.assertEqual(plan.cells[(x, y, 19)], 'minecraft:air')
+                    self.assertEqual(len(facings), 1, 'both leaves and both halves face the same way')
+                    self.assertIn('no fascia band fits over the door', self.log)
+
+    def test_a_moved_door_held_under_high_pavement_is_reported(self):
+        for leaves in (1, 2):
+            with self.subTest(leaves=leaves):
+                plan = self._sloped_pair(lambda x: 52, leaves=leaves)[0]
+                for x in (14, 15)[:leaves]:
+                    self._assert_whole_door(plan, x, 51)
+                self.assertIn('door floor y=50 is below the pavement y=52', self.log)
 
     def _glass_rows_behind(self, plan, face_dir, cells, ys=(51, 52)):
         """Wall blocks (not air, glass or a door) directly behind the glass on ``cells``."""

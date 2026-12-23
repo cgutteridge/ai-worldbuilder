@@ -814,14 +814,14 @@ class FacadePlanning:
             return block, y - 1, face, hinge
         return None
 
-    def _release_recessed_door(self, cell: tuple[int, int], face: str, floor: int) -> None:
-        """Take a door off a recessed column so the straight run can hold the one door.
+    def _release_door(self, cell: tuple[int, int], face: str, floor: int) -> None:
+        """Take a door off its column so the shop front can place it again (moved or raised).
 
         Drops the keep marks on the leaf, its stoop and its inward clear, and turns
         the leaf back into wall. The stoop is often the run line, and a kept air
         block there would stop the fascia.
 
-        @param cell: recessed door ``(x, z)``
+        @param cell: door ``(x, z)``
         @param face: door facing letter
         @param floor: floor y under the leaf
         """
@@ -860,45 +860,64 @@ class FacadePlanning:
             return outside
         return floor
 
-    def _shop_pair_floors(self, f: Feature, runs: list, glass_height: int,
-                          fascia_rows: int | None = None) -> tuple[dict, list]:
-        """One floor for both columns of each two-leaf plan door on the shop front (#669, #674).
+    def _shop_door_floors(self, f: Feature, runs: list, glass_height: int,
+                          fascia_rows: int | None = None) -> tuple[dict, dict, list]:
+        """Band and leaf floors of each plan door on the shop front (#669, #674, #680).
 
-        A pair that moves to a squared line takes the higher of the two shop floors, lowered only
-        until the band fits on both columns. A pair already on the line stays where
-        :meth:`plan_doors` put it, and a column whose shop floor is lower takes the door's floor,
-        so the fascia never cuts into a leaf. A column not listed keeps its own shop floor.
+        Both columns of a double door share them. A door moved to a squared line takes the higher
+        shop floor, lowered only until the band fits. A door already on the line keeps the floor
+        :meth:`plan_doors` gave it, unless the shop floor is higher (pavement below the column
+        floor), when the door rises to it. Its band columns rise to the door floor, so the fascia
+        never cuts into a leaf, but never past the highest floor where the band fits: there the door
+        is kept where it is and reported. Where no band fits over the door, it keeps that floor with
+        no raised step, and is reported. A column not listed keeps its own shop floor.
 
         @param f: feature mass
         @param runs: dressed runs
         @param glass_height: opening height in blocks from the shop recipe
         @param fascia_rows: the building's own fascia rows (#512); the class two rows when None
-        @returns: ``({line_cell: floor}, [(line_cell, face, floor)])``; the list holds the leaves of
-            moved pairs whose two sides differ and so need a step out
+        @returns: ``({line_cell: band_floor}, {line_cell: leaf_floor}, [(line_cell, face, leaf_floor)])``;
+            the list holds the leaves of moved or raised doors that need a step out
         """
-        floor_of, split = {}, []
+        band_of, leaf_of, steps = {}, {}, []
         for doors in (getattr(f, 'entrance_placements', None) or {}).values():
             hits = [(door, self._shop_line_for_door(runs, door)) for door in sorted(doors)]
-            if len(hits) != 2 or not all(hit for _door, hit in hits):
+            if not all(hit for _door, hit in hits):
                 continue
             lines = [hit for _door, hit in hits]
-            floors = [self._shop_floor(f, cell, face, glass_height, fascia_rows) for cell, face in lines]
+            own = [self._shop_floor(f, cell, face, glass_height, fascia_rows) for cell, face in lines]
             pavement = [self._shop_pavement(f, cell, face) for cell, face in lines]
-            if all(door != cell for door, (cell, _face) in hits):
-                floor = max(floors)
-                while floor > min(floors) and not all(
-                        self._shop_band_fits(f, cell, glass_height, floor, fascia_rows) for cell, _face in lines):
-                    floor -= 1
-                floor_of.update((cell, floor) for cell, _face in lines)
+            placed = [self._placed_door(door) for door, (cell, _face) in hits if door == cell]
+            anchor = max((leaf[1] for leaf in placed if leaf), default=None)
+
+            def fits(floor):
+                return all(self._shop_band_fits(f, cell, glass_height, floor, fascia_rows)
+                           for cell, _face in lines)
+
+            floor = max(own) if anchor is None else max(anchor, *own)
+            while floor > min(own) and not fits(floor):
+                floor -= 1
+            banded = fits(floor)
+            if anchor is None:
+                leaf = floor
+            else:
+                leaf = max(anchor, floor) if banded else anchor
+            if anchor is None or banded:
+                band_of.update((cell, floor) for cell, _face in lines)
+            leaf_of.update((cell, leaf) for cell, _face in lines)
+            where = ', '.join(str(cell) for cell, _face in lines)
+            if anchor is not None and not banded:
+                print(f'{f.no} shop door {where}: no fascia band fits over the door; door kept at floor y={leaf}')
+            elif leaf > floor:
+                print(f'{f.no} shop door {where}: the fascia band cannot rise to the door floor y={leaf}; door kept')
+            elif leaf < max(pavement):
+                print(f'{f.no} shop door {where}: door floor y={leaf} is below the pavement y={max(pavement)}')
+            raised = anchor is not None and leaf > min(leaf_row[1] for leaf_row in placed if leaf_row)
+            if raised or len(placed) < len(hits):
                 # the column floor can hide a slope that both floors were raised over (#678)
-                if min(floors) < max(floors) or min(pavement) < max(pavement):
-                    split.extend((cell, face, floor) for cell, face in lines)
-                continue
-            for (door, (cell, _face)), own in zip(hits, floors):
-                placed = self._placed_door(door)
-                if placed and placed[1] > own:
-                    floor_of[cell] = placed[1]
-        return floor_of, split
+                if min(own) < max(own) or min(pavement) < max(pavement) or min(pavement) < leaf:
+                    steps.extend((cell, face, leaf) for cell, face in lines)
+        return band_of, leaf_of, steps
 
     def _shop_pavement(self, f: Feature, cell: tuple[int, int], face: str) -> int:
         """Ground outside a shop door column; the column floor when the reading is refused.
@@ -914,7 +933,7 @@ class FacadePlanning:
             return self._column_floor(f, cell)
 
     def _step_to_shop_door(self, f: Feature, cell: tuple[int, int], face: str, floor: int) -> None:
-        """Ground one lane of a moved double door whose two sides differ (#674).
+        """Ground one lane of a moved or raised shop door (#674, #680).
 
         Stone closes any gap under a raised stoop, the door gets a block to stand on (clearing the
         old, lower position can leave air there), then the approach steps out to the door floor, as
@@ -923,7 +942,7 @@ class FacadePlanning:
         @param f: feature mass
         @param cell: door column on the shop line
         @param face: street-facing letter
-        @param floor: the pair's shared floor y
+        @param floor: the door's floor y
         """
         ground = self._shop_pavement(f, cell, face)
         dx, dz = DIRS[face]
@@ -1058,8 +1077,8 @@ class FacadePlanning:
         pieces sit on the step, and the risers between steps are glass too (:meth:`_stair_risers`).
         Side, alley and party walls are not in ``fronts`` and stay shell, so a building corner
         still shows wall behind its end column. The band and the door stand on the pavement or
-        the column floor, whichever is higher (:meth:`_shop_floor`); the two columns of a double door
-        share one floor (:meth:`_shop_pair_floors`). The door block is
+        the column floor, whichever is higher (:meth:`_shop_floor`); plan doors, and the two columns of
+        a double door, are reconciled with it in :meth:`_shop_door_floors`. The door block is
         ``signs[label].door`` or the class shop door. The rows are the class recipe (two glass, two fascia)
         unless the building's own read set ``base_rows`` (wall under the glass, not in the door column),
         ``glass_rows`` or ``fascia_rows`` (#512; see :meth:`_own_shop_look`). ``pier_every`` breaks the glass run with
@@ -1091,30 +1110,36 @@ class FacadePlanning:
         door_block = sign['door'] or rule['door']
         fascia_rows = rule.get('fascia_rows', SHOP_FASCIA_ROWS)
         base_rows = rule.get('base_rows', 0)
-        pair_floor, split_leaves = self._shop_pair_floors(f, runs, rule['glass_height'], fascia_rows)
+        band_floor, leaf_floor, step_leaves = self._shop_door_floors(f, runs, rule['glass_height'], fascia_rows)
         door_line = []
+        replaced = []
         for door in list(getattr(f, 'door_cells', ()) or ()):
             hit = self._shop_line_for_door(runs, door)
             if hit is None:
                 continue
             line_cell, face = hit
-            if line_cell != door:
-                placed = self._placed_door(door)
-                block = placed[0] if placed else door_block
-                old_floor = placed[1] if placed else self._column_floor(f, door)
-                old_face = placed[2] if placed else fronts.get(door, face)
-                hinge = placed[3] if placed else 'left'
-                self._release_recessed_door(door, old_face, old_floor)
-                f.door_cells.discard(door)
-                if getattr(f, 'door', None) == door:
-                    f.door = line_cell
-                floor = pair_floor.get(line_cell)
-                if floor is None:
-                    floor = self._shop_floor(f, line_cell, face, rule['glass_height'], fascia_rows)
-                self._set_door_leaf(line_cell, face, block, hinge, floor, inward=True)
-                f.door_cells.add(line_cell)
             door_line.append(line_cell)
-        for cell, face, floor in split_leaves:
+            placed = self._placed_door(door)
+            floor = leaf_floor.get(line_cell)
+            if line_cell == door and (floor is None or not placed or placed[1] >= floor):
+                continue
+            if floor is None:
+                floor = self._shop_floor(f, line_cell, face, rule['glass_height'], fascia_rows)
+            block = placed[0] if placed else door_block
+            old_floor = placed[1] if placed else self._column_floor(f, door)
+            old_face = placed[2] if placed else fronts.get(door, face)
+            hinge = placed[3] if placed else 'left'
+            replaced.append((door, old_face, old_floor, line_cell, face, block, hinge, floor))
+        # every old leaf comes off first, so one leaf of a pair is not left in the other's way
+        for door, old_face, old_floor, *_new in replaced:
+            self._release_door(door, old_face, old_floor)
+            f.door_cells.discard(door)
+        for door, _old_face, _old_floor, line_cell, face, block, hinge, floor in replaced:
+            if getattr(f, 'door', None) == door:
+                f.door = line_cell
+            self._set_door_leaf(line_cell, face, block, hinge, floor, inward=True)
+            f.door_cells.add(line_cell)
+        for cell, face, floor in step_leaves:
             self._step_to_shop_door(f, cell, face, floor)
         place_centre = not door_line
         door_cell = _shop_door_cell(runs) if place_centre else None
@@ -1127,7 +1152,7 @@ class FacadePlanning:
         for cell in line_cells:
             if not self._shop_band_fits(f, cell, glass_h, fascia_rows=fascia_rows):
                 continue
-            floor = pair_floor.get(cell)
+            floor = band_floor.get(cell)
             if floor is None:
                 floor = self._shop_floor(f, cell, face_of[cell], glass_h, fascia_rows)
             top_y = floor + glass_h + 1
@@ -1152,12 +1177,18 @@ class FacadePlanning:
                 protected.update((x + dx, y, z + dz) for dx, dz in ((0, 0), *N4))
         # A jamb on the line is glass like the rest of the front, not a brick frame (#471); a jamb
         # off the line (a corner) stays the solid the door builder put there.
+        door_floor = {}
         for cell in door_line:
             if cell not in rows:
                 continue
+            placed = self._placed_door(cell)
+            door_floor[cell] = placed[1] if placed else rows[cell][0]
+            top = rows[cell][0] + glass_h
+            if door_floor[cell] > rows[cell][0]:
+                top = max(top, door_floor[cell] + 2)     # a kept door reaches into the fascia (#680)
             lateral = (1, 0) if face_of[cell] in 'NS' else (0, 1)
             for side in (1, -1):
-                for y in range(rows[cell][0] + 1, rows[cell][0] + glass_h + 1):
+                for y in range(rows[cell][0] + 1, top + 1):
                     pos = (cell[0] + lateral[0] * side, y, cell[1] + lateral[1] * side)
                     protected.discard(pos)
                     self.keep.discard(pos)
@@ -1239,10 +1270,17 @@ class FacadePlanning:
             if cell in door_line:
                 # the door's lintel is fascia too, so the band is unbroken over the door (#471)
                 for y in range(fascia_y, fascia_top + 1):
-                    self.set(cell[0], y, cell[1], fascia)
+                    if '_door[' not in self.p.cells.get((cell[0], y, cell[1]), ''):    # a kept door (#680)
+                        self.set(cell[0], y, cell[1], fascia)
+        unframed = set()    # a double door with one column left undressed keeps both leaves as written (#680)
+        for doors in (getattr(f, 'entrance_placements', None) or {}).values():
+            cells = {hit[0] for hit in (self._shop_line_for_door(runs, door) for door in doors) if hit}
+            if not cells <= set(rows):
+                unframed |= cells
         for cell in door_line:
-            if cell in rows:
-                self._frame_shop_door(f, cell, face_of[cell], rows[cell], fascia, door_block, base_rows)
+            if cell in rows and cell not in unframed:
+                self._frame_shop_door(f, cell, face_of[cell], rows[cell], fascia, door_block, base_rows,
+                                      door_floor.get(cell))
         self._hinge_shop_pairs(f, runs)
         finish_cells = set(rows) | set(risers) | {cell for run in runs for cell in run['fill']}
         for cell in door_line:
@@ -1334,7 +1372,7 @@ class FacadePlanning:
             self.set(beside[0], y, beside[1], fascia)
 
     def _frame_shop_door(self, f: Feature, cell: tuple[int, int], face: str, row: tuple, fascia: str,
-                         door_block: str, base_rows: int = 0) -> None:
+                         door_block: str, base_rows: int = 0, door_floor: int | None = None) -> None:
         """Put the door panel on the edge that frames it, and glaze a missing frame (#514).
 
         The owner's rule: a door needs a frame block on each side at both layers, beside it or on the
@@ -1350,9 +1388,11 @@ class FacadePlanning:
         @param fascia: fascia block
         @param door_block: door block id
         @param base_rows: wall base rows under the glass (#512), 0 for the class front
+        @param door_floor: floor under the leaf when it stands above the band floor (#680); the row's when None
         """
         floor, fascia_y, fascia_top = row
-        layers = (floor + 1, floor + 2)
+        door_floor = floor if door_floor is None else door_floor
+        layers = (door_floor + 1, door_floor + 2)
         lx, lz = (1, 0) if face in 'NS' else (0, 1)
         for side in (1, -1):
             # a brick jamb the door builder added beside the door outside the walls is a frame of glass here
@@ -1384,10 +1424,10 @@ class FacadePlanning:
                 if self._is_framing(ahead, y):
                     print(f'{f.no} shop door {cell}: not air in front or behind it at y={y}')
                     break
-        if not self._is_framing(cell, floor) and self.p.cells.get((cell[0], floor, cell[1])) is not None:
+        if not self._is_framing(cell, door_floor) and self.p.cells.get((cell[0], door_floor, cell[1])) is not None:
             print(f'{f.no} shop door {cell}: no solid block under the door')
-        above = self.p.cells.get((cell[0], floor + 3, cell[1]), '')
-        if not self._is_framing(cell, floor + 3) and 'slab' not in above:
+        above = self.p.cells.get((cell[0], door_floor + 3, cell[1]), '')
+        if not self._is_framing(cell, door_floor + 3) and 'slab' not in above:
             print(f'{f.no} shop door {cell}: no solid block or bottom slab over the door')
 
     def street_face(self, f: Feature) -> None:
