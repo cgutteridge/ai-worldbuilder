@@ -776,6 +776,76 @@ class StreetFaceBuildTest(unittest.TestCase):
             self.assertEqual(plan.cells[(jx, 51, 20)], 'minecraft:glass')
             self.assertEqual(plan.cells[(jx, 52, 20)], 'minecraft:glass')
 
+    def _sloped_pair(self, pavement, *, recessed=True):
+        """Two-leaf plan door on a north front over ``pavement(x)``; return (plan, {x: (y, hinge)}).
+
+        ``recessed`` notches the two door columns one block back, so the squared run moves both leaves.
+        """
+        notch = {(14, 20), (15, 20)} if recessed else set()
+        cells = {(x, z) for x in range(10, 21) for z in range(20, 30)} - notch
+        spec = fixtures.build_spec(storeys=2)
+        spec['facade_plan'] = {'A': {'entrances': [facade_fixtures._entrance(
+            face='N', at=[14, 21 if recessed else 20], leaves=2, floor_offset=0)]}}
+
+        def height(x, z):
+            return pavement(x) if z < 20 else 49
+
+        class Slope:
+            def block(self, x, y, z):
+                return 'minecraft:stone' if y <= height(x, z) else 'minecraft:air'
+
+        grid = np.array([[height(x, z) for x in range(-10, 50)] for z in range(-10, 50)])
+        _, plan = self._shop(cells=cells, spec=spec, world=Slope(),
+                             zone_data={'A': {'ground_y': grid, 'x0': -10, 'z0': -10}})
+        return plan, {x: (y, state.split('hinge=')[1].split(',')[0]) for (x, y, z), state in plan.cells.items()
+                      if '_door[' in state and 'half=lower' in state}
+
+    def _assert_level_pair(self, plan, doors, y):
+        self.assertEqual(doors, {14: (y, 'left'), 15: (y, 'right')})
+        for x in (14, 15):
+            self.assertIn('half=upper', plan.cells[(x, y + 1, 20)])
+            self.assertIn('_concrete', plan.cells[(x, y + 2, 20)])
+            self.assertNotIn(plan.cells.get((x, y - 1, 20), 'minecraft:air'), ('air', 'minecraft:air'))
+
+    def test_a_moved_double_door_across_a_slope_stays_level_and_steps_out(self):
+        for low, high in ((14, 15), (15, 14)):
+            for drop in (1, 2):
+                with self.subTest(low=low, drop=drop):
+                    down = (lambda x: x <= 14) if low == 14 else (lambda x: x >= 15)
+                    plan, doors = self._sloped_pair(lambda x: 51 - drop if down(x) else 51)
+                    self._assert_level_pair(plan, doors, 52)
+                    for x in (low, high):
+                        self.assertEqual(plan.cells[(x, 51, 19)], 'minecraft:smooth_stone')
+                        self.assertEqual(plan.cells[(x, 52, 19)], 'minecraft:air')
+                    for y in range(52 - drop, 51):
+                        self.assertEqual(plan.cells[(low, y, 19)], 'minecraft:stone')
+                    self.assertIn('stone_stairs', plan.cells[(low, 51, 18)])
+                    self.assertNotIn('stairs', plan.cells.get((high, 51, 18), ''))
+
+    def test_a_moved_level_double_door_keeps_its_right_hand_hinge_and_needs_no_step(self):
+        plan, doors = self._sloped_pair(lambda x: 50)
+        self.assertEqual(doors, {14: (51, 'left'), 15: (51, 'right')})
+        self.assertFalse([pos for pos, state in plan.cells.items() if 'stairs' in state and pos[2] < 20])
+
+    def test_a_moved_double_door_drops_to_the_floor_where_both_bands_fit(self):
+        fits = F.Build._shop_band_fits
+
+        def low_eave(build, f, cell, glass_height, floor=None, fascia_rows=None):
+            if cell == (14, 20) and floor is not None and floor > 50:
+                return False
+            return fits(build, f, cell, glass_height, floor, fascia_rows)
+
+        with mock.patch.object(F.Build, '_shop_band_fits', low_eave):
+            plan, doors = self._sloped_pair(lambda x: 50 if x <= 14 else 51)
+        self._assert_level_pair(plan, doors, 51)
+
+    def test_the_shop_band_never_cuts_a_level_double_door_on_a_sloped_straight_front(self):
+        for low in (14, 15):
+            with self.subTest(low=low):
+                down = (lambda x: x <= 14) if low == 14 else (lambda x: x >= 15)
+                plan, doors = self._sloped_pair(lambda x: 50 if down(x) else 51, recessed=False)
+                self._assert_level_pair(plan, doors, 52)
+
     def _glass_rows_behind(self, plan, face_dir, cells, ys=(51, 52)):
         """Wall blocks (not air, glass or a door) directly behind the glass on ``cells``."""
         dx, dz = face_dir
