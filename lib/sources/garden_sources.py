@@ -227,16 +227,22 @@ def split_edge(cells, spans) -> tuple[list, set]:
     """Straighten a whole edge, then share it out: ``([columns per span], columns no span builds)``.
 
     Straightening first keeps neighbouring spans touching edge to edge, exactly as the edge would be
-    with one kind. The second value holds the columns of open spans and those no span covers, from
-    both the plot edge and the straightened line: nothing may be planned or joined there.
+    with one kind. A straightened column follows the nearest column of the plot edge, an open one on a
+    tie, so the line cannot slide past a narrow gap and close it. The second value holds the columns
+    of open spans and those no span covers, from both the plot edge and the straightened line:
+    nothing may be planned or joined there.
     """
-    runs, left_open = [[] for _ in spans], set()
-    line = dict.fromkeys(straighten(cells))
-    for q in dict.fromkeys([*line, *cells]):
-        n = span_at(q, spans)
-        if n is None or land_use.is_open(spans[n]):
+    at = {q: span_at(q, spans) for q in cells}
+    is_gap = lambda n: n is None or land_use.is_open(spans[n])
+
+    def nearest(q):
+        return min(at, key=lambda p: ((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2, not is_gap(at[p]), p))
+    runs, left_open = [[] for _ in spans], {q for q, n in at.items() if is_gap(n)}
+    for q in dict.fromkeys(straighten(cells)):
+        n = at[q if q in at else nearest(q)]
+        if is_gap(n):
             left_open.add(q)
-        elif q in line:
+        else:
             runs[n].append(q)
     return runs, left_open
 
@@ -244,14 +250,12 @@ def split_edge(cells, spans) -> tuple[list, set]:
 def clear_route(start, goals, allowed, blocked) -> list:
     """Shortest way from ``start`` to one of ``goals`` that keeps off ``blocked`` columns, or ``[]``.
 
-    A straight line to the nearest reachable goal wins; otherwise the way bends around the obstacles
-    over ``allowed`` columns, 4-connected.
+    A straight line wins when it is no longer than the shortest way round the obstacles over
+    ``allowed`` columns; every way is 4-connected.
     """
     order = sorted(set(goals) - blocked, key=lambda q: (math.hypot(q[0] - start[0], q[1] - start[1]), q))
-    for q in order:
-        line = line4(start, q)
-        if not blocked.intersection(line):
-            return line
+    straight = min((line for line in (line4(start, q) for q in order) if not blocked.intersection(line)),
+                   key=len, default=[])
     free, goals, came, queue = (set(allowed) | set(order)) - blocked, set(order), {start: None}, deque([start])
     while queue:
         q = queue.popleft()
@@ -259,13 +263,13 @@ def clear_route(start, goals, allowed, blocked) -> list:
             path = [q]
             while came[path[-1]] is not None:
                 path.append(came[path[-1]])
-            return path[::-1]
+            return straight if straight and len(straight) <= len(path) else path[::-1]
         for a, b in cellmath.N4:
             p = (q[0] + a, q[1] + b)
             if p in free and p not in came:
                 came[p] = q
                 queue.append(p)
-    return []
+    return straight
 
 
 def _span_convention(conv: dict, number: str, role: str, span: dict) -> dict:
@@ -414,10 +418,13 @@ def frontage(meta: dict, plot_cells, role_cells: dict, house_cells, conv: dict |
     if spec and front_res['layer'] == 'class':
         out['scope']['layer'] = 'class'
     spans = role_spans(conv, number, 'front')
-    gaps = set()                                           # columns a span records as open
+    gaps, way_in_elsewhere = set(), False                  # columns recorded open; an open span outside these cells
     if spans:
         runs, _ = split_edge(front, spans)
-        gaps = {tuple(q) for q in front if (n := span_at(q, spans)) is not None and land_use.is_open(spans[n])}
+        at = {tuple(q): span_at(q, spans) for q in front}
+        opens = {n for n, span in enumerate(spans) if land_use.is_open(span)}
+        gaps = {q for q, n in at.items() if n in opens}
+        way_in_elsewhere = bool(opens - set(at.values()))
         out['open_frontage'] = all(land_use.is_open(span) for span in spans)
         boundary = [q for run in runs for q in run]        # the same columns for ground and decor
     else:
@@ -425,7 +432,7 @@ def frontage(meta: dict, plot_cells, role_cells: dict, house_cells, conv: dict |
     out['boundary'] = sorted(boundary) if not out['open_frontage'] else []
     if opening_kind != 'door_route':
         gate = []
-        if opening_kind == 'street_gate' and out['boundary'] and front and not gaps:
+        if opening_kind == 'street_gate' and out['boundary'] and front and not (gaps or way_in_elsewhere):
             target = min(front, key=lambda q: (math.hypot(q[0] - fx, q[1] - fz), q))
             near = sorted((q for q in front if q != target and max(abs(q[0] - target[0]), abs(q[1] - target[1])) <= 1),
                           key=lambda q: (math.hypot(q[0] - target[0], q[1] - target[1]), q))
@@ -466,6 +473,12 @@ def frontage(meta: dict, plot_cells, role_cells: dict, house_cells, conv: dict |
         way = clear_route(start, gaps, plot_cells, house | set(out['boundary']))
         if way:
             route, target = way, way[-1]
+            way_in_elsewhere = False
+    if way_in_elsewhere:
+        out['connection'] = {'status': 'none', 'reason': 'the recorded open stretch lies outside this cell; '
+                                                         'no entrance is cut in the boundary here'}
+        out['provenance'] = prov.provenance_record(source='inference', confidence='low', evidence_ids=evidence_ids)
+        return out
     blocked = [q for q in route if q in house]
     if blocked:
         out['connection'] = {'status': 'blocked', 'pass': 'ground', 'endpoints': [list(start), list(target)],
@@ -1395,7 +1408,7 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
         districts[i] = (district_profiles.boundary_layer(profile, meta_class(meta), meta['street'], str(meta['number']))
                         if not frontage_inference_reason(meta, roles, land_use.defaults(meta_class(meta))) else None)
     items, rep, front_boundaries, panels = [], [], {}, {}
-    left_open: set = set()                 # edge columns recorded open or covered by no span
+    left_open: dict = {}                   # {edge column recorded open or covered by no span: its plot}
 
     def builds_at(j, role, q) -> bool:
         """Whether plot ``j`` puts its own ``role`` boundary on column ``q``."""
@@ -1496,7 +1509,7 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
             continue
         at = {q: span_at(q, spans) for q in cells}
         runs, unbuilt = split_edge([q for q in cells if not twin(i, role, q)], spans)
-        left_open |= unbuilt
+        left_open.update(dict.fromkeys(unbuilt, i))
         rows = []
         for n, span in enumerate(spans):
             others = unbuilt.union(*(run for k, run in enumerate(runs) if k != n), (q for q in at if at[q] != n))
@@ -1538,7 +1551,7 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
             continue  # Decor reports observed-boundary conflicts instead of erasing them.
         item['cells'] = [q for q in item['cells'] if tuple(q) not in keep_clear]
     items = [item for item in items if item['cells']]
-    join_front_diagonals(items, keep_clear, owner, street, idx.cells())
+    join_front_diagonals(items, keep_clear | set(left_open), owner, street, idx.cells())
     if report is not None:
         from street_frame_acquisition import cached_frames
         edges = [{'id': f'plot-{i}', 'cells': seg.get((i, 'front'), ()),
@@ -1547,7 +1560,10 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
             frontages, edges, rep, cached_frames(cell, root=ROOT), map_columns=map_columns)
         report['segments'] = rep
         report['frontages'] = frontages
-        report['openings'] = sorted(opening | left_open)     # later joins and furniture keep off recorded gaps too
+        # Later joins and furniture keep off recorded gaps too, but a neighbour's own boundary stays.
+        built = {(tuple(q), _plot(item)) for item in items for q in item['cells']}
+        neighbours = {q for q, plot in built if q in left_open and plot != left_open[q]}
+        report['openings'] = sorted(opening | (set(left_open) - neighbours))
         report['route_reserved'] = sorted(reserved_route(frontages))
         report['plots'] = owner
     return items
