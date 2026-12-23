@@ -152,6 +152,23 @@ output and in its dry-run survey; live apply refuses before begin. Available fra
 Read the complete run with `typology_spec --world W --ways ...` and review/regenerate its spec to clear it.
 This does not fetch imagery during readiness checks or apply, and house roof reads remain separate.
 
+## Viewing and editing specs
+
+Use `scripts/site_spec.py` rather than inline scripts or reading builder source. It covers house and
+feature specs; `<spec>` is a name under `site/builds`, a path, or (for `show`) a quoted glob.
+`set` writes only plain files under the world's `site/builds`, never a symlink.
+
+```sh
+python3 scripts/site_spec.py --world W show <spec>                        # brief summary
+python3 scripts/site_spec.py --world W show '<glob>' -k 'groups.*.front'  # values at paths
+python3 scripts/site_spec.py --world W find <way id>                      # which specs use a way
+python3 scripts/site_spec.py --world W set <spec> roofs.A.material=brick 'notes+=why' --unset zones.A
+python3 scripts/site_spec.py schema feature roofs                         # keys; also house, facade
+```
+
+`set` checks the result with the builder's own loader before writing and leaves the file untouched on
+refusal (`--dry-run` only checks). The build dry run is still the full check.
+
 ## Spec keys
 
 This file is the spec reference; `lib/builds/feature_spec.py` validates these keys:

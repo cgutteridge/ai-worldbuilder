@@ -42,6 +42,8 @@ Hand-off artefacts:
   ([feature-builds.md](feature-builds.md))
 - Houses / terraces → house/terrace build path as today
 - Trees / decor → evidence table, then `trees_layer` / `decor_layer` apply
+- House and feature specs are read and changed with `scripts/site_spec.py` (`show`, `set`, `schema`;
+  [commands](feature-builds.md#viewing-and-editing-specs))
 
 ## Draft first for houses and shops
 
