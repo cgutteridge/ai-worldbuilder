@@ -869,7 +869,8 @@ class FacadePlanning:
         :meth:`plan_doors` gave it, unless the shop floor is higher (pavement below the column
         floor), when the door rises to it. Its band columns rise to the door floor, so the fascia
         never cuts into a leaf, but never past the highest floor where the band fits: there the door
-        is kept where it is and reported. A column not listed keeps its own shop floor.
+        is kept where it is and reported. Where no band fits over the door, it keeps that floor with
+        no raised step, and is reported. A column not listed keeps its own shop floor.
 
         @param f: feature mass
         @param runs: dressed runs
@@ -896,12 +897,18 @@ class FacadePlanning:
             floor = max(own) if anchor is None else max(anchor, *own)
             while floor > min(own) and not fits(floor):
                 floor -= 1
-            leaf = floor if anchor is None else max(anchor, floor)
-            if anchor is None or fits(floor):
+            banded = fits(floor)
+            if anchor is None:
+                leaf = floor
+            else:
+                leaf = max(anchor, floor) if banded else anchor
+            if anchor is None or banded:
                 band_of.update((cell, floor) for cell, _face in lines)
-                leaf_of.update((cell, leaf) for cell, _face in lines)
+            leaf_of.update((cell, leaf) for cell, _face in lines)
             where = ', '.join(str(cell) for cell, _face in lines)
-            if leaf > floor:
+            if anchor is not None and not banded:
+                print(f'{f.no} shop door {where}: no fascia band fits over the door; door kept at floor y={leaf}')
+            elif leaf > floor:
                 print(f'{f.no} shop door {where}: the fascia band cannot rise to the door floor y={leaf}; door kept')
             elif leaf < max(pavement):
                 print(f'{f.no} shop door {where}: door floor y={leaf} is below the pavement y={max(pavement)}')
@@ -1265,8 +1272,13 @@ class FacadePlanning:
                 for y in range(fascia_y, fascia_top + 1):
                     if '_door[' not in self.p.cells.get((cell[0], y, cell[1]), ''):    # a kept door (#680)
                         self.set(cell[0], y, cell[1], fascia)
+        unframed = set()    # a double door with one column left undressed keeps both leaves as written (#680)
+        for doors in (getattr(f, 'entrance_placements', None) or {}).values():
+            cells = {hit[0] for hit in (self._shop_line_for_door(runs, door) for door in doors) if hit}
+            if not cells <= set(rows):
+                unframed |= cells
         for cell in door_line:
-            if cell in rows:
+            if cell in rows and cell not in unframed:
                 self._frame_shop_door(f, cell, face_of[cell], rows[cell], fascia, door_block, base_rows,
                                       door_floor.get(cell))
         self._hinge_shop_pairs(f, runs)

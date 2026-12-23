@@ -948,6 +948,29 @@ class StreetFaceBuildTest(unittest.TestCase):
                             self.assertEqual(plan.cells[(x, 50, 19)], 'minecraft:smooth_stone')
                         self.assertIn('stone_stairs', plan.cells[(14, 50, 18)])
 
+    def test_a_low_door_with_no_room_for_the_band_is_kept_with_no_raised_step(self):
+        fits = F.Build._shop_band_fits
+
+        def low_eave(build, f, cell, glass_height, floor=None, fascia_rows=None):
+            return cell != (14, 20) and fits(build, f, cell, glass_height, floor, fascia_rows)
+
+        for leaves in (1, 2):
+            for pavement in (48, 49):
+                with self.subTest(leaves=leaves, pavement=pavement), \
+                        mock.patch.object(F.Build, '_shop_band_fits', low_eave):
+                    plan = self._sloped_pair(lambda x: pavement, recessed=False, leaves=leaves)[0]
+                    facings = set()
+                    for x in (14, 15)[:leaves]:
+                        leaf = {y: state for (cx, y, z), state in plan.cells.items()
+                                if (cx, z) == (x, 20) and '_door[' in state}
+                        self.assertEqual(sorted(leaf), [pavement + 1, pavement + 2])
+                        facings.update(state.split('facing=')[1].split(',')[0] for state in leaf.values())
+                        self.assertEqual(plan.cells[(x, pavement, 19)], 'minecraft:smooth_stone')
+                        for y in (pavement + 1, pavement + 2):
+                            self.assertEqual(plan.cells[(x, y, 19)], 'minecraft:air')
+                    self.assertEqual(len(facings), 1, 'both leaves and both halves face the same way')
+                    self.assertIn('no fascia band fits over the door', self.log)
+
     def test_a_moved_door_held_under_high_pavement_is_reported(self):
         for leaves in (1, 2):
             with self.subTest(leaves=leaves):
