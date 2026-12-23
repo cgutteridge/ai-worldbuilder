@@ -44,6 +44,22 @@ def selected_provider(source, catalogue=None):
     return row, module, None if module is not None else reason
 
 
+def _sample_positions(root, cell):
+    """The sampler's ``positions.json`` records for a cell, keyed by frame id."""
+    index = Path(root) / 'instance' / 'streetview' / f'{cell[0]}_{cell[1]}' / 'positions.json'
+    return json.loads(index.read_text())['frames'] if index.exists() else {}
+
+
+def _place(row, found):
+    """Fill a saved record that lacks a camera from its ``positions.json`` entry, if any."""
+    if row.get('camera_mc') or not found:
+        return
+    if found.get('camera_mc'):
+        row.pop('position_reason', None)
+    row.update({k: found[k] for k in POSITION_FIELDS if k in found})
+    row.setdefault('yaw', found.get('yaw'))
+
+
 def cached_frames(cell, *, root):
     """List existing sample/kept frame metadata without reading or fetching images.
 
@@ -57,14 +73,11 @@ def cached_frames(cell, *, root):
     records = json.loads(kept.read_text())['frames'] if kept.exists() else []
     by_id = {row['id']: dict(row) for row in records}
     folder = root / 'instance' / 'streetview' / name
-    index = folder / 'positions.json'
-    positions = json.loads(index.read_text())['frames'] if index.exists() else {}
+    positions = _sample_positions(root, cell)
     for path in sorted(folder.glob('*.jpg')):
         by_id.setdefault(path.stem, {'id': path.stem, 'camera_mc': None})
     for key, row in by_id.items():
-        if not row.get('camera_mc') and key in positions:
-            row.update({k: positions[key][k] for k in POSITION_FIELDS if k in positions[key]})
-            row.setdefault('yaw', positions[key].get('yaw'))
+        _place(row, positions.get(key))
     return [by_id[key] for key in sorted(by_id)]
 
 
@@ -115,7 +128,8 @@ def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None
             query = parse_qs(urlsplit(url).query)
             x, z = aim['aim_mc']
             # Rounded aim labels describe geometry, not exact image requests.
-            request_id = hashlib.sha256(json.dumps([row['id'], url]).encode()).hexdigest()
+            # The target is part of the file name: a provider may turn the fetched yaw to face it.
+            request_id = hashlib.sha256(json.dumps([row['id'], url, tgt], sort_keys=True).encode()).hexdigest()
             frame = {**aim, 'aim_id': aim['id'], 'id': f'street-frame-{request_id}',
                      'source': row['id'], 'url': url, 'x': x, 'z': z,
                      'lat': lat, 'lon': lon, 'cell': [tx, tz], 'way_id': way,
@@ -139,6 +153,7 @@ def prepare(buildings, *, source, root, to_latlon, provider=None, catalogue=None
                 frame.update(captured=hit.get('captured'), attribution=hit.get('attribution', frame['attribution']))
                 # The saved image faces its recorded yaw, which may not be the requested one.
                 frame.update({k: hit[k] for k in (*POSITION_FIELDS, 'yaw', 'requested_yaw') if k in hit})
+                _place(frame, _sample_positions(root, (tx, tz)).get(hit['id']))
             entry['selected'].append(frame)
             result['selected_count'] += 1
             result['cached_count'] += int(bool(hit))
@@ -191,6 +206,9 @@ def execute(plan, *, provider, root, dry_run=False):
                         rel = provider.save_frame(tx, tz, frame, frame['reason'])
                         done[key] = {'status': 'available', 'reference_path': rel,
                                      'path': str(Path(root) / 'reference' / rel)}
+                    except picker.BlankFrame as exc:
+                        done[key] = {'status': 'unavailable', 'unavailable_reason': str(exc),
+                                     'camera_mc': None, 'position_reason': str(exc)}
                     except Exception as exc:
                         done[key] = {'status': 'unavailable', 'unavailable_reason': str(exc)}
                 frame.update(done[key])
@@ -198,7 +216,9 @@ def execute(plan, *, provider, root, dry_run=False):
                     kept = provider.load_kept(tx, tz)
                     # Preserve existing attribution and unrelated sampler records.
                     record = {**frame, 'path': frame['reference_path'], 'kept': date.today().isoformat()}
-                    kept = [f for f in kept if not (f['id'] == frame['id'] and str(f.get('target_way')) == frame['target_way'])]
+                    kept = [f for f in kept if not (str(f.get('target_way')) == frame['target_way'] and (
+                        f['id'] == frame['id'] or
+                        (f.get('url') == frame['url'] and f.get('target') == frame['target'])))]
                     kept.append(record)
                     path = provider.kept_path(tx, tz)
                     path.parent.mkdir(parents=True, exist_ok=True)

@@ -277,6 +277,55 @@ class TestPositionCommands(unittest.TestCase):
         self.assertEqual(sv.load_kept(0, 0)[0]['camera_mc'], [10, 0])
         self.assertEqual(len(self.lookups), 1)
 
+    def test_keep_does_not_save_a_blank_picture(self):
+        self.nearest = {(2.0, 0.0): 'blank', (2.0, 1.0): 'good'}
+        manifest = []
+        (self.root / 'cells').mkdir()
+        with mock.patch.object(sv, 'load_manifest', lambda: manifest), \
+             mock.patch.object(sv, 'append_manifest', manifest.append), \
+             mock.patch.object(sv, 'ROOT', self.root):
+            out = self.run_cmd('keep', '--cell', '0,0', '--grid', '2', '--yaws', '0',
+                               '--ids', 'n2-g00-y0,n2-g01-y0')
+        self.assertIn('not kept: n2-g00-y0', out)
+        self.assertEqual([f['id'] for f in sv.load_kept(0, 0)], ['n2-g01-y0'])
+        self.assertEqual(len(manifest), 1)
+        self.assertEqual([p.stem for p in (self.root / 'reference').rglob('*.jpg')], ['n2-g01-y0'])
+        row = self.index()['n2-g00-y0']
+        self.assertEqual((row['camera_mc'], row['position_reason']), (None, sv.BLANK))
+
+    def test_rerun_after_interrupted_sample_rechecks_saved_images(self):
+        self.nearest = {(1.0, 0.0): 'blank'}
+        argv = ['sample', '--cell', '0,0', '--grid', '1', '--yaws', '0,90']
+        with mock.patch.object(sv, 'fetch_bytes', side_effect=[BLANK, KeyboardInterrupt]), \
+             self.assertRaises(KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
+            sv.main(argv)
+        self.assertIsNotNone(self.index()['n1-g00-y0']['camera_mc'])   # left unchecked
+        self.run_cmd(*argv)
+        row = self.index()['n1-g00-y0']
+        self.assertEqual((row['camera_mc'], row['position_reason']), (None, sv.BLANK))
+
+    def test_positions_reports_a_sampled_id_whose_kept_image_is_missing(self):
+        self.folder.mkdir(parents=True)
+        (self.folder / 'g00-y0.jpg').write_bytes(picture(20))
+        (self.root / 'cells').mkdir()
+        sv.kept_path(0, 0).write_text(json.dumps({'frames': [
+            {'id': 'g00-y0', 'x': 0, 'z': 3, 'lat': 3.0, 'lon': 0.0, 'yaw': 0, 'path': 'gone.jpg'}]}))
+        for extra in ((), ('--dry-run',)):
+            out = self.run_cmd('positions', '--cell', '0,0', *extra)
+            self.assertIn('g00-y0: kept image is not on this machine', out)
+            self.assertNotIn('no saved frames without a position', out)
+        self.assertEqual((self.fetched, self.lookups), ([], []))
+
+    def test_dry_run_states_why_nothing_would_be_requested(self):
+        self.folder.mkdir(parents=True)
+        (self.folder / 'g00-y0.jpg').write_bytes(BLANK)
+        (self.folder / 'g01-y0.jpg').write_bytes(b'not an image')
+        out = self.run_cmd('positions', '--cell', '0,0', '--dry-run')
+        self.assertIn(f'g00-y0: {sv.BLANK}', out)
+        self.assertIn('g01-y0: saved image unreadable', out)
+        self.assertIn('nothing to request', out)
+        self.assertEqual(self.plans, [])
+
 
 if __name__ == '__main__':
     unittest.main()

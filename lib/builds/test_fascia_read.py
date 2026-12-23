@@ -479,6 +479,48 @@ class Frames(unittest.TestCase):
         self.assertIn('yaw=90', urls[0])         # west of the shop, looking east
         self.assertTrue(all(f['source'] == 'google-streetview' for f in frames))
 
+    def views(self, tmp, fetch, **kwargs):
+        return FR.streetview_frames(self.TGT, Path(tmp), fetch=fetch, to_latlon=lambda x, z: (50.9, z), **kwargs)
+
+    def test_streetview_retries_only_the_missing_view(self):
+        urls = []
+
+        def one_fails(url):
+            urls.append(url)
+            if len(urls) > 1:
+                raise OSError('offline')
+            return b'first'
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(OSError):
+                self.views(tmp, one_fails)
+            with mock.patch('sys.stderr', new_callable=io.StringIO) as err:
+                self.assertEqual(len(self.views(tmp, one_fails)), 1)   # failed retry keeps the saved view
+            self.assertIn('not fetched (offline)', err.getvalue())
+            retried = []
+            frames = self.views(tmp, lambda url: retried.append(url) or b'second')
+            self.assertEqual(retried, [urls[1]])
+            self.assertEqual([f['path'].read_bytes() for f in frames], [b'first', b'second'])
+            self.assertEqual(len(self.views(tmp, self.fail)), 2)
+
+    def test_streetview_one_panorama_is_noted_and_not_retried(self):
+        urls, lookups = [], []
+
+        def locate(aims):
+            lookups.append(len(aims))
+            return [{'image_url': 'https://images.example/one-pano'} for _ in aims]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fetch = lambda url: urls.append(url) or b'view'
+            self.assertEqual(len(self.views(tmp, fetch, locate=locate)), 1)
+            self.assertEqual(len(self.views(tmp, fetch, locate=locate)), 1)
+            self.assertEqual((len(urls), lookups), (1, [2]))
+            # Frames saved before the note existed: one lookup, no picture, then noted.
+            next(Path(tmp).glob('*.same.json')).unlink()
+            self.views(tmp, fetch, locate=locate)
+            self.views(tmp, fetch, locate=locate)
+            self.assertEqual((len(urls), lookups), (1, [2, 2]))
+
     def test_target_uses_the_street_point_when_known(self):
         class Ctx:
             cells = {(x, z) for x in range(10, 18) for z in range(10, 17)}

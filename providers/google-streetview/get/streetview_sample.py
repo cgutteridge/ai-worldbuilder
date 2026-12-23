@@ -21,7 +21,8 @@ params + note in a small committed JSON file. Do not open a browser for this.
   python3 shims/streetview_sample.py positions --cell 48,-44 --dry-run   # older frames
 
 Frame ids carry the grid size (``n3-g01-y90``): point ``g01`` is a different place in
-each grid. ``positions`` finds cameras for frames saved without one. It accepts a
+each grid. A blank (no imagery) picture gets no camera, and ``keep`` does not
+save it. ``positions`` finds cameras for frames saved without one. It accepts a
 panorama only when that panorama's own frame matches the saved image.
 
 Sheet: instance/streetview/<tx>_<tz>-sheet.png. Kept: site/cells/<tx>_<tz>-STREETVIEW.json.
@@ -49,7 +50,7 @@ from imagery_download import photo_plan, planned_download, report_download
 from cellmath import cell_bbox  # noqa: E402
 from world_frame import osgb_batch_to_wgs84  # noqa: E402
 from osgb import to_osgb  # noqa: E402
-from street_frames import aim_yaw  # noqa: E402
+from street_frames import BlankFrame, aim_yaw  # noqa: E402
 from ref_manifest import REF, append_manifest, find_dup, load_manifest, sha256_file  # noqa: E402
 
 pano_position = load_provider('google-streetview', 'get', 'pano_position')
@@ -136,6 +137,14 @@ def method(f: dict) -> str:
     return 'panoid-method' if f.get('image_url') else 'll-method'
 
 
+def blank_picture(raw: bytes) -> bool:
+    """``pano_position.is_blank``, treating undecodable bytes as not known to be blank."""
+    try:
+        return pano_position.is_blank(raw)
+    except OSError:
+        return False
+
+
 def save_frame(tx: int, tz: int, f: dict, note: str) -> str:
     """Download one kept frame under reference/photos and log it in the manifest.
 
@@ -144,10 +153,13 @@ def save_frame(tx: int, tz: int, f: dict, note: str) -> str:
     @param f: frame record (id, url, x, z, yaw)
     @param note: why it is useful
     @returns: path relative to reference/
+    @raises BlankFrame: no imagery; nothing is written or logged
     """
     dest = REF / 'photos' / 'streetview' / f'{tx}_{tz}' / f"{f['id']}.jpg"
     url = f.get('image_url') or f['url']
     raw = fetch_bytes(url)
+    if blank_picture(raw):
+        raise BlankFrame(BLANK)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(raw)
     rel = str(dest.relative_to(REF))
@@ -383,9 +395,11 @@ def cmd_sample(a: argparse.Namespace) -> int:
         pano_position.write_index(folder, {f['id']: f for f in new})
     with planned_download(plan):
         path = write_sheet(tx, tz, frames, f'{tx}_{tz}-sheet', cache=True)
-    blank = {f['id']: {**f, 'camera_mc': None, 'position_reason': BLANK} for f in new
-             if (folder / f"{f['id']}.jpg").exists()
-             and pano_position.is_blank((folder / f"{f['id']}.jpg").read_bytes())}
+    # Every saved image, not only new ones: an interrupted run may have left a blank one unchecked.
+    known = pano_position.read_index(folder)
+    blank = {f['id']: {**f, **known.get(f['id'], {}), 'camera_mc': None, 'position_reason': BLANK}
+             for f in frames if (folder / f"{f['id']}.jpg").exists()
+             and blank_picture((folder / f"{f['id']}.jpg").read_bytes())}
     if blank:
         pano_position.write_index(folder, blank)
         print(f'{len(blank)} blank frames (no imagery): {",".join(blank)}')
@@ -423,14 +437,23 @@ def cmd_keep(a: argparse.Namespace) -> int:
     if dry_run:
         return 0
     kept = {f['id']: f for f in load_kept(tx, tz)}
+    blank = {}
     with planned_download(plan):
         for fid in ids:
-            path = save_frame(tx, tz, by_id[fid], a.note)
+            try:
+                path = save_frame(tx, tz, by_id[fid], a.note)
+            except BlankFrame:
+                blank[fid] = {**by_id[fid], 'camera_mc': None, 'position_reason': BLANK}
+                continue
             kept[fid] = {**by_id[fid], 'note': a.note, 'kept': date.today().isoformat(),
                          'method': f'{method(by_id[fid])}, working-copy', 'path': path}
-    p = kept_path(tx, tz)
-    p.write_text(json.dumps({'cell': f'{tx},{tz}', 'frames': list(kept.values())}, indent=1) + '\n')
-    print(f'{len(kept)} kept frames -> {p.relative_to(ROOT)}')
+    if blank:
+        pano_position.write_index(sample_dir(tx, tz), blank)
+        print(f'{len(blank)} blank frames (no imagery), not kept: {",".join(blank)}')
+    if kept:
+        p = kept_path(tx, tz)
+        p.write_text(json.dumps({'cell': f'{tx},{tz}', 'frames': list(kept.values())}, indent=1) + '\n')
+        print(f'{len(kept)} kept frames -> {p.relative_to(ROOT)}')
     return 0
 
 
@@ -468,6 +491,19 @@ def unplaced_frames(tx: int, tz: int, grids: list[int]) -> list[dict]:
     return out
 
 
+def kept_without_image(tx: int, tz: int) -> list[str]:
+    """Ids of kept frames that lack a camera and have no local image to match.
+
+    @param tx: cell X index
+    @param tz: cell Z index
+    @returns: frame ids
+    """
+    known = pano_position.read_index(sample_dir(tx, tz))
+    return [f['id'] for f in load_kept(tx, tz)
+            if not (f.get('camera_mc') or known.get(f['id'], {}).get('camera_mc'))
+            and not (f.get('path') and (REF / f['path']).exists())]
+
+
 def cmd_positions(a: argparse.Namespace) -> int:
     """Establish cameras for saved frames by matching them to panorama frames.
 
@@ -476,8 +512,12 @@ def cmd_positions(a: argparse.Namespace) -> int:
     """
     tx, tz = parse_cell(a.cell)
     frames = unplaced_frames(tx, tz, [int(n) for n in a.grids.split(',')])
+    lost = kept_without_image(tx, tz)
+    for fid in lost:
+        print(f'  {fid}: kept image is not on this machine; not placed')
     if not frames:
-        print('no saved frames without a position')
+        if not lost:
+            print('no saved frames without a position')
         return 0
     sizes, unusable = {}, {}
     for f in frames:
@@ -498,7 +538,11 @@ def cmd_positions(a: argparse.Namespace) -> int:
             cell=a.cell, request='panorama match check', **details)
 
     if a.dry_run:
-        if tries:
+        for fid, reason in unusable.items():
+            print(f'  {fid}: {reason}; no request')
+        if not tries:
+            print(f'{len(frames)} saved frames without a position; none can be matched, nothing to request')
+        else:
             locate_aims(tries, dry_run=True, cell=a.cell)
             report_download(plan_images(tries, count_note='upper limit; shared panoramas are fetched once'),
                             dry_run=True)

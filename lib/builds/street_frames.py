@@ -14,6 +14,10 @@ STANDOFF_M = 12.0
 COMPASS = {'N': (0.0, -1.0), 'S': (0.0, 1.0), 'E': (1.0, 0.0), 'W': (-1.0, 0.0)}
 
 
+class BlankFrame(ValueError):
+    """A fetched picture shows no place: the frame is unavailable and has no camera."""
+
+
 def target(cells, front=None, street=None) -> dict | None:
     """Where the footprint is and which way it faces, in block coordinates.
 

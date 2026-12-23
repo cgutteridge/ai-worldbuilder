@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import sys
 from pathlib import Path
 
 import street_frames as SF
@@ -92,8 +93,9 @@ def streetview_frames(tgt: dict, out_dir: Path, *, fetch=None, to_latlon=None, l
 
     Each point snaps to the nearest pano, which is then turned to face the shop from its real position.
     When that position is unknown the requested yaw stands, so only the middle of the frame is kept. Points
-    that snap to one pano give one frame. Few requests per shop (Google ToS); frames stay under ``out_dir``
-    and a shop with saved frames is not fetched again.
+    that snap to one pano give one frame, noted beside it as ``<id>.same.json``. Few requests per shop
+    (Google ToS); frames stay under ``out_dir``. A saved view is not fetched again; a missing one is retried,
+    and a failed retry leaves the saved views usable.
 
     @param locate: ``frames -> [position fields]``; default is the provider's ``locate_aims`` when it also
         does the fetching
@@ -105,22 +107,44 @@ def streetview_frames(tgt: dict, out_dir: Path, *, fetch=None, to_latlon=None, l
     if to_latlon is None:
         from world_frame import mc_to_wgs84 as to_latlon
     aims = [{**aim, 'target': tgt, 'path': Path(out_dir) / f"{aim['id']}.jpg"} for aim in SF.streetview_aims(tgt)]
+
+    def noted_same(aim) -> bool:
+        """Whether an earlier run found that this aim shows the same view as a saved one."""
+        note = aim['path'].with_suffix('.same.json')
+        if not note.is_file():
+            return False
+        data = json.loads(note.read_text())
+        return data['target'] == tgt and (Path(out_dir) / f"{data['same_as']}.jpg").is_file()
+
     saved = [aim for aim in aims if aim['path'].is_file()]
-    if not saved:
+    missing = [aim for aim in aims if aim not in saved and not noted_same(aim)]
+    if missing:
         for aim in aims:
             aim['lat'], aim['lon'] = to_latlon(*aim['aim_mc'])
         for aim, fields in zip(aims, locate(aims) if locate else ()):
             aim.update(fields)
-        views = {}
-        for aim in aims:
-            views.setdefault(aim.get('image_url') or sv.frame_url(aim['lat'], aim['lon'], aim['yaw']), aim)
-        for url, aim in views.items():
-            raw = fetch(url)
+
+        def view(aim):
+            return aim.get('image_url') or sv.frame_url(aim['lat'], aim['lon'], aim['yaw'])
+        views = {view(aim): aim for aim in saved}
+        for aim in missing:
+            url = view(aim)
+            if url in views:
+                aim['path'].with_suffix('.same.json').write_text(
+                    json.dumps({'same_as': views[url]['id'], 'target': tgt}) + '\n')
+                continue
+            try:
+                raw = fetch(url)
+            except sv.pano_position.FETCH_ERRORS as exc:
+                if not saved:
+                    raise
+                print(f"{aim['id']}: not fetched ({exc}); using the saved view", file=sys.stderr)
+                continue
             aim['path'].parent.mkdir(parents=True, exist_ok=True)
             aim['path'].write_bytes(raw)
-        saved = list(views.values())
+            views[url] = aim
     return [{'id': aim['id'], 'source': 'google-streetview', 'path': aim['path'], 'crop': (0.25, 0.75)}
-            for aim in saved]
+            for aim in aims if aim['path'].is_file()]
 
 
 def default_sources():
