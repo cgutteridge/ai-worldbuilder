@@ -417,6 +417,27 @@ Apply = Callable[[Writes], None]
 
 
 # --- internals -----------------------------------------------------------------------------------
+def _signature(st: os.stat_result) -> tuple[int, ...]:
+    """Cheap journal revision: any write, truncate or replace by any process moves one of these."""
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+class _ReadOnlyMeta(dict):
+    """``EntryView.meta``: one object is shared by every caller of a journal revision, so writes fail.
+
+    Still a ``dict`` for ``isinstance``, JSON and ``{**meta}``; copying or pickling gives a plain dict.
+    """
+
+    def _refuse(self, *args, **kwargs):
+        raise TypeError('journal entry meta is read-only; copy it with dict(meta)')
+
+    __setitem__ = __delitem__ = __ior__ = _refuse
+    clear = pop = popitem = setdefault = update = _refuse
+
+    def __reduce__(self):
+        return dict, (dict(self),)
+
+
 @dataclass
 class _Entry:
     seq: int
@@ -661,6 +682,8 @@ class CellRegistry:
     # ---- folding ---------------------------------------------------------------------------
     def _reset_state(self) -> None:
         self._offset = 0
+        self._digest = hashlib.sha256()         # of the journal bytes folded so far (up to _offset)
+        self._signature: tuple[int, ...] | None = None
         self._torn = 0
         self._seq = 0
         self._entries: dict[int, _Entry] = {}
@@ -677,6 +700,9 @@ class CellRegistry:
         self._table_cache: dict[Cell, tuple[dict[Pos, str], dict[Pos, int]]] = {}
         self._note_cache: dict | None = None
         self._planning_revision: dict[frozenset[Cell] | None, str] = {}
+        self._entry_views: dict[int, EntryView] = {}
+        self._all_entries: tuple[EntryView, ...] | None = None
+        self._cell_notes: dict[Cell, list[dict]] | None = None
 
     def _cell_of(self, pos: Pos) -> Cell:
         return cellmath.cell_of(pos[0], pos[2], self.cell_size)
@@ -866,34 +892,56 @@ class CellRegistry:
         return None
 
     def _sync(self) -> None:
-        """Fold any journal lines written since the last sync (incremental; torn tail ignored)."""
+        """Bring the folded state up to date with the journal file, whoever wrote it and however.
+
+        An unchanged :func:`_signature` keeps the folded state and its caches. When it moves, the file
+        is read and the bytes already folded are compared by hash: the same means an append, so only
+        the new lines are folded (torn tail ignored); anything else (edit in place, truncate,
+        replace) refolds from the start.
+        """
         try:
-            size = self.journal_path.stat().st_size
+            if _signature(os.stat(self.journal_path)) == self._signature:
+                return
+            with self.journal_path.open('rb') as fh:
+                seen = _signature(os.fstat(fh.fileno()))  # before reading: a later write moves it again
+                data = fh.read()
         except FileNotFoundError:
             if self._offset or self._seq:
                 self._reset_state()
             return
-        if size < self._offset:
-            self._reset_state()
-        if size == self._offset:
-            return
-        try:
-            with self.journal_path.open('rb') as fh:
-                fh.seek(self._offset)
-                data = fh.read()
         except OSError as exc:
             raise JournalError(f'cannot read {self.journal_path}: {exc}') from exc
-        end = data.rfind(b'\n') + 1
-        for raw in data[:end].split(b'\n'):
-            if not raw.strip():
-                continue
-            try:
-                d = json.loads(raw)
-            except ValueError as exc:
-                raise JournalError(f'corrupt journal line after seq {self._seq}: {raw[:80]!r}') from exc
-            self._fold(d)
-        self._offset += end
+        view = memoryview(data)
+        digest = hashlib.sha256(view[:self._offset])
+        if len(data) < self._offset or digest.digest() != self._digest.digest():
+            self._reset_state()
+            digest = hashlib.sha256()
+        start, end = self._offset, data.rfind(b'\n') + 1
+        try:
+            for raw in data[start:end].split(b'\n'):
+                if not raw.strip():
+                    continue
+                try:
+                    d = json.loads(raw)
+                except ValueError as exc:
+                    raise JournalError(f'corrupt journal line after seq {self._seq}: {raw[:80]!r}') from exc
+                self._fold(d)
+        except Exception:
+            self._reset_state()                 # never keep a half-folded state: the next call fails too
+            raise
+        digest.update(view[start:end])
+        self._offset, self._digest = end, digest
         self._torn = len(data) - end
+        self._signature = seen
+
+    def _resync(self) -> None:
+        """:meth:`_sync` that compares the file content even if the signature looks unchanged.
+
+        Used before block writes are planned: ownership must not rest on file timestamps alone,
+        which some filesystems round coarsely enough to hide a same-size edit.
+        """
+        self._signature = None
+        self._sync()
 
     def _append(self, record: dict) -> int:
         """Append one line durably (flock, drop a torn tail, write, fsync) and fold it.
@@ -924,6 +972,7 @@ class CellRegistry:
             if fresh:
                 self._fsync_dir()
             self._offset += len(payload)
+            self._digest.update(payload)       # the signature has moved: the next _sync re-verifies
             self._fold(json.loads(payload))
             return line['seq']
         except OSError as exc:
@@ -1258,25 +1307,34 @@ class CellRegistry:
         return out
 
     def entries(self, cells: Iterable[Cell] | None = None, plan: str | None = None) -> tuple[EntryView, ...]:
-        """Journalled build/undo entries in seq order (read-only).
+        """Journalled build/undo entries in seq order (read-only; shared until the journal changes).
 
         @param cells: only entries touching one of these cells
         @param plan: only entries of this plan name
         @returns: EntryView tuple
         """
         self._sync()
+        if cells is None and plan is None:
+            if self._all_entries is None:
+                self._all_entries = tuple(map(self._entry_view, self._entries))  # folded in seq order
+            return self._all_entries
         scope = None if cells is None else {tuple(c) for c in cells}
-        out = []
-        for seq in sorted(self._entries):
+        if plan is None:
+            seqs = sorted({seq for c in scope for seq in self._by_cell.get(c, ())})
+        else:
+            seqs = self._plans.get(plan, ())
+            if scope is not None:
+                seqs = [seq for seq in seqs if scope & set(self._entries[seq].cells)]
+        return tuple(map(self._entry_view, seqs))
+
+    def _entry_view(self, seq: int) -> EntryView:
+        got = self._entry_views.get(seq)
+        if got is None:
             e = self._entries[seq]
-            if plan is not None and e.plan != plan:
-                continue
-            if scope is not None and not scope & set(e.cells):
-                continue
-            out.append(EntryView(e.seq, e.kind, e.plan, e.pass_, e.cell, e.cells, e.status, e.undone, e.n,
-                                 e.owner, e.ts, dict(e.meta), e.targets, e.mismatches, e.finish_seq, e.schema,
-                                 tuple(e.modifies)))
-        return tuple(out)
+            got = self._entry_views[seq] = EntryView(
+                e.seq, e.kind, e.plan, e.pass_, e.cell, e.cells, e.status, e.undone, e.n, e.owner, e.ts,
+                _ReadOnlyMeta(e.meta), e.targets, e.mismatches, e.finish_seq, e.schema, tuple(e.modifies))
+        return got
 
     def layer_changes(self, cell: Cell, layer_seq: int, since: int) -> list[dict]:
         """Durable layout changes since a layer stamp, including footprint overlap.
@@ -1499,8 +1557,8 @@ class CellRegistry:
                 claims = covered_features(self, plan, entry.cells, meta=entry.meta, before_seq=entry.finish_seq)
             for fid in claims.get(f'{cell[0]},{cell[1]}', ()):
                 # A new preparation note after the landing asks for new work.
-                latest_note = max((n['seq'] for n in self._notes if tuple(n['cell']) == cell
-                                   and n['kind'] == 'plan_feature' and n['ref'] == fid), default=0)
+                latest_note = max((n['seq'] for n in self._notes_in(cell)
+                                   if n['kind'] == 'plan_feature' and n['ref'] == fid), default=0)
                 if fid in ids and fid not in live and latest_note < entry.finish_seq:
                     covered[fid] = plan
         retired = retirement_candidates(self, cell) if ids - live.keys() - covered.keys() else {}
@@ -1615,7 +1673,7 @@ class CellRegistry:
                 and set(e.meta.get('requires_features', ())) & set(names)]
 
     def _prepare_build(self, b: Build) -> _Prepared:
-        self._sync()
+        self._resync()
         if b.pass_ not in PASSES:
             raise Refused(f'unknown pass {b.pass_!r}; want one of {list(PASSES)}')
         if not b.plan:
@@ -1742,7 +1800,7 @@ class CellRegistry:
         return out
 
     def _prepare_undo(self, u: Undo) -> _Prepared:
-        self._sync()
+        self._resync()
         targets = self._resolve_targets(u.target)
         if not targets:
             raise Refused(f'nothing to undo for {u.target!r}')
@@ -2007,11 +2065,18 @@ class CellRegistry:
         self._sync()
         return tuple(cell) in self._note_state()['clip_dismissed']
 
+    def _notes_in(self, cell: Cell) -> list[dict]:
+        """One cell's note lines in journal order (indexed once per journal revision; do not mutate)."""
+        if self._cell_notes is None:
+            self._cell_notes = {}
+            for n in self._notes:
+                self._cell_notes.setdefault(tuple(n['cell']), []).append(n)
+        return self._cell_notes.get(tuple(cell), [])
+
     def notes(self, cell: Cell, *, kinds: Iterable[str] | None = None) -> tuple[dict, ...]:
         """Copies of durable notes, including superseded validation and dismissal history."""
         self._sync()
-        return tuple(dict(n) for n in self._notes if tuple(n['cell']) == tuple(cell)
-                     and (kinds is None or n['kind'] in kinds))
+        return tuple(dict(n) for n in self._notes_in(cell) if kinds is None or n['kind'] in kinds)
 
     def plan_dismissed_ids(self, cell: Cell) -> set[str]:
         """Feature ids deliberately dismissed from the cell plan (#128).
