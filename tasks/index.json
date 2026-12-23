@@ -66,13 +66,13 @@
     {
       "id": 669,
       "title": "Build both leaves of a double door at one floor height",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "World issue I-106 (S-196). The feature builder gives each leaf of a two-leaf entrance its own floor from the ground outside it, so sloping ground splits the pair: 9 of 60 built double doors are uneven, and a dry run on 2026-12-23 still splits entrance 28-A of w66696198. Use one floor for the pair, the higher of the two, capped under the lower roof, with the existing step out on a raised leaf's own lane. Single doors, level pairs, shopfronts and house doors stay unchanged. See docs/specs/level-double-door-leaves.md. Paths: lib/builds/feature_doors.py, rules/feature-builds.md and colocated tests; the ground-layer fixture for older uneven doors must keep its coverage. Rebuilds are separate world work. No model interprets place evidence, so builderTask is false.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/669"}
   
     
   
