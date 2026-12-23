@@ -305,6 +305,17 @@ class WindowPolicyTest(unittest.TestCase):
         self.assertEqual(plan[10, 51, 20], 'minecraft:glass')
 
 
+    def test_angled_front_with_two_block_treads_glazes_every_flat_tread(self):
+        cells = {(x, z) for x in range(10, 26) for z in range(20 + (25 - x) // 2, 36)}
+        plan, _, report, b, h = self.run_builder('feature', cells, pier=True)
+        glazed = {(x, z) for x, _, z in self.glass(plan) if b.exposed((x, z), 'N')}
+        # one flat column per tread, between the two-way corners (#692)
+        self.assertLessEqual({(13, 26), (15, 25), (17, 24), (19, 23), (21, 22), (23, 21)}, glazed, report)
+        for c in glazed:
+            self.assertEqual(sum(b.exposed(c, face) for face in DIRS), 1, c)
+        self.assertRegex(report, r'face N: [^\n]*omitted=0')
+
+
 class CornerSchemaTest(unittest.TestCase):
     def test_corner_permission_requires_resolved_photo_or_aerial(self):
         import facade_plan

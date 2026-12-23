@@ -88,7 +88,12 @@ class DoorPlanning:
                     self.set(jx, y, jz, self.wall)
 
     def _entrance_wall_candidates(self, f: Feature, face: str, placed: set) -> list:
-        """Wall cells on ``face`` with interior behind.
+        """Wall cells on ``face`` with interior behind, directly or through an angled wall.
+
+        On a wall at an angle to the grid the column behind a face cell is often a wall
+        column too (it touches outside diagonally), so a 45 degree front has no cell with
+        interior directly behind. Such a column counts when the mass encloses all four of
+        its sides and one of them is interior: clearing it gives a way in and no other hole.
 
         Jamb framing is ensured at place time via ``_ensure_door_jambs`` (#164);
         do not drop nearer cells when a framed cell exists elsewhere on the face
@@ -100,11 +105,19 @@ class DoorPlanning:
         @returns: candidate ``(x, z)`` cells
         """
         dx, dz = DIRS[face]
+
+        def leads_in(cell: tuple[int, int]) -> bool:
+            if cell in f.inner:
+                return True
+            sides = [(cell[0] + sx, cell[1] + sz) for sx, sz in DIRS.values()]
+            return (cell in f.cells and all(n in f.cells for n in sides)
+                    and any(n in f.inner for n in sides))
+
         return [
             c for c in f.walls
             if c not in placed
             and self.exposed(c, face)
-            and (c[0] - dx, c[1] - dz) in f.inner
+            and leads_in((c[0] - dx, c[1] - dz))
         ]
 
     def _pick_entrance_wall(

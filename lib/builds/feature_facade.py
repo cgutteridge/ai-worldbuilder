@@ -544,6 +544,33 @@ class FacadePlanning:
         roof_y = roof_y if roof_y is not None else f.b + f.storeys * STOREY_H
         return roof_y if cell in (getattr(f, 'carpet_cells', None) or {}) else roof_y - 1
 
+    def _tread_roles(self, run: list, face: str, roles: list[str]) -> list[str]:
+        """Move the rhythm of a two-column tread off its corner onto its flat column (#692).
+
+        On a front at a slant such as one in two, each tread is one corner column (exposed two
+        ways, never glazed) and one flat column. A rhythm that lands on the corner loses the
+        window, so the flat column takes it. The two ends of the run stay piers. One-column
+        treads and straight runs keep their roles.
+
+        @param run: ordered flight or run of wall cells on ``face``
+        @param face: ``N``/``S``/``E``/``W``
+        @param roles: roles from :meth:`facade_roles`
+        @returns: roles with each two-column tread glazed on its flat column
+        """
+        edge = 1 if face in 'NS' else 0
+        flat = [sum(self.exposed(c, d) for d in DIRS) == 1 for c in run]
+        out = list(roles)
+        start = 0
+        for end in range(1, len(run) + 1):
+            if end < len(run) and run[end][edge] == run[start][edge]:
+                continue
+            if end - start == 2 and flat[start] != flat[start + 1]:
+                i, corner = (start, start + 1) if flat[start] else (start + 1, start)
+                out[corner] = '_'
+                out[i] = 'W' if 0 < i < len(run) - 1 else '_'
+            start = end
+        return out
+
     def windows(self, f: Feature):
         """Resolve intended glazing as complete bounded openings before writing glass."""
         from floor_reference import outside_ground
@@ -581,6 +608,8 @@ class FacadePlanning:
                                                if row and stepped and not row.get('rhythm') else runs)):
                     roles = self.facade_roles(row, len(run)) if row else [
                         'W' if (c[0] if face in 'NS' else c[1]) % 2 == 0 else '_' for c in run]
+                    if row and stepped and not row.get('rhythm'):
+                        roles = self._tread_roles(run, face, roles)
                     corner_cells = {tuple(v['at']) for v in (row or {}).get('corner_glazing', [])}
                     for c, role in zip(run, roles):
                         if c in door:
