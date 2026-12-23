@@ -15,7 +15,7 @@ terminal state, scheduling or environment variables changes what a download
 does.
 
 Use `--dry-run` on `google_aerial sheet`, both `google_window` modes,
-`aerial_mosaic`, Street View `sample` / `keep` / `show`, and `kartaview_fetch get` /
+`aerial_mosaic`, Street View `sample` / `keep` / `show` / `positions`, and `kartaview_fetch get` /
 `commons_fetch get`. Dry runs do not download images. Both photo get commands may query photo
 metadata to discover the image URLs and dimensions. Each dry and real request
 prints its source name, actual image host, zoom (`null` for photos), tile/frame
@@ -36,6 +36,27 @@ standalone requests and connectivity probes print and log their plan too.
 Street View samples remain under gitignored `instance/streetview/`;
 never commit those frames. Other licence and retention restrictions in the
 provider catalogue continue to apply.
+
+### Panorama positions
+
+Street View `sample` and `keep`, and building-directed frames, first look up the
+nearest panorama (`pano_position` in the provider package), one metadata request
+per aim point, planned and logged as `panorama positions` with `metadata_requests`.
+The image is then fetched by panorama id, so its `camera_mc` is the real camera. The lookup is keyless but undocumented by its host and may stop
+working: the owner accepted that on 2026-12-23 (task 650), after rejecting any
+required API key. When it fails the frame is still fetched, with `camera_mc` null
+and a `position_reason`. The requested aim is never used as the camera position.
+
+Sample positions are stored in `instance/streetview/<cell>/positions.json`; kept
+frames carry theirs in `site/cells/`. For frames saved without one, run
+`python3 shims/streetview_sample.py --world NAME positions --cell TX,TZ --dry-run`,
+then without `--dry-run`. It looks up each possible aim point and accepts a
+panorama only when that panorama's own frame matches the saved image. Blank saved
+frames (the service's answer where it has no imagery) are never placed.
+
+Sample ids carry the grid size (`n3-g01-y90`). Older ids do not, and sampling one
+cell with two grids left images of the first grid under the second grid's names;
+`positions --grids 3,4,5` tries each grid for those.
 
 ## Provider API
 

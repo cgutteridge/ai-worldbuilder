@@ -78,6 +78,8 @@ def match_plot_edges(frames, edges) -> dict:
         yaw = frame.get('yaw')
         reason = 'panorama position unavailable' if camera is None else (
             'frame yaw unavailable' if yaw is None else '')
+        if camera is None and frame.get('position_reason'):
+            reason += f": {frame['position_reason']}"
         if reason:
             unmatched.append({'id': fid, 'reason': reason})
             continue

@@ -38,6 +38,12 @@ class PlotEdgeMatchingTests(unittest.TestCase):
         self.assertIn('no plot edge', result['unmatched_frames'][1]['reason'])
         self.assertEqual(result['unmatched_frames'][2]['reason'], 'frame yaw unavailable')
 
+    def test_known_reason_for_missing_position_is_reported(self):
+        frames = [{'id': 'moved', 'camera_mc': None, 'yaw': 0, 'position_reason': 'saved image differs'}]
+        result = SF.match_plot_edges(frames, self.edges)
+        self.assertEqual(result['unmatched_frames'], [
+            {'id': 'moved', 'reason': 'panorama position unavailable: saved image differs'}])
+
     def test_yaw_wrap_partial_edge_and_range(self):
         edge = {'id': 'north', 'cells': [(x, -10) for x in range(-20, 21)], 'interior_mc': (0, -15)}
         frames = [{'id': 'wrap', 'camera_mc': (0, 0), 'yaw': 359, 'fov': 20},
