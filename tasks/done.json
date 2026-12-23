@@ -6682,5 +6682,16 @@
       "builderTask": false,
       "notes": "Problem: a water-body build writes water into every column of its outline and takes no account of bridge piers. Where a pier stops at the ghost or terrain surface, the water (and its bed) replaces the ground directly under it, so the pier stands on water.\n\nFound 2026-12-22 on structure_54_m26_1 (Northam Bridge over the River Itchen, cells 54,-26 and 54,-27): pier bases sit at y12 and up, the ghost river surface is y11. Read from live blocks, the journal and lib/builds/water_body.py build(); no water spec exists there yet and nothing was built, so the river level is unverified.\n\nWanted: a water body never leaves a structure support standing on water. Preferred: the support continues down to the river or pond bed. Alternative: the pier columns stay solid to the bed. Choose during the work and record why. Generic over place, structure form and water body; fix in the tool.\n\nAlso keep: water still fills the columns under a deck that hold no support; journal ownership and undo stay correct for both the water and the structure, in either build order.\n\nAcceptance (synthetic fixtures, no AI-judged build): pier ending at the water surface and pier ending above it both reach the bed with no water beneath; a deck-only column over water is filled; clipped bodies across a cell edge behave the same; re-running and undo leave no stray blocks.\n\n\nClosed at 148e703be0b1f49d1b72a66646ae4c5a1e532e29: Structures record support columns; water builds carry them to the bed and require the structure; structures built over water extend down through it. Full suite OK, independent review APPROVE at 6ff30e4e. Not run live. Structures built earlier (incl. structure_54_m26_1) must be re-applied before water goes under them.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/661-water-supports"}
+  ,
+    {
+      "id": 663,
+      "title": "Build default benches with two aligned stairs and a continuous backrest",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Owner-approved follow-up to the confirmed Hartley bench issue (I-098), separate from evidence association (#656). Replace the single stair with two side-by-side spruce stairs facing the same way. See docs/specs/default-bench-recipe.md. Use the existing whole-item footprint checks and designer rotation contract. Synthetic tests cover all rotations, two-seat placement, blocked second seat, cell edges and overlapping observations. Independent review clarified anchor, rotation and whole-item overlap behavior. World updates are separate.\n\nClosed at 157f7a79d304710538dd62a69d4c2b30c7e6d32e: Default benches now place two aligned spruce stairs from the observed seat. Synthetic rotation, placement, and refusal coverage passed, and independent review approved 6aaaf4d9. Full suite passed after local merge.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/task-663/ai-worldbuilder"}
   ]
 }
