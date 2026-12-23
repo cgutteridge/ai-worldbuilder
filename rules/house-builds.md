@@ -23,6 +23,9 @@ pieces are printed individually. `--plan-only --allow-missing-door-frames` conti
 past those pieces for inspection; ownership and other guards still apply. This flag
 cannot accompany apply and does not authorize an unframed live build.
 
+View, edit and look up specs with `scripts/site_spec.py` (`show`, `set`, `find`,
+`schema house`; [commands](feature-builds.md#viewing-and-editing-specs)), not inline scripts.
+
 Spec keys (full list in the `house_build` module
 docstring):
 

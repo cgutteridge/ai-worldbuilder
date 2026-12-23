@@ -49,6 +49,7 @@ _BUILDER = (
 )
 _GUARDS = 'rules/build-roles.md#guard-refusals-and-what-a-builder-may-change'
 _HANDBACK = 'rules/feature-builds.md#evidence-handback-lines'
+_SPECS = 'rules/feature-builds.md#viewing-and-editing-specs (scripts/site_spec.py)'
 _DRAFT_FIRST = 'rules/build-roles.md#draft-first-for-houses-and-shops'
 _LAYER_BUILDER = (
     'rules/handoff-layered-passes.md',
@@ -63,6 +64,7 @@ _DESIGNER = {
         _LIVE_EDIT,
         'rules/build-workflow.md',
         'rules/house-builds.md',
+        _SPECS,
         'rules/frontage-and-evidence.md',
         'rules/craftsmanship.md',
         'rules/building-review.md',
@@ -74,6 +76,7 @@ _DESIGNER = {
         _LIVE_EDIT,
         'rules/build-workflow.md',
         'rules/feature-builds.md (core; then only the topic files its table names)',
+        _SPECS,
         'rules/craftsmanship.md',
         'rules/building-review.md',
         'rules/water-body-builds.md (water features only)',
@@ -102,9 +105,10 @@ _DESIGNER = {
     ),
 }
 _BUILDER_EXTRA = {
-    'house': ('rules/house-builds.md#live-path', _HANDBACK, _GUARDS),
+    'house': ('rules/house-builds.md#live-path', _SPECS, _HANDBACK, _GUARDS),
     'feature': (
         'rules/feature-builds.md#live-path',
+        _SPECS,
         'rules/water-body-builds.md#live-path (water features only)',
         _HANDBACK,
         _GUARDS,
