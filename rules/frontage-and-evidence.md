@@ -147,8 +147,10 @@ Synthetic format example (not a real profile):
 - A boundary recorded for one house (`overrides`) may stand right beside a building. It is still refused
   on a footprint, on a column a feature stands on, in front of a feature's door or at the foot of its
   steps, on the carriageway and on any owned or live block. Street, district, class, map and aerial
-  walls and fences keep one block off buildings. The decor redo dry run prints refused columns per
-  property under `refused boundary columns`; read it before `--apply`.
+  walls and fences keep one block off buildings. A straight flight of stair or slab steps down from
+  a door is left open in full, and later joins keep off doors and steps too. The decor redo dry run
+  prints refused columns per property and boundary layer under `refused boundary columns`; read it
+  before `--apply`.
 - `density` is the share of whole property-role frontages, from 0 to 1. A stable hash of district,
   street, house number, class and role selects a frontage, so reruns agree. It never scatters holes
   along a boundary or removes a street/per-house boundary. A density miss supplies no boundary

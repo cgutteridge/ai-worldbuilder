@@ -337,11 +337,11 @@ class LayerCommands:
         others = [layer for layer in layers if layer != 'decor']
         if others:
             print(f'redo: boundary preview keeps {" and ".join(others)} as they stand now', flush=True)
-        world = world or fresh_planning_world(strict=True)
         try:
-            preview_boundary_refusals(cell, world)
-        except (LookupError, OSError, RuntimeError, ValueError) as exc:
-            print(f'redo: refused boundary columns not known: {exc}', flush=True)
+            world = world or fresh_planning_world(strict=True)      # a failed save raises SystemExit
+            preview_boundary_refusals(cell, world, skip_changed=self.skip_changed)
+        except (LookupError, OSError, RuntimeError, ValueError, SystemExit) as exc:
+            print(f'redo: refused boundary columns not known: {type(exc).__name__}: {exc}', flush=True)
 
     def undo(self, cell, layer):
         """Undo one trees or decor pass through element_undo."""

@@ -8,15 +8,19 @@ from site_kit import Plan, PlannedWorld
 
 @dataclass
 class UndoPreview:
-    """The simulated world and ownership, or the unchanged inputs on conflict."""
+    """The simulated world and ownership, or the unchanged inputs on a conflict that stops the undo."""
     world: object
     masked: dict
     own: set
     conflicts: list
 
 
-def plan_after_undo(pass_name, cell, world, *, mask_dir=None) -> UndoPreview:
-    """Clear only unshared own-mask blocks, atomically refusing a conflicting undo."""
+def plan_after_undo(pass_name, cell, world, *, mask_dir=None, skip_changed=False) -> UndoPreview:
+    """Clear only unshared own-mask blocks, atomically refusing a conflicting undo.
+
+    @param skip_changed: as ``element_undo --skip-changed``: clear the rest and leave the drifted
+        positions, listed in ``conflicts``, in the simulated world with no mask of this pass
+    """
     from pass_mask import MASK_DIR, mask_path, mask_placements, plan_undo, read_mask
 
     directory = MASK_DIR if mask_dir is None else mask_dir
@@ -30,9 +34,9 @@ def plan_after_undo(pass_name, cell, world, *, mask_dir=None) -> UndoPreview:
         m = read_mask(other)
         remaining.update({p: f"{m['pass']} {m['cell'][0]},{m['cell'][1]}" for p in mask_placements(m)})
     cleared, conflicts = plan_undo(mask, lambda p: world.block(*p), own & remaining.keys()) if mask else ([], [])
-    if conflicts:
+    if conflicts and not skip_changed:
         masked = {**dict.fromkeys(own, f'{pass_name} {cell[0]},{cell[1]}'), **remaining}
         return UndoPreview(world, masked, own, conflicts)
     if mask is None:                    # nothing of this pass to undo: plan on the world as it is
         return UndoPreview(world, remaining, own, [])
-    return UndoPreview(PlannedWorld(Plan('undo-preview'), world, ignore=cleared), remaining, own, [])
+    return UndoPreview(PlannedWorld(Plan('undo-preview'), world, ignore=cleared), remaining, own, conflicts)

@@ -102,9 +102,25 @@ class FrontageCoverageTests(unittest.TestCase):
         with mock.patch('decor_layer.preview_boundary_refusals', side_effect=LookupError('lidar not cached')), \
                 contextlib.redirect_stdout(output):
             layer_redo.LayerCommands('synthetic', (0, 0)).refusal_preview((0, 0), ['decor'], 'world')
-        self.assertIn('refused boundary columns not known: lidar not cached', output.getvalue())
+        self.assertIn('refused boundary columns not known: LookupError: lidar not cached', output.getvalue())
+
+    def test_failed_save_or_code_bug_is_named_and_does_not_fail_the_dry_run(self):
+        import layer_redo
+        backend = layer_redo.LayerCommands('synthetic', (0, 0), skip_changed=True)
+        output = io.StringIO()
+        with mock.patch('site_kit.fresh_planning_world', side_effect=SystemExit('could not flush')), \
+                mock.patch('decor_layer.preview_boundary_refusals') as preview, \
+                contextlib.redirect_stdout(output):
+            backend.refusal_preview((0, 0), ['decor'])
+        preview.assert_not_called()
+        self.assertIn('refused boundary columns not known: SystemExit: could not flush', output.getvalue())
+        with mock.patch('decor_layer.preview_boundary_refusals', side_effect=KeyError('layer')) as preview, \
+                contextlib.redirect_stdout(output):
+            backend.refusal_preview((0, 0), ['decor'], 'world')
+        preview.assert_called_once_with((0, 0), 'world', skip_changed=True)
+        self.assertIn("not known: KeyError: 'layer'", output.getvalue())
 
     def test_redo_dry_run_previews_refused_boundary_columns(self):
-        self.redo_preflight(['decor'], False).assert_called_once_with((0, 0), 'world')
+        self.redo_preflight(['decor'], False).assert_called_once_with((0, 0), 'world', skip_changed=False)
         self.redo_preflight(['decor'], True).assert_not_called()          # the live redo previews after its undo
         self.redo_preflight(['trees'], False).assert_not_called()

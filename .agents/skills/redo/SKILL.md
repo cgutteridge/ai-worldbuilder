@@ -112,8 +112,11 @@ blocked stage and cell with its clearing command. This previews operations, not 
 plan will equal the post-undo plan.
 
 For decor, the dry run also plans the cell as if its decor were undone and prints
-`refused boundary columns`: per property, how many recorded wall, fence or hedge columns
-the build would leave out, and why. Report them before asking for `--apply`.
+`refused boundary columns`: per property and boundary layer, how many wall, fence or hedge
+columns the build would leave out, and why. Layer `property` is recorded for that house;
+`street`, `class` and `district` are inferred; `aerial` is a hedge read from imagery. With
+`--skip-changed` the count leaves drifted positions in place; `not known` means no count
+was made. Report the rows before asking for `--apply`.
 
 Run the same selection with `--apply` using checked execution:
 
