@@ -147,8 +147,9 @@ def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> l
     a connected complex into independent proposals. Duplicate ways use the longest
     geometry, with deterministic content tie breaks. Explicit source/frame inputs
     provide the fixture seam. Missing clips yield no proposals.
+    The cell-independent complexes are reused within a process while the clips are unchanged.
     """
-    from structure_evidence import read_map_ways
+    from vector_map_clips import memo_over_clips
     from world_frame import load_frame
     if source is None:
         from vector_map_clips import vector_map_clip_root
@@ -161,6 +162,22 @@ def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> l
     if not sources:
         return []
     frame = frame or load_frame(Path(reg.root) / 'config/world-frame.json')
+    frames = tuple(frames)
+
+    def build():
+        return proposals_from_evidence(_ways_from_clips(sources, frame), ground, frames=frames)
+
+    def touches(item):
+        return list(cell) in item['cells']
+
+    if ground is not None:
+        return [p for p in build() if touches(p)]
+    return memo_over_clips(('structure', frames), sources, frame, build, touches)
+
+
+def _ways_from_clips(sources, frame) -> list:
+    """Every mapped way in the clips, one geometry per way id."""
+    from structure_evidence import read_map_ways
     ways = {}
     def rank(way):
         length = sum(math.dist(a, b) for a, b in zip(way['points'], way['points'][1:]))
@@ -171,8 +188,7 @@ def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> l
             old = ways.get(key)
             if old is None or rank(way) > rank(old):
                 ways[key] = way
-    return [p for p in proposals_from_evidence(list(ways.values()), ground, frames=frames)
-            if list(cell) in p['cells']]
+    return list(ways.values())
 
 
 # Blocks between a rail member's end column and the landed line's last inside rail cell.

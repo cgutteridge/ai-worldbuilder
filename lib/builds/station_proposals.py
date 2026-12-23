@@ -9,7 +9,8 @@ from feature_kinds import member_refs
 from osm_footprints import osm_tags
 from railway_evidence import read_wgs84_features
 from station_evidence import group_stations
-from world_frame import load_frame, wgs84_to_mc
+from vector_map_clips import memo_over_clips
+from world_frame import load_frame, wgs84_batch_to_mc, wgs84_to_mc
 
 
 def proposals_from_evidence(ways, points=(), *, ground=None, cell_size=None):
@@ -30,6 +31,7 @@ def proposal(cell, reg, *, source=None, frame=None, ground=None):
     Polygon exteriors supply station buildings and platform areas. Full ways are
     combined before grouping so a station keeps the same identity across cells.
     Explicit ``source`` and ``frame`` are the synthetic fixture seam.
+    The cell-independent grouping is reused within a process while the clips are unchanged.
     """
     if source is None:
         from vector_map_clips import vector_map_clip_root
@@ -42,6 +44,17 @@ def proposal(cell, reg, *, source=None, frame=None, ground=None):
     if not sources:
         return []
     frame = frame or load_frame(Path(reg.root) / 'config/world-frame.json')
+
+    def touches(item):
+        return list(cell) in item['cells'] or list(cell) == item['home']
+
+    if ground is not None:
+        return [item for item in _from_clips(sources, frame, ground) if touches(item)]
+    return memo_over_clips('station', sources, frame, lambda: _from_clips(sources, frame, None), touches)
+
+
+def _from_clips(sources, frame, ground):
+    """Every station in the clips, for all cells."""
     ways, nodes = {}, {}
     for path in sources:
         for feat in read_wgs84_features(path):
@@ -71,11 +84,10 @@ def proposal(cell, reg, *, source=None, frame=None, ground=None):
                     continue
                 key = ident if len(parts) == 1 else f'{ident}#{i}'
                 way = {'osm_id': key, 'tags': tags,
-                       'points': [wgs84_to_mc(c[1], c[0], frame) for c in part]}
+                       'points': wgs84_batch_to_mc([(c[1], c[0]) for c in part], frame)}
                 def rank(row):
                     return (sum(math.dist(a, b) for a, b in zip(row['points'], row['points'][1:])),
                             json.dumps(row, sort_keys=True))
                 if key not in ways or rank(way) > rank(ways[key]):
                     ways[key] = way
-    return [item for item in proposals_from_evidence(list(ways.values()), list(nodes.values()), ground=ground)
-            if list(cell) in item['cells'] or list(cell) == item['home']]
+    return proposals_from_evidence(list(ways.values()), list(nodes.values()), ground=ground)
