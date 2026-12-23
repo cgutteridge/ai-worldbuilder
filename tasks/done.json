@@ -6704,5 +6704,16 @@
       "builderTask": false,
       "notes": "Review nits from 661. (1) water_supports.required_structures counts any plan block below a support base whose id matches the support block, so a floor or bank material equal to it (floor stone under fill_block stone) records a false requires_features. (2) No test covers structure_feature/station_feature wiring: supports_through_water, plan.water_modifies, the supports meta. (3) water_modifies lets a structure overwrite that water body anywhere, not only in support columns.\n\nClosed at 73b89a723d982d0e2222f595fbf21289666f88d6: Exact support extension provenance prevents false dependencies. Structure and station scope inferred water consent to support columns, with saved-spec, clash and undo fixtures. Reviewed 1124b082; full branch and main suites passed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/task-664/ai-worldbuilder", "claimedChatId": "01a29ef6-0b3c-7a20-aa65-6f8a7481c449"}
+  ,
+    {
+      "id": 666,
+      "title": "Preserve building doorway headroom during ground refresh",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Blocked Hartley building entrances (I-105 / S-194). Feature plans placed sills and two blocks of exterior air. Ground refresh 3512 filled the lower opening at all three doors with concrete at lidar elevation. See docs/specs/ground-refresh-door-clearance.md for synthetic end-to-end coverage and a separate post-merge owner check. Independent review added legacy record coverage and a generic margin control. Coordinate shared ground eligibility with tasks #655 and #662. No hard blocker.\n\nClosed at 00e0fb9f3ac4186ffb36ac85b505f29940b31db1: Ground refresh protects each formerly landed doorway using current same-feature door and sill ownership plus recorded air clearance. Synthetic tests cover both sill heights, opposite-facing shop door, and unrelated margins. Reviewed ceb8b42d; full main suite passed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/task-666/ai-worldbuilder", "claimedChatId": "01a29ef6-0b3c-7a20-aa65-6f8a7481c449"}
   ]
 }
