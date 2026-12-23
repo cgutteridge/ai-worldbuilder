@@ -76,16 +76,7 @@
       "notes": "Bridge-ground issue I-103, original ghost strip S-190 and black border lines S-195. The 60 sampled ghost columns passed the vertical test but fell outside the mapped deck while carrying built bridge blocks overhead. See docs/specs/ground-beneath-bridge-edges.md for evidence, scope, synthetic bridge-over-building and bridge-over-bridge tests, and later owner checks. Related to house-eaves task #655 through shared ground eligibility and fixtures. Coordinate shared code, without a hard dependency. Preserve water and supports. Water-body generation remains #661. Independent review added entry-point coverage for landed geometry and clearance, older-record fallback and concrete no-write assertions for stacked structures."
     },
     
-    {
-      "id": 664,
-      "title": "Water under supports: false dependency on matching floor material, and untested structure/station wiring",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Review nits from 661. (1) water_supports.required_structures counts any plan block below a support base whose id matches the support block, so a floor or bank material equal to it (floor stone under fill_block stone) records a false requires_features. (2) No test covers structure_feature/station_feature wiring: supports_through_water, plan.water_modifies, the supports meta. (3) water_modifies lets a structure overwrite that water body anywhere, not only in support columns."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/task-664/ai-worldbuilder", "claimedChatId": "01a29ef6-0b3c-7a20-aa65-6f8a7481c449"},
+    
     {
       "id": 665,
       "title": "No ghost ring along a shore that stands above the water bank",

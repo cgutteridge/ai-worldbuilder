@@ -6693,5 +6693,16 @@
       "builderTask": false,
       "notes": "Owner-approved follow-up to the confirmed Hartley bench issue (I-098), separate from evidence association (#656). Replace the single stair with two side-by-side spruce stairs facing the same way. See docs/specs/default-bench-recipe.md. Use the existing whole-item footprint checks and designer rotation contract. Synthetic tests cover all rotations, two-seat placement, blocked second seat, cell edges and overlapping observations. Independent review clarified anchor, rotation and whole-item overlap behavior. World updates are separate.\n\nClosed at 157f7a79d304710538dd62a69d4c2b30c7e6d32e: Default benches now place two aligned spruce stairs from the observed seat. Synthetic rotation, placement, and refusal coverage passed, and independent review approved 6aaaf4d9. Full suite passed after local merge.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/task-663/ai-worldbuilder"}
+  ,
+    {
+      "id": 664,
+      "title": "Water under supports: false dependency on matching floor material, and untested structure/station wiring",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Review nits from 661. (1) water_supports.required_structures counts any plan block below a support base whose id matches the support block, so a floor or bank material equal to it (floor stone under fill_block stone) records a false requires_features. (2) No test covers structure_feature/station_feature wiring: supports_through_water, plan.water_modifies, the supports meta. (3) water_modifies lets a structure overwrite that water body anywhere, not only in support columns.\n\nClosed at 73b89a723d982d0e2222f595fbf21289666f88d6: Exact support extension provenance prevents false dependencies. Structure and station scope inferred water consent to support columns, with saved-spec, clash and undo fixtures. Reviewed 1124b082; full branch and main suites passed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/.codex/worktrees/task-664/ai-worldbuilder", "claimedChatId": "01a29ef6-0b3c-7a20-aa65-6f8a7481c449"}
   ]
 }
