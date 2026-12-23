@@ -31,9 +31,9 @@ margin is surfaced, below that air, task 286; a column where a feature owns only
 the lidar surface is the ground's above the feature's highest owned block, and the fill never
 overwrites them, task 297). A landed door's exterior sill keeps its passage open and its support
 intact (task 666). A minor roof-only fringe outside a settled building body
-does not enlarge its ground footprint: evidenced terrain below all feature writes is surfaced while
-roof blocks and intentional air remain owned and protected (task 576). Without terrain evidence
-that fringe stays excluded,
+does not enlarge its ground footprint: evidenced outdoor terrain below the eaves can be surfaced
+above buried margin fill, preserving roof blocks, fill and intentional air (tasks 576 and 655).
+Without terrain evidence that fringe stays excluded,
 water and its bank, and anything outside the cell. A mapped bridge, tunnel or layer leaves its columns
 free: the ground under a bridge is the ground's at lidar terrain height (the deck is a structure's,
 never ground), and the surface above a tunnel is ground as normal (task 298). Where the column has a
@@ -62,8 +62,10 @@ from ground_sources import (OSMGround, PRI, RegRGB, aerial_class, aerial_rgb,  #
 import cellmath  # noqa: E402
 from bay_lines import mark_car_park_bays  # noqa: E402
 from cell_marker import is_marker_wool  # noqa: E402
+from land_use import WOOD_FLOOR_BLOCKS  # noqa: E402
 from place_config import plan_name  # noqa: E402
 from site_kit import Plan, World, full  # noqa: E402
+from stoop import GROUND as MARGIN_GROUND  # noqa: E402
 from surface_probe import is_water, probe_floor, short_id, surface_y  # noqa: E402
 from entrance_approach import landed_doorway_sills  # noqa: E402
 import layer_common as lc
@@ -79,6 +81,9 @@ HARD = ('tarmac', 'paving', 'brick', 'gravel', 'dirt', 'mark', 'kerb', 'forecour
 FILL_REACH = 12         # how far shade/canopy columns look for ground around them
 STRUCTURE_TOPS = ('stairs', 'slab', '_wall', '_fence', 'bars', 'planks', '_carpet')
 STEP_STAIR = 'polished_andesite_stairs'   # outdoor step riser beside light_gray_concrete paving (#294)
+EAVE_GROUND = frozenset({
+    *map(short_id, MARGIN_GROUND), *MATERIAL.values(), *gd.BARE_DIRT, *WOOD_FLOOR_BLOCKS, STEP_STAIR,
+})
 # facing of a stair that climbs toward +axis / -axis (Minecraft: east +x, south +z)
 STEP_FACING = {('x', 1): 'east', ('x', -1): 'west', ('z', 1): 'south', ('z', -1): 'north'}
 
@@ -98,8 +103,9 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
     An owned structure column stays the structure's unless ``floors`` (:func:`layer_common.owned_floors`) puts
     every owned block below the column's surface: lidar ``heights``, else the live surface (task 297),
     or ``overhead`` identifies evidenced terrain below a roof-only fringe or mapped structure.
-    In the latter case the real surface probe skips only exact ``owned_positions``, stopping
-    at the first unowned surface so roof writes cannot hide water or live obstacles in gaps.
+    In the latter case the surface probe skips only overhead ``owned_positions``. Eaves above
+    buried margin fill need a recognized terrain, ghost or finished ground surface between
+    the fill and the evidenced terrain Y.
 
     A mapped bridge or tunnel does not take its columns out: the ground under a bridge is the
     ground's, at lidar terrain height, and the surface above a tunnel is ground as normal (#298). The
@@ -126,8 +132,9 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
                                    'waterlogged=true' in (world.block(x, probed[(x, z)][0], z) or '')):
                 water.add((x, z))
             if (x, z) in overhead:
+                ceiling, _support = overhead[(x, z)]
                 top = probed[(x, z)]
-                while top and (x, top[0], z) in owned_positions:
+                while top and top[0] >= ceiling and (x, top[0], z) in owned_positions:
                     top = surface_y(world, x, z, top=top[0] - 1)
                 probed[(x, z)] = top
                 if top and (is_water(f'minecraft:{top[1]}') or
@@ -145,6 +152,9 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
             reason = None
             if q in fp:
                 reason = 'building footprint'
+            elif (q in overhead and top and overhead[q][1] is not None
+                  and not (overhead[q][1] < top[0] <= heights[q] and top[1] in EAVE_GROUND)):
+                reason = 'structure build'
             elif q in owned_cols and q not in overhead and not buried_under(q, top, floors, heights):
                 reason = 'structure build'
             elif q in bank or (q in stream_bank and q not in deck):
@@ -810,8 +820,8 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     built or dismissed; ownership still decides each one (task 295).
     ``owned_states`` (``{pos: state}`` for ``neighbour_owned``) lets a column whose owned blocks all
     lie below the lidar surface be filled above them (task 297). It also establishes the lower
-    bound of roof-only writes immediately outside a settled body, or a mapped bridge/tunnel:
-    those columns may be surfaced below the feature with terrain evidence (task 576).
+    bound of roof-only writes immediately outside a settled body, or a mapped bridge/tunnel.
+    Beneath eaves, evidenced unowned terrain can sit above buried solid margin fill (task 655).
     Without states any owned solid block keeps the whole column the structure's.
     ``doorway_sills`` are landed feature columns that keep their opening and support (task 666).
     """
@@ -832,9 +842,12 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     floor_heights = lc.lidar_base_map(floors, ev.get('lidar_maps')) if floors else {}
     # The map body remains distinct from the written extent. Only its immediate, settled
     # fringe can be roof-only; an owned interior is never freed by overhead geometry.
-    fringe = lc.column_ring(fp & set(settled_fp)) - fp
-    candidates = fringe | _deck(vmap) | set(getattr(vmap, 'tunnel', ()))
-    overhead = lc.overhead_ceilings(owned_states or {}, candidates & set(floors), floor_heights)
+    deck = _deck(vmap)
+    tunnel = set(getattr(vmap, 'tunnel', ()))
+    mapped_structures = deck | tunnel
+    eaves = lc.column_ring(fp & set(settled_fp)) - fp - mapped_structures
+    overhead = lc.overhead_bounds(owned_states or {}, (eaves | mapped_structures) & set(floors),
+                                  floor_heights, eaves)
     # Incomplete ownership states must retain the conservative whole-column exclusion.
     for x, y, z in neighbour_owned:
         if (x, z) in overhead and (x, y, z) not in (owned_states or {}):
@@ -844,6 +857,7 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
                                  floors=floors, heights=floor_heights, overhead=overhead,
                                  owned_positions=neighbour_owned)
     buried = {q: floors[q] for q in live if q in owned_cols and q in floors and q not in overhead}
+    buried.update({q: support for q, (_, support) in overhead.items() if q in live and support is not None})
     if 'private_frontage' in ev or 'frontage_route' in ev:
         frontages = ev.get('frontages') or []
     else:
@@ -891,8 +905,6 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
             capped += 1
         if q in buried and ys[q] <= buried[q]:          # live-surface fallback can sit lower than lidar did
             ys[q] = buried[q] + 1
-    deck = _deck(vmap)
-    tunnel = set(getattr(vmap, 'tunnel', ()))
     steps = {q: a for q, a in getattr(vmap, 'steps', {}).items() if q in live}
     stairs = step_stairs(steps, ys)
     stats = Counter({

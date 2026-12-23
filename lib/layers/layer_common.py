@@ -134,27 +134,32 @@ def owned_air_ceilings(neighbour_owned: set, owned_air: set) -> tuple[set, dict]
     return solid, ceilings
 
 
-def overhead_ceilings(states: dict, candidates: set, heights: dict) -> dict:
-    """Lowest owned Y above evidenced terrain in an eligible overhead column.
+def overhead_bounds(states: dict, candidates: set, heights: dict, eaves: set) -> dict:
+    """Owned height bounds around evidenced terrain in an eligible overhead column.
 
-    Callers limit candidates to the fringe outside a settled building body or a mapped
-    bridge/tunnel. Every owned write, including intentional air, must sit above terrain.
-    Mixed foundation/roof columns and owned water remain excluded. Missing block states
-    or terrain evidence never establish an overhead exception. This is derived geometry;
-    the full written extent and journal ownership remain unchanged.
+    For eaves outside a settled building body, solid margin fill can sit below terrain.
+    Owned water, a write at terrain Y or intentional air below terrain blocks the exception.
+    Mapped bridge and tunnel candidates still require all ownership above terrain.
 
-    @returns: ``{(x, z): lowest owned y}`` for columns safe to surface below that Y
+    @returns: ``{(x, z): (lowest overhead y, highest buried y or None)}``
     """
-    low: dict = {}
+    ceilings, supports = {}, {}
     blocked = set()
     for (x, y, z), state in states.items():
         q = (x, z)
         if q not in candidates or q not in heights:
             continue
-        if y <= heights[q] or is_water(full(block_id(state, policy='read'))) or 'waterlogged=true' in state:
+        material = full(block_id(state, policy='read'))
+        terrain = heights[q]
+        if is_water(material) or 'waterlogged=true' in state or y == terrain:
             blocked.add(q)
-        low[q] = min(y, low.get(q, y))
-    return {q: y for q, y in low.items() if q not in blocked}
+        elif y > terrain:
+            ceilings[q] = min(y, ceilings.get(q, y))
+        elif q in eaves and material not in AIRS:
+            supports[q] = max(y, supports.get(q, y))
+        else:
+            blocked.add(q)
+    return {q: (y, supports.get(q)) for q, y in ceilings.items() if q not in blocked}
 
 
 def owned_floors(neighbour_owned_states: dict, structure: set) -> dict:

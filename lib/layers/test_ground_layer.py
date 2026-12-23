@@ -1489,7 +1489,38 @@ class TestRoofOverhangGround(SyntheticGroundBox, unittest.TestCase):
             self.assertEqual(after.block(*pos), state)
         self.assertFalse(any((x, z) in self.BODY for x, _y, z in plan.cells))
 
-    def test_target_fill_and_mixed_foundation_roof_remain_protected(self):
+    def test_real_probe_surfaces_over_buried_eave_margin_fill(self):
+        x, z = self.FRINGE
+        states = {**self.states(), **{(x, y, z): 'minecraft:stone' for y in range(41, 44)}}
+        placeholder = {(x, 44, z): 'minecraft:black_concrete'}
+        world = self.world({**states, **placeholder})
+        self.assertEqual(gl.surface_y(world, x, z), (54, 'brick_stairs'))
+        self.assertEqual(gl.surface_y(world, x, z, top=53), (44, 'black_concrete'))
+
+        plan, stats, _, _ = self.roof_plan(states, extra=placeholder)
+
+        self.assertEqual({y: b for (px, y, pz), b in plan.cells.items() if (px, pz) == (x, z)},
+                         {44: 'minecraft:grass_block'})
+        self.assertEqual(stats['below_overhead_feature'], 1)
+        self.assertEqual(stats['above_buried_feature'], 1)
+        self.assertEqual(stats['floating_columns'], [])
+        rerun, _, _, _ = self.roof_plan(states, extra=plan.cells)
+        self.assertEqual(rerun.cells[(x, 44, z)], 'minecraft:grass_block')
+
+    def test_real_probe_preserves_obstacle_at_terrain_height_under_eaves(self):
+        x, z = self.FRINGE
+        states = {**self.states(), (x, 43, z): 'minecraft:stone'}
+        obstacle = {(x, 44, z): 'minecraft:lantern'}
+        world = self.world({**states, **obstacle})
+        self.assertEqual(gl.surface_y(world, x, z), (54, 'brick_stairs'))
+        self.assertEqual(gl.surface_y(world, x, z, top=53), (44, 'lantern'))
+
+        plan, stats, _, _ = self.roof_plan(states, extra=obstacle)
+
+        self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
+        self.assertIn({'x': x, 'z': z, 'reason': 'structure build'}, stats['excluded_columns'])
+
+    def test_owned_terrain_air_and_exposed_foundation_remain_protected(self):
         x, z = self.FRINGE
         for pos, state in (((x, 44, z), 'minecraft:smooth_stone'),
                            ((x, 44, z), 'minecraft:air'),
@@ -1497,6 +1528,18 @@ class TestRoofOverhangGround(SyntheticGroundBox, unittest.TestCase):
                            ((x, 40, z), 'minecraft:stone')):
             with self.subTest(pos=pos, state=state):
                 plan, _, _, skipped = self.roof_plan({**self.states(), pos: state})
+                self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
+                self.assertGreater(skipped['structure build'], 0)
+
+    def test_eaves_over_buried_fill_leave_obstacles_and_mapped_structures(self):
+        x, z = self.FRINGE
+        states = {**self.states(), (x, 43, z): 'minecraft:stone'}
+        placeholder = {(x, 44, z): 'minecraft:black_concrete'}
+        for vmap, extra in ((self.Osm(), {**placeholder, (x, 46, z): 'minecraft:lantern'}),
+                            (self.Osm(bridge={self.FRINGE}), placeholder),
+                            (self.Osm(tunnel={self.FRINGE}), placeholder)):
+            with self.subTest(vmap=vmap, extra=extra):
+                plan, _, _, skipped = self.roof_plan(states, extra=extra, vmap=vmap)
                 self.assertFalse(any((px, pz) == (x, z) for px, _y, pz in plan.cells))
                 self.assertGreater(skipped['structure build'], 0)
 
