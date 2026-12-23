@@ -1,12 +1,27 @@
 # Surface outdoor ground beneath house eaves; keep tree and decor clearances
 
-Status: owner-agreed scope, implementation pending. Priority: medium. Complexity: m. builderTask: false. blockedBy: [].
+Status: tool repair implemented and tested, with a later world check pending. Priority: medium. Complexity: m. builderTask: false. blockedBy: [].
 
 ## Problem and evidence
 
 The ground-ring issue (I-096) was reopened by the owner after grey/black strips appeared beside house walls beneath overhanging roofs (S-192, cell 52,-43). The earlier Grosvenor report (S-173, cell 53,-41) was confirmed fixed and must retain that verdict. The completed task Keep minor roof overhangs outside a feature's ground footprint (#576, merged at 03cf30f435749a34dd8ad5ea20691abe2e5c17b5) already implemented a ground-footprint/written-extent distinction; this task follows up the new regression rather than repeating that work.
 
-Read the issue and both snag records in worlds/southampton-build/registry/issues.json, their referenced images, and the saved highfield_52_m43_ground-dry-report.json and ground-result.json under that world's verification/site/. The saved dry report has structure-build exclusions near the reported view and also reports 46 below-overhead-feature columns. In current ground_layer.plan_cell, the roof exception is limited to the immediate ring outside settled mapped footprints, plus mapped bridge/tunnel candidates. These facts identify an existing partial implementation, not a proven cause of S-192. The exact affected columns, ownership, terrain height and reason for exclusion still need to be established. Do not assert that every black strip, or every house, has the same cause.
+Evidence includes both snag records and images under `worlds/southampton-build/registry/`, the saved `highfield_52_m43_ground-dry-report.json`, `highfield_52_m43_ground-report.json` and `highfield_52_m43_ground-result.json` under that world's `verification/site/`, the cell journal, bare-earth lidar, and the saved region data. The dry and apply reports agree on 4,043 `structure build` exclusions and 46 eligible below-overhead columns in the whole cell. Ground seq 3992 landed with 13,813 planned positions and zero readback mismatches before S-192 was reported.
+
+### Measured cause, 2026-12-22
+
+The sampled Ripstone Gardens strip lies in the existing one-column fringe outside the settled mapped outline. House build seq 3990 owns the eaves and solid margin fill below the lidar terrain. The black surface between the two is unowned by the house and absent from ground seq 3992. Both saved ground reports label these columns `structure build`.
+
+| Column (x, z) | Bare-earth terrain and saved block | Buried stone Y range | Roof and initial surface probe |
+| --- | --- | --- | --- |
+| (6713, -5476) | Y40 black concrete | 37–39 | Y46 cinnabar brick stairs |
+| (6716, -5474) | Y40 black concrete | 37–39 | Y46 cinnabar brick slab |
+| (6722, -5472) | Y40 black concrete | 37–39 | Y46 mud brick slab |
+| (6727, -5470) | Y39 black concrete | 37–38 | Y45 stone brick stairs |
+
+`house_build.Build.clear()` fills the margin below the house floor and `Build.roof()` writes the overhang above it. The earlier eave exception required every owned write above terrain, so it rejected the margin fill. The buried-feature test used the highest owned write, so it rejected the roof. This explains the reproduced exclusion and differs from the roof-only S-173 case. Ground now checks for a free surface between solid buried fill and the overhead feature in the settled fringe, with the fill retained as the lower bound for ground writes.
+
+An offline comparison of the old and new eligibility code on the saved data restored eligibility to 95 columns in a 35 × 36 window around the camera. All 95 carried the saved `structure build` reason, and all previously eligible columns in the window stayed eligible. The photographed-side sample contained 21 black, 17 grey and 17 light grey concrete surfaces recovered by the probe. The sample establishes the mechanism for those columns. The full visual extent and result of a future ground refresh remain for the owner to check.
 
 ## Owner decision, 2026-12-21
 

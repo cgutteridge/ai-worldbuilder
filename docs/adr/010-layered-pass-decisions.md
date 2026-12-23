@@ -15,9 +15,10 @@ Trees and decor place only into air and record a mask. Ground replaces the surfa
 - Then clear the vertical column above the surface of all non-air blocks not owned by a neighbour, except any block that belongs to a neighbouring cell's tree or decor mask. Those positions stay protected even when they overhang this cell's columns. Confirmed reading: remove all non-air blocks not owned by a neighbour above the new surface in this cell's columns, skipping neighbour mask positions. Leave pure air as it is.
 - Ground excludes occupied building-body columns. A minor roof-only fringe outside a
   settled body does not enlarge its ground footprint: terrain evidence may surface
-  below it, preserving every feature block and intentional air position. Mixed
-  foundation/roof columns remain excluded; missing evidence keeps the conservative
-  whole-column exclusion. A bridge or tunnel reserves its three-dimensional structure and required clear air
+  below it, preserving every feature block and intentional air position. Ground can
+  also surface above buried margin fill if the probe finds an unowned surface above the
+  fill at or below the evidenced terrain height. Exposed foundations and missing evidence
+  keep the whole-column exclusion. A bridge or tunnel reserves its three-dimensional structure and required clear air
   ([ADR 009](009-structure-features.md)). Ground may remain below a bridge or above
   a tunnel, including partly exposed entrances; later passes preserve that volume.
 - If this cell's trees and decor already exist, re-run them after the ground step. Ground may therefore replace this cell's trees and decor, and never a neighbour's.
