@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 692,
+  "nextTaskId": 696,
   "tasks": [
     {
       "id": 599,
@@ -46,6 +46,46 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "GOAL. Find whether trees and decor need a separate designer. .agents/skills/redo/SKILL.md says their redos need no designer/builder hand-off; the cell-orchestrator skill and rules/build-roles.md require both roles, on different models.\nOWNER DECISION. The two-model split was decided at the close of the model bake-off (config/build-roles.json). Show the comparison before changing it.\nSCOPE. Compare one-session and two-session runs on the same cell for tokens and result, keeping the trees crown review. Then make the skills, rules and config agree.\nACCEPTANCE. Figures for both, owner verdict in game, one consistent rule.\nBUILDER FLAG. true: a model reads evidence, applies and the result is judged. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
+    },
+    {
+      "id": 692,
+      "title": "Angled walls drop windows and can leave a building with no door",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. feature_build keeps windows and at least one door on walls that run at an angle to the grid. SEEN. Cell 50,-42, St Anns Court flats (2026-12-23): no door and many front windows dropped on angled walls; snag S-199 on I-109. SCOPE. Reproduce on synthetic footprints; fix in the generic planner, not one spec; report any opening still dropped. ACCEPTANCE. Tests on an angled footprint; dry run of the affected spec shows a door."
+    },
+    {
+      "id": 693,
+      "title": "A house apply holds the site lock for about 27 minutes",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Cut the time a multi-house apply holds the site lock, which stalls other builders. SEEN. 2026-12-23, 14 Welbeck Avenue houses (cell 50,-42, house_build) held it about 27 minutes, with 0 percent CPU and no log output for part of that. SCOPE. Profile from step logs and synthetic data; move work that needs no lock outside it; print progress. Keep journal, readback and ownership guarantees. No live-world calls. ACCEPTANCE. Before and after figures."
+    },
+    {
+      "id": 694,
+      "title": "Registry readiness checks take 11-17 s per cell",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Make cell_registry.py verify, next and status --cell fast. SEEN. While building task 690 (2026-12-23): the time is readiness evidence geometry, mostly structure and station crossing detection, 11-17 s per cell check, unchanged by journal caching. SCOPE. Cache or speed that geometry with sound invalidation; identical results. ACCEPTANCE. Timings before and after; same readiness output."
+    },
+    {
+      "id": 695,
+      "title": "Mapped streams are not built, leaving dry channels",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "l",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Build water along mapped waterway lines. SEEN. Owner snag S-198 on I-108 (cell 52,-44): OSM way 160484800 waterway=stream has a 2.5 m lidar channel and no water; water bodies come only from water polygons (lib/journal/cell_features.py:18, task 163), and the ground layer skips the bank strip. SCOPE. A generic step for open waterway lines (not tunnel or culvert) that fills the lidar channel without flooding neighbours, journalled, with dry run; respects existing bridges. No live-world apply in the build task. ACCEPTANCE. Synthetic tests; dry run on the named stream; owner judges it in game."
     }
   
     
