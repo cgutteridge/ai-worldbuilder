@@ -1174,6 +1174,96 @@ class HouseBoundaryPlacement(unittest.TestCase):
         with mock.patch('surface_probe.terrain_y', return_value=ground):
             self.assertEqual(dl.entrance_columns(states), {(10, 9), (10, 11), (10, 7)})
 
+    def flight(self, door_y, treads, facing='south'):
+        """Entrance columns for a door at (10, door_y, 10) and ``treads`` {z: (y, block state)}."""
+        states = {(10, door_y, 10): f'minecraft:oak_door[facing={facing},half=lower,open=false]',
+                  (10, door_y + 1, 10): f'minecraft:oak_door[facing={facing},half=upper,open=false]'}
+        states.update({(10, y, z): state for z, (y, state) in treads.items()})
+        with mock.patch('surface_probe.terrain_y', return_value=self.GROUND):
+            return dl.entrance_columns(states)
+
+    STAIR = 'minecraft:stone_stairs[facing=north,half=bottom,shape=straight]'     # rises back to the door
+
+    def test_high_door_flight_is_left_open_to_its_foot(self):
+        g = self.GROUND
+        treads = {10 + k: (g + 5 - k, self.STAIR) for k in range(1, 5)}            # door 5 up, 4 steps
+        expected = {(10, z) for z in range(11, 16)}
+        self.assertEqual(self.flight(g + 5, treads), expected)
+        self.assertEqual(self.flight(g + 5, treads, facing='north'), expected)    # a door state facing inward
+        placed, _r, refused = self.place(
+            self.item(cells=[[10, 15], [11, 15]]), near=set(), entrances=expected)
+        self.assertEqual((placed, refused), ({(11, 15)}, [((10, 15), 'in front of a door')]))
+
+    def test_slab_steps_are_followed_to_their_foot(self):
+        g = self.GROUND
+        low, high = 'minecraft:stone_slab[type=bottom]', 'minecraft:stone_slab[type=top]'
+        treads = {11: (g + 3, low), 12: (g + 2, high), 13: (g + 2, low), 14: (g + 1, high), 15: (g + 1, low)}
+        self.assertEqual(self.flight(g + 4, treads), {(10, z) for z in range(11, 17)})
+
+    def test_steps_beyond_a_long_landing_are_followed(self):
+        g = self.GROUND
+        treads = {z: (g + 2, 'minecraft:stone_bricks') for z in range(11, 16)}
+        treads[16] = (g + 1, self.STAIR)
+        self.assertLessEqual({(10, 16), (10, 17)}, self.flight(g + 3, treads))
+        treads[14] = (g + 3, 'minecraft:stone_bricks')                              # a wall across the path
+        treads[15] = (g + 4, 'minecraft:stone_bricks')
+        self.assertNotIn((10, 17), self.flight(g + 3, treads))
+
+    def test_floors_and_stairs_that_do_not_reach_the_ground_are_not_a_flight(self):
+        g = self.GROUND
+        balcony = {11: (g + 8, 'minecraft:stone_slab[type=bottom]'), 12: (g + 8, 'minecraft:stone_slab[type=bottom]')}
+        self.assertEqual(self.flight(g + 9, balcony), set())
+        self.assertEqual(self.flight(g + 9, {11: (g + 8, self.STAIR), 12: (g + 7, self.STAIR)}), set())
+        eave = 'minecraft:stone_stairs[facing=south,half=bottom,shape=straight]'    # rises away from the door
+        self.assertEqual(self.flight(g + 5, {10 + k: (g + 5 - k, eave) for k in range(1, 5)}), set())
+
+    def test_joins_keep_off_the_columns_in_front_of_a_door(self):
+        ground = self.GROUND
+        world = types.SimpleNamespace(block=lambda x, y, z: 'minecraft:grass_block' if y <= ground
+                                      else 'minecraft:air')
+        vmap = types.SimpleNamespace(**{k: set() for k in
+            ('road', 'feat', 'water', 'water_line', 'hedge', 'wall', 'fence', 'marks', 'open_paved')},
+            furniture=[], road_lines=[], path_lines=[])
+        door = {(11, ground + 1, 21): 'minecraft:oak_door[facing=south,half=lower,open=false]'}
+
+        def planned(layer):
+            item = self.item(layer, cells=[[10, 20], [12, 20]], allow_against_build=True, height=1)
+            with mock.patch('ground_sources.OSMGround', return_value=vmap), \
+                    mock.patch('osm_footprints.OSMIndex', return_value=mock.Mock(cells=lambda: {}, buildings={})), \
+                    mock.patch('layer_common.railway_reserved_columns', return_value=set()), \
+                    mock.patch.object(dl, 'neighbour_owned', return_value=set(door)), \
+                    mock.patch.object(dl, 'neighbour_owned_states', return_value=door), \
+                    mock.patch.object(dl, 'ignored_builds', return_value=frozenset()), \
+                    mock.patch.object(dl, 'load_masked_positions', return_value={}), \
+                    mock.patch.object(dl.dplan, 'land_class_columns', return_value={}), \
+                    mock.patch.object(dl.dplan, 'build_decor_plan', return_value={'items': [item]}), \
+                    mock.patch.object(dl.ob, 'mapped_outbuilding_footprints', return_value=[]), \
+                    mock.patch.object(dl.ob, 'lidar_rise', return_value=None), \
+                    mock.patch.object(dl.sf, 'rejected_items', return_value=[]), \
+                    mock.patch.object(dl.sf, 'designer_items', return_value=[]), \
+                    mock.patch.object(dl.sf, 'designer_observations', return_value=[]), \
+                    mock.patch('lidar_heightmap.reference_world', return_value=mock.Mock(heightmap=lambda c: None)):
+                found, _stats = dl.plan_cell((0, 0), Plan('joins'), world)
+            return {(x, z) for x, _y, z in found}
+
+        self.assertEqual(planned('property'), {(10, 20), (12, 20)})
+        # Without a house override no door column is read, so the join is made as before.
+        self.assertEqual(planned('street'), {(10, 20), (11, 20), (12, 20)})
+
+    def test_refusal_rows_name_the_boundary_layer(self):
+        import io
+        from contextlib import redirect_stdout
+        unplaced = [dl.dplan.mark_unplaced(self.item(layer, cells=[[x, 20]]), 'against build')
+                    for x, layer in enumerate(('property', 'class'))]
+        rows = dl.boundary_refusals([], unplaced)
+        self.assertEqual([r['layer'] for r in rows], ['class', 'property'])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            dl.print_boundary_refusals(rows)
+        self.assertIn('2 on 1 frontages', out.getvalue())
+        self.assertIn('Test Road 7 [class]: 1 of 1', out.getvalue())
+        self.assertIn('Test Road 7 [property]: 1 of 1', out.getvalue())
+
     def test_eaves_and_foundations_leave_room_for_a_wall(self):
         ground = 64
         states = {(1, ground + 4, 0): 'minecraft:brick_stairs', (2, ground - 1, 0): 'minecraft:stone',
@@ -1197,7 +1287,7 @@ class HouseBoundaryPlacement(unittest.TestCase):
         with redirect_stdout(out):
             dl.print_boundary_refusals(rows)
         self.assertIn('refused boundary columns: 2 on 1 frontages', out.getvalue())
-        self.assertIn('Test Road 7: 2 of 8 (', out.getvalue())
+        self.assertIn('Test Road 7 [property]: 2 of 8 (', out.getvalue())
         self.assertIn('in front of a door 1', out.getvalue())
         self.assertEqual(dl.boundary_refusals(report, []), [])
 
@@ -1396,6 +1486,35 @@ class TestDryRunUndo(unittest.TestCase):
             self.assertEqual(apply.call_args.kwargs.get('cell'), (0, 0))
             for path, data in originals.items():
                 self.assertEqual(path.read_bytes(), data)
+
+    def test_refusal_preview_plans_the_partial_undo_or_says_the_count_is_not_known(self):
+        import io
+        import tempfile
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        from pass_mask import build_mask, write_mask
+
+        kept, drifted = (10, 65, 20), (11, 65, 20)
+        live = types.SimpleNamespace(block=lambda *p: {kept: 'minecraft:oak_leaves',
+                                                       drifted: 'minecraft:stone'}.get(p, 'minecraft:air'))
+        planned = {'barrier_report': [], 'unplaced_items': []}
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            write_mask(build_mask('decor', (0, 0), 'old', {kept: 'oak_leaves', drifted: 'oak_leaves'},
+                                  lambda p: True), directory)
+            with mock.patch('pass_mask.MASK_DIR', directory), \
+                    mock.patch.object(dl, 'plan_cell', return_value=({}, planned)) as planner:
+                with redirect_stdout(io.StringIO()) as output:
+                    dl.preview_boundary_refusals((0, 0), live)
+                planner.assert_not_called()
+                self.assertIn('refused boundary columns not known: 1 decor undo conflicts', output.getvalue())
+                with redirect_stdout(io.StringIO()) as output:
+                    dl.preview_boundary_refusals((0, 0), live, skip_changed=True)
+            world = planner.call_args.args[2]
+            self.assertEqual((world.block(*kept), world.block(*drifted)), ('minecraft:air', 'minecraft:stone'))
+            self.assertEqual(planner.call_args.kwargs['masked'], {})
+            self.assertIn('planned against the partial undo', output.getvalue())
+            self.assertIn('refused boundary columns: 0 on 0 frontages', output.getvalue())
 
     def test_conflicting_undo_is_reported_and_world_is_unchanged(self):
         import io

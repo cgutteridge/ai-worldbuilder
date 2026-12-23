@@ -671,8 +671,60 @@ def is_house_boundary(item: Mapping[str, Any]) -> bool:
     return (item.get('scope') or {}).get('layer') == 'property'
 
 
+FLIGHT_MAX = 16      # columns followed out from a door along its steps
+FACING_WAYS = {'north': (0, -1), 'south': (0, 1), 'west': (-1, 0), 'east': (1, 0)}
+
+
+def step_flight(states: Mapping[tuple[int, int, int], str], door: tuple[int, int, int], way: tuple[int, int],
+                lidar_hm=None) -> list[tuple[int, int]]:
+    """Columns of one straight flight of stair or slab steps from a door down to the ground, and its foot.
+
+    Each column outward must hold a feature block level with the last one or one lower, with two
+    clear blocks above it. Stairs must rise back towards the door. A flight that ends well above the
+    terrain, such as a balcony floor, gives nothing.
+
+    @param states: ``{(x, y, z): block state}`` of landed features
+    @param door: lower door half ``(x, y, z)``
+    @param way: ``(dx, dz)`` from the door to the side being followed
+    @param lidar_hm: lidar height map; without terrain at the last step the flight counts
+    @returns: ``[(x, z), ...]`` from the door's neighbour to the foot; empty without a flight
+    """
+    from surface_probe import terrain_y
+
+    x, y, z = door
+    dx, dz = way
+    level, columns, last, stepped = y - 1, [], None, False
+    uphill = next(name for name, way_of in FACING_WAYS.items() if way_of == (-dx, -dz))
+    for k in range(1, FLIGHT_MAX + 1):
+        q = (x + k * dx, z + k * dz)
+        columns.append(q)
+        clear = {by: is_air(states.get((q[0], by, q[1]), 'minecraft:air')) for by in range(level - 1, level + 3)}
+        top = next((by for by in (level, level - 1) if not clear[by]), None)
+        if top is None or not (clear[top + 1] and clear[top + 2]):
+            break
+        state = str(states[q[0], top, q[1]])
+        block = block_id(state, policy='read')
+        stair = block.endswith('_stairs')
+        if stair and ('half=top' in state or f'facing={uphill}' not in state):
+            break
+        step = stair or (block.endswith('_slab') and 'type=double' not in state)
+        stepped = stepped or step
+        if step or (stepped and top < level):
+            last = (k, top, q)
+        level = top
+    if last is None:
+        return []
+    k, top, q = last
+    terrain = terrain_y(lidar_hm, *q)
+    return columns[:k + 1] if terrain is None or top - terrain <= 2 else []
+
+
 def entrance_columns(states: Mapping[tuple[int, int, int], str], lidar_hm=None) -> set[tuple[int, int]]:
-    """Columns a wall must leave open: both sides of each ground-level door, and the foot of its steps.
+    """Columns a wall must leave open: doorways, their step flights and the foot of their steps.
+
+    Both sides of each ground-level door and the foot of stairs within three columns of it count.
+    A straight flight of stairs or slabs leading down from any door counts in full
+    (:func:`step_flight`), however high the door or long the flight.
 
     @param states: ``{(x, y, z): block state}`` of landed features (``neighbour_owned_states``)
     @param lidar_hm: lidar height map; doors and steps away from terrain level are ignored
@@ -680,23 +732,24 @@ def entrance_columns(states: Mapping[tuple[int, int, int], str], lidar_hm=None) 
     """
     from surface_probe import terrain_y
 
-    ways = {'north': (0, -1), 'south': (0, 1), 'west': (-1, 0), 'east': (1, 0)}
-
     def at_ground(x, y, z):
         terrain = terrain_y(lidar_hm, x, z)
         return terrain is None or -1 <= y - terrain <= 3
 
-    doors, steps = {}, []
+    doors, steps, flights = {}, [], set()
     for (x, y, z), state in states.items():
         block = block_id(state, policy='read').removeprefix('minecraft:')
-        way = next((d for name, d in ways.items() if f'facing={name}' in str(state)), None)
-        if way is None or not at_ground(x, y, z):
+        way = next((d for name, d in FACING_WAYS.items() if f'facing={name}' in str(state)), None)
+        if way is None:
             continue
         if block.endswith('_door') and 'half=lower' in str(state):
-            doors[x, z] = way
-        elif block.endswith('_stairs') and 'half=top' not in str(state):
+            for s in (1, -1):               # door states face out of houses but into some shops
+                flights.update(step_flight(states, (x, y, z), (s * way[0], s * way[1]), lidar_hm))
+            if at_ground(x, y, z):
+                doors[x, z] = way
+        elif block.endswith('_stairs') and 'half=top' not in str(state) and at_ground(x, y, z):
             steps.append((x, z, way))
-    clear = {(x + s * dx, z + s * dz) for (x, z), (dx, dz) in doors.items() for s in (1, -1)}
+    clear = flights | {(x + s * dx, z + s * dz) for (x, z), (dx, dz) in doors.items() for s in (1, -1)}
     # Stairs also make sills and eaves, so only those within three columns of a door are its steps.
     near_door = {(x + a, z + b) for x, z in doors for a in range(-3, 4) for b in range(-3, 4)}
     clear |= {(x - dx, z - dz) for x, z, (dx, dz) in steps if (x, z) in near_door}   # stairs face uphill
@@ -723,47 +776,62 @@ def standing_columns(states: Mapping[tuple[int, int, int], str], lidar_hm=None) 
 
 
 def boundary_refusals(placed: Sequence[Mapping[str, Any]], unplaced: Sequence[Mapping[str, Any]]) -> list[dict]:
-    """Per property, how many boundary columns in this cell are placed and why the others are refused.
+    """Per property and boundary layer, how many columns in this cell are placed and why others are refused.
+
+    The layer says where the boundary comes from: ``property`` is recorded for that house; ``street``,
+    ``class`` and ``district`` are inferred; ``aerial`` is a hedge strip read from imagery.
 
     @param placed: barrier report rows, one per placed column
     @param unplaced: unplaced plan items with their reason
-    @returns: rows ``{street, property, planned, refused: {reason: columns}}`` with a refusal, by address
+    @returns: rows ``{street, property, layer, planned, refused: {reason: columns}}`` with a refusal, by address
     """
-    counts: dict[tuple[str, str], Counter] = {}
+    counts: dict[tuple[str, str, str], Counter] = {}
+
+    def key(scope):
+        return scope.get('street') or '', scope['property'], scope.get('layer') or 'unknown'
+
     for row in placed:
         scope = row.get('scope') or {}
         if scope.get('property'):
-            counts.setdefault((scope.get('street') or '', scope['property']), Counter())[''] += 1
+            counts.setdefault(key(scope), Counter())[''] += 1
     for item in unplaced:
         scope = item.get('scope') or {}
         reason = (item.get('provenance') or {}).get('unresolved_reason') or 'unspecified'
         if item.get('role') == 'barrier' and scope.get('property') and reason != 'outside cell':
-            counts.setdefault((scope.get('street') or '', scope['property']), Counter())[reason] += (
-                len(item.get('cells') or ()))
-    return [{'street': street, 'property': number, 'planned': sum(found.values()),
+            counts.setdefault(key(scope), Counter())[reason] += len(item.get('cells') or ())
+    return [{'street': street, 'property': number, 'layer': layer, 'planned': sum(found.values()),
              'refused': {reason: n for reason, n in sorted(found.items()) if reason and n}}
-            for (street, number), found in sorted(counts.items()) if any(r and n for r, n in found.items())]
+            for (street, number, layer), found in sorted(counts.items())
+            if any(r and n for r, n in found.items())]
 
 
 def print_boundary_refusals(rows: Sequence[Mapping[str, Any]]) -> None:
-    """Print the boundary columns a build would leave out, one line per property."""
+    """Print the boundary columns a build would leave out, one line per property and boundary layer."""
     total = sum(sum(row['refused'].values()) for row in rows)
-    print(f'  refused boundary columns: {total} on {len(rows)} frontages')
+    print(f'  refused boundary columns: {total} on {len({(r["street"], r["property"]) for r in rows})} frontages')
     for row in rows:
         why = ', '.join(f'{reason} {n}' for reason, n in row['refused'].items())
-        print(f'    {row["street"]} {row["property"]}: {sum(row["refused"].values())} of {row["planned"]} ({why})')
+        print(f'    {row["street"]} {row["property"]} [{row["layer"]}]: '
+              f'{sum(row["refused"].values())} of {row["planned"]} ({why})')
 
 
-def preview_boundary_refusals(cell: tuple[int, int], world: World) -> None:
+def preview_boundary_refusals(cell: tuple[int, int], world: World, *, skip_changed: bool = False) -> None:
     """Plan decor as if this cell's own decor were undone and print the refused boundary columns.
 
     Read-only: writes no report, preview or world block.
+
+    @param skip_changed: plan against the undo that leaves drifted mask positions in place; without it
+        a drifted position means the undo would not run, so the count is not known
     """
     from layer_planning import plan_after_undo
 
-    undo = plan_after_undo('decor', cell, world)
+    undo = plan_after_undo('decor', cell, world, skip_changed=skip_changed)
     if undo.conflicts:
-        print(f'  {len(undo.conflicts)} decor undo conflicts; refusals are planned against the unmodified world')
+        if not skip_changed:
+            print(f'  refused boundary columns not known: {len(undo.conflicts)} decor undo conflicts')
+            return
+        print(f'  {len(undo.conflicts)} drifted decor position(s) stay in place; '
+              'refusals are planned against the partial undo')
     _placed, stats = plan_cell(cell, Plan(f'{plan_name(cell, "decor")}-refusals', input_cells=[cell]), undo.world,
                                masked=undo.masked)
     print_boundary_refusals(boundary_refusals(stats['barrier_report'], stats['unplaced_items']))
@@ -1687,7 +1755,7 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
         return may_join_at(
             pos, mat, cell=cell, near1=near1, allow_near1_mats=allow_near1_mats,
             owned=owned, masked=masked, world=world,
-            keep_clear=reserved_gap | roofs | doorsteps,
+            keep_clear=reserved_gap | roofs | doorsteps | entrances,
         )
 
     joins = join_pieces(found, lambda p: world.block(*p), can_place, present)
