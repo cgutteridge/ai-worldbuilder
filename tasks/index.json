@@ -18,16 +18,7 @@
     
     
     
-    {
-      "id": 677,
-      "title": "Undo with --skip-changed erases hand-changed blocks",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. `--skip-changed` must leave a drifted (hand-changed) block in the world when the undo is applied.\nEVIDENCE (review of #675 at 7fbc3e8b, 2026-12-23; reproduced on a synthetic journal, not on the live world). lib/site/mask_undo.py builds to_air without the drifted positions, but the live path calls undo((cell, pass_name)); the journal erase (lib/journal/cell_journal.py, around lines 1776-1788) never reads live blocks. Decor places two blocks, one is changed to stone by hand, and the undo writes air to both. Only positions a later journal build owns are kept.\nAFFECTED TEXT. .agents/skills/redo/SKILL.md (around lines 117-118 and 148-152) and the mask_undo.run docstring state the opposite. The #675 refusal preview follows the documented behaviour, so its count can differ for an unowned drifted block until this is fixed.\nACCEPTANCE. Synthetic journal tests: an unowned hand-changed block survives the applied undo; later-build and already-air drift behave as before; the preview matches the apply. Fix the undo, not the preview.\nUNTIL FIXED. Do not use --skip-changed on a live apply.\nBUILDER FLAG. false: journal and undo code on synthetic fixtures."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/677-undo-keeps-drift"},
+    
     
     {
       "id": 679,
