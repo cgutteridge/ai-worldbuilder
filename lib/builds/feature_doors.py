@@ -170,10 +170,12 @@ class DoorPlanning:
                 f'live y={live_y}, lidar y={outside} at {st[0]},{st[1]} '
                 '(maximum difference 3 blocks)'
             )
-        floor = self._column_floor(f, cell)
+        return min(max(outside + int(floor_offset), outside), self._door_floor_cap(f, cell))
+
+    def _door_floor_cap(self, f: Feature, cell: tuple[int, int]) -> int:
+        """Highest door floor y that keeps the opening below the roof/lintel at a wall cell."""
         top = (getattr(f, 'zone_roof', None) or {}).get(cell, f.b + f.storeys * STOREY_H)
-        # Keep the opening below its roof/lintel.
-        return min(max(outside + int(floor_offset), outside), max(floor, top - 3))
+        return max(self._column_floor(f, cell), top - 3)
 
     def _column_floor(self, f: Feature, cell: tuple[int, int]) -> int:
         """Floor y at a column (local lidar ground when zoned, else ``f.b``).
@@ -333,10 +335,12 @@ class DoorPlanning:
             except ValueError as exc:
                 print(f'door {eid}: refused ({exc})')
                 continue
-            b = floors[0]
+            # One floor for both leaves (#669): the higher side, so neither sits below the ground
+            # outside, unless the lower of the two roofs needs it down.
+            b = min([max(floors), *(self._door_floor_cap(f, c) for c in cells)])
             hinges = ('left',) if leaves == 1 else ('left', 'right')
-            for cell, hinge, leaf_b in zip(cells, hinges, floors):
-                self._set_door_leaf(cell, face, block, hinge, leaf_b)
+            for cell, hinge in zip(cells, hinges):
+                self._set_door_leaf(cell, face, block, hinge, b)
                 placed.add(cell)
                 f.door_cells.add(cell)
                 f.door_provenance[cell] = row.get('provenance') or {}
@@ -344,10 +348,12 @@ class DoorPlanning:
             cover = row.get('awning_like') or {}
             if cover.get('kind') in ('awning', 'covered_area', 'porch_roof'):
                 self._entrance_covers.append((
-                    f, eid, cover, face, cells, max(floors) + cover.get('height', 3),
+                    f, eid, cover, face, cells, b + cover.get('height', 3),
                 ))
             dx, dz = DIRS[face]
-            self.step_out((cells[0][0] + dx, cells[0][1] + dz), face, b)
+            for i, (cell, own) in enumerate(zip(cells, floors)):
+                if i == 0 or own < b:    # a raised second leaf needs its own step down
+                    self.step_out((cell[0] + dx, cell[1] + dz), face, b)
             if f.door is None:
                 f.door = cells[0]
             print(
