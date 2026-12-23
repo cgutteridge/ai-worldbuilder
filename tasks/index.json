@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 696,
+  "nextTaskId": 703,
   "tasks": [
     {
       "id": 599,
@@ -86,7 +86,77 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Build water along mapped waterway lines. SEEN. Owner snag S-198 on I-108 (cell 52,-44): OSM way 160484800 waterway=stream has a 2.5 m lidar channel and no water; water bodies come only from water polygons (lib/journal/cell_features.py:18, task 163), and the ground layer skips the bank strip. SCOPE. A generic step for open waterway lines (not tunnel or culvert) that fills the lidar channel without flooding neighbours, journalled, with dry run; respects existing bridges. No live-world apply in the build task. ACCEPTANCE. Synthetic tests; dry run on the named stream; owner judges it in game."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/695-stream-water"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/695-stream-water"},
+    {
+      "id": 696,
+      "title": "Commit hook refuses merging main into a task branch",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. ship-branch 'Main moved' (git merge main in the worktree) works when main's tracker files changed. SEEN. 2026-12-23 on tasks 681 and 685: scripts/pre_commit_checks.py refused tasks/*.json staged by the merge; a manual squash workaround for 685 nearly reverted 691. SCOPE. On task/* branches allow tracker paths whose staged content is identical to the merged-in main; still refuse real edits. ACCEPTANCE. Tests for both."
+    },
+    {
+      "id": 697,
+      "title": "A conflicted ship_branch merge leaves main half-merged",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. scripts/ship_branch.py leaves main clean when the --no-ff merge fails. SEEN. 2026-12-23 task 681: merge_branch printed 'merge failed' and returned 1 with MERGE_HEAD left in the shared checkout while cell builds ran from it. SCOPE. git merge --abort on that failure path; say so in the message; never abort a merge this run did not start. ACCEPTANCE. Test with a real conflicting repo."
+    },
+    {
+      "id": 698,
+      "title": "Full test suite on every task commit queues builders on one lock",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Cut waiting on the full-suite flock. SEEN. 2026-12-23: the pre-commit hook runs the full suite on each task/* commit and ship_branch runs it again on main after merge; at least six builders hit the 1800 s lock timeout. SCOPE. Measure suite time first. On task/* branches the hook runs the changed-file subset (reuse ship_branch.plan_tip_tests); full suite stays after merge. TRADE-OFF for the owner: some breaks first show on main at merge. ACCEPTANCE. Timings; a failing post-merge run is handled, not left on main."
+    },
+    {
+      "id": 699,
+      "title": "Unattended runs can call a model above the run's limit",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A model ceiling holds without the agent remembering a flag. SEEN. 2026-12-23: scripts/typology_spec.py read with the configured designer (claude-opus-5-5-low) unless --no-read, about 0.51 USD outside a Sonnet-only approval; task 686 routes designers to it. SCOPE. Under UNATTENDED, default to no model reads unless asked explicitly; print the model before any call. ACCEPTANCE. Tests for both modes."
+    },
+    {
+      "id": 700,
+      "title": "Suggested prepare command fails without the world lock",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A printed clear: command runs as printed. SEEN. 2026-12-23: previews say 'cell_registry.py --world <world> prepare --cell X --apply'; run as printed it exits 2 'World lock not held' (four cells). SCOPE. prepare --apply takes and releases the lock itself when the caller holds none, as redo_layer does; keep behaviour under an existing SITE_OWNER. ACCEPTANCE. Tests for both."
+    },
+    {
+      "id": 701,
+      "title": "Guidance: no merge wrappers, and re-read burn after a context summary",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Two one-line guidance fixes. SEEN. 2026-12-23: hand-written queues around ship_branch merge were unneeded (merge waits on the flock) and one deadlocked on its own pgrep; after compaction the burn skill was not re-read, so three startable trial tasks were treated as needing the owner. SCOPE. ship-branch step 5: call merge once per branch, concurrent calls queue on the lock. burn setup: the run record says to re-read .agents/skills/burn/SKILL.md after a context summary; also say lane 3 'next' can offer built cells with stale evidence, so fresh building uses grow-candidates."
+    },
+    {
+      "id": 702,
+      "title": "Cell patrol has no one-line result",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. scripts/site_patrol.py ends with 'patrol cell X: N findings' and the report path. SEEN. 2026-12-23: progress lines every 1024 positions and no total line, so the count was read from report.json. SCOPE. Add the final line; thin the progress lines. ACCEPTANCE. Test on the output."
+    }
   
     
   
