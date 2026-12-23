@@ -889,3 +889,29 @@ class AngledWallDoorTest(unittest.TestCase):
                     seen.add(c)
                     todo.extend((c[0] + dx, c[1] + dz) for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)))
                 self.assertGreater(len(seen), 20, 'door does not reach the interior')
+
+    def pick(self, cells, *, partition=(), at=None):
+        """Entrance wall on face N of one mass, with extra wall columns ``partition``."""
+        helper = FacadePlanEntranceBuildTest()
+        spec = helper.spec([])
+        spec['door_frame'] = False
+        b = F.Build(spec, footprints={'A': cells}, world=_StoneWorld())
+        f = b.features[0]
+        f.b = 50
+        b.foreign, b.shared = set(), set()
+        b.shell(0, f)
+        f.walls |= set(partition)
+        f.inner -= set(partition)
+        return b._pick_entrance_wall(f, 'N', at, set())
+
+    def test_straight_front_with_a_setback_keeps_its_door(self):
+        cells = {(x, z) for x in range(14) for z in range(1, 9)} | {(x, 0) for x in range(9, 14)}
+        self.assertEqual(self.pick(cells), (6, 1))
+        self.assertEqual(self.pick(cells, at=[9, 0]), (10, 0), 'not the two-way corner')
+
+    def test_straight_front_over_an_inside_partition_keeps_its_door(self):
+        # a zone step inside the mass adds a wall column at x=4
+        cells = {(x, z) for x in range(12) for z in range(8)}
+        partition = {(4, z) for z in range(8)}
+        self.assertEqual(self.pick(cells, partition=partition), (6, 0))
+        self.assertNotEqual(self.pick(cells, partition=partition, at=[4, 0]), (4, 0))

@@ -12,6 +12,7 @@ from feature_spec import STOREY_H
 from roof_material import family_variants
 from site_kit import ground_scan_range
 from stoop import FACE
+from window_openings import STAIR_TREAD_MAX
 import provenance as provenance_mod
 
 
@@ -88,12 +89,13 @@ class DoorPlanning:
                     self.set(jx, y, jz, self.wall)
 
     def _entrance_wall_candidates(self, f: Feature, face: str, placed: set) -> list:
-        """Wall cells on ``face`` with interior behind, directly or through an angled wall.
+        """Wall cells on ``face`` with interior behind, or through an angled wall.
 
-        On a wall at an angle to the grid the column behind a face cell is often a wall
-        column too (it touches outside diagonally), so a 45 degree front has no cell with
-        interior directly behind. Such a column counts when the mass encloses all four of
-        its sides and one of them is interior: clearing it gives a way in and no other hole.
+        On a 45 degree front the column behind every face cell is a wall column too (it
+        touches outside diagonally). Only when no cell on the face has interior directly
+        behind it, a cell on a stair tread (:data:`STAIR_TREAD_MAX`) counts if the mass
+        encloses all four sides of the column behind and one of them is interior: clearing
+        it gives a way in and no other hole. Straight fronts keep the direct rule.
 
         Jamb framing is ensured at place time via ``_ensure_door_jambs`` (#164);
         do not drop nearer cells when a framed cell exists elsewhere on the face
@@ -105,20 +107,28 @@ class DoorPlanning:
         @returns: candidate ``(x, z)`` cells
         """
         dx, dz = DIRS[face]
+        lx, lz = abs(dz), abs(dx)
+        exposed = {c for c in f.walls if self.exposed(c, face)}
 
-        def leads_in(cell: tuple[int, int]) -> bool:
-            if cell in f.inner:
-                return True
-            sides = [(cell[0] + sx, cell[1] + sz) for sx, sz in DIRS.values()]
-            return (cell in f.cells and all(n in f.cells for n in sides)
+        def on_tread(c: tuple[int, int]) -> bool:
+            length = 1
+            for sign in (1, -1):
+                step = 1
+                while (c[0] + sign * step * lx, c[1] + sign * step * lz) in exposed:
+                    length += 1
+                    step += 1
+            return length <= STAIR_TREAD_MAX
+
+        def enclosed_way_in(c: tuple[int, int]) -> bool:
+            behind = (c[0] - dx, c[1] - dz)
+            sides = [(behind[0] + sx, behind[1] + sz) for sx, sz in DIRS.values()]
+            return (behind in f.cells and all(n in f.cells for n in sides)
                     and any(n in f.inner for n in sides))
 
-        return [
-            c for c in f.walls
-            if c not in placed
-            and self.exposed(c, face)
-            and leads_in((c[0] - dx, c[1] - dz))
-        ]
+        found = [c for c in f.walls if c in exposed and (c[0] - dx, c[1] - dz) in f.inner]
+        if not found:
+            found = [c for c in f.walls if c in exposed and on_tread(c) and enclosed_way_in(c)]
+        return [c for c in found if c not in placed]
 
     def _pick_entrance_wall(
         self, f: Feature, face: str, at, placed: set,

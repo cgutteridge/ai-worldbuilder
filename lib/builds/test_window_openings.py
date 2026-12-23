@@ -315,6 +315,12 @@ class WindowPolicyTest(unittest.TestCase):
             self.assertEqual(sum(b.exposed(c, face) for face in DIRS), 1, c)
         self.assertRegex(report, r'face N: [^\n]*omitted=0')
 
+    def test_tread_the_rhythm_leaves_solid_stays_solid(self):
+        cells = {(x, z) for x in range(10, 26) for z in range(20 + (25 - x) // 2, 36)}
+        _, _, _, b, h = self.run_builder('feature', cells, pier=True)
+        run = [(12, 26), (13, 26), (14, 25), (15, 25), (16, 24), (17, 24), (18, 23)]
+        self.assertEqual(b._tread_roles(run, 'N', ['_'] * len(run)), ['_'] * len(run))
+
 
 class CornerSchemaTest(unittest.TestCase):
     def test_corner_permission_requires_resolved_photo_or_aerial(self):

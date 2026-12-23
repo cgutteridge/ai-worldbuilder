@@ -14,6 +14,7 @@ from feature_doors import pair_hinge
 from feature_spec import STOREY_H
 from site_kit import AIR_IDS, bid
 from stoop import FACE
+from window_openings import STAIR_TREAD_MAX
 import facade_plan as facade_plan_mod
 import land_use
 import sign_options
@@ -339,11 +340,6 @@ def _stepped_shop_runs(cells: set, fronts: dict) -> list[dict]:
     ]
 
 
-STAIR_TREAD_MAX = 2
-"""Longest wall run that counts as one tread of a stair-stepped face: the pier rhythm of
-:meth:`FacadePlanning.facade_roles` leaves no window on a run this short."""
-
-
 def _stair_flights(runs: list, face: str) -> list[list]:
     """Join consecutive short treads of a stair-stepped face into flights for glazing rows.
 
@@ -544,18 +540,20 @@ class FacadePlanning:
         roof_y = roof_y if roof_y is not None else f.b + f.storeys * STOREY_H
         return roof_y if cell in (getattr(f, 'carpet_cells', None) or {}) else roof_y - 1
 
-    def _tread_roles(self, run: list, face: str, roles: list[str]) -> list[str]:
+    def _tread_roles(self, run: list, face: str, roles: list[str], keep=()) -> list[str]:
         """Move the rhythm of a two-column tread off its corner onto its flat column (#692).
 
         On a front at a slant such as one in two, each tread is one corner column (exposed two
-        ways, never glazed) and one flat column. A rhythm that lands on the corner loses the
-        window, so the flat column takes it. The two ends of the run stay piers. One-column
-        treads and straight runs keep their roles.
+        ways, not glazed) and one flat column. A rhythm that lands on the corner loses the
+        window, so the flat column takes it. A tread the rhythm leaves solid stays solid,
+        and so does one whose corner glazing is evidenced. The two ends of the run stay
+        piers. One-column treads and straight runs keep their roles.
 
         @param run: ordered flight or run of wall cells on ``face``
         @param face: ``N``/``S``/``E``/``W``
         @param roles: roles from :meth:`facade_roles`
-        @returns: roles with each two-column tread glazed on its flat column
+        @param keep: corner cells with evidenced glazing
+        @returns: roles with each tread window on the flat column
         """
         edge = 1 if face in 'NS' else 0
         flat = [sum(self.exposed(c, d) for d in DIRS) == 1 for c in run]
@@ -564,8 +562,11 @@ class FacadePlanning:
         for end in range(1, len(run) + 1):
             if end < len(run) and run[end][edge] == run[start][edge]:
                 continue
-            if end - start == 2 and flat[start] != flat[start + 1]:
+            if end - start == 2 and flat[start] != flat[start + 1] and 'W' in roles[start:end]:
                 i, corner = (start, start + 1) if flat[start] else (start + 1, start)
+                if run[corner] in keep:
+                    start = end
+                    continue
                 out[corner] = '_'
                 out[i] = 'W' if 0 < i < len(run) - 1 else '_'
             start = end
@@ -608,9 +609,9 @@ class FacadePlanning:
                                                if row and stepped and not row.get('rhythm') else runs)):
                     roles = self.facade_roles(row, len(run)) if row else [
                         'W' if (c[0] if face in 'NS' else c[1]) % 2 == 0 else '_' for c in run]
-                    if row and stepped and not row.get('rhythm'):
-                        roles = self._tread_roles(run, face, roles)
                     corner_cells = {tuple(v['at']) for v in (row or {}).get('corner_glazing', [])}
+                    if row and stepped and not row.get('rhythm'):
+                        roles = self._tread_roles(run, face, roles, corner_cells)
                     for c, role in zip(run, roles):
                         if c in door:
                             continue
