@@ -39,6 +39,11 @@ remaining undone/partial state and recovery route.
 
 Dry run unless `--apply`; `--apply` refuses a plan that already has a landed build (`element_undo.py` it first, or `--overwrite`).
 
+A dry run of either builder prints a brief report: warnings, gaps and counts, with window and
+glazing lines folded per building. The whole report is in the world's
+`instance/dryrun/<spec>.txt` (the run before it in `<spec>.prev.txt`); search that file for a
+detail, or pass `--full` to print everything.
+
 ## Join pins
 
 A neighbouring station, structure or other feature can pin a building's floor or door level

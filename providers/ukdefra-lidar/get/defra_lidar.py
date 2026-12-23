@@ -73,6 +73,8 @@ PRODUCTS = {
     'DSM_FIRST': 'lidar_composite_first_return_dsm',
 }
 RESOLUTION = '1'                        # metres; Geocraft's sampling assumes 1
+WINDOW_PIXELS = 512 * 512               # largest lookup read as a window of a tile
+WINDOW_READS = 64                       # window reads before a tile is decoded whole
 
 
 @dataclass
@@ -88,6 +90,7 @@ class Tile:
     _data: np.ndarray | None = None
     _stamp: tuple | None = None
     _layout: dict | None = None
+    _windows: int = 0
 
     def check_unchanged(self):
         """Fail closed when a discovered input changes during this client snapshot."""
@@ -111,6 +114,20 @@ class Tile:
             self._data = a
         self.check_unchanged()
         return self._data
+
+    def pixels(self, rows, cols) -> np.ndarray:
+        """Values at pixel positions, as ``data()[rows, cols]``.
+
+        A small cluster reads only its storage blocks, so a few lookups do not decode the
+        whole tile. A large one, or a tile asked often, decodes the tile once and keeps it.
+        """
+        top, left = int(rows.min()), int(cols.min())
+        bottom, right = int(rows.max()) + 1, int(cols.max()) + 1
+        if (self._data is None and self._layout is not None and self._windows < WINDOW_READS
+                and (bottom - top) * (right - left) <= WINDOW_PIXELS):
+            self._windows += 1
+            return self.window((left, top, right, bottom))[rows - top, cols - left]
+        return self.data()[rows, cols]
 
     def window(self, box):
         """Decode intersecting TIFF storage blocks through Pillow's public reader.
@@ -454,7 +471,7 @@ class DefraLidar:
             col, row = ce - int(t.e0), int(t.n_top) - cn - 1
             m = (col >= 0) & (col < t.ncols) & (row >= 0) & (row < t.nrows)
             if m.any():
-                out[m] = t.data()[row[m], col[m]]
+                out[m] = t.pixels(row[m], col[m])
         return out
 
     def sample(self, model: str, e, n, geocraft: bool = True) -> np.ndarray:

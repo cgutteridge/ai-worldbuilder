@@ -113,6 +113,15 @@ class Sampling(unittest.TestCase):
         # E 103.5 sits between the last column of t (10) and the first column of east (20)
         self.assertEqual(float(lidar.sample('DTM', 103.5, 101.0)), 15.0)
 
+    def test_small_lookups_leave_the_tile_undecoded_and_match_it(self):
+        rows, cols = np.array([0, 1, 1]), np.array([0, 1, 2])
+        tile = dl.read_tile(self.cache / 'DTM' / 't.tif')
+        self.assertEqual(tile.pixels(rows, cols).tolist(), [10.0, 12.0, 14.0])
+        self.assertIsNone(tile._data)
+        with mock.patch.object(dl, 'WINDOW_READS', 1):
+            self.assertEqual(tile.pixels(rows, cols).tolist(), tile.data()[rows, cols].tolist())
+        self.assertIsNotNone(tile._data)
+
     def test_arrays_are_vectorised(self):
         e = np.array([[101.0, 102.0]])
         n = np.array([[102.0, 102.0]])
