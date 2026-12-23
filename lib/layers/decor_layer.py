@@ -5,7 +5,8 @@ Decor builds from a decor plan (#150): aerial/photo/map/designer barriers and st
 furniture, each with shared provenance. Barriers sit anywhere but the carriageway; furniture
 sits on paving or lawn, never on a carriageway, water, or a real path. A footway or path
 line that crosses a plaza or other paved open area may hold a table. Building-border hedges
-from the aerial may sit against a footprint; other barriers and furniture stay clear of builds. Items the plan
+from the aerial and boundaries a street file records for one house may sit against a footprint; other barriers and
+furniture stay clear of builds. Items the plan
 cannot resolve are listed, not silently skipped. Placed only where the live block is air
 (or a stem/flower, as in ADR 010) and not owned by a neighbour or by another mask, clipped to
 the cell. Items stand on the true ground: the block at lidar terrain Y (``surface_probe.ground_at``), never
@@ -35,7 +36,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from layer_common import (AIRS, BLOCK_KIND, cell_contains, ignored_builds,  # noqa: E402
-                          is_air, neighbour_owned, load_masked_positions, probe_y_range)
+                          is_air, neighbour_owned, neighbour_owned_states, load_masked_positions, probe_y_range)
 from block_store import SCAN_VOLUME_CAP, block_id  # noqa: E402
 from pass_mask import build_mask, clip_to_cell  # noqa: E402
 from place_config import plan_name  # noqa: E402
@@ -665,6 +666,109 @@ def place_furniture(
     return found, report, unplaced
 
 
+def is_house_boundary(item: Mapping[str, Any]) -> bool:
+    """Whether a barrier row or item is a boundary recorded for one house (a street-file override)."""
+    return (item.get('scope') or {}).get('layer') == 'property'
+
+
+def entrance_columns(states: Mapping[tuple[int, int, int], str], lidar_hm=None) -> set[tuple[int, int]]:
+    """Columns a wall must leave open: both sides of each ground-level door, and the foot of its steps.
+
+    @param states: ``{(x, y, z): block state}`` of landed features (``neighbour_owned_states``)
+    @param lidar_hm: lidar height map; doors and steps away from terrain level are ignored
+    @returns: ``{(x, z)}``
+    """
+    from surface_probe import terrain_y
+
+    ways = {'north': (0, -1), 'south': (0, 1), 'west': (-1, 0), 'east': (1, 0)}
+
+    def at_ground(x, y, z):
+        terrain = terrain_y(lidar_hm, x, z)
+        return terrain is None or -1 <= y - terrain <= 3
+
+    doors, steps = {}, []
+    for (x, y, z), state in states.items():
+        block = block_id(state, policy='read').removeprefix('minecraft:')
+        way = next((d for name, d in ways.items() if f'facing={name}' in str(state)), None)
+        if way is None or not at_ground(x, y, z):
+            continue
+        if block.endswith('_door') and 'half=lower' in str(state):
+            doors[x, z] = way
+        elif block.endswith('_stairs') and 'half=top' not in str(state):
+            steps.append((x, z, way))
+    clear = {(x + s * dx, z + s * dz) for (x, z), (dx, dz) in doors.items() for s in (1, -1)}
+    # Stairs also make sills and eaves, so only those within three columns of a door are its steps.
+    near_door = {(x + a, z + b) for x, z in doors for a in range(-3, 4) for b in range(-3, 4)}
+    clear |= {(x - dx, z - dz) for x, z, (dx, dz) in steps if (x, z) in near_door}   # stairs face uphill
+    return clear
+
+
+def standing_columns(states: Mapping[tuple[int, int, int], str], lidar_hm=None) -> set[tuple[int, int]]:
+    """Columns where a landed feature owns a block from terrain level to head height.
+
+    An eave overhead or a foundation below does not count: a wall can stand there.
+
+    @param states: ``{(x, y, z): block state}`` of landed features (``neighbour_owned_states``)
+    @param lidar_hm: lidar height map; a column without terrain counts whatever its height
+    @returns: ``{(x, z)}``
+    """
+    from surface_probe import terrain_y
+
+    found = set()
+    for x, y, z in states:
+        terrain = terrain_y(lidar_hm, x, z) if (x, z) not in found else None
+        if terrain is None or 0 <= y - terrain <= 3:
+            found.add((x, z))
+    return found
+
+
+def boundary_refusals(placed: Sequence[Mapping[str, Any]], unplaced: Sequence[Mapping[str, Any]]) -> list[dict]:
+    """Per property, how many boundary columns in this cell are placed and why the others are refused.
+
+    @param placed: barrier report rows, one per placed column
+    @param unplaced: unplaced plan items with their reason
+    @returns: rows ``{street, property, planned, refused: {reason: columns}}`` with a refusal, by address
+    """
+    counts: dict[tuple[str, str], Counter] = {}
+    for row in placed:
+        scope = row.get('scope') or {}
+        if scope.get('property'):
+            counts.setdefault((scope.get('street') or '', scope['property']), Counter())[''] += 1
+    for item in unplaced:
+        scope = item.get('scope') or {}
+        reason = (item.get('provenance') or {}).get('unresolved_reason') or 'unspecified'
+        if item.get('role') == 'barrier' and scope.get('property') and reason != 'outside cell':
+            counts.setdefault((scope.get('street') or '', scope['property']), Counter())[reason] += (
+                len(item.get('cells') or ()))
+    return [{'street': street, 'property': number, 'planned': sum(found.values()),
+             'refused': {reason: n for reason, n in sorted(found.items()) if reason and n}}
+            for (street, number), found in sorted(counts.items()) if any(r and n for r, n in found.items())]
+
+
+def print_boundary_refusals(rows: Sequence[Mapping[str, Any]]) -> None:
+    """Print the boundary columns a build would leave out, one line per property."""
+    total = sum(sum(row['refused'].values()) for row in rows)
+    print(f'  refused boundary columns: {total} on {len(rows)} frontages')
+    for row in rows:
+        why = ', '.join(f'{reason} {n}' for reason, n in row['refused'].items())
+        print(f'    {row["street"]} {row["property"]}: {sum(row["refused"].values())} of {row["planned"]} ({why})')
+
+
+def preview_boundary_refusals(cell: tuple[int, int], world: World) -> None:
+    """Plan decor as if this cell's own decor were undone and print the refused boundary columns.
+
+    Read-only: writes no report, preview or world block.
+    """
+    from layer_planning import plan_after_undo
+
+    undo = plan_after_undo('decor', cell, world)
+    if undo.conflicts:
+        print(f'  {len(undo.conflicts)} decor undo conflicts; refusals are planned against the unmodified world')
+    _placed, stats = plan_cell(cell, Plan(f'{plan_name(cell, "decor")}-refusals', input_cells=[cell]), undo.world,
+                               masked=undo.masked)
+    print_boundary_refusals(boundary_refusals(stats['barrier_report'], stats['unplaced_items']))
+
+
 def place_barriers_from_plan(
     cell: tuple[int, int],
     items: Sequence[Mapping[str, Any]],
@@ -676,13 +780,16 @@ def place_barriers_from_plan(
     masked: set,
     lidar_hm: Mapping[str, Any] | None = None,
     keep_clear=frozenset(),
+    built=frozenset(),
+    entrances=frozenset(),
 ) -> tuple[dict[tuple[int, int, int], str], list[dict], list[dict]]:
     """Place barrier plan items (hedges, walls, fences) anywhere but the carriageway.
 
     Which columns exist, and their kind, block and height, come from
     :func:`decor_plan.resolved_barriers`. Building-border hedges with
     ``allow_against_build`` may occupy the near1 ring; other barriers still skip
-    it. Columns that cannot be placed are returned as unplaced copies with an
+    it. A boundary recorded for one house may stand beside a building too, but not on
+    ``built`` or ``entrances`` columns. Columns that cannot be placed are returned as unplaced copies with an
     unresolved reason.
 
     @param cell: (tx, tz)
@@ -694,6 +801,8 @@ def place_barriers_from_plan(
     @param masked: positions owned by another pass mask
     @param lidar_hm: lidar height map; barriers stand on the block at terrain Y (:func:`surface_probe.ground_at`)
     @param keep_clear: columns reserved outside outbuilding doors
+    @param built: footprint columns and columns a feature stands on (:func:`standing_columns`)
+    @param entrances: columns in front of feature doors and their steps (:func:`entrance_columns`)
     @returns: (placements, placed report rows, unplaced items)
     """
     from surface_probe import ground_at, ground_missing_reason, raised_over_terrain, terrain_y
@@ -723,6 +832,12 @@ def place_barriers_from_plan(
             unplaced.append(dplan.mark_unplaced(
                 {**item, 'cells': [list(q)], 'id': f"{item.get('id', kind)}-{q[0]}-{q[1]}"},
                 'outbuilding doorway',
+            ))
+            continue
+        if allow and is_house_boundary(item) and (q in built or q in entrances):
+            unplaced.append(dplan.mark_unplaced(
+                {**item, 'cells': [list(q)], 'id': f"{item.get('id', kind)}-{q[0]}-{q[1]}"},
+                'on a built feature' if q in built else 'in front of a door',
             ))
             continue
         if q in near1 and not allow:
@@ -1482,9 +1597,14 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
         doors=reserved_gap | dov.outbuilding_door_columns(outbuilding_report),
         footpaths=(way_columns(feat=vmap.feat, path_lines=vmap.path_lines)
                    if overrides is not None and overrides.active() else set()))
+    built, entrances = set(fp) | railway, set()
+    if owned and any(is_house_boundary(i) for i in barrier_items):
+        states = neighbour_owned_states(cell, ignored_builds(cell))
+        built |= standing_columns(states, lidar_hm)
+        entrances = entrance_columns(states, lidar_hm)
     found, barrier_report, barrier_unplaced = place_barriers_from_plan(
         cell, barrier_items, world, way=way, near1=near1, owned=owned, masked=masked,
-        lidar_hm=lidar_hm, keep_clear=doorsteps,
+        lidar_hm=lidar_hm, keep_clear=doorsteps, built=built, entrances=entrances,
     )
     barrier_unplaced = barrier_unplaced + [
         dplan.mark_unplaced({**item, 'cells': [list(q)], 'id': f"{item.get('id', 'hedge')}-{q[0]}-{q[1]}"}, reason)
@@ -1556,9 +1676,11 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
     stats['furniture_by_provenance'] = furniture_by_provenance(decor, furniture_report, furniture_unplaced)
     stats['unplaced'] = len(barrier_unplaced) + len(furniture_unplaced) + len(outbuilding_unplaced)
 
-    # Joins may enter near1 only for materials already placed with allow_against_build.
+    # Joins may enter near1 only for materials already placed with allow_against_build. A house's own
+    # boundary is planned unbroken, so its material opens the ring to no other wall.
     allow_near1_mats = {
-        r['block'] for r in barrier_report if r.get('allow_against_build') and r.get('block')
+        r['block'] for r in barrier_report
+        if r.get('allow_against_build') and r.get('block') and not is_house_boundary(r)
     }
 
     def can_place(pos, mat=''):
@@ -1694,6 +1816,8 @@ def run(cell: tuple[int, int], overrides: dov.HedgeOverrides | None = None) -> i
     print(f'{name}: {dict(stats)}' + (' (empty decor plan)' if not placed else ''))
     from garden_sources import print_frontage_coverage
     print_frontage_coverage((decor or {}).get('frontage_coverage') or {})
+    if refusals := boundary_refusals(barrier_report, unplaced):
+        print_boundary_refusals(refusals)
     _print_hedge_evidence(hedge_evidence, hedge_overrides)
     if by_provenance is not None:
         print(f'  furniture by provenance: {by_provenance}')

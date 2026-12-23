@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import types
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -1110,6 +1111,95 @@ class TestChunkedSnapshot(unittest.TestCase):
     def test_world_without_prefetch_is_returned_unchanged(self):
         w = object()
         self.assertIs(dl.snapshot_decor_columns(w, {(0, 0)}), w)
+
+
+class HouseBoundaryPlacement(unittest.TestCase):
+    """A boundary recorded for one house may stand beside a building, never on it or in its doorway (#673)."""
+    GROUND = 64
+    CELLS = [[x, 20] for x in range(10, 16)]
+
+    def item(self, layer='property', **extra):
+        return {'id': 'garden-1-front', 'role': 'barrier', 'kind': 'brick_wall', 'block': 'brick_wall', 'height': 2,
+                'cells': self.CELLS, 'allow_against_build': layer == 'property',
+                'scope': {'street': 'Test Road', 'property': '7', 'layer': layer},
+                'provenance': {'source': 'photo_read', 'confidence': 'medium', 'evidence_ids': ['f1'],
+                               'unresolved_reason': ''}, **extra}
+
+    def place(self, item, live=None, **options):
+        live = live or {}
+        world = types.SimpleNamespace(block=lambda x, y, z: live.get(
+            (x, y, z), 'minecraft:grass_block' if y == self.GROUND else
+            'minecraft:dirt' if y < self.GROUND else 'minecraft:air'))
+        near = options.pop('near', {(12, 21)})
+        near1 = {(x + a, z + b) for x, z in near for a in (-1, 0, 1) for b in (-1, 0, 1)}
+        found, report, unplaced = dl.place_barriers_from_plan(
+            (0, 0), [item], world, **{'way': set(), 'near1': near1, 'owned': set(), 'masked': {}, 'built': near, **options})
+        return {(x, z) for x, _y, z in found}, report, [
+            (tuple(u['cells'][0]), u['provenance']['unresolved_reason']) for u in unplaced]
+
+    def test_house_boundary_stands_beside_a_building(self):
+        placed, _r, refused = self.place(self.item())
+        self.assertEqual((placed, refused), ({(x, 20) for x in range(10, 16)}, []))
+
+    def test_other_boundaries_still_keep_one_block_off(self):
+        for layer in ('street', 'class', 'district', 'aerial'):
+            placed, _r, refused = self.place(self.item(layer))
+            self.assertEqual(placed, {(10, 20), (14, 20), (15, 20)}, layer)
+            self.assertEqual(refused, [((x, 20), 'against build') for x in (11, 12, 13)], layer)
+
+    def test_house_boundary_never_takes_a_building_door_way_or_owned_column(self):
+        carriageway = {(13, self.GROUND, 20): 'minecraft:gray_concrete'}
+        placed, _r, refused = self.place(
+            self.item(), live=carriageway, near={(10, 20), (12, 21)}, entrances={(11, 20)}, way={(12, 20)},
+            keep_clear={(14, 20)}, owned={(15, self.GROUND + i, 20) for i in (1, 2)})
+        self.assertEqual(placed, set())
+        reasons = dict(refused)
+        self.assertEqual(reasons[10, 20], 'on a built feature')
+        self.assertEqual(reasons[11, 20], 'in front of a door')
+        self.assertIn('path', reasons[12, 20])
+        self.assertEqual(reasons[13, 20], 'on carriageway')
+        self.assertEqual(reasons[14, 20], 'outbuilding doorway')
+        self.assertIn((15, 20), reasons)
+
+    def test_entrance_columns_are_doorways_and_the_foot_of_their_steps(self):
+        ground = 64
+        states = {
+            (10, ground + 2, 10): 'minecraft:oak_door[facing=south,half=lower,open=false]',
+            (10, ground + 3, 10): 'minecraft:oak_door[facing=south,half=upper,open=false]',
+            (10, ground + 1, 8): 'minecraft:stone_stairs[facing=south,half=bottom,shape=straight]',
+            (30, ground + 1, 8): 'minecraft:stone_stairs[facing=south,half=bottom,shape=straight]',     # a sill
+            (11, ground + 1, 9): 'minecraft:stone_stairs[facing=south,half=top,shape=straight]',        # upside down
+            (20, ground + 9, 10): 'minecraft:oak_door[facing=east,half=lower,open=false]',              # a balcony
+        }
+        with mock.patch('surface_probe.terrain_y', return_value=ground):
+            self.assertEqual(dl.entrance_columns(states), {(10, 9), (10, 11), (10, 7)})
+
+    def test_eaves_and_foundations_leave_room_for_a_wall(self):
+        ground = 64
+        states = {(1, ground + 4, 0): 'minecraft:brick_stairs', (2, ground - 1, 0): 'minecraft:stone',
+                  (3, ground, 0): 'minecraft:stone', (4, ground + 3, 0): 'minecraft:bricks'}
+        with mock.patch('surface_probe.terrain_y', return_value=ground):
+            self.assertEqual(dl.standing_columns(states), {(3, 0), (4, 0)})
+
+    def test_refusals_are_counted_per_property_without_the_next_cell(self):
+        import io
+        from contextlib import redirect_stdout
+        item = {**self.item(), 'cells': [[x, 20] for x in range(120, 132)]}
+        near1 = {(124, 20), (125, 20), (126, 20)}
+        world = types.SimpleNamespace(block=lambda x, y, z: 'minecraft:grass_block' if y == self.GROUND else
+                                      'minecraft:dirt' if y < self.GROUND else 'minecraft:air')
+        _f, report, unplaced = dl.place_barriers_from_plan(
+            (0, 0), [item], world, way={(120, 20)}, near1=near1, owned=set(), masked={}, entrances={(124, 20)})
+        rows = dl.boundary_refusals(report, unplaced)
+        self.assertEqual([(r['street'], r['property'], r['planned']) for r in rows], [('Test Road', '7', 8)])
+        self.assertEqual(sorted(rows[0]['refused'].values()), [1, 1])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            dl.print_boundary_refusals(rows)
+        self.assertIn('refused boundary columns: 2 on 1 frontages', out.getvalue())
+        self.assertIn('Test Road 7: 2 of 8 (', out.getvalue())
+        self.assertIn('in front of a door 1', out.getvalue())
+        self.assertEqual(dl.boundary_refusals(report, []), [])
 
 
 if __name__ == '__main__':

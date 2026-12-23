@@ -1481,6 +1481,8 @@ def garden_barriers(cell: tuple[int, int], rgb: dict | None = None, report: dict
                           'cells': [list(q) for q in cols], 'boundary_role': role,
                           'scope': {'street': meta['street'], 'property': number, 'layer': layer, 'land_use': cls},
                           'reason': reason, 'provenance': record})
+            if property_role:
+                items[-1]['allow_against_build'] = True    # recorded for this house: may stand beside a building
             if span is not None:
                 items[-1]['id'] += f'-{span}'
                 items[-1]['scope']['span'] = span

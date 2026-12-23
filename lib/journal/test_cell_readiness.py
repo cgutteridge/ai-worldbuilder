@@ -39,6 +39,7 @@ def layer_command_preflight(command, world, policy):
             mock.patch('garden_sources.frontage_coverage_for_cell', return_value={}), \
             mock.patch('cell_registry.view_registry', return_value=world.reg), \
             mock.patch('readiness_evidence.policy_for', return_value=policy), \
+            mock.patch.object(LayerCommands, 'refusal_preview'), \
             mock.patch.object(LayerCommands, 'has_mask', return_value=False):
         LayerCommands('unit-test', cell).preflight(cell, layers, [], False)
 

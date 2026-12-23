@@ -78,3 +78,33 @@ class FrontageCoverageTests(unittest.TestCase):
                 backend.preflight((0, 0), ['decor'], [], False)
         coverage.assert_called_once_with((0, 0))
         printer.assert_called_once_with({})
+
+    def redo_preflight(self, layers, live):
+        """Run the redo preflight with every check passing; returns the refusal preview mock."""
+        import layer_redo
+        backend = layer_redo.LayerCommands('synthetic', (0, 0))
+        with mock.patch('world_discovery.require_running_world'), \
+                mock.patch.object(gs, 'frontage_coverage_for_cell', return_value={}), \
+                mock.patch.object(gs, 'print_frontage_coverage'), \
+                mock.patch('cell_registry.view_registry'), \
+                mock.patch('readiness_evidence.policy_for'), \
+                mock.patch('run_mode.is_unattended', return_value=True), \
+                mock.patch.object(layer_redo, 'readiness_checks', return_value=([{}], None)), \
+                mock.patch.object(layer_redo, 'mask_check', return_value=(None, None)), \
+                mock.patch('site_kit.fresh_planning_world', return_value='world'), \
+                mock.patch('decor_layer.preview_boundary_refusals') as preview:
+            backend.preflight((0, 0), layers, ['decor'], live)
+        return preview
+
+    def test_missing_evidence_leaves_the_dry_run_result_alone(self):
+        import layer_redo
+        output = io.StringIO()
+        with mock.patch('decor_layer.preview_boundary_refusals', side_effect=LookupError('lidar not cached')), \
+                contextlib.redirect_stdout(output):
+            layer_redo.LayerCommands('synthetic', (0, 0)).refusal_preview((0, 0), ['decor'], 'world')
+        self.assertIn('refused boundary columns not known: lidar not cached', output.getvalue())
+
+    def test_redo_dry_run_previews_refused_boundary_columns(self):
+        self.redo_preflight(['decor'], False).assert_called_once_with((0, 0), 'world')
+        self.redo_preflight(['decor'], True).assert_not_called()          # the live redo previews after its undo
+        self.redo_preflight(['trees'], False).assert_not_called()
