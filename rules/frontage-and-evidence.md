@@ -122,6 +122,25 @@ Synthetic format example (not a real profile):
   and decor joins separated runs across a one-column gap for the real wall blocks listed in
   `street_furniture.REAL_WALL_BLOCKS`. Keep `stone_wall` out of the type vocabulary: it would
   duplicate the existing wall behaviour when the block override already selects the material.
+- A plot edge that changes kind along its length takes `spans` instead of `type`, for one house
+  number only (a street-wide role holds one kind):
+
+  ```json
+  "2": {"front": {"spans": [
+    {"type": "none", "line": [[10, 5], [17, 5]], "provenance": {"...": "..."}},
+    {"type": "brick_wall", "block": "stone_brick_wall", "height": 2, "line": [[18, 5], [27, 6]]},
+    {"type": "fence", "block": "oak_planks", "height": 2, "line": [[28, 6], [40, 8]]}
+  ]}}
+  ```
+
+  `line` is two or more `[x, z]` world columns along the edge; add a point to turn a corner. Each
+  edge column takes the nearest line, the earlier span on a tie, so a small change in plot geometry
+  keeps the spans. A column more than 3 from every line belongs to none: nothing is planned there and
+  the coverage report counts it. Record an open stretch as a `none` span. The
+  entrance route goes to the nearest one it can reach, bending round the house and the built spans if
+  it must, and no opening is cut in the wall or fence beside it; the usual opening is cut only when
+  no open span can be reached. If the open span lies in the next cell, no opening is cut in this one. Later joins and furniture keep off open and uncovered columns. Material fallback,
+  provenance and notes work per span as they do for a whole role.
 - `density` is the share of whole property-role frontages, from 0 to 1. A stable hash of district,
   street, house number, class and role selects a frontage, so reruns agree. It never scatters holes
   along a boundary or removes a street/per-house boundary. A density miss supplies no boundary
