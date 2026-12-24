@@ -144,6 +144,11 @@ LIDAR OBJECTS IN DECOR
     permanent furniture. Unknown kinds never authorize a build. Keep uncertain
     observations unresolved with unresolved_reason; do not guess a label from
     lidar shape or colour samples alone.
+  - A street lamp stands 6 blocks high, lantern included, or 8 beside a mapped
+    motorway, trunk, primary or secondary road. Where a street photo shows
+    another height, record it as "height" (blocks, about metres; 3 to 12) on the
+    lamp's `street_lamp` item or observation. Under a canopy or other block the
+    lamp is shortened, not dropped, and the report row carries shortened_from.
   - The owner can mark a decor item as not real in the cell's
     `reference/decor-furniture.json`. `rejected_items` is a list of
     `{"cell": [x, z], "by": "owner", "note": "..."}`. `by` records who made a
