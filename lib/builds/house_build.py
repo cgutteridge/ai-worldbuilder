@@ -36,7 +36,7 @@ instead of a script copy:
   parts          optional named rear-extension requests; see rules/house-builds.md.
                  One explicit flat, single-storey rear mass per parent; no automatic parts.
                  A part may carry an opt-in evidenced `junction` roof-overhang band.
-  walls          optional {"<label>": "<full block>"} wall material per house (default bricks); walls, attic
+  walls          optional {"<label>": "<block in WALL_BLOCKS>"} wall material per house (default bricks); walls, attic
                  backing and the gable triangle take it, chimneys stay brick. A party wall takes the block of
                  the earlier-listed house
   gables         optional {"<label>": [{"at": "left"|"centre"|"right", "width": 3..15}]} front gables (default
@@ -72,8 +72,6 @@ from roof_geometry import (edge_distance_field, pitched_roof_states, roof_block_
                            stair_effect_lines, stair_shape_from_neighbours)
 from roof_octant import block_states, fit_octant_roof  # noqa: E402
 from roof_material import family_variants, roof_blocks, roof_class  # noqa: E402
-from block_reference import is_partial, known_block  # noqa: E402
-from window_openings import structural  # noqa: E402
 import terrace_body  # noqa: E402
 import house_parts  # noqa: E402
 import house_gables  # noqa: E402
@@ -83,6 +81,20 @@ from site_kit import (Plan, apply, fresh_planning_world, full, door_frame_issues
                       guard_door_frames, guard_roof_jogs, preview)
 
 WALL, FLOOR = 'bricks', 'spruce_planks'
+_COLOURS = ('white', 'light_gray', 'gray', 'black', 'brown', 'red', 'orange', 'yellow', 'lime', 'green',
+            'cyan', 'light_blue', 'blue', 'purple', 'magenta', 'pink')
+_WOODS = ('oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak')
+# Allow-list for spec `walls`: plain whole blocks that do not fall, hold no block entity and do no harm.
+WALL_BLOCKS = frozenset(
+    [f'{c}_{kind}' for c in _COLOURS for kind in ('concrete', 'terracotta')]
+    + [f'{w}_planks' for w in _WOODS]
+    + '''terracotta bricks mud_bricks resin_bricks nether_bricks red_nether_bricks quartz_bricks end_stone_bricks
+         stone smooth_stone cobblestone mossy_cobblestone stone_bricks mossy_stone_bricks cracked_stone_bricks
+         chiseled_stone_bricks andesite polished_andesite diorite polished_diorite granite polished_granite
+         deepslate cobbled_deepslate polished_deepslate deepslate_bricks deepslate_tiles tuff polished_tuff
+         tuff_bricks calcite sandstone smooth_sandstone cut_sandstone red_sandstone smooth_red_sandstone
+         cut_red_sandstone quartz_block smooth_quartz blackstone polished_blackstone
+         polished_blackstone_bricks smooth_basalt packed_mud'''.split())
 TOP = 20
 STOREY = terrace_body.STOREY_H
 CHIMNEY_MODES = ('per_house', 'per_pair', 'party_walls', 'none')
@@ -231,16 +243,18 @@ def _validate_chimney_option(path, no, opt):
 
 
 def _wall_block(path, no, block):
-    """A per-house wall material: a known full opaque block, returned without ``minecraft:``.
+    """A per-house wall material from ``WALL_BLOCKS``, returned without ``minecraft:``.
 
     @param path: spec path (for error text)
     @param no: house label
     @param block: the spec value
     """
-    if (isinstance(block, str) and '[' not in block and known_block(block) and structural(block)
-            and not is_partial(block)):
+    if isinstance(block, str) and block.removeprefix('minecraft:') in WALL_BLOCKS:
         return block.removeprefix('minecraft:')
-    raise SystemExit(f'{path}: walls[{no!r}] must be a full block id, not {block!r}')
+    raise SystemExit(f'{path}: walls[{no!r}]: {block!r} is not an allowed wall block. Use a plain solid block '
+                     'such as bricks, stone_bricks, white_concrete, white_terracotta, oak_planks or '
+                     'smooth_sandstone (house_build.WALL_BLOCKS); partial, falling, block-entity and hazard '
+                     'blocks, block states and stray spaces are refused.')
 
 
 def load_spec(path):

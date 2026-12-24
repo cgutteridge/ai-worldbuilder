@@ -93,11 +93,26 @@ class SpecValidationTest(unittest.TestCase):
                 'groups': [{'nos': ['A'], 'front': 'N'}], **changes}
 
     def test_walls_must_name_a_house_and_a_full_block(self):
-        load(self.spec(walls={'A': 'white_concrete'}))
-        for walls in ([], {'B': 'stone'}, {'A': 'no_such_block'}, {'A': 'brick_slab'}, {'A': 'glass'},
-                      {'A': 'oak_door'}, {'A': 'air'}, {'A': 'oak_stairs'}, {'A': 1}, {'A': 'stone[x=1]'}):
+        for block in ('white_concrete', 'minecraft:stone_bricks', 'bricks', 'oak_planks', 'red_terracotta'):
+            with self.subTest(block=block):
+                spec = load(self.spec(walls={'A': block}))
+                self.assertEqual(spec['walls']['A'], block.removeprefix('minecraft:'))
+        for walls in ([], {'B': 'stone'}):
             with self.subTest(walls=walls), self.assertRaisesRegex(SystemExit, 'walls'):
                 load(self.spec(walls=walls))
+
+    def test_walls_refuse_partial_falling_block_entity_and_hazard_blocks(self):
+        for block in ('no_such_block', 'brick_slab', 'oak_stairs', 'glass', 'oak_door', 'air', 'stone[x=1]', 1,
+                      'chest', 'white_bed', 'end_rod', 'cobweb', 'scaffolding', 'light', 'structure_void',
+                      'farmland', 'sand', 'gravel', 'tnt', 'white_concrete_powder', 'magma_block',
+                      'infested_stone_bricks', 'furnace', 'bricks ', ' bricks', 'bricks\n', ''):
+            with self.subTest(block=block), self.assertRaisesRegex(SystemExit, r"walls\['A'\].*not an allowed"):
+                load(self.spec(walls={'A': block}))
+
+    def test_every_allowed_wall_block_is_a_known_whole_block(self):
+        from block_reference import is_partial, known_block
+        self.assertIn(H.WALL, H.WALL_BLOCKS)
+        self.assertEqual([b for b in sorted(H.WALL_BLOCKS) if not known_block(b) or is_partial(b)], [])
 
     def test_gable_rows_are_checked(self):
         spec = load(self.spec(gables={'A': [{}]}))
