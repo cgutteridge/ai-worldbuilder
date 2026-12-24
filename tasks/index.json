@@ -50,7 +50,7 @@
     {
       "id": 728,
       "title": "Shaded greenery is not read as paving",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [
@@ -58,7 +58,7 @@
       ],
       "builderTask": false,
       "notes": "GOAL. Shaded greenery is not read as paving. Covers I-111 (S-201).\nCAUSE. Bluish-green shaded vegetation is neither lawn (hue 31-110) nor shade (saturation >=0.22), so it becomes paving (lib/sources/ground_sources.py about :635-641); bridge_paths then carries those false patches on (lib/layers/ground_layer.py about :449). Offline probe of the S-201 box: paving 1,659; bridging mapped ways only 866; plus the green rule 358. Both parts are needed.\nSCOPE. In ground classify only (mosaic only): a light or dark column with hue 100-200 is shade, with no saturation floor; path bridging extends only from mapped ways (vmap.pri >= 40). Do not change aerial_class: decor hedges, garden_sources, outbuildings and footprint overlap use it. Files: lib/layers/ground_layer.py, tests.\nACCEPTANCE. Synthetic tests. python3 scripts/ground_layer.py --world southampton-build --cell 50,-43 --skip-preview: paving in the box x6475..6525, z-5460..-5400 of the kinds PNG is under 450 columns. Control cell 54,-25: its paving falls by no more than 5% (probe: 6,659 to 6,461).\n S-201 (after a separately authorised ground redo): no long light-grey paving patches across the back gardens.\nNOT VERIFIED. In game; imagery dates. Blocked by the industrial-ground task (same file and cell).\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-728"},
     
     
     {
@@ -87,13 +87,13 @@
     {
       "id": 734,
       "title": "redo_layer --apply does not take the world lock when SITE_OWNER is set",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen 2026-12-24 about 08:45Z in an unattended run: with SITE_OWNER set, redo_layer.py --apply did not claim the lock and stopped with nothing changed; rerun with SITE_OWNER unset and --owner worked. Done: --apply takes the lock under SITE_OWNER as other site commands do, or says plainly what to pass, with a test."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-734"},
     {
       "id": 735,
       "title": "Find why an 11-house apply landed with 7316 readback mismatches",
@@ -107,13 +107,13 @@
     {
       "id": 736,
       "title": "Burn mode checks usage on a timer when the owner gives a usage limit",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "2026-12-24: the owner set a stop at 80% of the 5-hour window. Usage was only read when an agent reported, so a long stretch of running agents used the whole window. Done: the burn skill says that with a usage limit the orchestrator sets a background timer (about 30-40 minutes) that reads usage, reads weekly usage too and reports it, and tells running agents to finish near the limit."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-736"}
   
     
   
