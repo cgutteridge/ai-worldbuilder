@@ -261,6 +261,10 @@ Outcome: each finding → a snag on an issue (`scripts/issues.py` / `snag` skill
    `python3 scripts/mc_player.py --world <world> move --why "…" …` from an agent. Why is
    required and is spoken in Minecraft as `[AI-builder] …` before the
    hop. No raw MCP player teleport.
+   The site lock does not cover player moves. Moving the player away from a
+   running apply unloads its chunks, so check `site_lock.py status` first and
+   wait for a held lock. The writer brings a displaced player back and repeats
+   the write; after four attempts it stops with the entry left `begun`.
  - Apply path: site_kit.apply() journals `begun` before any live write and
    `landed`/`mismatched` after readback (CellRegistry). An unfinished `begun`
    entry keeps the cell from DONE.

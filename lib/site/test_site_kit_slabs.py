@@ -84,6 +84,7 @@ class TestMcpWriterSlabs(unittest.TestCase):
         m.text.return_value = 'ok'
         m.call.side_effect = results or (lambda n, a: {'content': [{'type': 'text', 'text': 'done'}]})
         with mock.patch('site_kit._bring_player', return_value=None), \
+                mock.patch('site_kit._player_displaced', return_value=False), \
                 mock.patch('mc_player.tell_player'):
             McpWriter(m)(writes)
         return m
@@ -118,7 +119,8 @@ class TestMcpWriterSlabs(unittest.TestCase):
         m.text.return_value = 'ok'
         m.call.return_value = {'content': [{'type': 'text', 'text': 'Failed: nope'}]}
         restore = mock.Mock()
-        with mock.patch('site_kit._bring_player', return_value=restore):
+        with mock.patch('site_kit._bring_player', return_value=restore), \
+                mock.patch('site_kit._player_displaced', return_value=False):
             with self.assertRaises(RuntimeError):
                 McpWriter(m)(self._writes())
         restore.assert_called_once()
@@ -147,6 +149,7 @@ class TestMcpWriterSlabs(unittest.TestCase):
         with mock.patch('mc_paced.time.sleep', sleep), \
                 mock.patch('mc_paced.time.monotonic', lambda: clock[0]), \
                 mock.patch('site_kit._bring_player', return_value=None), \
+                mock.patch('site_kit._player_displaced', return_value=False), \
                 mock.patch('mc_player.tell_player'), contextlib.redirect_stdout(out):
             McpWriter(m)(writes)
         names = [c.args[0] for c in client.call.call_args_list]
@@ -159,6 +162,7 @@ class TestMcpWriterSlabs(unittest.TestCase):
         client.call.return_value = {'content': [{'type': 'text', 'text': 'Failed: nope'}]}
         with mock.patch('mc_paced.time.sleep', sleep), \
                 mock.patch('site_kit._bring_player', return_value=None), \
+                mock.patch('site_kit._player_displaced', return_value=False), \
                 mock.patch('mc_player.tell_player'), contextlib.redirect_stdout(out), \
                 self.assertRaises(RuntimeError):
             McpWriter(m)(writes)

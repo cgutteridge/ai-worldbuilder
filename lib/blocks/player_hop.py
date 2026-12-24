@@ -9,6 +9,9 @@ from stage_timing import timed_stage
 
 _SESSION = ContextVar('player_hop_session', default=None)
 
+# Horizontal distance from the build (or hop) centre within which its chunks stay loaded.
+REACH = 80
+
 
 @contextmanager
 def player_hop_session():
@@ -16,7 +19,7 @@ def player_hop_session():
     if _SESSION.get() is not None:
         yield
         return
-    session = {'restore': None, 'verified': set(), 'batch_supported': None}
+    session = {'restore': None, 'at': None, 'verified': set(), 'batch_supported': None}
     token = _SESSION.set(session)
     try:
         yield
@@ -116,28 +119,59 @@ def _check_deadline(pending, total, started, budget):
             f'{list(pending)[:8]}; no blocks written by this batch')
 
 
-def bring_player(m, lo, hi, reach=80, why=None, *, positions=None):
+def _player_info(m):
+    """Return the configured player's ``(x, y, z, yaw, pitch, game mode)``."""
+    from mc_paced import UUID
+    info = m.text('player_get_info', {'uuid': UUID})
+    num = lambda k: float(re.search(rf'{k}: (-?[\d.]+)', info).group(1))
+    return (num('x'), num('y'), num('z'), num('yaw'), num('pitch'),
+            re.search(r'gameMode: (\w+)', info).group(1))
+
+
+def player_displaced(m, lo, hi, reach=REACH):
+    """True when the player is no longer where a write to this box needs them.
+
+    The site lock covers block writes, not player moves: another session or the player
+    can leave mid-write. The game then unloads the chunks, reports each fill as applied
+    and changes nothing, so callers check this after writing.
+
+    @param m: MCP client
+    @param lo: low corner of the write
+    @param hi: high corner of the write
+    @param reach: allowed horizontal distance from the shared hop, else the box centre
+    @returns: whether the player must be brought back and the write repeated
+    """
+    session = _SESSION.get()
+    at = session['at'] if session is not None else None
+    cx, cz = at or ((lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2)
+    px, _py, pz, *_ = _player_info(m)
+    return math.hypot(px - cx, pz - cz) > reach
+
+
+def bring_player(m, lo, hi, reach=REACH, why=None, *, positions=None):
     """Hop a distant player, verify chunks and return a restore callable or None.
 
     Inside :func:`player_hop_session`, later batches verify their own chunks and
-    reuse the move; their returned restore is deferred until the outer exit.
+    reuse the move; their returned restore is deferred until the outer exit. A
+    player who left since that move is moved again and keeps the original restore.
     Outside a session the caller must run the returned restore in ``finally``.
     Failed moves or load checks restore immediately before propagating the error.
     """
-    from mc_paced import UUID
     from mc_player import move_player, restore_player
     session = _SESSION.get()
+    cx, cz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
+    why = why or (f'Moving you to {cx:.0f},{cz:.0f} (spectator) so the build '
+                  'area loads; I will put you back.')
     if session is not None and session['restore'] is not None:
+        if player_displaced(m, lo, hi, reach):
+            session['verified'].clear()
+            move_player(why=why, position=[cx, hi[1] + 20, cz], gamemode='spectator', m=m)
+            session['at'] = (cx, cz)
         with timed_stage('chunk loading'):
             _wait_for_chunks(m, lo, hi, positions=positions, state=session)
         return lambda: None
     with timed_stage('player hop'):
-        info = m.text('player_get_info', {'uuid': UUID})
-        num = lambda k: float(re.search(rf'{k}: (-?[\d.]+)', info).group(1))
-        px, py, pz = num('x'), num('y'), num('z')
-        yaw, pitch = num('yaw'), num('pitch')
-        mode = re.search(r'gameMode: (\w+)', info).group(1)
-        cx, cz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
+        px, py, pz, yaw, pitch, mode = _player_info(m)
         if math.hypot(px - cx, pz - cz) <= reach:
             _wait_for_chunks(m, lo, hi, positions=positions)
             return None
@@ -152,9 +186,7 @@ def bring_player(m, lo, hi, reach=80, why=None, *, positions=None):
 
         try:
             move_player(
-                why=why or (f'Moving you to {cx:.0f},{cz:.0f} (spectator) so the build '
-                            'area loads; I will put you back.'),
-                position=[cx, hi[1] + 20, cz], gamemode='spectator', m=m)
+                why=why, position=[cx, hi[1] + 20, cz], gamemode='spectator', m=m)
             _wait_for_chunks(m, lo, hi, positions=positions, state=session)
         except BaseException:
             restore()
@@ -162,5 +194,6 @@ def bring_player(m, lo, hi, reach=80, why=None, *, positions=None):
         print(f'  (moved player to {cx:.0f},{cz:.0f} to load chunks; will put them back)')
     if session is not None:
         session['restore'] = restore
+        session['at'] = (cx, cz)
         return lambda: None
     return restore

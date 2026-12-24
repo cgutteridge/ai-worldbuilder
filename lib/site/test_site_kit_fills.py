@@ -70,6 +70,7 @@ class TestMcpWriterFills(unittest.TestCase):
         writer = McpWriter(m)
         writer.observed = observed
         with mock.patch('site_kit._bring_player', return_value=None), \
+                mock.patch('site_kit._player_displaced', return_value=False), \
                 mock.patch('mc_player.tell_player'):
             writer(writes)
         return m, writer
@@ -90,6 +91,7 @@ class TestMcpWriterFills(unittest.TestCase):
         self.assertEqual(m.text.call_count, 0)
         self.assertIsNone(writer.observed)
         with mock.patch('site_kit._bring_player', return_value=None), \
+                mock.patch('site_kit._player_displaced', return_value=False), \
                 mock.patch('mc_player.tell_player'):
             writer(_writes(cells))
         self.assertEqual(m.text.call_args_list[0].args[0], 'block_fill_batch')
