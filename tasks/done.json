@@ -7291,5 +7291,16 @@
       "builderTask": false,
       "notes": "cell_gaps returns a 'done' flag that site_pages.classify, site_pages.gap_text and site_status.gap_summary treat as remaining work, so a finished cell reads 'Built, items remaining' / 'done'. Exclude it as a status flag; test with a gaps dict that carries done=True.\n\nClosed at d4bda327cee7b4ba230344fdf85f67fd5c0eca88: cell_gaps 'done' flag no longer counted as remaining work in site_pages.classify, gap_text and site_status.gap_summary; regression test; independent review approved 36c89c7e; merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/site-pages-done"}
+  ,
+    {
+      "id": 716,
+      "title": "Site pages: coverage warnings can be missed on finished cells",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "From the #715 review. cell_gaps reports neither coverage warnings nor the marker, and done=False is falsy, so a cell held back only by a coverage warning can still show Completed/DONE (see lib/journal/cell_journal.py, near line 1608; verify first). Also reword 'cell_gaps is empty' in .agents/skills/cell-orchestrator/SKILL.md (end-of-builder check) and the index text in lib/site/site_pages.py: the dict is never literally empty.\n\nClosed at 65dfd9b2ddb8f244aedc23e1a538a5a4674320f1: cell_gaps now lists open coverage warnings and a raised marker, so pages and the status report no longer show such a cell as Completed/DONE. SKILL and index wording updated (nit in 707be460). Reviewed 88c8c03f: APPROVE. Not pushed. A gaps cache written before the change stays stale until the next full site_pages run.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
   ]
 }
