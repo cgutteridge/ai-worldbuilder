@@ -12,49 +12,7 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "GOAL. Trial the structure pipeline on real evidence in the active world: interpret evidence, choose and assess recipes, build and judge one road bridge over a road or rail, one river bridge, one footbridge and one tunnel, and trial a bespoke design only where the evidence warrants it. This is draft follow-up D in docs/plans/bridges-and-tunnels.md (ADR 009 and its structure-complex amendment). It depends on #450 (evidence), #597 (recipe planner, lib/builds/structure_plan.py) and #598 (journalled feature, lib/builds/structure_feature.py, scripts/structure_build.py), all merged.\n\nBUILDER TASK. builderTask is true: a model interprets place evidence into specs, runs dry runs and applies, and judges the result in game. Before claiming, follow the builder-task dispatch gate in docs/agents/model-and-effort.md and use the configured build roles and efforts (scripts/build_roles.py, rules/build-roles.md). Record model, host and budget evidence in the run log.\n\nSTEPS.\n1. Choose and record the four proving structures from the structure evidence (#450 records), preferring structures whose evidence is measured. The footbridge recorded as way 28019377 (near MC 6872,-4194) has an unknown deck height, so it also exercises the labelled-inference and fallback rule. Candidate rail bridge spans near 7285,-4290 and 7415,-4107 to 7474,-4020 are candidates only, not permission to build them. Record the choice and the reason in the task log. Choosing is the model's call from the evidence; do not ask the owner to pick structures or parameters.\n2. Store evidence, specs and place artefacts in the active world repository (site/builds/structure_<tx>_<tz>_<n>.json), never in the tool repository.\n3. Group touching members into one complex (default) and split one out only if a real reason arises; exercise split_member once on a real complex if one exists, otherwise note it as untested in game.\n4. Dry-run each spec with scripts/structure_build.py (no --apply). Read the fallback and inference report, the protected clearance and the footprint. A rail-carrying structure needs both abutting line features landed first; if they are not, file that as a finding, not a workaround.\n5. Obtain the world-operation authorization the live-commands doc requires (docs/agents/world-and-live-commands.md), then apply under the site lock and read back. Ask the owner only for the go-ahead on live applies, undo and recover, and for the in-game verdict. Note the player position, yaw and pitch before any move so it can be restored.\n6. Assess in game with the owner, in words and landmarks (never coordinates to the owner): the route, approaches, clearance over what is crossed, cover over a tunnel, surroundings, and any fallback. Sample a rail structure (the join, the span, one or two representative tracks), do not ride every track.\n7. Run the later ground, trees and decor passes on a cell holding a landed structure and check that ground stays under a bridge and over a tunnel and that crowns outside the volume are kept. Re-run the trees pass to regrow trees cleared from the headroom.\n8. Undo one structure and confirm the world and the registry return to the prior state; reapply it.\n\nKNOWN LIMITS TO WATCH (from the #598 close note). Undo restores journal-owned blocks only; the split-out gate checks that a neighbour has landed, not its recorded join level; covered-cell markers, repeat apply and tunnel undo under a ground owner are not unit tested; the first-pass closed-ends fix is tested only through its helper. Any of these that bites in game becomes a snag with a process fix (fix the tool that made the spec; never hand-edit one structure's spec unless asked) and a tool task, not a one-off patch.\n\nCHECKS (acceptance).\n- The owner's verdict for each structure is recorded, with failures, snags and the place described in words and landmarks (coordinates may go in the task log, not to the owner).\n- Record whether the recipe or a bespoke design was used for each structure, and why.\n- A Cost table with actual models and efforts, tokens and the measurement method, elapsed time and the build result.\n- Prove no unintended change outside each footprint (before and after read-back of the footprint plus a one-block margin, and the registry).\n- Offline fixture success does not replace the in-game verdict.\n\nNON-GOALS. No change to the railway planner or evidence extractor beyond a minimal, documented need. Do not build the candidate rail spans without the owner's go-ahead. Do not rebuild neighbouring features by hand.\n\nSIZING. If four structures do not fit one run, finish the footbridge and the road bridge first and split the river bridge and the tunnel into a second task (state this in the close note).\n\n## State at 2026-12-21 (thread paused by the owner; trial log: worlds/southampton-build/site/task-599-structure-trial.md)\nAccepted by the owner in game: St Denys station and footbridge network (also after the step 8 undo and re-apply: nothing outside the footprint changed, 10,245 of 10,245 positions read back, registry back to built), Thomas Lewis Way road bridge, Northam Bridge over the River Itchen (viaduct), Southampton double-track rail tunnel (merged bore structure_45_m20_1). Cost table written in the log.\nTool fixes filed and closed from this trial: #622-#625, #627, #629-#636, #638-#649.\nOwner steers: culverts and waterway tunnels are never built; passages under buildings (tunnel=yes through a building) are building work; a tunnel must go under lidar ground.\nStill to do (the blockers #628, #642 and #627 are closed now, so all of these can start):\n- River footbridges 911600073 and 911600078 beside Northam Bridge: re-plan with the #642 ownership rule, then apply and get a verdict.\n- Rail-crossing road bridge (the one that was blocked on #628): plan, apply, verdict.\n- Ground, tree and decor passes on station cell 53,-33 (ground stays under bridges and over tunnels; re-run trees to regrow headroom trees).\n- Register the two Hampshire Hub aerial mosaics and the rail_599_tunnel extracts in reference/manifest.jsonl (#627 fixed the refusal).\n- Owner call on dismissing planned registry entries that have no spec: structure_44_m20_1 (bore A, undone), structure_44_m15_1 and structure_44_m15_2 (Maddison Street, the owner said forget it).\n- I-100 and I-103 verdicts wait until their elements are redesigned after the fixes.\nLive steps always need the owner's yes per action, the site lock must be free (the owner runs ghost batches), and features go first with ground last.\n\n\nReturned to todo: Design pass 2026-12-24 (dry runs only): a footbridge, road bridge, river bridge and tunnel were already built and accepted in game earlier, so the task may be ready to close (owner or a check of the split_member step). Detail: world site/task-599-structure-trial.md. No live applies before task 704.\n\n[tasks CLI] Status update recorded; subject to human review."
-    },
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    {
-      "id": 735,
-      "title": "Find why an 11-house apply landed with 7316 readback mismatches",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "southampton-build cell 50,-39, houses apply between 12:00Z and 12:14Z on 2026-12-24: the first apply read back 7316 mismatches and left the entry begun; site_recover rolled it back and the re-apply landed with 0. Another chat was building neighbouring 50,-40 under the same lock. See the run record site/burn/20261223T144613Z.md and the world journal. Related: 730 (rollback after restart). Done: cause named from the journal or server logs, and either fixed with a test or reported as not a tool fault. No live-world apply without the owner."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-735"}
+    }
   
     
   
