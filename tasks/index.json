@@ -49,16 +49,7 @@
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
     
     
-    {
-      "id": 694,
-      "title": "Registry readiness checks take 11-17 s per cell",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Make cell_registry.py verify, next and status --cell fast. SEEN. While building task 690 (2026-12-23): the time is readiness evidence geometry, mostly structure and station crossing detection, 11-17 s per cell check, unchanged by journal caching. SCOPE. Cache or speed that geometry with sound invalidation; identical results. ACCEPTANCE. Timings before and after; same readiness output."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/694-readiness-speed"},
+    
     {
       "id": 695,
       "title": "Mapped streams are not built, leaving dry channels",

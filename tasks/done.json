@@ -7049,5 +7049,16 @@
       "builderTask": false,
       "notes": "GOAL. feature_build keeps windows and at least one door on walls that run at an angle to the grid. SEEN. Cell 50,-42, St Anns Court flats (2026-12-23): no door and many front windows dropped on angled walls; snag S-199 on I-109. SCOPE. Reproduce on synthetic footprints; fix in the generic planner, not one spec; report any opening still dropped. ACCEPTANCE. Tests on an angled footprint; dry run of the affected spec shows a door.\n\nClosed at 19c6ce73fe588712df46deb5666abd370a03f45e: Angled fronts with no directly backed cell now get a door, and the flat column of a two-column tread takes the window; straight-wall placement unchanged (5f05d27b, 6305bfac), independent review APPROVE after one fix round. St Anns Court W047 still has no door because its spec entrance is unresolved; affected-spec dry run not run live; two-way corner columns stay unglazed by rule. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/692-angled-wall-windows"}
+  ,
+    {
+      "id": 694,
+      "title": "Registry readiness checks take 11-17 s per cell",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Make cell_registry.py verify, next and status --cell fast. SEEN. While building task 690 (2026-12-23): the time is readiness evidence geometry, mostly structure and station crossing detection, 11-17 s per cell check, unchanged by journal caching. SCOPE. Cache or speed that geometry with sound invalidation; identical results. ACCEPTANCE. Timings before and after; same readiness output.\n\nClosed at e2c4a37288958be9105a7aa906324ce1f389f144: Readiness geometry reused in memory and batched (8135a560), independent review APPROVE, output identical to main. Full verify 2044 s to 362 s; check --cell 10.9 to 6.4 s; status --cell about 14.6 to 10.2 s (scratch copy of southampton-build). Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/694-readiness-speed"}
   ]
 }
