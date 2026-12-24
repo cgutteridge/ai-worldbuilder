@@ -174,12 +174,16 @@ def format_footprint(fp: dict | None) -> str:
     return line
 
 
+# cell_gaps keys that describe the cell rather than name remaining work.
+NOT_GAPS = ('done', 'footprint')
+
+
 def gap_summary(cell) -> str:
     """Authoritative: cell_gaps.cell_gaps (slow). '' when the cell is truly done."""
     import cell_gaps
     g = cell_gaps.cell_gaps(cell)
     parts = [k.replace('_', ' ') if v is True else f"{k} {len(v) if isinstance(v, (list, tuple, set, dict)) else v}"
-             for k, v in g.items() if v and k not in ('in_flight', 'footprint', 'unbuilt_footprint')]
+             for k, v in g.items() if v and k not in (*NOT_GAPS, 'in_flight', 'unbuilt_footprint')]
     if g.get('in_flight'):
         parts.insert(0, 'IN FLIGHT')
     fp = g.get('footprint')
