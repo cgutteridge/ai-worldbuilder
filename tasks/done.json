@@ -7192,5 +7192,16 @@
       "builderTask": false,
       "notes": "GOAL. A rejection made by an agent is never reported as an owner verdict. SEEN. 2026-12-24, cell 53,-26: eight lidar garages/sheds an agent rejected in decor-furniture.json print as 'owner: not real'. ACCEPTANCE. Rejections record who made them; output says so; existing entries without a source read as unknown. Test.\n\nClosed at 8a8d9b8d3aab3818338d0fc805fc05badda4bf5e: Independent review APPROVE at 7f50402a; follow-up 4a989cc6 restores owner-only rule wording and fixes a docstring. rejected_items takes by: owner or agent; entries without it read unknown. Not done: backfilling by in the world repo.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/710-agent-reject-label"}
+  ,
+    {
+      "id": 707,
+      "title": "house_build has no front gables or per-house walls",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "l",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A house spec can give front gables and different walls per house in one feature. SEEN. 2026-12-24 trial on cell 55,-29: roofs join, front gables missing, angled walls show solid glass. ACCEPTANCE. Tests; owner judges in game.\n\nClosed at bde73b37c93b6ac9beb681d0fbd93a2d9072463d: Independent review APPROVE at 5a94582f. Optional house spec fields walls and gables; walls limited to an allow-list of full blocks. Spec generator emits neither yet. Minor left: roof_under_gables records shared eave columns; 1-2 wide walls narrow gables with only a note.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/707-house-gables"}
   ]
 }
