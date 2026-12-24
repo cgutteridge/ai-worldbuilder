@@ -1481,7 +1481,8 @@ class CellRegistry:
         }
         for n in self._notes:
             cell, kind, ref, body = tuple(n['cell']), n['kind'], n.get('ref', ''), n.get('body', '')
-            st['cells'].add(cell)
+            if kind not in ('stream_dismiss', 'stream_restore'):    # declining a stream opens no cell (#739)
+                st['cells'].add(cell)
             if kind == 'marker':
                 if body == 'up':
                     st['marker'] = cell

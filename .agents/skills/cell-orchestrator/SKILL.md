@@ -29,7 +29,7 @@ run's owner; `site_apply.py run` claims and releases the lock. A run with nothin
 recorded, so the step is gone from the following `next`. Treat a refusal as a build failure. A step
 waiting on another cell's weir, or on a neighbour's missing terrain or lidar heights, is not offered
 until that cell's stream step or ground lands or the heights are there; the cell stays not complete.
-Only the owner declines a mapped stream (no water in that cell):
+Only the owner declines a mapped stream (no new water in that cell, and no pool that reaches into it):
 `cell_registry.py --world <world> dismiss-stream tx,tz --way <id> --reason "<why>"`, taken back with
 `restore-stream`. A `map read error` blocker means the step is unchecked, not done: fix the input.
 

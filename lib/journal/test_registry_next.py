@@ -597,9 +597,19 @@ class StreamStepTest(QueueCase):
         self.assertTrue(self.policy.check(self.CELL)['complete'])
         self.assertIsNone(N.next_task(self.jw.reg, root=self.root))
         self.jw.reg.change(Note(self.OTHER, 'stream_restore', 'open after all', 'w1'))
+        self.assertEqual(self.task()['kind'], 'stream')       # pools the decline held back are planned again
+        self.land(waiting=['49,-44'], name='stream_w1_48_-44_again')
         self.assertIn('pools wait on the stream step of cell 49,-44', N.format_next(self.task()))
         self.land(self.OTHER)
         self.assertEqual(self.task()['kind'], 'stream')
+
+    def test_declining_a_stream_opens_no_cell_for_the_queue(self):
+        """#739"""
+        self.jw.reg.change(Note(self.CELL, 'stream_dismiss', 'culverted', 'w1'))
+        self.assertNotIn(self.CELL, self.jw.reg.view())
+        self.jw.reg.change(Note(self.CELL, 'stream_restore', 'open after all', 'w1'))
+        self.assertNotIn(self.CELL, self.jw.reg.view())
+        self.assertIsNone(N.next_task(self.jw.reg, root=self.root))
 
     def test_dismiss_and_restore_stream_commands(self):
         """#739"""
@@ -608,6 +618,7 @@ class StreamStepTest(QueueCase):
 
         import cell_registry
         from cell_readiness import declined_streams
+        said = io.StringIO()
 
         def run(*argv, ways={'1': ({}, [])}):
             with mock.patch('cell_registry.activate_world_from_args', return_value=self.root), \
@@ -617,7 +628,7 @@ class StreamStepTest(QueueCase):
                     mock.patch('site_lock.check'), \
                     mock.patch.dict('os.environ', {'SITE_OWNER': 'synthetic'}), \
                     mock.patch('stream_water.open_waterways', side_effect=[ways]), \
-                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    contextlib.redirect_stdout(said), contextlib.redirect_stderr(io.StringIO()):
                 return cell_registry.main(['--world', 'unit', *argv])
 
         self.jw.seed(self.CELL, ground=True)
@@ -626,6 +637,10 @@ class StreamStepTest(QueueCase):
                                 ways=ValueError('bad clip')), 0)
         self.assertEqual(declined_streams(self.jw.reg, self.CELL), {})
         self.assertEqual(run('dismiss-stream', '48,-44', '--way', '1', '--reason', 'culverted'), 0)
+        self.assertNotIn('element_undo', said.getvalue())
+        self.land()
+        self.assertEqual(run('dismiss-stream', '48,-44', '--way', '1', '--reason', 'culverted'), 0)
+        self.assertIn('element_undo.py --world unit stream_w1_48_-44 --apply', said.getvalue())
         self.assertEqual(declined_streams(self.jw.reg, self.CELL), {'w1': 'culverted'})
         self.assertEqual(run('restore-stream', '48,-44', '--way', 'w1', '--reason', 'open'), 0)
         self.assertEqual(declined_streams(self.jw.reg, self.CELL), {})

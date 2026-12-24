@@ -76,7 +76,7 @@ def stream_steps(reg, cell, ways, *, has_lidar=None):
     does, or cells without lidar heights (``lidar``), where the heights being there does. A step
     is offered once per such change, never on its own. Undoing a stream build voids the records
     before the undo. A way declined in a cell (:func:`declined_streams`) has no step there, and
-    no other cell waits for its weir.
+    no other cell waits for it; restoring it makes the steps that recorded that cell runnable again.
 
     @param reg: cell journal
     @param cell: ``(tx, tz)``
@@ -99,6 +99,7 @@ def stream_steps(reg, cell, ways, *, has_lidar=None):
             from stream_water import has_lidar
         moved = (any((later := _stream_record(reg, _cell_of_text(other), way)) and later[0] > seq
                      for other in waiting)
+                 or any(_restored(reg, _cell_of_text(other), way) > seq for other in waiting)
                  or any(_terrain_landed(reg, _cell_of_text(other)) > seq for other in terrain)
                  or any(has_lidar(_cell_of_text(other)) for other in lidar))
         waiting = [other for other in waiting if way not in declined_streams(reg, _cell_of_text(other))]
@@ -110,6 +111,11 @@ def stream_steps(reg, cell, ways, *, has_lidar=None):
 
 def _cell_of_text(text):
     return tuple(map(int, text.split(',')))
+
+
+def _restored(reg, cell, way) -> int:
+    """Journal seq at which a declined way was last restored in a cell, 0 when it never was."""
+    return max((n['seq'] for n in reg.notes(cell, kinds=('stream_restore',)) if n['ref'] == way), default=0)
 
 
 def _terrain_landed(reg, cell) -> int:

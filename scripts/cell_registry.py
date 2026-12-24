@@ -1395,6 +1395,12 @@ def _dispatch(args):
             note(reg, cell, kind, args.reason, way)
             print(f'{"declined" if args.cmd == "dismiss-stream" else "restored"} stream {way} '
                   f'on {args.cell}: {args.reason}')
+            if args.cmd == 'dismiss-stream':
+                from cell_journal import is_stream_water
+                for plan in sorted({e.plan for e in reg.entries(cells=[cell]) if e.kind == 'build' and not e.undone
+                                    and e.status != 'abandoned' and is_stream_water(e) and e.meta.get('way') == way}):
+                    print(f'  water already built by {plan} stays; to remove it: '
+                          f'python3 scripts/element_undo.py --world {args.world} {plan} --apply')
             return 0
 
         if args.cmd == 'allow-ground-first':

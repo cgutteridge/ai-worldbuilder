@@ -38,8 +38,13 @@ their columns in that cell, written whole. A pool held only by a weir another ce
 waits: the run records that cell, and once its stream step lands a later run adds the pool as
 ``..._2``. So does a stretch meeting a neighbour cell with no terrain, lidar or loaded blocks
 yet, until ground lands there, or until its lidar heights are there when they were what
-lacked. A stream declined in a cell (``cell_registry.py dismiss-stream``, #739) is left
-alone there until ``restore-stream``, and no other cell waits for its weir.
+lacked.
+
+A stream declined in a cell (``cell_registry.py dismiss-stream``, #739) gets no new water there
+until ``restore-stream``, and no other cell waits for its weir. Pools are built whole, so a pool
+with any water or weir column in such a cell is left dry, whichever cell's step it belongs to.
+That includes a pool mostly in the declined cell: its columns in the undeclined neighbour stay
+dry, and that neighbour counts as done.
 
 The step is queued work (``cell_registry.py next``, task 726) for every cell an open waterway's
 channel can reach. ``--apply`` records it: the landed build, or a ``stream_pass`` note when
@@ -87,6 +92,7 @@ UNSAFE = ('torch', 'rail', '_button', 'lever', 'redstone_wire', '_pressure_plate
 CROPS = frozenset({'wheat', 'carrots', 'potatoes', 'beetroots', 'melon_stem', 'pumpkin_stem',
                    'attached_melon_stem', 'attached_pumpkin_stem', 'nether_wart', 'sugar_cane', 'cocoa',
                    'torchflower_crop', 'pitcher_crop', 'lily_pad'})
+DECLINED = 'stream declined in a cell it reaches'    # why a pool is left dry (#739)
 WET = frozenset({'water', 'bubble_column', 'seagrass', 'tall_seagrass', 'kelp', 'kelp_plant'})
 
 
@@ -290,7 +296,7 @@ def waits_on(skip: Skip, planned: dict) -> tuple | None:
 
 
 def plan_pools(path, ground: dict, block, *, half: float, bankless=frozenset(), excluded=frozenset(),
-               taken=frozenset()) -> tuple[list, list]:
+               taken=frozenset(), barred=frozenset()) -> tuple[list, list]:
     """Pools along a traced channel whose every water face is held.
 
     @param path: traced points (:func:`trace_channel`)
@@ -300,6 +306,7 @@ def plan_pools(path, ground: dict, block, *, half: float, bankless=frozenset(), 
     @param bankless: path indexes that are not a channel
     @param excluded: columns never written (roads, footprints, mapped water polygons)
     @param taken: positions that must not be replaced
+    @param barred: columns where the stream is declined; a pool with water or a weir on one is skipped
     @returns: ``(pools, skips)``, highest water first
     """
     if len(path) < 2:
@@ -354,6 +361,7 @@ def plan_pools(path, ground: dict, block, *, half: float, bankless=frozenset(), 
 
     pools, skips = [], []
     planned: dict = {}   # cell -> blocks its accepted pools write together
+    behind: dict = {}    # declined cell -> blocks of the pools it keeps from being built
     water: set = set()   # every accepted water position
     relied: set = set()  # positions an accepted pool needs solid
     used: set = set()    # columns an accepted pool turned into water or weirs
@@ -399,13 +407,21 @@ def plan_pools(path, ground: dict, block, *, half: float, bankless=frozenset(), 
                                   leak or (min(comp)[0], level, min(comp)[1]),
                                   cellmath.cells_by_column_count(comp)[0]))
                 continue
+            shut = {cellmath.cell_of(*q) for q in (comp | weirs) if q in barred}
+            if shut:
+                skips.append(Skip(DECLINED, len(comp), (min(comp)[0], level, min(comp)[1]),
+                                  cellmath.cells_by_column_count(comp)[0], min(shut)))
+                for cell in shut:
+                    behind.setdefault(cell, {}).update(blocks)
+                continue
             pool = Pool(level, frozenset(comp), frozenset(weirs), blocks)
             pools.append(pool)
             planned.setdefault(pool_cell(pool), {}).update(blocks)
             water.update(p for p, state in blocks.items() if state == 'water')
             relied.update(walls)
             used.update(comp | weirs)
-    return pools, [skip._replace(waits_on=waits_on(skip, planned)) for skip in skips]
+    holding = {cell: {**behind.get(cell, {}), **planned.get(cell, {})} for cell in {*planned, *behind}}
+    return pools, [skip if skip.waits_on else skip._replace(waits_on=waits_on(skip, holding)) for skip in skips]
 
 
 def split_owned(owned: dict, pass_of) -> tuple[set, dict]:
@@ -714,8 +730,9 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
                                   lambda owner: next(e.pass_ for e in reversed(reg.entries(plan=owner))
                                                      if e.kind == 'build'))
     world.prefetch(positions)
-    pools, skips = plan_pools(path, ground, world.block, half=half, bankless=bankless,
-                              excluded=excluded, taken=taken)
+    shut = {c for c in {cellmath.cell_of(*q) for q in around} if f'w{ref}' in declined_streams(reg, c)}
+    pools, skips = plan_pools(path, ground, world.block, half=half, bankless=bankless, excluded=excluded,
+                              taken=taken, barred={q for q in around if cellmath.cell_of(*q) in shut})
     here = [p for p in pools if pool_cell(p) == tuple(cell)]
     elsewhere = Counter(pool_cell(p) for p in pools if pool_cell(p) != tuple(cell))
     skipped = [s for s in skips if s.cell == tuple(cell)]
@@ -728,7 +745,11 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
     print(f'{head}: cell {cell[0]},{cell[1]}: {len(here)} pools, {sum(len(p.water) for p in here)} water '
           f'columns, {sum(len(p.weirs) for p in here)} weirs; {len(skipped)} pools left dry '
           f'({sum(s.columns for s in skipped)} columns)')
-    for why, n in sorted(Counter(s.reason for s in skipped).items()):
+    held_back = [s for s in skips if s.reason == DECLINED]
+    if held_back:
+        print(f'  dry: {len(held_back)} pools ({sum(s.columns for s in held_back)} columns) reach a cell where '
+              'the stream is declined: ' + ', '.join(f'{tx},{tz}' for tx, tz in sorted(shut)))
+    for why, n in sorted(Counter(s.reason for s in skipped if s.reason != DECLINED).items()):
         worst = max((s for s in skipped if s.reason == why), key=lambda s: s.columns)
         print(f'  dry: {n} x {why}; largest {worst.columns} columns, first open face at {worst.at}')
     gaps = missing_terrain(
@@ -741,9 +762,10 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
         print('  waiting: the stream meets missing terrain or unread blocks in cell ' + ', '.join(terrain))
     if lidar:
         print('  waiting: the stream meets missing lidar heights in cell ' + ', '.join(lidar))
-    if waiting:
-        print(f'  waiting: {sum(1 for s in skipped if s.waits_on)} pools need the stream step of cell '
-              + ', '.join(waiting))
+    needy = [s.waits_on for s in skipped if s.waits_on and s.waits_on not in shut]
+    if needy:
+        print(f'  waiting: {len(needy)} pools need the stream step of cell '
+              + ', '.join(f'{tx},{tz}' for tx, tz in sorted(set(needy))))
     if here:
         print(f'  water surface Y {min(p.level for p in here)}..{max(p.level for p in here)}, one block deep')
     if elsewhere:

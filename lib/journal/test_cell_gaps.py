@@ -57,10 +57,18 @@ class CellGapsTest(unittest.TestCase):
     def test_a_map_read_error_is_a_gap_and_a_declined_stream_is_not(self):
         """#739"""
         self.seed()
-        for error in (ValueError('bad clip'), FileNotFoundError('no clips')):
-            with mock.patch('stream_water.open_waterways', side_effect=error):
+        for error in (ValueError('bad clip'), FileNotFoundError('clip gone')):
+            with mock.patch('stream_water.open_waterways', side_effect=error), \
+                    mock.patch('vector_map_clips.vector_map_clip_root', return_value=Path(self.tmp.name)):
                 self.assertEqual(gaps.cell_gaps(CELL)['streams'],
                                  [f'map read error (stream water step unchecked): {error}'])
+        none = FileNotFoundError('no clip tree')              # readiness reports this as map coverage
+        with mock.patch('stream_water.open_waterways', side_effect=none), \
+                mock.patch('vector_map_clips.vector_map_clip_root', side_effect=none):
+            self.assertEqual(gaps.cell_gaps(CELL)['streams'], [])
+        with mock.patch('stream_water.open_waterways', return_value={'1': ({}, [])}), \
+                mock.patch('cell_readiness.stream_steps', side_effect=RuntimeError('no lidar provider')):
+            self.assertEqual(gaps.cell_gaps(CELL)['streams'], ['stream water step unchecked: no lidar provider'])
         with mock.patch('stream_water.open_waterways', return_value={'1': ({}, [])}):
             self.world.reg.change(Note(CELL, 'stream_dismiss', 'culverted', 'w1'))
             self.assertEqual(gaps.cell_gaps(CELL)['streams'], [])
