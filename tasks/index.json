@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 734,
+  "nextTaskId": 737,
   "tasks": [
     {
       "id": 599,
@@ -83,7 +83,37 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A construction site with no surface tag shows the hard standing visible on the aerial. Covers I-113 (S-203). Amends #158.\nOWNER VERDICT (2026-12-24, in game): the yard is concrete.\nCAUSE. Map way 31181421 is landuse=construction with no surface tag. area_floor_kind (lib/sources/ground_sources.py about :316) makes it dirt at PRI['pitch'], so classify (lib/layers/ground_layer.py about :395) keeps it as mapped surface over the aerial. 1,716 of 1,760 dirt columns in cell 53,-27 come from that polygon; about 1,010 of those read light on the aerial.\nSCOPE. OSMGround marks untagged-construction columns (as .soft does), so surface=dirt and pitches stay distinct; they keep pitch priority. Marked columns whose smoothed aerial class is light or dark take the normal aerial-paving path (the brick vote may apply); brick, lawn, shade and no-aerial stay dirt and are not refilled. An explicit surface tag still wins. Allotments, pitches and tracks are unchanged. Generic, no place names in code. Files: lib/sources/ground_sources.py, lib/layers/ground_layer.py, their tests. Run ground_layer.py tasks one at a time (also #727, #728, #729, #731).\nACCEPTANCE. Synthetic tests (light construction column paves; lawn, brick, shade stay dirt; surface tag wins). python3 scripts/ground_layer.py --world southampton-build --cell 53,-27 --skip-preview (no block writes; saves the world and writes dry report and kinds files): paving on the kinds: line is at least 900 and dirt is under 900.\n S-203 (after a separately authorised ground redo): the yard west of the Itchen near x6800,z-3345 reads as concrete, not bare dirt.\nNOT VERIFIED. In game; rubble and weeds may read neither way; pale bare soil on a real earthworks site may read light and be paved; 144 warm \"brick\" columns in this yard stay dirt; imagery date.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-733"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-733"},
+    {
+      "id": 734,
+      "title": "redo_layer --apply does not take the world lock when SITE_OWNER is set",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen 2026-12-24 about 08:45Z in an unattended run: with SITE_OWNER set, redo_layer.py --apply did not claim the lock and stopped with nothing changed; rerun with SITE_OWNER unset and --owner worked. Done: --apply takes the lock under SITE_OWNER as other site commands do, or says plainly what to pass, with a test."
+    },
+    {
+      "id": 735,
+      "title": "Find why an 11-house apply landed with 7316 readback mismatches",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "southampton-build cell 50,-39, houses apply between 12:00Z and 12:14Z on 2026-12-24: the first apply read back 7316 mismatches and left the entry begun; site_recover rolled it back and the re-apply landed with 0. Another chat was building neighbouring 50,-40 under the same lock. See the run record site/burn/20261223T144613Z.md and the world journal. Related: 730 (rollback after restart). Done: cause named from the journal or server logs, and either fixed with a test or reported as not a tool fault. No live-world apply without the owner."
+    },
+    {
+      "id": 736,
+      "title": "Burn mode checks usage on a timer when the owner gives a usage limit",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "2026-12-24: the owner set a stop at 80% of the 5-hour window. Usage was only read when an agent reported, so a long stretch of running agents used the whole window. Done: the burn skill says that with a usage limit the orchestrator sets a background timer (about 30-40 minutes) that reads usage, reads weekly usage too and reports it, and tells running agents to finish near the limit."
+    }
   
     
   
