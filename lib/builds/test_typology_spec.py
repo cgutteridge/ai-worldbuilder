@@ -619,16 +619,35 @@ class TypologySpecs(unittest.TestCase):
         self.assertEqual(list(spec['facade_plan']), ['b'])
         self.assertEqual(set(spec['signs']), {'a', 'b'})
 
-    def test_a_class_with_no_recipe_is_generated_as_before(self):
+    def test_a_class_with_no_recipe_gets_a_plain_entrance_and_no_glazing_rows(self):
         flats = [building(1, rect(0, 0, 6, 7), {'building': 'apartments', 'building:levels': '2'}, lidar=6.0)]
         spec = T.generate(flats, STREET)['specs'][0]['spec']
-        self.assertNotIn('facade_plan', spec)
+        plan = spec['facade_plan']['a']
+        self.assertEqual(list(plan), ['entrances'])            # no faces: the builder keeps its window grid
+        self.assertEqual([(e['face'], e['block'], e['leaves']) for e in plan['entrances']], [('S', 'oak_door', 1)])
+        self.assertNotIn('awning_like', plan['entrances'][0])
         self.assertNotIn('signs', spec)
-        with mock.patch.object(land_use, 'facade_recipe', return_value=None), \
-                mock.patch.object(land_use, 'sign_palette', return_value=None):
-            bare = T.generate(self.parade({'building': 'office', 'building:levels': '2'}), STREET)
-        self.assertNotIn('facade_plan', bare['specs'][0]['spec'])
-        self.assertNotIn('signs', bare['specs'][0]['spec'])
+        planned, _out = self.plan_parade(flats, spec)
+        self.assertTrue(any('oak_door[' in state for state in planned.cells.values()))
+
+    def test_a_class_taken_from_the_attached_run_gets_no_shopfront(self):
+        rows = [building(1, rect(0, 0, 6, 7), {'building': 'retail', 'building:levels': '2'}, lidar=6.0),
+                building(2, rect(6, 0, 6, 7), {'building': 'yes', 'building:levels': '3'}, lidar=9.0)]
+        spec = T.generate(rows, STREET)['specs'][0]['spec']
+        plan = spec['facade_plan'][spec['ways']['2']]
+        self.assertEqual(list(plan), ['entrances'])
+        self.assertNotIn('awning_like', plan['entrances'][0])
+
+    def test_the_drafted_entrance_faces_the_buildings_own_read_front(self):
+        rows = [building(1, rect(0, 0, 6, 7), {'building': 'apartments', 'building:levels': '2'}, lidar=6.0)]
+
+        def reader(row, _streets):
+            return {'way_id': row['way_id'], 'status': 'read', 'fields': {}, 'unsure': [], 'asks': [], 'notes': '',
+                    'patch': {'evidence_reads': {'street_photos': ['p'],
+                                                 'front_street': {'face': 'W', 'evidence_ids': ['p']}}}}
+        spec = T.generate(rows, STREET, reader=reader)['specs'][0]['spec']
+        self.assertEqual(spec['groups'][0]['front'], 'W')
+        self.assertEqual(spec['facade_plan']['a']['entrances'][0]['face'], 'W')
 
     def test_a_row_with_no_front_adds_no_facade_plan_and_a_hand_row_replaces_a_default(self):
         recipe = land_use.facade_recipe('commercial')
@@ -927,6 +946,19 @@ class TypologySpecs(unittest.TestCase):
         self.assertEqual(T._front({(5, 5)}, near, None), ('W', None))   # lane 5.5 away, main 14.5: lane much nearer
         self.assertEqual(T._front({(9, 5)}, near, None), ('E', None))   # lane 9.5 away, main 10.5: main wins
         self.assertEqual(T._front({(12, 5)}, near, None), ('E', None))
+
+    def test_houses_face_the_road_rather_than_a_closer_footpath(self):
+        pair = [outlined(1, 0.0, 8.0, depth=6.0), outlined(2, 0.0, 8.0, z0=6.0, depth=6.0)]
+        road = ('Road', 'residential', [(16, -30), (16, 50)])
+        for highway in ('footway', 'path', 'cycleway', 'bridleway', 'steps'):
+            path = (None, highway, [(-2, -30), (-2, 50)])       # 6 blocks off; the road is 12
+            report = T.generate(pair, T._nearby_streets([road, path], pair))
+            self.assertEqual([g['front'] for g in report['specs'][0]['spec']['groups']], ['E'], highway)
+            alone = T.generate(pair, T._nearby_streets([path], pair))
+            self.assertEqual([g['front'] for g in alone['specs'][0]['spec']['groups']], ['W'], highway)
+        street = (None, 'pedestrian', [(-2, -30), (-2, 50)])    # a pedestrian street is a street
+        report = T.generate(pair, T._nearby_streets([road, street], pair))
+        self.assertEqual([g['front'] for g in report['specs'][0]['spec']['groups']], ['W'])
 
     def test_a_row_on_a_service_road_keeps_it_when_the_main_road_is_far(self):
         shop = {'building': 'retail', 'building:levels': '2'}

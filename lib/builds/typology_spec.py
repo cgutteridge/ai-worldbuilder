@@ -76,12 +76,14 @@ ROW_GAP = 1
 THIN_STEPS = 1
 # A street whose offset across the facing axis is under this many blocks is beside the end of a row, not in front.
 FRONT_MIN_OFFSET = 1.0
-# access lanes behind a row; an ordinary street in reach fronts instead, unless the lane is much nearer
-REAR_HIGHWAYS = frozenset({'service', 'track'})
+# access lanes and footpaths; an ordinary street in reach fronts instead, unless the lane is much nearer
+REAR_HIGHWAYS = frozenset({'service', 'track', 'footway', 'path', 'cycleway', 'bridleway', 'steps'})
 # a back lane beats an ordinary street only when under this fraction of its distance
 REAR_NEARER = 0.5
 # a row is spread along one axis when that spread is at least this many times the other
 ROW_AXIS_CLEAR = 2.0
+# the door drafted for a feature building that neither a street face nor its class recipe gives one
+DEFAULT_ENTRANCE = {'block': 'oak_door', 'leaves': 1}
 PITCHED_RISE = 0.6
 FLAT_RISE = 0.0
 HOUSE_TAGS = frozenset({'house', 'residential', 'terrace', 'semidetached_house', 'detached'})
@@ -1054,7 +1056,7 @@ def _centroid(cells: set[tuple[int, int]]) -> tuple[float, float]:
 
 
 class RearLine(list):
-    """A street polyline for a back lane (service or track way): it fronts only when nothing ordinary does."""
+    """A street polyline for a back lane or footpath (:data:`REAR_HIGHWAYS`): it gives way to an ordinary street."""
 
 
 def _facing(origin: tuple[float, float], streets) -> tuple[float, float, float] | None:
@@ -1321,7 +1323,7 @@ def _merge_patch(spec: dict, label: str, patch: dict) -> None:
 
 
 def _class_facade(ordered: list[dict], front: str | None) -> dict:
-    """``signs`` and ``facade_plan`` from each class's shopfront recipe (#431), or ``{}``.
+    """``signs`` and ``facade_plan`` from each class's shopfront recipe (#431), and a front door.
 
     A class's ``sign`` palette (wood, text colour) goes into ``signs`` for every label. Its ``facade``
     recipe becomes ``facade_plan`` only for a building the class ``street_face`` recipe does not
@@ -1329,25 +1331,31 @@ def _class_facade(ordered: list[dict], front: str | None) -> dict:
     generator cannot tell which faces the builder will treat as street faces (a corner shop has
     two). A dressed shop keeps the storey window grid above its band and on its other faces (#466).
     A stair-stepped front takes the rows too: the builder runs the rhythm along the steps.
-    A class with neither key adds nothing.
-    Both are defaults; a hand spec replaces a label's row.
+    The builder places doors only from entrances or a dressed shop front, so every other building gets
+    one plain entrance (:data:`DEFAULT_ENTRANCE`) on its own front: the one its photo read checked,
+    else the row's. A building whose class was borrowed from the attached run gets that entrance alone,
+    never the class's shopfront glazing or awning.
+    All are defaults; a hand spec replaces a label's row.
 
     @param ordered: the row's decided buildings with ``label``
     @param front: the row's front, ``N``/``S``/``E``/``W``
-    @returns: a mapping with ``signs`` and/or ``facade_plan``
+    @returns: a mapping with ``signs`` and/or ``facade_plan``, or ``{}``
     """
     signs, plan = {}, {}
     for row in ordered:
         palette = land_use.sign_palette(row['cls'])
         if palette:
             signs[row['label']] = palette
-        recipe = land_use.facade_recipe(row['cls'])
-        if not recipe or front not in tuple('NSEW'):
+        checked = (row.get('read', {}).get('patch', {}).get('evidence_reads') or {}).get('front_street') or {}
+        face = checked.get('face', front)
+        if face not in tuple('NSEW'):
             continue
         dressed = land_use.street_face_defaults(
             row['cls'], row['tags'], columns=len(row['cells']), height=row['levels'] * STOREY_M)
         if not dressed:
-            plan[row['label']] = _facade_plan(recipe, row['levels'], front)
+            recipe = {} if row.get('class_note') else land_use.facade_recipe(row['cls']) or {}
+            recipe = {**recipe, 'entrance': recipe.get('entrance') or DEFAULT_ENTRANCE}
+            plan[row['label']] = _facade_plan(recipe, row['levels'], face)
     extra = {}
     if signs:
         extra['signs'] = signs

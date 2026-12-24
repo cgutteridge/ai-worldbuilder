@@ -579,6 +579,48 @@ class ProposalTest(unittest.TestCase):
         spec = R.proposal(result, name='unit', way_id='99', front='W', wall='bricks')
         self.assertNotIn('volumes', spec)
 
+    def test_a_low_part_of_an_unfitted_volume_does_not_set_the_storeys(self):
+        def half(s, t):                                  # three storeys beside a single-storey range
+            s, t = np.broadcast_arrays(np.asarray(s, dtype=float), np.asarray(t, dtype=float))
+            own = (np.abs(t) <= 2.5) & (np.abs(s) < 10)
+            return np.where(own, np.where(t < 0, 9.0, 3.0), 0.0)
+        ev = evidence(half)
+        vols = R.measure(ev, R.segment(ev))
+        self.assertEqual([(v.form_basis, v.eave_m, v.top_m) for v in vols], [('profile', 3.0, 9.0)])
+        seen = {'volumes': [{'id': 1, 'form': 'unsure', 'roof': 'unsure', 'hidden': False, 'storeys': 3}],
+                'front': 'unsure', 'note': ''}
+        for ans, tags, rests in ((seen, {}, 'image'), (None, {'building:levels': '3'}, 'tag'),
+                                 (seen, {'building:levels': '2'}, 'tag')):
+            trust = run(ev, ans, tags=tags)['volumes'][0]['trust']
+            self.assertEqual(trust['storeys']['rests_on'], rests)
+            self.assertEqual(trust['storeys']['value'], 2 if tags.get('building:levels') == '2' else 3)
+            self.assertIn('low part', ' '.join(trust['flags']))
+        alone = run(ev)['volumes'][0]['trust']['storeys']       # nothing else says more: the eave stands
+        self.assertEqual((alone['value'], alone['rests_on']), (1, 'lidar'))
+        too_high = {**seen, 'volumes': [{**seen['volumes'][0], 'storeys': 4}]}
+        self.assertEqual(run(ev, too_high)['volumes'][0]['trust']['storeys']['value'], 1)   # no roof that high
+
+    def test_a_fitted_roof_keeps_its_eave_storeys(self):
+        ev = evidence()
+        seen = answer()
+        for row in seen['volumes']:
+            row['storeys'] = 3
+        main = run(ev, seen)['volumes'][1]
+        self.assertEqual(main['form_basis'], 'fit')
+        self.assertEqual(main['trust']['storeys']['rests_on'], 'lidar')
+
+    def test_a_leafy_volume_beyond_the_way_is_not_proposed(self):
+        def garden(s, t):                                # a smooth crown joined to the back wall
+            s, t = np.broadcast_arrays(np.asarray(s, dtype=float), np.asarray(t, dtype=float))
+            own = np.abs(t) <= 2.5
+            return np.where(own & (np.abs(s) < 10), 9.0, np.where(own & (s >= 10) & (s < 16), 5.0, 0.0))
+        for colour, proposed in ((None, True), (leaves(10, 16), False)):
+            result = run(evidence(garden, colour=colour))
+            beyond = [v for v in result['volumes'] if v['beyond']]
+            self.assertEqual([v['trust']['height']['rests_on'] for v in beyond], ['lidar'])
+            spec = R.proposal(result, name='unit', way_id='99', front='W', wall='bricks')
+            self.assertEqual('volumes' in spec, proposed)
+
     def test_proposal_plans_through_feature_build(self):
         import feature_build as F
         from feature_build_fixtures import _StoneWorld
