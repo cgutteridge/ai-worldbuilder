@@ -851,3 +851,67 @@ class FacadePlanEntranceBuildTest(unittest.TestCase):
                   if 'iron_door' in st and 'half=lower' in st]
         self.assertEqual(len(lowers), 1, lowers)
         self.assertEqual(door_frame_issues(b.p, _StoneWorld().block), [])
+
+
+class AngledWallDoorTest(unittest.TestCase):
+    """A front at an angle to the grid still takes its door and opens into the interior (#692)."""
+
+    # north wall at 45 degrees (one column per step) and at about 27 degrees (two per step)
+    FRONTS = {
+        '45 degrees': {(x, z) for x in range(10, 22) for z in range(20 + 21 - x, 36)},
+        'two-block treads': {(x, z) for x in range(10, 26) for z in range(20 + (25 - x) // 2, 36)},
+    }
+
+    def test_door_is_placed_and_leads_inside(self):
+        entrance = {'id': 'front', 'face': 'N', 'leaves': 1, 'block': 'dark_oak_door',
+                    'provenance': {'source': 'photo_read', 'confidence': 'high',
+                                   'evidence_ids': ['s'], 'unresolved_reason': ''}}
+        helper = FacadePlanEntranceBuildTest()
+        for name, cells in self.FRONTS.items():
+            with self.subTest(front=name):
+                grids = {'A': {'x0': 8, 'z0': 17, 'ground_y': np.full((22, 22), 50)}}
+                plan, out = helper.build_plan([entrance], cells=cells, zone_data=grids,
+                                              world=_StoneWorld())
+                lower = [p for p, s in plan.cells.items() if '_door[' in s and 'half=lower' in s]
+                self.assertEqual(len(lower), 1, out)
+                x, y, z = lower[0]
+
+                def open_at(c):
+                    return all(plan.cells.get((c[0], h, c[1]), 'minecraft:stone') == 'minecraft:air'
+                               for h in (y, y + 1))
+
+                self.assertTrue(open_at((x, z - 1)), 'way out is blocked')
+                seen, todo = set(), [(x, z + 1)]
+                while todo:
+                    c = todo.pop()
+                    if c in seen or c not in cells or not open_at(c):
+                        continue
+                    seen.add(c)
+                    todo.extend((c[0] + dx, c[1] + dz) for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+                self.assertGreater(len(seen), 20, 'door does not reach the interior')
+
+    def pick(self, cells, *, partition=(), at=None):
+        """Entrance wall on face N of one mass, with extra wall columns ``partition``."""
+        helper = FacadePlanEntranceBuildTest()
+        spec = helper.spec([])
+        spec['door_frame'] = False
+        b = F.Build(spec, footprints={'A': cells}, world=_StoneWorld())
+        f = b.features[0]
+        f.b = 50
+        b.foreign, b.shared = set(), set()
+        b.shell(0, f)
+        f.walls |= set(partition)
+        f.inner -= set(partition)
+        return b._pick_entrance_wall(f, 'N', at, set())
+
+    def test_straight_front_with_a_setback_keeps_its_door(self):
+        cells = {(x, z) for x in range(14) for z in range(1, 9)} | {(x, 0) for x in range(9, 14)}
+        self.assertEqual(self.pick(cells), (6, 1))
+        self.assertEqual(self.pick(cells, at=[9, 0]), (10, 0), 'not the two-way corner')
+
+    def test_straight_front_over_an_inside_partition_keeps_its_door(self):
+        # a zone step inside the mass adds a wall column at x=4
+        cells = {(x, z) for x in range(12) for z in range(8)}
+        partition = {(4, z) for z in range(8)}
+        self.assertEqual(self.pick(cells, partition=partition), (6, 0))
+        self.assertNotEqual(self.pick(cells, partition=partition, at=[4, 0]), (4, 0))
