@@ -66,16 +66,7 @@
     },
     
     
-    {
-      "id": 734,
-      "title": "redo_layer --apply does not take the world lock when SITE_OWNER is set",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Seen 2026-12-24 about 08:45Z in an unattended run: with SITE_OWNER set, redo_layer.py --apply did not claim the lock and stopped with nothing changed; rerun with SITE_OWNER unset and --owner worked. Done: --apply takes the lock under SITE_OWNER as other site commands do, or says plainly what to pass, with a test."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-734"},
+    
     {
       "id": 735,
       "title": "Find why an 11-house apply landed with 7316 readback mismatches",
