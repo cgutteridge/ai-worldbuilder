@@ -43,6 +43,8 @@ HOUSE = {
     'roof_pitch': '{label: rise per run 0..1} (default 0.5; above 0.5 is pitched)',
     'roof_fit': '{label: columns|octant}; octant needs pitch > 0.5 and mode each',
     'body': '{label: {storeys, front_depth, dormers 0-3, bay, bay_storey}}',
+    'walls': '{label: "<plain solid block>"} per-house wall material (default bricks); house_build.WALL_BLOCKS',
+    'gables': '{label: [{at: left|centre|right, width: 3..15}]} front gables; pitched columns roof only',
     'chimneys': '{label: per_house|per_pair|party_walls|none|[{at: [x,z]}]}',
 }
 

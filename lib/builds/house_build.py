@@ -36,6 +36,12 @@ instead of a script copy:
   parts          optional named rear-extension requests; see rules/house-builds.md.
                  One explicit flat, single-storey rear mass per parent; no automatic parts.
                  A part may carry an opt-in evidenced `junction` roof-overhang band.
+  walls          optional {"<label>": "<block in WALL_BLOCKS>"} wall material per house (default bricks); walls, attic
+                 backing and the gable triangle take it, chimneys stay brick. A party wall takes the block of
+                 the earlier-listed house
+  gables         optional {"<label>": [{"at": "left"|"centre"|"right", "width": 3..15}]} front gables (default
+                 centre, width 5), left and right as seen from the street. Needs roof_pitch above 0.5 and the
+                 columns roof_fit; not with body dormers. lib/builds/house_gables.py
   chimneys       optional {"<label>": "per_house"|"per_pair"|"party_walls"|"none"|[{"at": [x, z]|[x, y, z]}, ...]}
                  Domestic one-by-one brick stacks through the roof (WALL to ridge+2, flower_pot cap).
                  Default when omitted: no stacks. party_walls / per_pair read
@@ -68,12 +74,27 @@ from roof_octant import block_states, fit_octant_roof  # noqa: E402
 from roof_material import family_variants, roof_blocks, roof_class  # noqa: E402
 import terrace_body  # noqa: E402
 import house_parts  # noqa: E402
+import house_gables  # noqa: E402
 import stoop  # noqa: E402
 from stoop import FACE, GROUND, TOWARD, stair  # noqa: E402
 from site_kit import (Plan, apply, fresh_planning_world, full, door_frame_issues,  # noqa: E402
                       guard_door_frames, guard_roof_jogs, preview)
 
 WALL, FLOOR = 'bricks', 'spruce_planks'
+_COLOURS = ('white', 'light_gray', 'gray', 'black', 'brown', 'red', 'orange', 'yellow', 'lime', 'green',
+            'cyan', 'light_blue', 'blue', 'purple', 'magenta', 'pink')
+_WOODS = ('oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak')
+# Allow-list for spec `walls`: plain whole blocks that do not fall, hold no block entity and do no harm.
+WALL_BLOCKS = frozenset(
+    [f'{c}_{kind}' for c in _COLOURS for kind in ('concrete', 'terracotta')]
+    + [f'{w}_planks' for w in _WOODS]
+    + '''terracotta bricks mud_bricks resin_bricks nether_bricks red_nether_bricks quartz_bricks end_stone_bricks
+         stone smooth_stone cobblestone mossy_cobblestone stone_bricks mossy_stone_bricks cracked_stone_bricks
+         chiseled_stone_bricks andesite polished_andesite diorite polished_diorite granite polished_granite
+         deepslate cobbled_deepslate polished_deepslate deepslate_bricks deepslate_tiles tuff polished_tuff
+         tuff_bricks calcite sandstone smooth_sandstone cut_sandstone red_sandstone smooth_red_sandstone
+         cut_red_sandstone quartz_block smooth_quartz blackstone polished_blackstone
+         polished_blackstone_bricks smooth_basalt packed_mud'''.split())
 TOP = 20
 STOREY = terrace_body.STOREY_H
 CHIMNEY_MODES = ('per_house', 'per_pair', 'party_walls', 'none')
@@ -221,6 +242,21 @@ def _validate_chimney_option(path, no, opt):
     raise SystemExit(f'{path}: chimneys[{no!r}] must be a mode string or an at-list')
 
 
+def _wall_block(path, no, block):
+    """A per-house wall material from ``WALL_BLOCKS``, returned without ``minecraft:``.
+
+    @param path: spec path (for error text)
+    @param no: house label
+    @param block: the spec value
+    """
+    if isinstance(block, str) and block.removeprefix('minecraft:') in WALL_BLOCKS:
+        return block.removeprefix('minecraft:')
+    raise SystemExit(f'{path}: walls[{no!r}]: {block!r} is not an allowed wall block. Use a plain solid block '
+                     'such as bricks, stone_bricks, white_concrete, white_terracotta, oak_planks or '
+                     'smooth_sandstone (house_build.WALL_BLOCKS); partial, falling, block-entity and hazard '
+                     'blocks, block states and stray spaces are refused.')
+
+
 def load_spec(path):
     """Read and minimally validate a build spec; fills defaults.
 
@@ -300,6 +336,27 @@ def load_spec(path):
         if no not in labels or no not in roofs:
             raise SystemExit(f'{path}: chimneys label {no!r} needs a way and a roof')
         _validate_chimney_option(path, no, opt)
+    walls = spec.get('walls', {})
+    if not isinstance(walls, dict):
+        raise SystemExit(f'{path}: walls must be a label-to-block object')
+    for no, block in walls.items():
+        if no not in labels or no not in roofs:
+            raise SystemExit(f'{path}: walls label {no!r} needs a way and a roof')
+        walls[no] = _wall_block(path, no, block)
+    gables = spec.get('gables', {})
+    if not isinstance(gables, dict):
+        raise SystemExit(f'{path}: gables must be a label-to-list object')
+    for no, rows in gables.items():
+        if no not in labels or no not in roofs:
+            raise SystemExit(f'{path}: gables label {no!r} needs a way and a roof')
+        try:
+            gables[no] = house_gables.validate_rows(no, rows)
+        except ValueError as exc:
+            raise SystemExit(f'{path}: {exc}') from exc
+        if (roof_class(pitches.get(no, 0.5), 1) != 'pitched' or fits.get(no) == 'octant'
+                or bodies.get(no, {}).get('dormers')):
+            raise SystemExit(f'{path}: gables[{no!r}] needs a roof_pitch above 0.5, the columns roof_fit '
+                             'and no body dormers')
     for g in spec['groups']:
         if g['front'] not in DIRS or g.get('mode', 'each') not in ('each', 'group'):
             raise SystemExit(f'{path}: bad group {g}')
@@ -527,7 +584,7 @@ class Build:
             p, b = h.part, h.b
             for x, z in p['low']:
                 for y in range(b, b + p['height']):
-                    self.set(x, y, z, WALL if (x, z) in h.walls else FLOOR if y == b else 'air')
+                    self.set(x, y, z, self.wall_of(h) if (x, z) in h.walls else FLOOR if y == b else 'air')
                 deck = (x, b + p['height'], z)
                 # A band deck never replaces a roof block of the main overhang.
                 if (x, z) not in p['junction'] or self.p.cells.get(deck, 'air').split('[')[0].endswith('air'):
@@ -535,7 +592,7 @@ class Build:
             # Close the upper main shell where the lower mass was partitioned out.
             for x, z in p['upper']:
                 for y in range(b + p['height'], b + STOREY * h.storeys):
-                    self.set(x, y, z, WALL)
+                    self.set(x, y, z, self.wall_of(h))
             for x, z in p['connection']:
                 self.set(x, b, z, FLOOR)
                 for y in range(b + 1, b + p['height']):
@@ -566,6 +623,15 @@ class Build:
 
     def set(self, x, y, z, s):
         self.p.set(x, y, z, s)
+
+    def wall_of(self, h):
+        """Wall material of one house."""
+        return self.spec.get('walls', {}).get(h.no, WALL)
+
+    def wall_at(self, c):
+        """Wall material of the house that owns column ``c``; the default off every footprint."""
+        k = self.owner.get(c)
+        return WALL if k is None else self.wall_of(self.houses[k])
 
     def stoop_set(self, x, y, z, st):
         """Set a door stoop cell that always survives the earlier-build clash filter (#243).
@@ -637,7 +703,7 @@ class Build:
             wall_top = (b + h.part['height'] if hasattr(h, 'part') and (x, z) in h.part['low']
                         else top if (x, z) in h.body else b + STOREY)
             for y in range(b, wall_top):
-                self.set(x, y, z, WALL)
+                self.set(x, y, z, self.wall_of(h))
         for x, z in h.inner:
             self.set(x, b, z, FLOOR)
             storeys = (1 if (x, z) in h.strip or (hasattr(h, 'part') and (x, z) in h.part['low'])
@@ -649,7 +715,7 @@ class Build:
         for x, z in h.upper_row:
             # upper front wall over the strip roof; the ground storey stays open to the strip
             for y in range(b + STOREY, top):
-                self.set(x, y, z, WALL)
+                self.set(x, y, z, self.wall_of(h))
 
     def with_jamb_walls(self, h, cand, d):
         """Door candidates with a wall cell on both sides along the wall, exposed the same way.
@@ -861,7 +927,7 @@ class Build:
             print(f'{h.no} bay window: columns in front belong to a neighbour; dropped')
             return
         for c in outside:
-            self.set(c[0], sill, c[1], WALL)
+            self.set(c[0], sill, c[1], self.wall_of(h))
             self.set(c[0], sill + 1, c[1], 'glass')
             self.set(c[0], sill + 2, c[1], 'glass')
         cap = family_variants(self.spec['roofs'][h.no])['full']
@@ -888,14 +954,14 @@ class Build:
             return
         axis = 'east=true,west=true' if h.front in 'NS' else 'north=true,south=true'
         for i, c in enumerate(cells['front']):
-            self.set(c[0], base, c[1], WALL)
+            self.set(c[0], base, c[1], self.wall_of(h))
             for dy in (1, 2):
-                self.set(c[0], base + dy, c[1], f'glass_pane[{axis}]' if i == 1 else WALL)
+                self.set(c[0], base + dy, c[1], f'glass_pane[{axis}]' if i == 1 else self.wall_of(h))
             self.set(c[0], base + 3, c[1], cap)
         for c in cells['back']:
             skin = self.skin_y(c[0], c[1], top - 2) or base
             for y in range(skin + 1, base + 3):
-                self.set(c[0], y, c[1], WALL)
+                self.set(c[0], y, c[1], self.wall_of(h))
             if base + 3 > skin:
                 self.set(c[0], base + 3, c[1], cap)
         print(f'{h.no} dormer at {centre}, sill y {base}')
@@ -940,9 +1006,40 @@ class Build:
             self.set(x, y, z, WALL)
         self.set(x, ridge + 2, z, 'flower_pot')
 
+    def raise_gables(self, hs, half_heights, b, pitch):
+        """Lift ``half_heights`` to the front gables of one roof unit, never above the main ridge.
+
+        @param hs: houses under the roof unit
+        @param half_heights: main roof membrane, changed in place
+        @param b: roof datum (eave is b+6)
+        @param pitch: rise per run
+        @returns: ``({raised column: uphill vector}, gable front-wall columns)``
+        """
+        uphill, face = {}, set()
+        ridge = max(half_heights.values())
+        for h in hs:
+            for row in self.spec.get('gables', {}).get(h.no, ()):
+                depths, width = house_gables.gable_depths(h.body, h.front, row, half_heights)
+                if width < row['width']:
+                    print(f'{h.no} gable {row["at"]}: narrowed from {row["width"]} to the house width {width}')
+                fx, fz = house_gables.front_axis(h.body, h.front)
+                forward = [(dx, dz) for dx, dz in DIRS.values() if dx * fx + dz * fz > 0.5]
+                lifted = 0
+                for c, (d, way) in depths.items():
+                    half = min(ridge, 2 * (b + 6) - 1 + math.floor(2 * d * pitch + 1e-9))
+                    if half <= half_heights[c]:
+                        continue
+                    half_heights[c], uphill[c] = half, way
+                    lifted += 1
+                    if c in h.body and any((c[0] + dx, c[1] + dz) not in h.body for dx, dz in forward):
+                        face.add(c)
+                print(f'{h.no} gable {row["at"]}, width {width}: {lifted} roof column(s) raised')
+        return uphill, face
+
     def roof(self):
         """Plan shared or individual roof skins, solid underlays and through-chimneys."""
         done = {}
+        gable_face = set()
         todo = []
         for g in self.groups:
             hs = [h for h in self.houses if h.group is g]
@@ -1027,6 +1124,19 @@ class Build:
                     half_heights = {c: 2 * (b + 6) - 1 + math.floor(2 * d * pitch)
                                     for c, d in dist.items()}
                     states = pitched_roof_states(half_heights, materials, stair_ok=rule)
+                main_heights = dict(half_heights)
+                uphill, face = self.raise_gables(hs, half_heights, b, pitch)
+                if uphill:
+                    # gable slopes climb sideways to their own ridge, not up the main hip
+                    main = hip_roof_gradient(own, pitch)
+                    rule = SlopeStairRule(dist, gradient=lambda c: uphill[c] if c in uphill
+                                          else main(c) if main else None)
+                    if not hasattr(self.p, 'roof_under_gables'):
+                        self.p.roof_under_gables = {}   # the jog guard judges this roof without gables
+                    self.p.roof_under_gables.update(
+                        (c, (roof_block_y(main_heights[c]), states[c])) for c in dist)
+                    states = pitched_roof_states(half_heights, materials, stair_ok=rule)
+                    gable_face |= face
             for c, d in dist.items():
                 if pitched:
                     y = roof_block_y(half_heights[c])
@@ -1057,7 +1167,7 @@ class Build:
             y = key[0]
             if inside:
                 for yy in range(b + 6, y):
-                    self.set(x, yy, z, WALL)
+                    self.set(x, yy, z, self.wall_at((x, z)))
             if pitched:
                 # A two-layer skin seals the stair cutouts; the overhanging eave ring stays one
                 # slab or stair thick, with nothing under it (#414). A membrane at the eave
@@ -1067,7 +1177,9 @@ class Build:
                 # A door leaf in that course is no wall block, but the underlay must not replace it:
                 # on a one-storey house the upper half stands in the wall's top course (#579).
                 below = self.p.cells.get((x, y - 1, z), '')
-                if not eave and (y - 1 != b + 5 or below != full(WALL)) and '_door[' not in below:
+                # A gable front keeps its wall up to the roof: the backing already fills that block.
+                if (not eave and (x, z) not in gable_face and '_door[' not in below
+                        and (y - 1 != b + 5 or below != full(self.wall_at((x, z))))):
                     self.set(x, y - 1, z, family_variants(rm)['full'])
                 if (x, z) in facings:
                     adjacent = {FACE[face]: (facings[n], 'bottom')
