@@ -50,23 +50,23 @@
     {
       "id": 711,
       "title": "Feature undo overwrites hand-changed blocks in cleared space",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the #704 review. Undo now restores positions a build cleared, but feature undo has no --skip-changed, so a block placed by hand in cleared space with a non-air prior is overwritten. Done: feature undo detects cleared positions that no longer read as the written air, keeps them by default with a printed count or offers --skip-changed like cell undo, with a synthetic test. No live world."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/711-undo-hand-blocks"},
     {
       "id": 712,
       "title": "Roof read applies the body front rule without the width cap",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the #706 review. lib/builds/roof_read.py takes land_use.body_recipe for the class and can apply the dormer and bay front rule to units wider than body.max_span_m (default 16). Done: the cap applies there too, specs without large units unchanged, with a test."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/712-roof-width-cap"}
   
     
   
