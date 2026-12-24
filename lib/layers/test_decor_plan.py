@@ -1252,6 +1252,35 @@ class TestTracedFencePanels(unittest.TestCase):
             cells = {tuple(c) for i in items for c in i['cells'] if i['id'].startswith('designer-')}
             self.assertEqual(cells - set(self.STEP), {closer})
 
+    def test_an_item_keeps_a_column_stranded_from_the_rest_of_it(self):
+        row = [(x, 0) for x in range(8)]
+        for name, cells, kw, left in (
+                ('entrance opening', row, {'openings': {(6, 0)}}, (7, 0)),
+                ('detached column', [(0, 0), (1, 0), (2, 0), (10, 10)], {}, (10, 10))):
+            with self.subTest(name):
+                item = self._fence(cells, **kw)
+                self.assertIn(list(left), item['cells'])
+                self.assertEqual(set(item['facing']), {f'{x},{z}' for x, z in item['cells']})
+                self.assertEqual(set(item['facing_basis']), set(item['facing']))
+
+    def test_a_closer_beside_a_build_goes_to_the_touching_item_that_allows_it(self):
+        from decor_layer import place_barriers_from_plan
+
+        rows = [{'kind': 'plank_fence', 'source': 'designer', 'cells': [list(q)], 'allow_against_build': allowed}
+                for q, allowed in zip(self.STEP, (False, True))]
+        items = dp.build_decor_plan((0, 0), map_barriers={}, garden=[], rgb={}, canopy=set(),
+                                    footprint={(9, 12)}, designer_items=rows)['items']
+        [first, second] = [i for i in items if i['id'].startswith('designer-')]
+        self.assertEqual(first['closers'], [])
+        self.assertEqual(second['closers'], [[10, 11]])
+        world = mock.Mock()
+        world.block = lambda x, y, z: 'minecraft:grass_block' if y <= 64 else 'minecraft:air'
+        with mock.patch('surface_probe.surface_y', return_value=(64, 'grass_block')), \
+                mock.patch('decor_layer.on_carriageway', return_value=False):
+            _, report, _ = place_barriers_from_plan(
+                (0, 0), items, world, way=set(), near1={(10, 11)}, owned=set(), masked=set())
+        self.assertIn((10, 11), {(row['x'], row['z']) for row in report})
+
     def test_placed_columns_are_shelves(self):
         from decor_layer import place_barriers_from_plan
 

@@ -100,8 +100,9 @@ def _panel_traced_fences(items: list[dict[str, Any]], closed: set[tuple[int, int
 
     Traced columns are not moved. The columns of all the items are panelled together, so items that
     touch join as one run; each connected piece picks its sides on its own (:func:`_traced_run`).
-    Closer columns may be added; an added closer goes to the item it touches. A column with no
-    other traced column beside it has no run to join and stays a solid plank.
+    Closer columns may be added; an added closer goes to an item it touches, an
+    ``allow_against_build`` one first. A single-column item that touches no other has no run to join
+    and stays a solid plank.
 
     @param items: ``plank_fence`` barrier items with ``cells``
     @param closed: columns no added closer may stand on
@@ -116,7 +117,7 @@ def _panel_traced_fences(items: list[dict[str, Any]], closed: set[tuple[int, int
     basis: dict[str, str] = {}
     closers: set[tuple[int, int]] = set()
     for piece in sorted(map(sorted, cellmath.components(owner, cellmath.N8)), key=min):
-        if len(piece) < 2:
+        if len(piece) < 2 and len(items[owner[piece[0]]]['cells']) < 2:
             basis[f'{piece[0][0]},{piece[0][1]}'] = 'solid plank'
             continue
         run = _traced_run(piece, closed | (taken - set(piece)))
@@ -125,8 +126,16 @@ def _panel_traced_fences(items: list[dict[str, Any]], closed: set[tuple[int, int
         facing.update(run['facing'])
         basis.update({key: run['basis'][key] if key in run['cross'] else TRACED_RUN_BASIS
                       for key in run['facing']})
-    for q in sorted(closers - set(owner)):
-        owner[q] = min(owner[n] for a, b in cellmath.N8 if (n := (q[0] + a, q[1] + b)) in owner)
+    left = sorted(closers - set(owner))
+    while left:                                   # a closer may touch only closers: those take owners first
+        for q in left:
+            near = [owner[n] for a, b in cellmath.N8 if (n := (q[0] + a, q[1] + b)) in owner]
+            if near:
+                owner[q] = min(near, key=lambda m: (not items[m].get('allow_against_build'), m))
+        rest = [q for q in left if q not in owner]
+        if len(rest) == len(left):
+            raise ValueError(f'closer columns touch no traced item: {rest}')
+        left = rest
     for n, item in enumerate(items):
         cells = sorted(q for q, m in owner.items() if m == n)
         keys = [f'{x},{z}' for x, z in cells]
