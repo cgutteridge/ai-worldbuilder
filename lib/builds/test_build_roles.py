@@ -107,6 +107,13 @@ class TestResolveRoles(unittest.TestCase):
         self.assertIn('one session', BR.format_roles_line(same))
         self.assertIn('Same model', BR.format_roles_block(same))
 
+    def test_block_requires_a_private_scratch_folder(self):
+        for designer in ('a', 'b'):
+            roles = BR.BuildRoles(tool='cursor', designer=designer, builder='b')
+            for element in (None, *BR.ELEMENTS):
+                block = BR.format_roles_block(roles, element)
+                self.assertIn('mktemp -d', block, msg=(designer, element))
+
 
 class TestReadingLists(unittest.TestCase):
     def test_every_role_and_element_has_a_list(self):
