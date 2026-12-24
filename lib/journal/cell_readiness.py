@@ -414,12 +414,17 @@ class ReadinessPolicy:
         revision = content_id([parts['policy'], parts['evidence'], parts['plans']])
         validations = self.reg.notes(cell, kinds=('readiness',))
         accepted = json.loads(validations[-1]['body']) if validations else None
+        if accepted:
+            stamp, recorded = self._restated(cell, accepted.get('revision'), accepted.get('revision_parts'),
+                                             revision, parts)
+            accepted = {**accepted, 'revision': recorded, **({'revision_parts': stamp} if stamp else {})}
         validated = bool(accepted and accepted.get('revision') == revision)
         if validated and not (inspect_candidates and accepted.get('deferred')):
             warnings += accepted.get('warnings', [])
         checks = self.reg.notes(cell, kinds=('readiness_evidence',))
-        records = [p for p in ((accepted or {}).get('revision_parts'),
-                               json.loads(checks[-1]['body'])['revision_parts'] if checks else None) if p]
+        records = [self._restated(cell, None, p, revision, parts)[0] for p in (
+            (accepted or {}).get('revision_parts'),
+            json.loads(checks[-1]['body'])['revision_parts'] if checks else None) if p]
         previous = records[-1] if records else None
         evidence_validated = validated or any(evidence_identity(p) == evidence_identity(parts)
                                               for p in records)
@@ -582,6 +587,7 @@ class ReadinessPolicy:
             body = json.loads(note['body'])
             if note['ref'] == layer and body.get('entry_seq') == latest.seq:
                 stamp, stamped_revision, since = body['revision_parts'], body['revision'], note['seq']
+        stamp, stamped_revision = self._restated(cell, stamped_revision, stamp, revision, parts)
         changes = self.reg.layer_changes(cell, latest.seq, since)
         state = {'status': 'invalid', 'entry_seq': latest.seq, 'built_revision': original,
                  'accepted_revision': stamped_revision, 'changes': changes,
@@ -610,6 +616,30 @@ class ReadinessPolicy:
         else:
             state['status'] = 'current'
         return state
+
+    def _restated(self, cell, recorded, stamp, revision, parts):
+        """A recorded (stamp, revision) in today's terms when the cell reads the same (task 714).
+
+        @param recorded: recorded combined revision, or None
+        @param stamp: recorded ``revision_parts``, or None when none can be recovered
+        @returns: ``(stamp, revision)``; unchanged unless the evidence provider proves equivalence
+        """
+        restate = getattr(self.evidence, 'restate', None)
+        if restate is None:
+            return stamp, recorded
+        if stamp is None:
+            if recorded != revision and any(
+                    content_id([parts['policy'], evidence, parts['plans']]) == recorded
+                    for evidence in self.evidence.legacy_revisions(cell)):
+                return parts, revision
+            return stamp, recorded
+        if stamp.get('evidence') == parts['evidence']:
+            return stamp, recorded
+        new = restate(cell, stamp)
+        if (new.get('evidence') == parts['evidence'] and 'plans' in stamp
+                and recorded == content_id([stamp['policy'], stamp['evidence'], stamp['plans']])):
+            recorded = content_id([new['policy'], new['evidence'], new['plans']])
+        return new, recorded
 
     def clear_dirty(self, cell, layers):
         """Record an explicit owner inspected-fine verdict; never accept hard-invalid layers."""

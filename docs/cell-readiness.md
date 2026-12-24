@@ -74,6 +74,11 @@ preserved timestamps. Within a command the evidence snapshot is stable; external
 edits require a fresh invocation/audit. Preparation refreshes after repairs, and
 each live apply creates a fresh snapshot under the world lock. This is conservative:
 an evidence change elsewhere in the world may also require revalidation.
+Spec files keyed by cell (`reference/decor-furniture.json`, `supplement-roads.json`,
+`trees-extra-crowns.json`) count only the cell's own entry, and `trees-aerial-crowns.json`
+also any entry reaching into the cell. A recorded stamp that hashed one of them whole still
+matches when the recorded bytes can be rebuilt (the current file less entries added since,
+or a version committed in the world's git history) and they gave the cell the same entry.
 
 `site_kit.Plan` captures source and durable journal planning identities when constructed.
 `site_kit.apply` checks them before live scans/backups and the live registry checks

@@ -8,10 +8,12 @@ require a new check/prepare (or a new queue invocation); no timestamp-only trust
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 from pathlib import Path
 
+import cell_keyed_evidence
 import cellmath
 from cell_readiness import ReadinessPolicy, content_id, describe_blockers
 
@@ -23,6 +25,8 @@ _TERRAIN_SUFFIXES = ('.tif', '.tiff', '.asc')
 _MAP_CLIP_DIRNAMES = frozenset({'vector_map', 'osm'})
 # Cell-keyed hand-read crowns (see trees_layer.aerial_crowns), handled by cell_crown_inputs.
 _CROWN_READS = 'trees-aerial-crowns.json'
+# Most combinations of older file versions tried for one stamp without per-file hashes.
+_LEGACY_TRIES = 4096
 
 
 def _touches_cell(rings, cell):
@@ -105,6 +109,9 @@ class LocalEvidence:
         self._deferred = {}
         self._lidar_client = None
         self._aerial = None
+        self._inputs = {}
+        self._versions = {}
+        self._legacy = {}
 
     def file_id(self, path):
         """Hash each file once per snapshot; a new command/refresh always rehashes bytes."""
@@ -116,12 +123,12 @@ class LocalEvidence:
     def settings_revision(self):
         """Shared settings and reference evidence every cell's plans depend on.
 
-        Hashes ``config/`` plus shared ``reference/`` inputs (decor furniture, extra
-        tree crowns, buildings, portals, TPO, aerial sheets, …). Cell-scoped map clip
+        Hashes ``config/`` plus shared ``reference/`` inputs (buildings, portals, TPO, aerial sheets, …). Cell-scoped map clip
         trees (``reference/vector_map`` and legacy ``reference/osm``) are omitted
         here and audited per cell by :meth:`cell_map_inputs` so a neighbour prepare
-        does not invalidate this cell (task 232). Aerial crown reads are likewise
-        audited per cell, by :meth:`cell_crown_inputs` (task 709).
+        does not invalidate this cell (task 232). Aerial crown reads and the other
+        cell-keyed spec files are likewise audited per cell, by :meth:`cell_crown_inputs`
+        (task 709) and :meth:`cell_entry_inputs` (task 714).
         """
         if self._settings is None:
             rows = []
@@ -137,7 +144,8 @@ class LocalEvidence:
                         continue
                     rel = path.relative_to(reference)
                     if rel.parts and (rel.parts[0] in _MAP_CLIP_DIRNAMES
-                                      or rel.as_posix() == _CROWN_READS):
+                                      or rel.as_posix() == _CROWN_READS
+                                      or f'reference/{rel.as_posix()}' in cell_keyed_evidence.OWN_ENTRY_FILES):
                         continue
                     rows.append((str(path.relative_to(self.root)), self.file_id(path)))
             self._settings = content_id(rows)
@@ -166,6 +174,7 @@ class LocalEvidence:
         self._deferred = {}
         self._lidar_client = None
         self._aerial = None
+        self._inputs, self._versions, self._legacy = {}, {}, {}
 
     def lidar_status(self, cell):
         """Required DTM/DSM sampling-edge tiles, with filenames/costs and content identities."""
@@ -219,21 +228,107 @@ class LocalEvidence:
         @param cell: ``(tx, tz)``
         @returns: no rows, or one ``(relative path, content id)`` row
         """
-        path = self.root / 'reference' / _CROWN_READS
-        if not path.is_file():
-            return []
-        name = str(path.relative_to(self.root))
-        try:
-            data = json.loads(path.read_text())
-        except ValueError:
-            data = None
-        if not isinstance(data, dict):
-            return [(name, self.file_id(path))]
+        name = f'reference/{_CROWN_READS}'
+        path = self.root / name
+        row = self._keyed_row(name, path.read_bytes(), cell) if path.is_file() else None
+        return [row] if row else []
+
+    def cell_entry_inputs(self, cell):
+        """Identity of this cell's own entries in the other cell-keyed spec files (task 714).
+
+        @param cell: ``(tx, tz)``
+        @returns: ``(relative path, content id)`` rows
+        """
+        rows = []
+        for name in cell_keyed_evidence.OWN_ENTRY_FILES:
+            path = self.root / name
+            row = self._keyed_row(name, path.read_bytes(), cell) if path.is_file() else None
+            if row:
+                rows.append(row)
+        return rows
+
+    def _keyed_row(self, name, raw, cell):
+        """The row one version of a cell-keyed file contributes to this cell, or None."""
         own = f'{cell[0]},{cell[1]}'
-        relevant = {key: entry for key, entry in data.items()
-                    if key == own or not re.fullmatch(r'-?\d+,-?\d+', key)
-                    or _crown_read_meets_cell(entry, cell)}
-        return [(name, content_id(relevant))] if relevant else []
+        if name == f'reference/{_CROWN_READS}':
+            def keep(key, entry):
+                return (key == own or not re.fullmatch(r'-?\d+,-?\d+', key)
+                        or _crown_read_meets_cell(entry, cell))
+        else:
+            def keep(key, entry):
+                return key == own
+        return cell_keyed_evidence.relevant_row(name, raw, keep)
+
+    def _earlier(self, name):
+        if name not in self._versions:
+            self._versions[name] = cell_keyed_evidence.earlier_versions(self.root, name)
+        return self._versions[name]
+
+    def restate(self, cell, stamp):
+        """A recorded stamp in today's terms, when this cell reads the same content (task 714).
+
+        @param cell: ``(tx, tz)``
+        @param stamp: recorded ``revision_parts``
+        @returns: the stamp carrying today's evidence id and inputs when equivalent; otherwise
+          the stamp with the cell-keyed files it read no differently restated, for the cause
+        """
+        cell = tuple(cell)
+        facts = self.facts(cell)
+        current = self._inputs[cell]['rows']
+        now = {**stamp, 'evidence': facts['revision'], 'evidence_inputs': current}
+        if 'evidence_inputs' not in stamp:
+            return now if stamp.get('evidence') in self.legacy_revisions(cell) else stamp
+        old, new = dict(stamp['evidence_inputs']), dict(current)
+        for name in (*cell_keyed_evidence.OWN_ENTRY_FILES, f'reference/{_CROWN_READS}'):
+            if name not in old or old[name] == new.get(name):
+                continue
+            raw = self._earlier(name).get(old[name])
+            if raw is None:
+                continue
+            row = self._keyed_row(name, raw, cell)
+            if row:
+                old[name] = row[1]
+            else:
+                del old[name]
+        return now if old == new else {**stamp, 'evidence_inputs': sorted(old.items())}
+
+    def legacy_revisions(self, cell):
+        """Ids earlier rules would have recorded for inputs this cell reads no differently.
+
+        Those rules hashed the cell-keyed files whole (crown reads until task 709, the
+        rest until task 714). Only older versions giving this cell today's rows are tried,
+        so a stamp matching one of these ids saw what the cell reads now.
+
+        @param cell: ``(tx, tz)``
+        @returns: set of evidence ids
+        """
+        cell = tuple(cell)
+        if cell not in self._legacy:
+            self.facts(cell)
+            inputs = self._inputs[cell]
+            current = dict(inputs['rows'])
+            crown = f'reference/{_CROWN_READS}'
+            keyed = (*cell_keyed_evidence.OWN_ENTRY_FILES, crown)
+            base = [row for row in self._settings_inputs if row[0] not in keyed]
+            choices = {}
+            for name in keyed:
+                digests = [None] if current.get(name) is None else []
+                for digest, raw in self._earlier(name).items():
+                    row = self._keyed_row(name, raw, cell)
+                    if (row[1] if row else None) == current.get(name):
+                        digests.append(digest)
+                choices[name] = digests
+            found = set()
+            # Before task 709 the crown reads sat with the settings; after it, per cell.
+            for names, cell_rows in ((keyed, []), (keyed[:-1], inputs['crowns'])):
+                combos = itertools.product(*(choices[name] for name in names))
+                for combo in itertools.islice(combos, _LEGACY_TRIES):
+                    rows = base + [(name, digest) for name, digest in zip(names, combo) if digest]
+                    rows.sort(key=lambda row: (not row[0].startswith('config/'), Path(row[0]).parts))
+                    found.add(content_id([content_id(rows), inputs['map'], inputs['lidar']]
+                                         + ([cell_rows] if cell_rows else [])))
+            self._legacy[cell] = found
+        return self._legacy[cell]
 
     def facts(self, cell):
         """Coverage and local cache availability for a named cell."""
@@ -256,10 +351,13 @@ class LocalEvidence:
             aerial_covered, aerial_uncovered = self._aerial.coverage_counts(cell)
             aerial_total = aerial_covered + aerial_uncovered
             crown_ids = self.cell_crown_inputs(cell)
+            cell_ids = crown_ids + self.cell_entry_inputs(cell)
             revision = content_id([self.settings_revision(), map_ids, lidar_ids]
-                                  + ([crown_ids] if crown_ids else []))
+                                  + ([cell_ids] if cell_ids else []))
+            rows = sorted(set(self._settings_inputs + map_ids + lidar_ids + cell_ids))
+            self._inputs[cell] = {'rows': rows, 'map': map_ids, 'lidar': lidar_ids, 'crowns': crown_ids}
             self._facts[cell] = {'revision': revision,
-                                 'input_identities': sorted(set(self._settings_inputs + map_ids + lidar_ids + crown_ids)),
+                                 'input_identities': rows,
                                  'source_revision': revision,
                                  'map_revision': content_id(map_ids),
                                  'clip_coverage': fraction,
