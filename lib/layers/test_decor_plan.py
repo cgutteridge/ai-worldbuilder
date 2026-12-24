@@ -763,6 +763,27 @@ class TestUnresolvedBarrierReporting(unittest.TestCase):
         self.assertEqual(item, original)
         self.assertEqual(dp.resolved_barriers({'items': [item]}), {})
 
+    def test_plain_leaf_block_is_placed_persistent(self):
+        from decor_layer import place_barriers_from_plan
+
+        world = mock.Mock()
+        world.block.return_value = 'minecraft:air'
+        for named in ('oak_leaves', 'oak_leaves[persistent=false]', 'oak_leaves[persistent=true]'):
+            with self.subTest(named=named), \
+                    mock.patch('surface_probe.surface_y', return_value=(64, 'grass_block')), \
+                    mock.patch('decor_layer.on_carriageway', return_value=False):
+                item = {**self.barrier(), 'block': named}
+                item.pop('provenance')
+                found, _, _ = place_barriers_from_plan(
+                    (0, 0), [item], world, way=set(), near1=set(), owned=set(), masked={})
+                self.assertEqual(set(found.values()), {'oak_leaves[persistent=true]'})
+
+    def test_placed_block_leaves_other_blocks_alone(self):
+        self.assertEqual(bv.placed_block('minecraft:birch_leaves[waterlogged=false]'),
+                         'minecraft:birch_leaves[persistent=true,waterlogged=false]')
+        self.assertEqual(bv.placed_block('brick_wall'), 'brick_wall')
+        self.assertEqual(bv.placed_block('spruce_stairs[facing=south]'), 'spruce_stairs[facing=south]')
+
     def test_resolved_barrier_is_placed_and_not_reported(self):
         from decor_layer import place_barriers_from_plan
 
@@ -792,7 +813,7 @@ class TestUnresolvedBarrierReporting(unittest.TestCase):
                   'height': 1, 'cells': [[2, 1]]}
         sources = {}
         got = dp.resolved_barriers({'items': [first, second]}, sources=sources)
-        self.assertEqual(got[(1, 1)], ('hedge', 'oak_leaves', 2))
+        self.assertEqual(got[(1, 1)], ('hedge', 'oak_leaves[persistent=true]', 2))
         self.assertEqual(got[(2, 1)], ('brick_wall', 'brick_wall', 1))
         self.assertEqual(sources[(1, 1)]['id'], 'first')
         self.assertEqual(sources[(2, 1)]['id'], 'second')

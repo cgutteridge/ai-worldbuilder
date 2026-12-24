@@ -59,6 +59,22 @@ PLANK_TONES = {
 PLANK_BLOCKS = frozenset(b for blocks in PLANK_TONES.values() for b in blocks)
 
 
+def placed_block(block: str) -> str:
+    """The state to write for a barrier block: leaves are always persistent.
+
+    Leaves placed by hand have no log to feed them, so without ``persistent=true`` the game
+    decays them. A garden file may name a plain leaf block, so this is applied at placement.
+
+    @param block: block id, with or without ``minecraft:`` and a ``[...]`` state
+    @returns: the same block, with ``persistent=true`` when it is a leaf block
+    """
+    name, _, state = block.partition('[')
+    if not name.endswith('_leaves'):
+        return block
+    kept = [kv for kv in state.rstrip(']').split(',') if kv and not kv.startswith('persistent=')]
+    return f"{name}[{','.join(['persistent=true', *kept])}]"
+
+
 def barrier_kind(type_: str, block: str | None = None) -> str:
     """Plan kind for a convention ``type``.
 

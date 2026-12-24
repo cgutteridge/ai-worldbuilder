@@ -1701,7 +1701,7 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
     present: dict[tuple[int, int, int], str] = {}
     # Re-scan for present standing pieces (join_pieces needs them).
     for item in barrier_items:
-        mat = item.get('block') or bv.DEFAULT_BLOCK.get(item.get('kind') or '', '')
+        mat = bv.placed_block(item.get('block') or bv.DEFAULT_BLOCK.get(item.get('kind') or '', ''))
         if item.get('kind') == 'plank_fence':           # panels stand as shelves: same wood, other block id
             mat = dplan.shelf_block(mat, 'north').split('[')[0] if item.get('facing') else mat
         for raw in item.get('cells') or []:
