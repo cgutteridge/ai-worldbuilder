@@ -264,7 +264,7 @@ class ShipBranchMergeTest(unittest.TestCase):
         self.assertIn('already in progress', err)
         self._assert_resolved_merge_kept(opened[0])
 
-    def test_failing_main_after_merge_keeps_merge_skips_cleanup(self) -> None:
+    def test_failing_main_after_merge_reverts_it_and_keeps_branch(self) -> None:
         wt = Path(self._tmp.name) / 'wt-feature'
         _git(self.root, 'worktree', 'add', str(wt), self.branch)
         main_before = _git(self.root, 'rev-parse', 'main')
@@ -282,12 +282,92 @@ class ShipBranchMergeTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(calls, [self.branch, 'main'])
         self.assertEqual(sb.current_branch(self.root), 'main')
-        self.assertNotEqual(_git(self.root, 'rev-parse', 'HEAD'), main_before)
-        self.assertIn(self.branch, self._head_subject())
-        # No auto-revert and no cleanup.
+        self.assertEqual(_git(self.root, 'diff', main_before, 'main'), '')
+        self.assertTrue(self._head_subject().startswith('Revert'))
+        # No cleanup.
         self.assertIn(self.branch, self._branches())
         self.assertTrue(wt.exists())
         self.assertIsNotNone(sb.worktree_path_for_branch(self.root, self.branch))
+
+    def test_failing_main_that_moved_is_reverted_keeping_later_commits(self) -> None:
+        def runner(repo: Path) -> int:
+            if sb.current_branch(repo) == self.branch:
+                return 0
+            (repo / 'later.txt').write_text('later\n', encoding='utf-8')
+            _git(repo, 'add', 'later.txt')
+            _git(repo, 'commit', '-m', 'tracker commit during tests')
+            return 1
+
+        code = sb.merge_branch(
+            self.root, self.branch, run_tests=runner, push=False
+        )
+        self.assertEqual(code, 1)
+        self.assertTrue(self._head_subject().startswith('Revert'))
+        self.assertTrue((self.root / 'later.txt').exists())
+        self.assertFalse((self.root / 'feature.txt').exists())
+        self.assertIn(self.branch, self._branches())
+
+    def _fail_on_main(self, during_main_tests) -> str:
+        def runner(repo: Path) -> int:
+            if sb.current_branch(repo) == self.branch:
+                return 0
+            during_main_tests(repo)
+            return 1
+
+        err = io.StringIO()
+        with redirect_stderr(err):
+            code = sb.merge_branch(
+                self.root, self.branch, run_tests=runner, push=False
+            )
+        self.assertEqual(code, 1)
+        return err.getvalue()
+
+    def test_branch_commit_during_main_tests_still_reverts(self) -> None:
+        def commit_to_branch(repo: Path) -> None:
+            tip = _git(repo, 'commit-tree', '-p', self.branch, '-m', 'late',
+                       f'{self.branch}^{{tree}}')
+            _git(repo, 'update-ref', f'refs/heads/{self.branch}', tip)
+
+        report = self._fail_on_main(commit_to_branch)
+        self.assertIn('reverted', report)
+        self.assertFalse((self.root / 'feature.txt').exists())
+
+    def test_later_hand_merge_of_the_branch_is_not_the_one_reverted(self) -> None:
+        def merge_again(repo: Path) -> None:
+            _git(repo, 'checkout', self.branch)
+            (repo / 'late.txt').write_text('late\n', encoding='utf-8')
+            _git(repo, 'add', 'late.txt')
+            _git(repo, 'commit', '-m', 'late')
+            _git(repo, 'checkout', 'main')
+            _git(repo, 'merge', '--no-ff', '-m', f"Merge branch '{self.branch}'",
+                 self.branch)
+
+        self._fail_on_main(merge_again)
+        self.assertFalse((self.root / 'feature.txt').exists())
+        self.assertTrue((self.root / 'late.txt').exists())
+
+    def test_staged_work_of_another_session_survives(self) -> None:
+        def stage(repo: Path) -> None:
+            (repo / 'other.txt').write_text('staged\n', encoding='utf-8')
+            _git(repo, 'add', 'other.txt')
+
+        report = self._fail_on_main(stage)
+        self.assertIn('STILL on', report)
+        self.assertEqual(_git(self.root, 'diff', '--cached', '--name-only'),
+                         'other.txt')
+
+    def test_failure_after_no_new_merge_leaves_main_alone(self) -> None:
+        _git(self.root, 'merge', '--no-ff', '-m', 'earlier merge', self.branch)
+        main_before = _git(self.root, 'rev-parse', 'main')
+
+        def runner(repo: Path) -> int:
+            return 0 if sb.current_branch(repo) == self.branch else 1
+
+        code = sb.merge_branch(
+            self.root, self.branch, run_tests=runner, push=False
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(_git(self.root, 'rev-parse', 'main'), main_before)
 
     def test_missing_branch_reports_and_exits(self) -> None:
         code = sb.merge_branch(
@@ -441,6 +521,15 @@ class TipTestPlanMappingTest(unittest.TestCase):
         self._library()
         plan = sb.plan_tip_tests(['lib/builds/sample.py', 'scripts/run_tests.py'], self.root)
         self.assertEqual(plan.kind, 'full')
+
+    def test_hook_change_forces_full_beside_a_mapped_script(self) -> None:
+        plan = sb.plan_tip_tests(['.githooks/pre-commit', 'scripts/foo.py'], self.root)
+        self.assertEqual(plan.kind, 'full')
+
+    def test_deleted_test_module_is_not_selected(self) -> None:
+        paths = ['scripts/test_gone.py', 'scripts/foo.py']
+        self.assertEqual(sb.map_changed_paths_to_modules(paths, self.root),
+                         ['test_foo'])
 
     def test_plan_full_when_code_but_no_mapped_tests(self) -> None:
         plan = sb.plan_tip_tests(['scripts/bar.py'], self.root)

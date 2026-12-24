@@ -55,7 +55,8 @@ python3 scripts/run_tests.py --only test_foo --only test_bar
 
 Fall back to the full suite when the map is empty but code changed, or when
 the branch touched `run_tests` / `pre_commit_checks` / `ship_branch` / git
-hooks. Docs/tracker/skill-only diffs may skip tip tests. Done when the
+hooks. Docs/tracker/skill-only diffs may skip tip tests. The commit hook on
+`task/*` runs the same subset for the files being committed. Done when the
 command exits 0. On failure → step 3 (fixer), then back here. That fixer hop
 counts toward the cap.
 
@@ -96,7 +97,8 @@ the round counter. If rounds > 3 → **stop** (below). Else re-run tests
 ### 4. Main moved
 
 If `main` advanced while the branch was open, the fixer merges `main` into the
-branch (`git merge main` in the worktree). Re-review only when the resolution
+branch (`git merge main` in the worktree). Tracker files arriving from `main`
+unchanged pass the hook; edits to them are still refused. Re-review only when the resolution
 changed more than conflict-marker cleanup (real code/docs edits beyond
 markers). Marker-only resolution → continue without a fresh review round.
 
@@ -110,8 +112,11 @@ python3 scripts/ship_branch.py merge <branch>
 
 Call it directly, once per branch; concurrent calls queue on the merge lock.
 Done when that command exits 0. It merges into `main`, re-tests, cleans up the
-local branch, and pushes `main` to its upstream (or `origin`). Do not merge by
-hand. Follow the owner's destination authorization before any push; without an
+local branch, and pushes `main` to its upstream (or `origin`). If the tests on
+`main` fail it reverts the merge and keeps the branch: fix it
+there and merge again (when the message gives `git revert` commands, run them in
+the branch first). If it says the merge is STILL on `main`, stop and report. Do
+not merge by hand. Follow the owner's destination authorization before any push; without an
 explicitly authorized remote/action, use `--no-push` and finish locally.
 
 Full suites and the merge lock use a bounded flock wait (default 1800 seconds;

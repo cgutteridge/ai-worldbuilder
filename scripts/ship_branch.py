@@ -18,8 +18,9 @@ on main with ``--parent-holds-lock``, then cleans up. After the lock releases,
 it pushes main to its upstream (or ``origin``). A ``--no-ff`` merge that fails
 part-way (a conflict, say) is aborted so main is not left half-merged. A merge
 already in progress is left alone: the run is refused before any checkout, which
-would silently drop it. Main test failures leave the
-merge (no auto-revert). Use ``--no-push`` to keep the merge local only.
+would silently drop it. Main test failures revert the merge
+(:func:`undo_failed_merge`) and keep the branch. Use ``--no-push`` to keep the
+merge local only.
 Sweep uses the same ``merge_branch`` policy.
 
 ``sweep`` lists local branches not merged into main and leftover linked
@@ -182,7 +183,8 @@ def forces_full_suite_path(rel_path: str) -> bool:
     @param rel_path: path relative to the repository root
     @returns: True when tip tests must not use ``--only``
     """
-    normalised = _norm_rel(rel_path)
+    # Not _norm_rel: its lstrip also eats the dot of ``.githooks/``.
+    normalised = rel_path.replace('\\', '/').removeprefix('./')
     if normalised in _FULL_SUITE_FORCE_PATHS:
         return True
     return any(normalised.startswith(p) for p in _FULL_SUITE_FORCE_PREFIXES)
@@ -290,7 +292,8 @@ def map_changed_paths_to_modules(
             name = Path(normalised).name
             stem = Path(name).stem
             if stem.startswith('test_'):
-                found.add(stem)
+                if _has_test(stem):  # a deleted test cannot be run
+                    found.add(stem)
                 continue
             candidate = f'test_{stem}'
             if _has_test(candidate):
@@ -300,7 +303,8 @@ def map_changed_paths_to_modules(
             name = Path(normalised).name
             stem = Path(name).stem
             if stem.startswith('test_'):
-                found.add(stem)
+                if _has_test(stem):
+                    found.add(stem)
                 continue
             candidate = f'test_{stem}'
             if _has_test(candidate):
@@ -454,6 +458,52 @@ def _delete_branch(repo_root: Path, branch: str) -> None:
     git(repo_root, 'branch', '-d', branch)
 
 
+def undo_failed_merge(
+    repo_root: Path,
+    branch: str,
+    main_branch: str,
+    base: str,
+) -> str:
+    """Revert this run's merge after the tests on main failed.
+
+    Always a new revert commit, never a reset: other sessions share this
+    checkout, so their commits and staged work must survive. Git refuses the
+    revert over staged work, and the report then says the merge remains.
+
+    @param repo_root: checkout that performed the merge
+    @param branch: branch that was merged
+    @param main_branch: integration branch
+    @param base: main's commit before this run merged
+    @returns: what happened, for the failure report
+    """
+    subject = f"Merge branch '{branch}'"
+    # Found by subject: main or the branch may have gained commits since.
+    # Oldest first: this run's merge precedes any later merge of the branch.
+    log = git_out(repo_root, 'log', '--reverse', '--merges', '--first-parent',
+                  '--format=%H %s', f'{base}..refs/heads/{main_branch}')
+    merged = next((line.split(' ', 1)[0] for line in log.splitlines()
+                   if line.split(' ', 1)[1] == subject), None)
+    if merged is None:
+        return f'This run made no merge commit; {main_branch!r} is unchanged.'
+    still = f'Merge {merged[:8]} is STILL on {main_branch!r}'
+    if current_branch(repo_root) != main_branch:
+        return f'{still}: the checkout left {main_branch!r} during the tests. Undo it by hand.'
+    try:
+        git(repo_root, 'revert', '--no-edit', '-m', '1', merged)
+    except subprocess.CalledProcessError as exc:
+        pending = git(repo_root, 'rev-parse', '-q', '--verify', 'REVERT_HEAD', check=False)
+        if pending.stdout.strip() == merged:
+            git(repo_root, 'revert', '--abort', check=False)
+        err = (exc.stderr or exc.stdout or str(exc)).strip()
+        return f'{still}; reverting it failed: {err}'
+    revert = git_out(repo_root, 'log', '-1', '--format=%h',
+                     f'--grep=This reverts commit {merged}')
+    return (
+        f'The merge was reverted in {revert}. Before shipping again, run in the '
+        f'branch: git merge {main_branch} && git revert {revert}'
+    )
+
+
 def resolve_push_target(
     repo_root: Path,
     branch: str,
@@ -577,8 +627,9 @@ def merge_branch(
     Tip tests prefer ``run_tests --only`` from the path map; see module
     docstring. After tip green, waits for the full-suite flock up to the
     configured timeout. Under the lock: ``--no-ff`` merge (aborted if it
-    fails part-way), full suite on main with parent-holds-lock, cleanup. After the lock releases, pushes
-    ``main_branch`` unless ``push`` is False. Main failures leave the merge.
+    fails part-way), full suite on main with parent-holds-lock, cleanup. After
+    the lock releases, pushes ``main_branch`` unless ``push`` is False. Main
+    failures revert the merge.
 
     @param repo_root: primary checkout (must be able to check out ``main_branch``)
     @param branch: local branch to merge
@@ -659,6 +710,7 @@ def merge_branch(
     removed: Path | None = None
     try:
         with run_tests_mod.full_suite_lock(root, wait=True, timeout=lock_timeout, purpose='merge'):
+            base = git_out(root, 'rev-parse', f'refs/heads/{main_branch}')
             print(
                 f'ship_branch: merging {branch!r} into {main_branch!r} '
                 '(--no-ff)…'
@@ -696,10 +748,10 @@ def merge_branch(
             else:
                 main_code = run_unit_tests(root, parent_holds_lock=True)
             if main_code != 0:
+                outcome = undo_failed_merge(root, branch, main_branch, base)
                 print(
-                    f'ship_branch: tests failed on {main_branch!r} after merge; '
-                    'left as-is (no auto-revert). Branch and worktree were not '
-                    'cleaned up.',
+                    f'ship_branch: tests failed on {main_branch!r} after merge. '
+                    f'{outcome} Branch and worktree were kept.',
                     file=sys.stderr,
                 )
                 return main_code

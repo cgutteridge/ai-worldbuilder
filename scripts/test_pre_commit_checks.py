@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import pre_commit_checks as pcc
+from shared_git import git_env
 
 
 class QueuedSuiteTest(unittest.TestCase):
@@ -17,6 +19,55 @@ class QueuedSuiteTest(unittest.TestCase):
         with mock.patch.object(pcc.subprocess, 'call', return_value=2) as call:
             self.assertEqual(pcc.run_unit_tests(Path('/tmp/repo')), 2)
         self.assertIn('--wait', call.call_args.args[0])
+
+    def test_subset_takes_no_lock(self):
+        with mock.patch.object(pcc.subprocess, 'call', return_value=0) as call:
+            pcc.run_unit_tests(Path('/tmp/repo'), only=['test_a', 'test_b'])
+        self.assertEqual(call.call_args.args[0][2:],
+                         ['--only', 'test_a', '--only', 'test_b'])
+
+
+class BranchTestSelectionTest(unittest.TestCase):
+    """task/* commits run the changed-file subset; main runs everything."""
+
+    def _run(self, branch, paths, *, heads=(), against_main=()):
+        def staged(_root, base='HEAD'):
+            return list(paths if base == 'HEAD' else against_main)
+
+        root = Path(__file__).resolve().parent.parent
+        with mock.patch.object(pcc, 'checkout_branch_names', return_value=[branch]), \
+                mock.patch.object(pcc, 'staged_paths', side_effect=staged), \
+                mock.patch.object(pcc, 'merged_main_heads', return_value=list(heads)), \
+                mock.patch.object(pcc, 'run_provider_name_audit', return_value=0), \
+                mock.patch.object(pcc, 'run_unit_tests', return_value=0) as tests, \
+                mock.patch('builtins.print'):
+            self.assertEqual(pcc.run_pre_commit(root), 0)
+        return tests
+
+    def test_task_branch_runs_mapped_modules(self):
+        tests = self._run('task/1-x', ['scripts/shared_git.py', 'scripts/test_run_tests.py'])
+        self.assertEqual(tests.call_args.kwargs['only'],
+                         ['test_run_tests', 'test_shared_git'])
+
+    def test_main_runs_the_full_suite(self):
+        tests = self._run('main', ['scripts/test_run_tests.py'])
+        self.assertEqual(tests.call_args.kwargs, {})
+
+    def test_unmapped_code_and_runner_changes_stay_full(self):
+        for path in ('config/unmapped.json', 'scripts/run_tests.py'):
+            with self.subTest(path=path):
+                tests = self._run('task/1-x', [path])
+                self.assertEqual(tests.call_args.kwargs, {})
+
+    def test_checked_markdown_runs_the_tests_that_read_it(self):
+        tests = self._run('task/1-x', ['rules/process.md'])
+        self.assertEqual(tests.call_args.kwargs['only'],
+                         list(pcc.CHECKED_MARKDOWN_TESTS))
+
+    def test_merging_main_tests_the_branch_work_only(self):
+        tests = self._run('task/1-x', ['scripts/run_tests.py'], heads=['abc'],
+                          against_main=['scripts/test_run_tests.py'])
+        self.assertEqual(tests.call_args.kwargs['only'], ['test_run_tests'])
 
 
 class TrackerOwnershipTest(unittest.TestCase):
@@ -62,6 +113,77 @@ class TrackerOwnershipTest(unittest.TestCase):
             ['tasks/index.json'],
         )
         self.assertEqual(forbidden, ['tasks/index.json'])
+
+
+class MergeMainTrackerTest(unittest.TestCase):
+    """Merging main into a task worktree, against a real temporary repository."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        # The suite runs inside the hook: drop its GIT_* overrides.
+        env = mock.patch.dict(os.environ, git_env(), clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.main = Path(tmp.name) / 'repo'
+        self.main.mkdir()
+        self._git(self.main, 'init', '-q', '-b', 'main')
+        for key, value in (('user.email', 'hook-test@example.com'),
+                           ('user.name', 'Hook Test'),
+                           ('commit.gpgsign', 'false'),
+                           ('core.hooksPath', os.devnull)):
+            self._git(self.main, 'config', key, value)
+        self._commit(self.main, 'tasks/index.json', self._tracker('one'))
+        self.task = Path(tmp.name) / 'task'
+        self._git(self.main, 'worktree', 'add', '-q', str(self.task), '-b', 'task/1-x')
+        self._commit(self.task, 'work.py', 'x = 1\n')
+        self._commit(self.main, 'tasks/index.json', self._tracker('two'))
+
+    @staticmethod
+    def _git(root: Path, *args: str) -> None:
+        subprocess.run(['git', *args], cwd=root, check=True, capture_output=True)
+
+    @staticmethod
+    def _tracker(title: str) -> str:
+        return json.dumps({'tasks': [{'title': title, 'builderTask': False}]})
+
+    def _write(self, root: Path, name: str, body: str) -> None:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding='utf-8')
+        self._git(root, 'add', name)
+
+    def _commit(self, root: Path, name: str, body: str) -> None:
+        self._write(root, name, body)
+        self._git(root, 'commit', '-q', '-m', name)
+
+    def _check(self) -> int:
+        with mock.patch('builtins.print'):
+            return pcc.run_pre_commit(self.task, skip_tests=True)
+
+    def test_tracker_identical_to_merged_main_is_allowed(self) -> None:
+        self._git(self.task, 'merge', '--no-commit', '--no-ff', 'main')
+        self.assertEqual(self._check(), 0)
+        # main advancing after the merge started changes nothing.
+        self._commit(self.main, 'tasks/index.json', self._tracker('three'))
+        self.assertEqual(self._check(), 0)
+
+    def test_real_edit_during_merge_is_refused(self) -> None:
+        self._git(self.task, 'merge', '--no-commit', '--no-ff', 'main')
+        self._write(self.task, 'tasks/index.json', self._tracker('edited'))
+        self.assertEqual(self._check(), 1)
+
+    def test_merging_a_branch_outside_main_is_refused(self) -> None:
+        self._git(self.main, 'checkout', '-q', '-b', 'side')
+        self._commit(self.main, 'tasks/index.json', self._tracker('side'))
+        self._git(self.task, 'merge', '--no-commit', '--no-ff', 'side')
+        self.assertEqual(self._check(), 1)
+
+    def test_edit_or_deletion_without_a_merge_is_refused(self) -> None:
+        self._write(self.task, 'tasks/index.json', self._tracker('two'))
+        self.assertEqual(self._check(), 1)
+        self._git(self.task, 'rm', '-q', '-f', 'tasks/index.json')
+        self.assertEqual(self._check(), 1)
 
 
 class CheckoutBranchNamesTest(unittest.TestCase):
