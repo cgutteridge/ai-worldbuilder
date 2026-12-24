@@ -95,16 +95,7 @@
       "builderTask": false,
       "notes": "southampton-build cell 50,-39, houses apply between 12:00Z and 12:14Z on 2026-12-24: the first apply read back 7316 mismatches and left the entry begun; site_recover rolled it back and the re-apply landed with 0. Another chat was building neighbouring 50,-40 under the same lock. See the run record site/burn/20261223T144613Z.md and the world journal. Related: 730 (rollback after restart). Done: cause named from the journal or server logs, and either fixed with a test or reported as not a tool fault. No live-world apply without the owner."
     },
-    {
-      "id": 736,
-      "title": "Burn mode checks usage on a timer when the owner gives a usage limit",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "2026-12-24: the owner set a stop at 80% of the 5-hour window. Usage was only read when an agent reported, so a long stretch of running agents used the whole window. Done: the burn skill says that with a usage limit the orchestrator sets a background timer (about 30-40 minutes) that reads usage, reads weekly usage too and reports it, and tells running agents to finish near the limit."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-736"},
+    
     {
       "id": 737,
       "title": "Fences traced from the aerial stand as thin panels, not solid planks",
