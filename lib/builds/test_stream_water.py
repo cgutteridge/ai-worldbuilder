@@ -2,11 +2,17 @@
 """Synthetic tests for water along mapped waterway lines (task 695)."""
 from __future__ import annotations
 
+import contextlib
+import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import stream_water as sw
-from cell_readiness import is_stream_water
+from cell_readiness import is_stream_water, stream_steps
 from cell_journal import Build, Undo
 from journal_testkit import JournalWorld
 from site_kit import Plan, full
@@ -319,6 +325,150 @@ class TestOwnersAndSurfaces(unittest.TestCase):
         self.assertTrue(is_stream_water(build))
         self.assertFalse(is_stream_water(SimpleNamespace(plan='house_1', meta={'kind': sw.KIND})))
         self.assertFalse(is_stream_water(SimpleNamespace(plan='stream_w1_0_0', meta=None)))
+
+
+class TestQueuedStep(unittest.TestCase):
+    """#726: which cells a way's step covers, and what a run records."""
+
+    def clips(self, root, *features):
+        folder = root / 'vector_map' / 'clip'
+        folder.mkdir(parents=True)
+        (folder / 'lines.geojson').write_text(json.dumps({'features': [
+            {'properties': {'osm_id': ref, 'waterway': 'stream', **tags},
+             'geometry': {'type': 'LineString', 'coordinates': pts}} for ref, tags, pts in features]}))
+        return root / 'vector_map'
+
+    def test_open_waterways_cover_every_cell_the_channel_can_reach(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch('world_frame.transform_epsg', lambda pairs, *_: list(pairs)), \
+                mock.patch('world_frame.osgb_to_mc', lambda e, n: (e, n)), \
+                mock.patch('world_frame.load_frame', return_value='synthetic'), \
+                mock.patch.object(sw.cellmath, 'bounds',
+                                  lambda c, m=0: (c[0] * 128 - m, c[1] * 128 - m, c[0] * 128 + 127 + m, c[1] * 128 + 127 + m)):
+            clips = self.clips(Path(tmp), ('1', {}, [[-300, 120], [300, 120]]),     # no vertex inside 0,0
+                               ('2', {'other_tags': '"tunnel"=>"culvert"'}, [[10, 10], [20, 20]]))
+            cells = {c: sorted(sw.open_waterways(c, clips)) for c in ((0, 0), (0, 1), (0, -1), (0, 2))}
+            self.assertEqual({(0, 0): ['1'], (0, 1): ['1'], (0, -1): [], (0, 2): []}, cells)
+            self.assertEqual(['1', '2'], sorted(sw.waterways((0, 0), clips)))
+
+    def test_a_pool_that_needs_another_cells_weir_waits_for_that_cell(self):
+        # The east pool stands a block higher. Its weir belongs in the hole at (-1, 5), whose tall
+        # plant the west pool may not clear: that would open the east water.
+        line, west, east = TestCrossCell.LINE, (-1, 0), (0, 0)
+        world = World()
+        world.ground = {(x, z): valley(x, z) + (x >= 0) for x in range(-50, 50) for z in range(-24, 30)}
+        world.ground[(-1, 5)] = 59
+        world.over.update({(-1, y, 5): 'minecraft:large_fern' for y in (60, 61)})
+        pools, skips = world.pools(line)
+        self.assertEqual({east}, {sw.pool_cell(p) for p in pools})
+        self.assertEqual([(west, east)], [(s.cell, s.waits_on) for s in skips if s.reason == 'water would spill'])
+        world.over.update({p: full(b) for pool in pools for p, b in pool.blocks.items()})
+        pools, skips = world.pools(line)
+        self.assertIn(west, {sw.pool_cell(p) for p in pools})
+        self.assertFalse([s for s in skips if s.waits_on])
+
+    def test_a_pool_its_own_cell_or_no_cell_can_close_waits_for_nobody(self):
+        skip = sw.Skip('water would spill', 9, (0, 60, 2), (-1, 0))
+        self.assertIsNone(sw.waits_on(skip, {(-1, 0): {(0, 60, 2): sw.WEIR}}))
+        self.assertIsNone(sw.waits_on(skip, {(0, 0): {(0, 60, 2): sw.CLEAR}}))
+        self.assertIsNone(sw.waits_on(skip._replace(reason='pool too small'), {(0, 0): {(0, 60, 2): sw.WEIR}}))
+
+    def test_missing_neighbour_terrain_keeps_the_stretch_beside_it_open(self):
+        line, west, east = TestCrossCell.LINE, (-1, 0), (0, 0)
+
+        def missing(world, bare=(), **kwargs):
+            return sw.missing_terrain(east, line, 1.2, world.ground, world.block, lambda c: c in bare, **kwargs)
+        world = World()
+        world.ground = {(x, z): valley(x, z) for x in range(-50, 50) for z in range(-24, 30)}
+        self.assertEqual([], missing(world, bare=[west]))                       # solid natural terrain holds
+        solid = world.block
+        for state in ('minecraft:air', None):
+            world.block = lambda x, y, z, state=state: solid(x, y, z) if x >= 0 else state
+            self.assertEqual([west], missing(world, bare=[west]))
+            pools, skips = world.pools(line)
+            self.assertFalse(pools)
+            self.assertEqual([None], [s.waits_on for s in skips])
+        self.assertEqual([west], missing(world))                                # unread, whatever the journal says
+        world.block = lambda x, y, z: solid(x, y, z) if x >= 0 else 'minecraft:air'
+        self.assertEqual([], missing(world))                                    # built terrain with a real gap
+        world.block = solid
+        world.ground = {q: y for q, y in world.ground.items() if q[0] >= 0}
+        self.assertEqual([west], missing(world, no_lidar=[west]))
+        self.assertEqual([], missing(world))                                    # cached lidar without data there
+
+    def test_unread_blocks_in_the_own_cell_or_at_a_face_keep_the_step_open(self):
+        line = TestCrossCell.LINE
+        world = World()
+        world.ground = {(x, z): valley(x, z) for x in range(-50, 50) for z in range(-24, 30)}
+        solid, face = world.block, (-20, 58, 3)
+        args = (line, 1.2, world.ground)
+        self.assertEqual([], sw.missing_terrain((0, 0), *args, solid, lambda c: False, faces=[face]))
+        self.assertEqual([(-1, 0)], sw.missing_terrain(
+            (0, 0), *args, lambda *p: None if p == face else solid(*p), lambda c: False, faces=[face]))
+        self.assertIn((0, 0), sw.missing_terrain(
+            (0, 0), *args, lambda x, y, z: None if x >= 0 else solid(x, y, z), lambda c: False))
+
+    def test_missing_lidar_in_the_bank_search_keeps_the_step_open(self):
+        path = [(4.5, float(z)) for z in range(20, 60)]                         # four blocks from the cell line
+        world = World()
+        args = (path, 1.2, {}, world.block, lambda c: False)
+        self.assertEqual([(-1, 0)], sw.missing_terrain((0, 0), *args, no_lidar=[(-1, 0), (5, 5)], bankless={3}))
+        self.assertEqual([], sw.missing_terrain((0, 0), *args, no_lidar=[(-1, 0)]))
+
+    def test_a_planned_way_reports_the_neighbour_without_terrain(self):
+        synthetic = World()
+        synthetic.ground = {(x, z): valley(x, z) for x in range(-70, 70) for z in range(-24, 30)}
+        solid = synthetic.block
+
+        def terrain(jw, block):
+            world = SimpleNamespace(block=block, prefetch=lambda positions: None)
+            with mock.patch.object(sw, 'map_columns', return_value=set()), \
+                    mock.patch.object(sw, 'lidar_ground', return_value=(synthetic.ground, {})), \
+                    mock.patch.object(Plan, 'capture_inputs'), contextlib.redirect_stdout(io.StringIO()):
+                return sw.way_plan('1', {'waterway': 'stream'}, [(-40.0, 4.5), (40.0, 4.5)],
+                                   (0, 0), world, jw.reg).terrain
+        with JournalWorld() as jw:
+            jw.seed((0, 0), ghost_ground=True)
+            self.assertEqual(['-1,0'], terrain(jw, lambda *p: solid(*p) if p[0] >= 0 else 'minecraft:air'))
+            jw.seed((-1, 0), ghost_ground=True)
+            self.assertEqual([], terrain(jw, solid))
+
+    def test_an_apply_with_mismatches_exits_nonzero(self):
+        plan = Plan('stream_w1_0_0')
+        plan.set(0, 60, 0, 'water')
+        with mock.patch.object(sw, 'waterways', return_value={'1': ({'waterway': 'stream'}, LINE)}), \
+                mock.patch.object(sw, 'way_plan', return_value=sw.WayPlan(plan, {}, [], ['-1,0'])), \
+                mock.patch('cell_registry.view_registry'), mock.patch('site_kit.fresh_planning_world'), \
+                mock.patch('site_kit.apply') as apply, contextlib.redirect_stdout(io.StringIO()):
+            for bad, code in ((0, 0), (2, 1)):
+                apply.return_value = {'planned': 1, 'mismatches': bad}
+                self.assertEqual(code, sw.main(['--cell', '0,0', '--apply']))
+            self.assertEqual(['-1,0'], apply.call_args.kwargs['meta']['terrain'])
+
+    def test_a_waiting_step_adds_to_its_pools_under_a_new_plan(self):
+        with JournalWorld() as jw:
+            self.assertEqual('stream_w1_0_0', sw.plan_name('1', (0, 0), jw.reg))
+            jw.build('stream_w1_0_0', 'feature', {(1, 60, 1): 'minecraft:water'}, cell=(0, 0),
+                     meta={'kind': sw.KIND, 'way': 'w1', 'waiting': ['1,0']})
+            self.assertEqual('stream_w1_0_0_2', sw.plan_name('1', (0, 0), jw.reg))
+            jw.build('stream_w1_0_0_2', 'feature', {(2, 60, 1): 'minecraft:water'}, cell=(0, 0),
+                     meta={'kind': sw.KIND, 'way': 'w1', 'waiting': []})
+            self.assertIsNone(sw.plan_name('1', (0, 0), jw.reg))
+
+    def test_only_an_apply_records_that_nothing_was_built(self):
+        with JournalWorld() as jw, \
+                mock.patch.object(sw, 'waterways', return_value={'1': ({'waterway': 'stream'}, LINE)}), \
+                mock.patch.object(sw, 'way_plan', return_value=sw.WayPlan(None, {}, ['1,0'], ['0,1'])), \
+                mock.patch('site_kit.fresh_planning_world'), mock.patch('site_kit.planning_world'), \
+                mock.patch('cell_registry.open_registry', return_value=jw.reg), \
+                mock.patch('readiness_evidence.require_ready') as ready, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, sw.main(['--cell', '0,0', '--offline']))
+            self.assertEqual((), jw.reg.notes((0, 0)))
+            self.assertEqual(0, sw.main(['--cell', '0,0', '--apply']))
+            ready.assert_called_once_with([(0, 0)], 'feature')
+            self.assertEqual([{'way': 'w1', 'status': 'waiting', 'cells': ['1,0'], 'terrain': ['0,1']}],
+                             stream_steps(jw.reg, (0, 0), ['w1']))
 
 
 if __name__ == '__main__':

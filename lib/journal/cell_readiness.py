@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import shlex
 
-from cell_journal import CANCEL, GHOST_PASSES, Note, Refused
+from cell_journal import CANCEL, GHOST_PASSES, Note, Refused, is_stream_water
 from block_store import block_id
 from plan_refs import covered_by_plans, uncovered_candidates
 
@@ -50,9 +50,90 @@ def feature_evidence_kind(reg, plan):
     return kind if any(f.id == plan for f in reg.cell(cell).features) else None
 
 
-def is_stream_water(build) -> bool:
-    """A mapped-waterway fill (``stream_water``): generated from the map line, never a cell-plan feature."""
-    return (build.meta or {}).get('kind') == 'stream_water' and build.plan.startswith('stream_')
+def _stream_way(entry) -> str | None:
+    """Map ref (``w<id>``) of a journalled stream water build, or None."""
+    return entry.meta.get('way') if entry.kind == 'build' and is_stream_water(entry) else None
+
+
+def stream_steps(reg, cell, ways):
+    """The stream water step of each mapped waterway that is not finished in a cell (#726).
+
+    The step's record is its latest landed build, or the ``stream_pass`` note of a run that
+    planned nothing. Either may list cells whose own stream step must build a weir first
+    (``waiting``), where a later stream record makes the step runnable again, or cells whose
+    terrain was missing beside the water (``terrain``), where later landed ghost or real ground
+    does. A step is offered once per such change, never on its own. Undoing a stream build voids
+    the records before the undo.
+
+    @param reg: cell journal
+    @param cell: ``(tx, tz)``
+    @param ways: map refs (``w<id>``) of the open waterways that reach the cell
+    @returns: ``[{'way', 'status': 'pending' | 'waiting', 'cells': [stream cell 'tx,tz', ...],
+        'terrain': [terrain cell 'tx,tz', ...]}, ...]``
+    """
+    cell = tuple(cell)
+    out = []
+    for way in sorted(ways):
+        record = _stream_record(reg, cell, way)
+        if record is None:
+            out.append({'way': way, 'status': 'pending', 'cells': [], 'terrain': []})
+            continue
+        seq, waiting, terrain = record
+        if waiting or terrain:
+            moved = (any((later := _stream_record(reg, _cell_of_text(other), way)) and later[0] > seq
+                         for other in waiting)
+                     or any(_terrain_landed(reg, _cell_of_text(other)) > seq for other in terrain))
+            out.append({'way': way, 'status': 'pending' if moved else 'waiting', 'cells': list(waiting),
+                        'terrain': list(terrain)})
+    return out
+
+
+def _cell_of_text(text):
+    return tuple(map(int, text.split(',')))
+
+
+def _terrain_landed(reg, cell) -> int:
+    """Journal seq at which a cell's ghost or real ground last landed, 0 when it never did."""
+    return max((e.finish_seq for e in reg.entries(cells=[cell]) if e.kind == 'build' and e.cell == cell
+                and e.pass_ in ('ghost-ground', 'ground') and e.status == 'landed' and not e.undone), default=0)
+
+
+def _stream_record(reg, cell, way):
+    """``(seq, stream cells, terrain cells)`` waited on, of a way's current stream step record in a cell, or None."""
+    builds, undone_at = {}, 0
+    for e in reg.entries(cells=[cell]):
+        if e.cell == cell and _stream_way(e) == way:
+            builds[e.seq] = e
+        elif e.kind == 'undo' and e.status == 'landed' and builds.keys() & set(e.targets):
+            undone_at = e.seq
+    def row(seq, body):
+        return seq, tuple(body.get('waiting', ())), tuple(body.get('terrain', ()))
+    records = [row(e.seq, e.meta) for e in builds.values()
+               if not e.undone and e.status in ('landed', 'mismatched')]
+    records += [row(n['seq'], json.loads(n['body']))
+                for n in reg.notes(cell, kinds=('stream_pass',)) if n['ref'] == way]
+    latest = max(records, default=None)
+    return latest if latest and latest[0] > undone_at else None
+
+
+def stream_command(cell):
+    """The command that runs a cell's stream water step under the site lock."""
+    c = f'{cell[0]},{cell[1]}'
+    return (f'python3 scripts/site_apply.py --world <world> run --owner <owner> --task "stream {c}" -- '
+            f'python3 scripts/stream_water.py --world <world> --cell {c} --apply')
+
+
+def stream_text(step):
+    """One unfinished stream step in words.
+
+    @param step: a :func:`stream_steps` row
+    """
+    if step['status'] == 'waiting':
+        waits = [f"{what} of cell {', '.join(cells)}" for what, cells in (
+            ('the stream step', step['cells']), ('the missing terrain', step['terrain'])) if cells]
+        rerun = ' (rerun the stream step if that terrain is already there)' if step['terrain'] else ''
+        return f"stream {step['way']}: pools wait on {' and '.join(waits)}{rerun}"
+    return f"stream {step['way']}: water step pending"
 
 
 def needs_aerial(kind) -> bool:
@@ -93,6 +174,8 @@ def reapply_command(plan, layer, cell, *, registry):
     @returns: replayable feature command or evidence-led redo, redo_layer for ground/trees/decor,
       else undo and rebuild
     """
+    if layer == 'feature' and any(e.kind == 'build' and is_stream_water(e) for e in registry.entries(plan=plan)):
+        return f'python3 scripts/element_undo.py --world <world> {plan} --apply, then {stream_command(cell)}'
     if layer == 'feature':
         from feature_reapply import prepare
         try:
@@ -134,7 +217,8 @@ def stale_ground(reg, cell):
     ground = max(grounds, key=lambda e: e.seq)
     later = {}
     for e in entries:
-        if e.pass_ == 'feature' and e.status in STALE_VERB and e.seq > ground.seq:
+        if (e.pass_ == 'feature' and e.status in STALE_VERB and e.seq > ground.seq
+                and not is_stream_water(e)):    # planned against that ground (#726)
             later[e.plan] = e                               # entries come in seq order: keep the latest
     if not later:
         return None
@@ -391,6 +475,9 @@ class ReadinessPolicy:
         (``ground_stale`` causes, ``ground_redo`` command): the cell is not complete, and trees/decor
         are refused until the ground is redone (unless the redo names the ground plan in
         ``redoing``). It never blocks ground or feature work, so ``next`` can offer the redo.
+
+        ``streams`` lists the stream water steps left on generated ground (:func:`stream_steps`):
+        they block no operation, but the cell is not complete.
         """
         cell = tuple(cell)
         v = self.reg.cell(cell)
@@ -457,6 +544,13 @@ class ReadinessPolicy:
             evidence_warnings = getattr(self.evidence, 'warnings', None)
             if evidence_warnings is not None:
                 warnings += evidence_warnings(cell)
+        streams = []
+        waterways = getattr(self.evidence, 'waterways', None)
+        if waterways is not None and v.ground == 'generated' and not neighbour:
+            try:
+                streams = stream_steps(self.reg, cell, waterways(cell))
+            except (OSError, ValueError, LookupError, RuntimeError, ImportError) as exc:
+                blockers.append(f'candidate evidence error: {exc}')
         if facts['clip_coverage'] < 1 and not self.reg.clip_coverage_dismissed(cell):
             blockers.append(f"map query coverage: {facts['clip_coverage']:.1%}")
         if self.reg.clip_coverage_dismissed(cell):
@@ -532,6 +626,7 @@ class ReadinessPolicy:
             actions.append('acquire the listed lidar files explicitly before prepare --apply')
         if v.in_flight or stuck:
             actions.append('resolve interrupted/mismatched work with site_recover or reconcile')
+        actions += [stream_text(step) for step in streams]
         redo = ground_redo_command(cell, stale) if stale else None
         if stale:
             actions.append(f'redo the stale ground (offered, never started automatically): {redo}')
@@ -557,8 +652,9 @@ class ReadinessPolicy:
                 'layer_states': states, 'dirty_warnings': dirty_warnings,
                 'blockers': blockers, 'clear_with': clear_with, 'warnings': warnings,
                 'ground_stale': stale['causes'] if stale else [], 'ground_redo': redo,
+                'streams': streams,
                 'ready': not blockers,
-                'complete': (validated and v.done and not blockers and not stale and not deferred
+                'complete': (validated and v.done and not blockers and not stale and not deferred and not streams
                              and done['trees'] and done['decor'] and done['labels'])}
 
     def layer_state(self, cell, layer, revision, parts):

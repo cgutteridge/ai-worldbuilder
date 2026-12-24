@@ -34,7 +34,14 @@ Lidar ghost surfaces on the bank strip the ground layer skips (around the mapped
 around new water) become grass at the same height, never where a pool of any cell is planned.
 
 One plan per way and cell (``stream_w<id>_<tx>_<tz>``), holding the pools with most of
-their columns in that cell, written whole.
+their columns in that cell, written whole. A pool held only by a weir another cell builds
+waits: the run records that cell, and once its stream step lands a later run adds the pool as
+``..._2``. So does a stretch meeting a neighbour cell with no terrain, lidar or loaded blocks
+yet, until ground lands there.
+
+The step is queued work (``cell_registry.py next``, task 726) for every cell an open waterway's
+channel can reach. ``--apply`` records it: the landed build, or a ``stream_pass`` note when
+there is nothing to build.
 
   python3 scripts/stream_water.py --world <world> --cell 52,-44            # dry run
   python3 scripts/stream_water.py --world <world> --cell 52,-44 --offline  # no server call
@@ -44,19 +51,21 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import functools
+import json
 import math
 import statistics
 from collections import Counter
+from pathlib import Path
 from typing import NamedTuple
 
 import cellmath
-from ground_sources import PATH_WIDTH, line_cells, load_osm, road_width, waterway_is_underground
+from cell_journal import STREAM_KIND as KIND, STREAM_PREFIX as PLAN_PREFIX
+from ground_sources import PATH_WIDTH, line_cells, load_osm, road_width, tags_of, waterway_is_underground
 from layer_common import column_ring
 from surface_probe import PLANTS, short_id
 from water_body import clip_plan_id
 
-KIND = 'stream_water'            # journal meta kind; readiness needs no cell-plan entry for it
-PLAN_PREFIX = 'stream_'
 HALF_WIDTHS = {'stream': 1.2, 'ditch': 1.0, 'river': 2.5, 'canal': 3.0}
 
 SEARCH = 12          # how far either side of the mapped line the lidar channel is looked for
@@ -94,6 +103,8 @@ class Skip(NamedTuple):
     reason: str
     columns: int
     at: tuple
+    cell: tuple                  # the cell that would build the pool
+    waits_on: tuple | None = None    # the cell whose planned pool closes that face once built
 
 
 def material(state: str | None) -> str:
@@ -265,6 +276,17 @@ def water_levels(path: list, ground: dict, near: dict) -> tuple[dict, dict]:
     return levels, index
 
 
+def waits_on(skip: Skip, planned: dict) -> tuple | None:
+    """The other cell whose accepted pools put a holding block at a skipped pool's open face.
+
+    @param planned: ``{cell: {(x, y, z): block}}`` of the accepted pools
+    """
+    if skip.reason != 'water would spill':
+        return None
+    return next((cell for cell, blocks in sorted(planned.items())
+                 if cell != skip.cell and holds(blocks.get(skip.at))), None)
+
+
 def plan_pools(path, ground: dict, block, *, half: float, bankless=frozenset(), excluded=frozenset(),
                taken=frozenset()) -> tuple[list, list]:
     """Pools along a traced channel whose every water face is held.
@@ -372,7 +394,8 @@ def plan_pools(path, ground: dict, block, *, half: float, bankless=frozenset(), 
                     weirs.add(n)
             if leak or len(comp) < MIN_POOL:
                 skips.append(Skip('water would spill' if leak else 'pool too small', len(comp),
-                                  leak or (min(comp)[0], level, min(comp)[1])))
+                                  leak or (min(comp)[0], level, min(comp)[1]),
+                                  cellmath.cells_by_column_count(comp)[0]))
                 continue
             pool = Pool(level, frozenset(comp), frozenset(weirs), blocks)
             pools.append(pool)
@@ -380,7 +403,7 @@ def plan_pools(path, ground: dict, block, *, half: float, bankless=frozenset(), 
             water.update(p for p, state in blocks.items() if state == 'water')
             relied.update(walls)
             used.update(comp | weirs)
-    return pools, skips
+    return pools, [skip._replace(waits_on=waits_on(skip, planned)) for skip in skips]
 
 
 def split_owned(owned: dict, pass_of) -> tuple[set, dict]:
@@ -440,37 +463,102 @@ def plan_blocks(pools: list, pts, ground: dict, block, *, cell=None, taken=froze
     return out
 
 
-def waterways(cell: tuple[int, int]) -> dict:
-    """Waterway lines touching a cell: ``{osm way id: (tags, points)}``, longest geometry of each."""
+@functools.lru_cache(maxsize=2)
+def _waterway_lines(files: tuple, frame: str) -> tuple:
+    """Every waterway line in the map clips, as ``(way id, tags, points, length)``.
+
+    @param files: ``((path, mtime_ns, size), ...)`` of the clips
+    @param frame: content of the world frame the points are projected with
+    """
+    from world_frame import osgb_to_mc, transform_epsg
+    lines, seen = [], set()
+    for path, _mtime, _size in files:
+        raw = Path(path).read_text(encoding='utf-8')
+        if 'waterway' not in raw:
+            continue
+        for feature in json.loads(raw)['features']:
+            geometry, tags = feature.get('geometry'), tags_of(feature['properties'])
+            ref = str(tags.get('osm_id') or tags.get('osm_way_id') or '')
+            if not geometry or not ref or tags.get('waterway') not in HALF_WIDTHS:
+                continue
+            parts = {'LineString': lambda c: [c], 'MultiLineString': list}.get(geometry['type'], lambda c: [])
+            for part in parts(geometry['coordinates']):
+                key = (ref, json.dumps(part))
+                if len(part) > 1 and key not in seen:
+                    seen.add(key)
+                    lines.append((ref, tags, [tuple(c[:2]) for c in part]))
+    if not lines:
+        return ()
+    projected = iter(transform_epsg([c for _r, _t, part in lines for c in part], 'EPSG:4326', 'EPSG:27700'))
+    out = []
+    for ref, tags, part in lines:
+        pts = [tuple(osgb_to_mc(*next(projected))) for _ in part]
+        out.append((ref, tags, pts, sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))))
+    return tuple(out)
+
+
+def _reaches(pts, cell) -> bool:
+    """True when the channel searched for along a line can lie in a cell."""
+    x0, z0, x1, z1 = cellmath.bounds(cell, SEARCH + math.ceil(max(HALF_WIDTHS.values())))
+    x1, z1 = x1 + 1, z1 + 1
+    for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+        lo, hi = 0.0, 1.0        # clip the segment to the box
+        for a, d, low, high in ((ax, bx - ax, x0, x1), (az, bz - az, z0, z1)):
+            if not d:
+                if not low <= a <= high:
+                    break
+                continue
+            near, far = sorted(((low - a) / d, (high - a) / d))
+            lo, hi = max(lo, near), min(hi, far)
+        else:
+            if lo <= hi:
+                return True
+    return False
+
+
+def waterways(cell: tuple[int, int], clips: Path | None = None) -> dict:
+    """Waterway lines whose channel can lie in a cell: ``{osm way id: (tags, points)}``.
+
+    Reads the source clips and writes no cache. Clips cut a way at their own edges, so the
+    longest geometry reaching the cell counts.
+
+    @param cell: ``(tx, tz)``
+    @param clips: vector-map clip tree (default: the active world's)
+    @raises FileNotFoundError: no clip tree
+    """
+    if clips is None:
+        from vector_map_clips import vector_map_clip_root
+        clips = vector_map_clip_root()
+    from world_frame import load_frame
+    files = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in sorted(Path(clips).glob('*/*.geojson')))
     ways: dict = {}
-    for tags, geom, pts in load_osm(cell):
-        if geom != 'line' or tags.get('waterway') not in HALF_WIDTHS:
-            continue
-        ref = str(tags.get('osm_id') or tags.get('osm_way_id') or '')
-        if not ref or len(pts) < 2:
-            continue
-        length = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
-        if ref not in ways or length > ways[ref][2]:
+    for ref, tags, pts, length in _waterway_lines(files, json.dumps(load_frame(), sort_keys=True, default=str)):
+        if (ref not in ways or length > ways[ref][2]) and _reaches(pts, cell):
             ways[ref] = (tags, pts, length)
     return {ref: (tags, pts) for ref, (tags, pts, _) in sorted(ways.items())}
 
 
-def lidar_ground(columns) -> tuple[dict, list]:
+def open_waterways(cell: tuple[int, int], clips: Path | None = None) -> dict:
+    """The :func:`waterways` that get water: the ways a cell's stream step must cover."""
+    return {ref: way for ref, way in waterways(cell, clips).items() if not open_way_reason(way[0])}
+
+
+def lidar_ground(columns) -> tuple[dict, dict]:
     """Lidar ground Y (the height ghost terrain is built to) of each column.
 
-    @returns: ``({(x, z): y}, ["tx,tz: why", ...])`` for cells without cached heights
+    @returns: ``({(x, z): y}, {(tx, tz): why})``, the second for cells without cached heights
     """
     from lidar_provider import default_heights
     by_cell: dict = {}
     for q in columns:
         by_cell.setdefault(cellmath.cell_of(*q), []).append(q)
-    out, missing = {}, []
+    out, missing = {}, {}
     for cell, members in sorted(by_cell.items()):
         x0, z0, x1, z1 = cellmath.bounds(cell)
         try:
             ground = default_heights(x0, z0, x1, z1)['ground_y']
         except (LookupError, OSError) as exc:
-            missing.append(f'{cell[0]},{cell[1]}: {exc}')
+            missing[cell] = str(exc)
             continue
         for x, z in members:
             y = int(ground[x - x0][z - z0])
@@ -511,22 +599,93 @@ def map_columns(columns) -> set:
     return excluded
 
 
-def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half=None):
+def missing_terrain(cell, path, half: float, ground: dict, block, bare, *, faces=(), no_lidar=(),
+                    bankless=frozenset(), excluded=frozenset(), search=SEARCH) -> list:
+    """Cells whose missing terrain can keep a cell's stretch of stream dry.
+
+    A cell counts where the water ribbon or a skipped pool's open face meets it and it has no lidar
+    heights, unread blocks, or no ghost or real ground and nothing solid; or where the search for the
+    channel's banks ran into missing lidar. Such a stretch is not dry for good, so the step must stay
+    open.
+
+    @param path: traced points
+    @param half: half the water ribbon's width
+    @param bare: ``callable(cell) -> bool``, True when the cell has no ghost or real ground
+    @param faces: ``(x, y, z)`` open faces of the cell's skipped pools
+    @param no_lidar: cells without cached heights
+    @param bankless: path indexes that are not a channel
+    @param excluded: columns that never get water
+    @param search: the trace's search width
+    @returns: ``[(tx, tz), ...]``, sorted
+    """
+    cell, out = tuple(cell), set()
+    ribbon = corridor_columns(path, half)[0] if len(path) > 1 else {}
+    beside = {(x + dx, z + dz) for x, z in ribbon if (x, z) not in excluded and cellmath.cell_of(x, z) == cell
+              for dx, dz in cellmath.N4}
+    checks = [(x, ground.get((x, z)), z) for x, z in beside] + list(faces)
+    for x, y, z in checks:
+        other = cellmath.cell_of(x, z)
+        if other in out:
+            continue
+        if (x, z) not in ground:
+            if other in no_lidar:
+                out.add(other)
+            continue
+        state = block(x, y, z)
+        if state is None or (not holds(state) and bare(other)):
+            out.add(other)
+    reach = max(search, 6) + 1
+    for i in bankless:
+        x, z = _column(path[i])
+        if cellmath.cell_of(x, z) == cell:
+            out |= {c for c in no_lidar if (b := cellmath.bounds(c, reach))[0] <= x <= b[2] and b[1] <= z <= b[3]}
+    return sorted(out)
+
+
+class WayPlan(NamedTuple):
+    """One way's step in one cell."""
+
+    plan: object | None      # site_kit.Plan, or None: nothing to build
+    consent: dict            # {(x, z): plans whose blocks it replaces}
+    waiting: list            # 'tx,tz' of the cells whose stream step must land first
+    terrain: list            # 'tx,tz' of the cells whose terrain must land first
+
+
+def plan_name(ref: str, cell, reg) -> str | None:
+    """The plan name of a way's next run in a cell, or None when its step is done.
+
+    A step left waiting on another cell adds to the pools already built, under the next free name.
+
+    @param ref: map way id
+    @param reg: cell journal
+    """
+    from cell_readiness import stream_steps
+    base = PLAN_PREFIX + clip_plan_id(f'w{ref}', cell)
+    live = {e.plan for e in reg.entries(cells=[cell]) if e.kind == 'build' and not e.undone}
+    if base not in live:
+        return base
+    if not stream_steps(reg, cell, [f'w{ref}']):
+        return None
+    return next(name for n in range(2, len(live) + 3) if (name := f'{base}_{n}') not in live)
+
+
+def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half=None) -> WayPlan | None:
     """Plan one way's pools for one cell, and print what was decided.
 
-    @returns: ``(site_kit.Plan, {(x, z): plans whose blocks it replaces})``, or None when there
-        is nothing to build
+    @returns: the :class:`WayPlan`, or None when the way needs no step (it gets no water, or its
+        step is journalled)
     """
     from site_kit import Plan
 
-    name = PLAN_PREFIX + clip_plan_id(f'w{ref}', cell)
+    name = plan_name(ref, cell, reg)
     head = f'way {ref} (waterway={tags.get("waterway")})'
     reason = open_way_reason(tags)
     if reason:
         print(f'{head}: skipped, {reason}')
         return None
-    if any(e.kind == 'build' and not e.undone for e in reg.entries(plan=name)):
-        print(f'{head}: {name} is already journalled; undo it before planning it again')
+    if name is None:
+        print(f'{head}: {PLAN_PREFIX}{clip_plan_id(f"w{ref}", cell)} is already journalled; '
+              'undo it before planning it again')
         return None
     half = half or half_width(tags)
     band, _ = corridor_columns(pts, 2 * search + half + WEIR_REACH + 1)
@@ -545,7 +704,8 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
                               excluded=excluded, taken=taken)
     here = [p for p in pools if pool_cell(p) == tuple(cell)]
     elsewhere = Counter(pool_cell(p) for p in pools if pool_cell(p) != tuple(cell))
-    skipped = [s for s in skips if cellmath.cell_of(s.at[0], s.at[2]) == tuple(cell)]
+    skipped = [s for s in skips if s.cell == tuple(cell)]
+    waiting = [f'{tx},{tz}' for tx, tz in sorted({s.waits_on for s in skipped if s.waits_on})]
     offsets = sorted(d for (d, _a) in (line_cells(pts, search + 1).get(_column(p), (None, 0)) for p in path
                                       if cellmath.cell_of(*_column(p)) == tuple(cell)) if d is not None)
     if offsets:
@@ -557,18 +717,27 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
     for why, n in sorted(Counter(s.reason for s in skipped).items()):
         worst = max((s for s in skipped if s.reason == why), key=lambda s: s.columns)
         print(f'  dry: {n} x {why}; largest {worst.columns} columns, first open face at {worst.at}')
+    terrain = [f'{tx},{tz}' for tx, tz in missing_terrain(
+        cell, path, half, ground, world.block, lambda c: reg.cell(c).ground == 'none',
+        faces=[s.at for s in skipped if s.reason == 'water would spill'], no_lidar=missing, bankless=bankless,
+        excluded=excluded, search=search)]
+    if terrain:
+        print('  waiting: the stream meets missing terrain, lidar or unread blocks in cell ' + ', '.join(terrain))
+    if waiting:
+        print(f'  waiting: {sum(1 for s in skipped if s.waits_on)} pools need the stream step of cell '
+              + ', '.join(waiting))
     if here:
         print(f'  water surface Y {min(p.level for p in here)}..{max(p.level for p in here)}, one block deep')
     if elsewhere:
         print('  pools in other cells: '
               + ', '.join(f'{tx},{tz}: {n}' for (tx, tz), n in sorted(elsewhere.items())))
-    for line in missing:
-        print(f'  no lidar heights, left alone: cell {line}')
+    for (tx, tz), why in missing.items():
+        print(f'  no lidar heights, left alone: cell {tx},{tz}: {why}')
     reserved = set().union(*(p.water | p.weirs for p in pools))
     blocks = plan_blocks(here, pts, ground, world.block, cell=cell, taken=taken, reserved=reserved,
                          excluded=excluded)
     if not blocks:
-        return None
+        return WayPlan(None, {}, waiting, terrain)
     plan = Plan(name)
     for (x, y, z), state in sorted(blocks.items()):
         plan.set(x, y, z, state)
@@ -579,7 +748,24 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
     if consent:
         owners = sorted(set().union(*consent.values()))
         print(f'  replaces soil, air or plants of {", ".join(owners)} in {len(consent)} columns')
-    return plan, {q: frozenset(owners) for q, owners in consent.items()}
+    return WayPlan(plan, {q: frozenset(owners) for q, owners in consent.items()}, waiting, terrain)
+
+
+def record_nothing_built(cell, ref: str, waiting: list, terrain: list) -> None:
+    """Journal that a way's step ran and had nothing to build in a cell (needs the site lock).
+
+    @param waiting: ``tx,tz`` cells whose stream step must land first
+    @param terrain: ``tx,tz`` cells whose terrain must land first
+    """
+    from cell_journal import Note
+    from cell_registry import open_registry
+    from readiness_evidence import require_ready
+    require_ready([cell], 'feature')
+    open_registry(ghosts=None).change(Note(tuple(cell), 'stream_pass',
+                                           json.dumps({'waiting': waiting, 'terrain': terrain}), f'w{ref}'))
+    print(f'  recorded: nothing to build for way {ref} in cell {cell[0]},{cell[1]}'
+          + (f' until the stream step of {", ".join(waiting)} lands' if waiting else '')
+          + (f' until ground lands in {", ".join(terrain)}' if terrain else ''))
 
 
 def parse_cell(text: str) -> tuple[int, int]:
@@ -595,7 +781,7 @@ def main(argv=None) -> int:
     """
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--cell', required=True, type=parse_cell, help='tx,tz')
-    ap.add_argument('--way', help='only this map way id (default: every waterway touching the cell)')
+    ap.add_argument('--way', help='only this map way id (default: every waterway reaching the cell)')
     ap.add_argument('--search', type=int, default=SEARCH, choices=range(0, 17), metavar='0..16',
                     help='blocks either side of the mapped line to look for the channel')
     ap.add_argument('--half-width', type=float, help='half the water width (default: width tag or class)')
@@ -614,7 +800,7 @@ def main(argv=None) -> int:
     if args.way:
         ways = {r: v for r, v in ways.items() if r == args.way.lstrip('w')}
     if not ways:
-        print('no mapped waterway line touches this cell' if not args.way else f'way {args.way} not found')
+        print('no mapped waterway line reaches this cell' if not args.way else f'way {args.way} not found')
         return 1
     for ref, (tags, pts) in ways.items():
         world = planning_world() if args.offline else fresh_planning_world(strict=args.apply)
@@ -622,11 +808,17 @@ def main(argv=None) -> int:
                          half=args.half_width)
         if built is None:
             continue
-        plan, consent = built
-        print(f'  {plan.name}: {dict(Counter(plan.cells.values()))}')
+        if built.plan is None:
+            if args.apply:
+                record_nothing_built(args.cell, ref, built.waiting, built.terrain)
+            continue
+        print(f'  {built.plan.name}: {dict(Counter(built.plan.cells.values()))}')
         if not args.offline:
-            apply(plan, dry=not args.apply, cell=args.cell, modifies_by_column=consent,
-                  meta={'kind': KIND, 'way': f'w{ref}'})
+            done = apply(built.plan, dry=not args.apply, cell=args.cell, modifies_by_column=built.consent,
+                         meta={'kind': KIND, 'way': f'w{ref}', 'waiting': built.waiting, 'terrain': built.terrain})
+            if args.apply and done['mismatches']:
+                print(f'  {built.plan.name}: {done["mismatches"]} mismatches; stopped')
+                return 1
     return 0
 
 

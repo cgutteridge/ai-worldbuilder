@@ -541,6 +541,15 @@ class LocalEvidence:
         return [{**item, 'id': fid} for item, fid in zip(items, ids)
                 if not candidate_recorded(reg, cell, item, fid)]
 
+    def waterways(self, cell):
+        """Map refs of the open waterway lines whose stream water step reaches this cell (#726)."""
+        from stream_water import open_waterways
+        from vector_map_clips import vector_map_clip_root
+        try:
+            return tuple(f'w{ref}' for ref in open_waterways(cell, vector_map_clip_root(self.root)))
+        except FileNotFoundError:
+            return ()
+
     def deferred(self, cell):
         """Groups suppressed by the most recent candidate audit, never silently covered."""
         return self._deferred.get(tuple(cell), [])

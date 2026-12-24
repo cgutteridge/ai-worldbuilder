@@ -17,7 +17,8 @@ Per-cell view (folded, never stored)::
     features: (id, planned | in-progress | built) for every feature on the cell plan
     marker: bool (single marker)   hold: reason | None   notes: coverage warnings, reviews
     done / left: ground generated + trees + decor + labels + every planned feature built + no marker + no open
-                 coverage warning + nothing in flight
+                 coverage warning + nothing in flight; readiness adds the stream water step of each open
+                 mapped waterway reaching the cell (``stream_water.py``, #726)
 
   python3 scripts/cell_registry.py status [--cell tx,tz]
   python3 scripts/cell_registry.py above-ghost [--json]
@@ -155,7 +156,8 @@ def is_empty(v: CellView) -> bool:
     @returns: True when nothing is recorded for the cell
     """
     return (v.ground == 'none' and not v.trees and not v.decor and not v.labels and not v.marker and not v.hold
-            and not any(n.kind == 'coverage' for n in v.notes) and not v.features and not v.in_flight)
+            and not any(n.kind == 'coverage' for n in v.notes) and not v.features and not v.streams
+            and not v.in_flight)
 
 
 def feature_cells(reg: CellRegistry) -> dict[str, dict[str, Any]]:
@@ -300,7 +302,7 @@ def cells_above_ghost(reg: CellRegistry) -> dict[str, Any]:
     Membership matches :meth:`CellRegistry.seeds`: generated ground, trees, decor,
     or a feature that is not merely planned. Ghost-only and planned-only cells are
     omitted. Counts are 0/1 for ground, trees and decor; features is the number of
-    non-planned features on the cell plan. Totals sum those counts across cells.
+    non-planned features on the cell plan plus live stream water builds. Totals sum those counts across cells.
 
     @param reg: registry
     @returns: ``{'cells': [{'cell', 'ground', 'trees', 'decor', 'features'}, ...],
@@ -310,7 +312,7 @@ def cells_above_ghost(reg: CellRegistry) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     for cell in sorted(reg.seeds()):
         v = reg.cell(cell)
-        features = sum(1 for f in v.features if f.status != 'planned')
+        features = sum(1 for f in v.features if f.status != 'planned') + len(v.streams)
         rows.append({
             'cell': cellmath.cell_id(cell),
             'ground': 1 if v.ground == 'generated' else 0,
@@ -427,6 +429,11 @@ def _format_status(reg: CellRegistry, cid: str | None, *, policy=None) -> str:
         if getattr(v, layer) and not readiness.get(f'{layer}_done', readiness.get(f'{layer}_current')):
             from cell_readiness import invalid_layer_text
             lines.append('  not complete: ' + invalid_layer_text(layer, readiness.get('layer_states', {}).get(layer, {})))
+    from cell_readiness import stream_command, stream_text
+    for step in readiness.get('streams', []):
+        lines.append(f'  not complete: {stream_text(step)}')
+        if step['status'] == 'pending':
+            lines.append(f'    clear: {stream_command(v.cell)}')
     lines.append(f'  left: {", ".join(v.left) if v.left else "(nothing)"}')
     for f in v.features:
         covering = f' (covered by built plan {f.covered_by})' if f.covered_by else ''
@@ -437,6 +444,8 @@ def _format_status(reg: CellRegistry, cid: str | None, *, policy=None) -> str:
             lines.append('    clear: ' + retirement_task(reg, v.cell, f.id, f.retirement)['command'])
         from build_evidence import status_lines
         lines.extend(f'    {line}' for line in status_lines(reg, f.id))
+    for plan in v.streams:
+        lines.append(f'  stream water {plan}: built')
     # #142 / #154: unbuilt footprint (incl. portals left inside a built outline)
     try:
         from site_status import cell_footprint, format_footprint

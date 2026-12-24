@@ -13,7 +13,9 @@ landed plan is never offered (#587): ``next`` skips it, and a cell left with not
 dismiss-feature and element_undo commands, once no other cell has work. Prepared-cell order is features (by id,
 built on the lidar ghost ground) → ground (once, fitted around the landed features; task 286) →
 ground-redo (only when readiness says the ground is stale: a feature landed after an older
-ground, task 285) → trees → decor → marker-clear. A cell with no planned features gets its
+ground, task 285) → stream (the water step of each open mapped waterway, #726) → trees → decor →
+labels → marker-clear. A stream step whose pools wait on another cell's is not offered; the cell is not
+complete until it lands. A cell with no planned features gets its
 ground first. Callers explicitly exclude blocked cells.
 
 The build task raises the marker; ``next`` does not.
@@ -62,6 +64,10 @@ def _undone_work_in_cell(v: CellView, report: dict[str, Any] | None = None) -> l
     if report and report.get('ground_stale'):
         out.append({'kind': 'ground-redo', 'cell': cid, 'layer': 'ground',
                     'stale': list(report['ground_stale']), 'command': report['ground_redo']})
+    ways = [step['way'] for step in (report or {}).get('streams', ()) if step['status'] == 'pending']
+    if ways:
+        from cell_readiness import stream_command
+        out.append({'kind': 'stream', 'cell': cid, 'ways': ways, 'command': stream_command(v.cell)})
     if not v.trees:
         out.append({'kind': 'layer', 'cell': cid, 'layer': 'trees'})
     if not v.decor:
@@ -348,6 +354,7 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
     skipped: list[dict[str, Any]] = []
     redo_blocked: dict[tuple[int, int], list[dict[str, Any]]] = {}
     redo_skipped: list[dict[str, Any]] = []
+    stream_waiting: dict[tuple[int, int], list[str]] = {}
     world_getter = saved_world_getter()
     overlap_cache: dict[str, Any] = {}
     for candidate in sorted(eligible, key=order):
@@ -378,6 +385,11 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
                     redo_blocked[candidate] = rows
                     redo_skipped += rows
                     continue
+            if (not work and report.get('streams') and not views[candidate].marker
+                    and not report.get('deferred')):
+                from cell_readiness import stream_text
+                stream_waiting[candidate] = [stream_text(step) for step in report['streams']]
+                continue                                 # only another cell's stream step or terrain can move it
         selected = candidate
         break
     if selected is None:
@@ -390,7 +402,7 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
                 if not report['complete']:
                     pending[candidate] = report
         scan.emit('audit', 'complete', force=True)
-        if pending or overlap_blocked or redo_blocked:
+        if pending or overlap_blocked or redo_blocked or stream_waiting:
             reasons = {cellmath.cell_id(c): pending[c]['blockers'] or ['excluded for this run'] for c in pending}
             for c, rows in overlap_blocked.items():
                 reasons[cellmath.cell_id(c)] = [
@@ -398,6 +410,8 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
                     for r in rows]
             for c, rows in redo_blocked.items():
                 reasons[cellmath.cell_id(c)] = [line.strip() for line in format_redo_rows(rows)]
+            for c, lines in stream_waiting.items():
+                reasons[cellmath.cell_id(c)] = lines
             blocked = {'kind': 'blocked',
                        'cells': sorted(reasons, key=lambda cid: cellmath.parse_cell(cid)),
                        'reasons': dict(sorted(reasons.items(), key=lambda kv: cellmath.parse_cell(kv[0])))}
@@ -405,6 +419,9 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
                 blocked['overlaps'] = skipped
             if redo_skipped:
                 blocked['redo_refused'] = redo_skipped
+            if stream_waiting:
+                blocked['streams_waiting'] = [f'cell {cellmath.cell_id(c)}: {line}'
+                                              for c, lines in sorted(stream_waiting.items()) for line in lines]
             return blocked
         return {'kind': 'complete', 'cell': cellmath.cell_id(cell)} if cell is not None else None
     cell, v = selected, views[selected]
@@ -479,6 +496,9 @@ def _format_task(task: dict[str, Any] | None) -> str:
         return f"next: needs-prep in cell {task['cell']}: " + '; '.join(task['reasons']) + _stale_lines(task)
     if task.get('kind') == 'ground-redo':
         return f"next: ground-redo in cell {task['cell']} (offered, not started)" + _stale_lines(task)
+    if task.get('kind') == 'stream':
+        return (f"next: stream water in cell {task['cell']} ({', '.join(task['ways'])})"
+                f"\n  run: {task['command']}")
     if task.get('kind') == 'complete':
         return f"next: (nothing in cell {task['cell']} — complete)"
     if task.get('kind') == 'blocked':
@@ -491,7 +511,8 @@ def _format_task(task: dict[str, Any] | None) -> str:
             return '\n'.join(['next: blocked (unfinished cells are held or excluded for this run, or wait on '
                               'a layer redo that redo_layer would refuse)']
                              + format_redo_rows(task['redo_refused'], indent='    '))
-        return 'next: blocked (unfinished cells are held or excluded for this run)'
+        return '\n    '.join(['next: blocked (unfinished cells are held or excluded for this run)',
+                              *task.get('streams_waiting', ())])
     if task.get('kind') == 'marker-clear':
         return f"next: marker-clear in cell {task['cell']}"
     return f"next: cell {task['cell']} {task['layer']}"

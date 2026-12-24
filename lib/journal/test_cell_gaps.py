@@ -46,6 +46,14 @@ class CellGapsTest(unittest.TestCase):
         self.assertEqual(result['trees_over_roof'], [])
         self.assertFalse(result['trees_stale'])
 
+    def test_an_open_stream_step_is_a_gap_until_it_is_recorded(self):
+        """#726"""
+        self.seed()
+        with mock.patch('stream_water.open_waterways', return_value={'1': ({}, [])}):
+            self.assertEqual(gaps.cell_gaps(CELL)['streams'], ['stream w1: water step pending'])
+            self.world.reg.change(Note(CELL, 'stream_pass', '{"waiting": []}', 'w1'))
+            self.assertEqual(gaps.cell_gaps(CELL)['streams'], [])
+
     def test_ghost_ground_requires_ground_before_later_layers(self):
         self.world.seed(CELL, ghost_ground=True)
         result = gaps.cell_gaps(CELL, features=False)

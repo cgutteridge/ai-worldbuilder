@@ -13,7 +13,9 @@ from cell_readiness import ReadinessPolicy
 from journal_testkit import RegistryEvidence
 
 
-class NextTaskTest(unittest.TestCase):
+class QueueCase(unittest.TestCase):
+    """A throwaway journal world with a synthetic readiness policy."""
+
     def setUp(self):
         from journal_testkit import JournalWorld
         self.jw = JournalWorld()
@@ -39,6 +41,7 @@ class NextTaskTest(unittest.TestCase):
         self.jw.reg.build_policy = self.policy.enforce
 
 
+class NextTaskTest(QueueCase):
     def in_progress(self, fid, cell=(48, -44)):
         """A feature whose apply read back with mismatches (in-progress, not in flight)."""
         x0, z0 = cell[0] * 128, cell[1] * 128
@@ -445,6 +448,132 @@ class RefusedRedoNextTest(unittest.TestCase):
             task = N.next_task(self.jw.reg, root=self.root)
         self.assertEqual(task['kind'], 'blocked')
         self.assertEqual(refusal.call_args.args[3], ['ground', 'trees'])
+
+
+class StreamStepTest(QueueCase):
+    """#726: the stream water step of open mapped waterways."""
+
+    CELL, OTHER = (48, -44), (49, -44)
+
+    def setUp(self):
+        super().setUp()
+        self.ways = {self.CELL: ('w1',)}
+        self.policy.evidence.waterways = lambda cell: self.ways.get(cell, ())
+
+    def land(self, cell=CELL, way='w1', waiting=(), name=None):
+        x0, z0, *_ = cellmath.bounds(cell)
+        name = name or f'stream_{way}_{cell[0]}_{cell[1]}'
+        self.jw.build(name, 'feature', {(x0 + 40, 60, z0 + 40 + len(name)): 'minecraft:water'}, cell=cell,
+                      meta={'kind': 'stream_water', 'way': way, 'waiting': list(waiting)})
+        return name
+
+    def nothing(self, cell=CELL, way='w1', waiting=()):
+        self.jw.reg.change(Note(cell, 'stream_pass', json.dumps({'waiting': list(waiting)}), way))
+
+    def task(self, cell=CELL):
+        return N.next_task(self.jw.reg, root=self.root, cell=cell)
+
+    def finished(self, cell=CELL):
+        self.jw.seed(cell, ghost_ground=True)
+        self.ready(cell)
+        self.jw.seed(cell, ground=True, trees=True, decor=True)
+
+    def test_offered_after_ground_before_trees(self):
+        self.jw.seed(self.CELL, ghost_ground=True)
+        self.ready()
+        self.assertEqual(self.task()['layer'], 'ground')
+        self.jw.seed(self.CELL, ground=True)
+        task = self.task()
+        self.assertEqual((task['kind'], task['ways']), ('stream', ['w1']))
+        self.assertIn('scripts/stream_water.py --world <world> --cell 48,-44 --apply', task['command'])
+        self.assertIn('next: stream water in cell 48,-44 (w1)', N.format_next(task))
+        self.land()
+        self.assertEqual(self.task()['layer'], 'trees')
+
+    def test_finished_cell_is_reopened_and_landing_disturbs_nothing(self):
+        self.finished()
+        before = self.policy.check(self.CELL)
+        self.assertFalse(before['complete'])
+        self.assertEqual(self.task()['kind'], 'stream')
+        self.land()
+        after = self.policy.check(self.CELL)
+        self.assertTrue(after['complete'], after)
+        self.assertEqual((after['revision'], after['ground_stale'], after['dirty_layers']), (before['revision'], [], {}))
+        view = self.jw.reg.cell(self.CELL)
+        self.assertEqual((view.features, len(view.streams)), ((), 1))
+        self.assertEqual(self.task()['kind'], 'complete')
+
+    def test_recorded_empty_run_finishes_only_its_way(self):
+        self.ways[self.CELL] = ('w1', 'w2')
+        self.finished()
+        self.nothing()
+        self.assertEqual(self.task()['ways'], ['w2'])
+        self.nothing(way='w2')
+        self.assertEqual(self.task()['kind'], 'complete')
+
+    def test_undone_stream_is_offered_again_as_a_stream_not_a_feature(self):
+        from cell_journal import Undo
+        self.finished()
+        self.nothing()
+        name = self.land()
+        self.jw.reg.change(Undo(name), self.jw.apply)
+        self.assertEqual(self.task()['kind'], 'stream')
+        self.assertEqual(self.jw.reg.cell(self.CELL).features, ())
+        self.nothing()
+        self.assertEqual(self.task()['kind'], 'complete')
+
+    def test_waiting_pool_is_not_done_and_returns_when_the_other_cell_lands(self):
+        self.ways[self.OTHER] = ('w1',)
+        self.finished()
+        self.finished(self.OTHER)
+        self.land(waiting=['49,-44'])
+        self.assertFalse(self.policy.check(self.CELL)['complete'])
+        self.assertEqual(self.task()['kind'], 'blocked')
+        task = N.next_task(self.jw.reg, root=self.root)          # the queue moves on to the weir's cell
+        self.assertEqual((task['kind'], task['cell']), ('stream', '49,-44'))
+        self.land(self.OTHER)
+        task = N.next_task(self.jw.reg, root=self.root)
+        self.assertEqual((task['kind'], task['cell']), ('stream', '48,-44'))
+        self.nothing()
+        self.assertIsNone(N.next_task(self.jw.reg, root=self.root))
+
+    def test_missing_neighbour_terrain_reopens_the_step_once_when_ground_lands(self):
+        self.finished()
+        note = json.dumps({'waiting': [], 'terrain': ['49,-44']})
+        for _ in range(2):          # a second run that still finds it missing is not offered again
+            self.jw.reg.change(Note(self.CELL, 'stream_pass', note, 'w1'))
+            self.assertFalse(self.policy.check(self.CELL)['complete'])
+            task = self.task()
+            self.assertEqual(task['kind'], 'blocked')
+            self.assertIn('pools wait on the missing terrain of cell 49,-44', N.format_next(task))
+        self.jw.seed(self.OTHER, ghost_ground=True)
+        self.assertEqual(self.task()['kind'], 'stream')
+        self.nothing()
+        self.assertEqual(self.task()['kind'], 'complete')
+
+    def test_a_mismatched_stream_is_undone_and_rerun_not_redone_as_a_feature(self):
+        from cell_readiness import reapply_command
+        name = self.land()
+        text = reapply_command(name, 'feature', self.CELL, registry=self.jw.reg)
+        self.assertIn(f'element_undo.py --world <world> {name} --apply, then ', text)
+        self.assertIn('stream_water.py --world <world> --cell 48,-44 --apply', text)
+
+    def test_waiting_stream_does_not_hold_up_layers_and_blocked_says_why(self):
+        self.jw.seed(self.CELL, ground=True)
+        self.ready()
+        self.nothing(waiting=['49,-44'])
+        self.assertEqual(self.task()['layer'], 'trees')
+        self.jw.seed(self.CELL, trees=True, decor=True)
+        task = self.task()
+        self.assertEqual(task['kind'], 'blocked')
+        self.assertIn('stream w1: pools wait on the stream step of cell 49,-44', N.format_next(task))
+
+    def test_status_shows_the_pending_step(self):
+        from cell_registry import _format_status
+        self.finished()
+        text = _format_status(self.jw.reg, '48,-44', policy=self.policy)
+        self.assertIn('done=False', text)
+        self.assertIn('not complete: stream w1: water step pending', text)
 
 
 if __name__ == '__main__':

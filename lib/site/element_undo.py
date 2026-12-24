@@ -197,7 +197,8 @@ def passes_above_ghost(cell: tuple[int, int], registry=None) -> list[str]:
     """Elements present above ghost in ``cell``, in :data:`CELL_UNDO_ORDER`.
 
     Matches :func:`scripts.cell_registry.cells_above_ghost` membership: generated
-    ground, trees, decor, or any feature that is not merely planned.
+    ground, trees, decor, any feature that is not merely planned, or live stream water (a
+    feature-pass build off the cell plan).
 
     @param cell: ``(tx, tz)``
     @param registry: cell journal (default: the active world's view)
@@ -212,7 +213,7 @@ def passes_above_ghost(cell: tuple[int, int], registry=None) -> list[str]:
             present.append(pass_)
         elif pass_ == 'trees' and v.trees:
             present.append(pass_)
-        elif pass_ == 'feature' and any(f.status != 'planned' for f in v.features):
+        elif pass_ == 'feature' and (v.streams or any(f.status != 'planned' for f in v.features)):
             present.append(pass_)
         elif pass_ == 'ground' and v.ground == 'generated':
             present.append(pass_)

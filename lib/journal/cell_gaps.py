@@ -20,16 +20,21 @@ class SharedInputs:
     def __init__(self):
         self._registry = self._index = self._covered = None
 
+    @property
+    def registry(self):
+        """The view-only cell journal."""
+        if self._registry is None:
+            from cell_registry import view_registry
+            self._registry = view_registry()
+        return self._registry
+
     def view(self, cell):
         """The cell's journal view (``CellRegistry.view``).
 
         @param cell: (tx, tz)
         @returns: CellView
         """
-        if self._registry is None:
-            from cell_registry import view_registry
-            self._registry = view_registry()
-        return self._registry.cell(tuple(cell))
+        return self.registry.cell(tuple(cell))
 
     @property
     def index(self):
@@ -120,6 +125,21 @@ def trees_over_roof_open(cell, lumps=None, shared=None):
     return [lp for lp in lumps if lp.get('trees_over') and not any(_inside(lp['bbox'], d) for d in done)]
 
 
+def open_streams(cell, shared=None):
+    """Stream water steps left in a cell, in words (#726); [] when no map clips are available.
+
+    @param cell: (tx, tz)
+    @param shared: optional :class:`SharedInputs`
+    """
+    from cell_readiness import stream_steps, stream_text
+    from stream_water import open_waterways
+    try:
+        ways = [f'w{ref}' for ref in open_waterways(cell)]
+    except (OSError, ValueError, KeyError, RuntimeError, SystemExit):
+        return []
+    return [stream_text(step) for step in stream_steps((shared or SharedInputs()).registry, cell, ways)]
+
+
 def cell_gaps(cell, features=True, shared=None):
     """What keeps a cell from being done (the cell journal is the source of truth — ADR 004).
 
@@ -128,7 +148,8 @@ def cell_gaps(cell, features=True, shared=None):
     entries (``begun``, an aborted apply) are listed so site_recover can finish them.
     Open coverage warnings and a raised marker are listed too: both keep ``done`` false.
     When ``features`` is true, also records built vs unbuilt footprint area (#142); a
-    non-empty ``unbuilt_footprint`` means the cell must not show as Completed.
+    non-empty ``unbuilt_footprint`` means the cell must not show as Completed. ``streams`` names
+    the stream water steps left on generated ground.
 
     @param cell: (tx, tz)
     @param features: also compute residual_features and footprint progress (slow)
@@ -165,6 +186,7 @@ def cell_gaps(cell, features=True, shared=None):
         'in_flight': in_flight,
         'layers': layers,
         'trees_stale': stale,
+        'streams': open_streams(cell, shared) if features and v.ground == 'generated' else [],
         'features': residual + feature_gaps,
         'trees_over_roof': trees_over_roof_open(cell, shared=shared) if features else [],
         'hold': v.hold,
