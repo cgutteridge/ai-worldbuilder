@@ -169,9 +169,6 @@ class TestReadingLists(unittest.TestCase):
                 BR.reading_list('builder', element),
                 msg=element,
             )
-        for element in ('house', 'feature'):
-            self.assertTrue(any(e.startswith('rules/build-roles.md#draft-first-for-houses-and-shops')
-                                for e in BR.reading_list('designer', element)), msg=element)
 
     def test_block_prints_lists(self):
         roles = BR.BuildRoles(tool='cursor', designer='a', builder='b')

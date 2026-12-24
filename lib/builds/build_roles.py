@@ -50,7 +50,6 @@ _BUILDER = (
 _GUARDS = 'rules/build-roles.md#guard-refusals-and-what-a-builder-may-change'
 _HANDBACK = 'rules/feature-builds.md#evidence-handback-lines'
 _SPECS = 'rules/feature-builds.md#viewing-and-editing-specs (scripts/site_spec.py)'
-_DRAFT_FIRST = 'rules/build-roles.md#draft-first-for-houses-and-shops'
 _LAYER_BUILDER = (
     'rules/handoff-layered-passes.md',
     'rules/process.md (section 2a, undo and repair)',
@@ -58,7 +57,6 @@ _LAYER_BUILDER = (
 
 _DESIGNER = {
     'house': (
-        _DRAFT_FIRST,
         _DESIGNER_QUESTIONS,
         *_EVIDENCE,
         _LIVE_EDIT,
@@ -70,7 +68,6 @@ _DESIGNER = {
         'rules/building-review.md',
     ),
     'feature': (
-        f'{_DRAFT_FIRST} (shops only)',
         _DESIGNER_QUESTIONS,
         *_EVIDENCE,
         _LIVE_EDIT,

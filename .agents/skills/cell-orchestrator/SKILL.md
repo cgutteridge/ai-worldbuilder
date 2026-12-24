@@ -197,7 +197,6 @@ ground stale (task 285) until the ground is redone.
    ```
 
    for every neighbour the feature touches (a railway feature, which needs no aerial, adds `--feature railway_<tx>_<tz>`, also on the home cell's `prepare`). A plan stamped before raise can still refuse with `stale plan: journal geometry or planning assumptions changed` (re-plan); that is planning-revision staleness, not an evidence-facts bug.
-1c. **House and shop features.** The designer's brief says to start from the generator's draft and hand-write only `needs_designer` cases ([draft first](../../../rules/build-roles.md#draft-first-for-houses-and-shops)).
 2. **Build roles** (features, trees, decor — not ghosts): resolve designer + builder before spawning anyone:
 
    ```bash
