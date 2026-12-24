@@ -29,16 +29,7 @@
     
     
     
-    {
-      "id": 719,
-      "title": "Street lamp height: review follow-ups",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Nonblocking review nits from #718 (street lamp height, merged e16e25ae). Tool only, `lib/sources/street_furniture.py` and `lib/layers/decor_layer.py`.\n\n1. No test covers `plan_cell` passing `road_lines` and `observed_lamp_heights` to `set_lamp_heights` (resolved rows and fallbacks).\n2. `observed_lamp_heights` skips only a literal `source: inference` or an `unresolved_reason`; a designer row the decor plan itself treats as inference can still set a mapped lamp's height.\n3. `OSMGround.road_lines` omits bridge, tunnel and `layer != 0` ways, so lamps beside an elevated main road get 6, not 8.\n4. `rules/handoff-layered-passes.md` says a lamp under a canopy is shortened, not dropped; under 3 blocks of clearance it is still refused.\n\nDone: each is fixed or recorded as intended.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-719"},
+    
     
     
     
