@@ -50,13 +50,13 @@
     {
       "id": 716,
       "title": "Site pages: coverage warnings can be missed on finished cells",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the #715 review. cell_gaps reports neither coverage warnings nor the marker, and done=False is falsy, so a cell held back only by a coverage warning can still show Completed/DONE (see lib/journal/cell_journal.py, near line 1608; verify first). Also reword 'cell_gaps is empty' in .agents/skills/cell-orchestrator/SKILL.md (end-of-builder check) and the index text in lib/site/site_pages.py: the dict is never literally empty."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
   
     
   
