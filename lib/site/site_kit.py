@@ -18,7 +18,7 @@ Guard and readback reports land in verification/site/<name>-*.json.
 import json, math, time
 from stage_timing import timed_stage
 from player_hop import (bring_player as _bring_player, player_displaced as _player_displaced,
-                        player_hop_session)
+                        forget_loaded_chunks as _forget_loaded_chunks, player_hop_session)
 from pathlib import Path
 
 import script_env  # noqa: E402
@@ -880,6 +880,8 @@ SLAB_PROGRESS_EVERY = 100
 SLAB_CHECK_EVERY = 25
 # Attempts at one write when the player keeps being moved away from the build.
 WRITE_ATTEMPTS = 4
+# Times one journal entry's writes, all steps and readback retries together, pull the player back.
+PULL_BACKS_PER_APPLY = 6
 
 
 def _place_slabs(m, cells, slabs, in_place) -> None:
@@ -953,7 +955,9 @@ class McpWriter:
     the rest are merged again. Signs and entities come from ``Writes`` (journalled
     on begin) or, for a live apply, from a :class:`Plan` payload. The player is hopped
     over far builds so their chunks load (:func:`_bring_player`). If anything moves them
-    away during a write, they are brought back and that write is sent again.
+    away during a write, they are brought back and that write is sent again, at most
+    :data:`PULL_BACKS_PER_APPLY` times for one journal entry. Entity summons are not
+    repeatable: a move during them is reported in ``warnings``.
 
     @param m: MCP client (default: a new ``mc_paced.Paced``)
     """
@@ -962,6 +966,9 @@ class McpWriter:
         self.m = m
         self.fill_results: list = []
         self.entities: list = []
+        self.warnings: list = []
+        self._pull_backs = 0
+        self._pull_back_seq = None
         # One-shot begin snapshot. apply() sets this from ticket.prewrite()
         # immediately before the call; __call__ clears it so a later ensure()
         # does not skip against a stale map.
@@ -986,6 +993,10 @@ class McpWriter:
         from mc_paced import Paced, xyz
         observed = self.observed
         self.observed = None
+        # A readback retry reuses the entry's seq and so its pull-back count.
+        seq = getattr(writes, 'seq', None)
+        if seq is None or seq != self._pull_back_seq:
+            self._pull_backs, self._pull_back_seq = 0, seq
         m = self.m = self.m or Paced()
         payload = getattr(writes.intent, 'payload', None)
         plan = payload if isinstance(payload, Plan) and writes.kind == 'build' else None
@@ -1027,25 +1038,63 @@ class McpWriter:
         )
 
         def in_place(send):
-            """Run a repeatable write until the player is still over the build after it."""
+            """Run a repeatable write until the player is still over the build after it.
+
+            A write that fails because the player left (unloaded chunks) is repeated too.
+            """
             nonlocal restore
             for attempt in range(1, WRITE_ATTEMPTS + 1):
-                send()
+                error = None
+                try:
+                    send()
+                except RuntimeError as exc:
+                    error = exc
                 if not _player_displaced(m, lo, hi):
+                    if error is not None:
+                        raise error
                     return
                 if attempt == WRITE_ATTEMPTS:
+                    stopped = f'during {WRITE_ATTEMPTS} attempts at one write'
                     break
+                if self._pull_backs >= PULL_BACKS_PER_APPLY:
+                    stopped = f'again after {PULL_BACKS_PER_APPLY} pull-backs in this apply'
+                    break
+                self._pull_backs += 1
                 print('player was moved away during the write; bringing them back and '
                       'sending it again', flush=True)
+                _forget_loaded_chunks()
                 again = _bring_player(
                     m, lo, hi, positions=positions,
                     why=f'{why}: you were moved away before it finished, so moving you back over '
                         'the build; I will put you back.')
                 restore = restore or again
             raise RuntimeError(
-                f'{label}: the player was moved away from the build during {WRITE_ATTEMPTS} attempts '
-                'at one write, so blocks may be missing. Stop other sessions moving the player, '
-                'then recover this entry')
+                f'{label}: the player was moved away from the build {stopped}, so blocks may be '
+                'missing. Stop other sessions moving the player, then recover this entry'
+                + (f' (last error: {str(error)[:200]})' if error else '')) from error
+
+        def summon():
+            """Summon each entity once; report a move that may have lost some of them."""
+            sent = 0
+            try:
+                for kind, pos, snbt in entities:
+                    args = {'dimension': D, 'entity_type': kind, 'position': xyz(pos)}
+                    if snbt:
+                        args['nbt'] = snbt
+                    self.entities.append(m.text('entity_summon', args))
+                    sent += 1
+            except RuntimeError as exc:
+                if not _player_displaced(m, lo, hi):
+                    raise
+                raise RuntimeError(
+                    f'{label}: the player was moved away from the build during entity summons '
+                    f'({sent} of {len(entities)} sent): {str(exc)[:200]}') from exc
+            if _player_displaced(m, lo, hi):
+                warning = (f'{label}: the player was moved away during {len(entities)} entity '
+                           'summons, so some entities may be missing; they are not sent again. '
+                           'Check them in the world.')
+                self.warnings.append(warning)
+                print(f'WARNING: {warning}', flush=True)
 
         if restore is None:
             from mc_player import tell_player
@@ -1079,11 +1128,7 @@ class McpWriter:
                 # Summoning is not repeatable, so make sure of the player first.
                 if entities:
                     in_place(lambda: None)
-                for kind, pos, snbt in entities:
-                    args = {'dimension': D, 'entity_type': kind, 'position': xyz(pos)}
-                    if snbt:
-                        args['nbt'] = snbt
-                    self.entities.append(m.text('entity_summon', args))
+                    summon()
         finally:
             if restore:
                 restore()
@@ -1313,6 +1358,32 @@ def ensure_live_identity(m) -> str:
             f'player_uuid {uuid} is not online ({exc}); nothing journalled'
         ) from exc
     return uuid
+
+
+def keep_failed_result(path: Path, seq) -> None:
+    """Rename an earlier failed apply's result report before this apply writes its own.
+
+    Failed means unfinished or not ``landed``, with mismatches or an accounting error, or
+    unreadable. The kept file is ``<plan>-seq<journal seq>-result.json``.
+
+    @param path: the plan's ``<plan>-result.json``
+    @param seq: journal seq of the apply about to write
+    """
+    if not path.is_file():
+        return
+    try:
+        old = json.loads(path.read_text())
+        failed = bool(old.get('journal_status', 'landed') != 'landed'
+                      or old.get('mismatches') or old.get('accounting_error'))
+        old_seq = old.get('journal_seq')
+    except (ValueError, AttributeError):
+        failed, old_seq = True, None
+    if not failed or old_seq == seq:
+        return
+    tag = old_seq if old_seq is not None else time.strftime('%Y%m%d%H%M%S')
+    kept = path.with_name(f'{path.name.removesuffix("-result.json")}-seq{tag}-result.json')
+    path.replace(kept)
+    print(f'  kept the earlier failed result report: {kept}')
 
 
 @confirmation_scope()
@@ -1604,7 +1675,11 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
         'are not an independent planned-position total. Readback verifies every final plan position.'
     )
     rep['timings_seconds'] = timings
-    rep.update({'fill_results': writer.fill_results, 'entities': writer.entities, 'journal_seq': ticket.seq})
+    rep.update({'fill_results': writer.fill_results, 'entities': writer.entities, 'journal_seq': ticket.seq,
+                'journal_status': 'begun'})
+    if writer.warnings:
+        rep['writer_warnings'] = writer.warnings
+    keep_failed_result(OUT / f'{plan.name}-result.json', ticket.seq)
     (OUT / f'{plan.name}-result.json').write_text(json.dumps(rep, indent=1))
     print(f'  result report: {OUT / f"{plan.name}-result.json"}')
     print(json.dumps({k: v for k, v in rep.items() if k not in ('mismatch_sample', 'rail_audits')}, indent=1)[:1500])
@@ -1619,6 +1694,7 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
         pass_mask.write_mask(mask)          # publish only after a clean readback
     with timed_stage('journal finish', timings):
         receipt = ticket.finish(actual)
+    rep['journal_status'] = receipt.status
     if receipt.status == 'landed':
         from frontier_ghost import preview_frontier, format_preview
         with timed_stage('frontier ghost preview', timings):
