@@ -141,7 +141,7 @@ class ShoreGradeTest(unittest.TestCase):
             'vmap': vmap, 'rgb': {(x, z): (.64, .60, .54) for x in range(16) for z in range(8)},
             'lidar_maps': SimpleNamespace(get=lambda x, z, field: self.grade(x, z)),
             'railway_columns': set(), 'private_frontage': set(), 'frontage_route': set(),
-            'forecourt': set(), 'pavement': set(), 'unmapped_paving': {}, 'path_widen': {},
+            'forecourt': set(), 'pavement': set(), 'unmapped_paving': {}, 'path_widen': {}, 'hardstanding': {},
             'plots': ({}, {}, {}, SimpleNamespace(cells=lambda: {})), 'segments': {},
             'woodland_floor': ({}, set()),
         }
