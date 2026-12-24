@@ -7269,5 +7269,16 @@
       "builderTask": false,
       "notes": "Seen overnight 2026-12-24 while two cell builds ran: fetching new aerial tiles for one cell made trees, decor and labels stale in other, unrelated cells, causing repeated redos and refusals that left layers undone for a time. #709 fixed per-cell crown hashing; another staleness input still covers the whole world. Done: readiness and staleness for a cell depend only on the imagery covering that cell (and any margin it really reads), with a synthetic test; recorded evidence hashes do not all go stale once from the change, or the one-off cost is stated.\n\nClosed at 1ab7a628d359948a81eb8ac856a052db8d3a9f6d: Independent review APPROVE at e9879910. Imagery evidence is hashed per cell plus a 40-block margin; every evidence hash changes once. Minor left: mosaic mask files not hashed (none exist); mosaics sampled at one pixel per column; manifest rows without a position still count everywhere.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/713-imagery-staleness"}
+  ,
+    {
+      "id": 714,
+      "title": "Shared cell-keyed evidence files stale layers of unrelated cells",
+      "status": "done",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A built cell's layers go stale only when evidence that cell uses changes. SEEN. world southampton-build, cell 50,-43: check --operation labels reported trees and decor \"evidence changed after build: changed reference/decor-furniture.json; changed reference/trees-aerial-crowns.json\" after other sessions added entries for other cells. Crown reads were made per cell by #709; decor-furniture.json, trees-extra-crowns.json and supplement-roads.json (all keyed \"tx,tz\") are still hashed whole, and stamps recorded before #709 stay invalid. Imagery and the download log are #713, not this task. ACCEPTANCE. Test: another cell's entry leaves this cell current, this cell's own entry change stales it; recorded stamps whose own-cell evidence is unchanged do not force a rebuild; no apply or undo in any world.\n\n\nClosed at 1dea7a6e53d3fefd449f20da81d770eda74f4497: Cell-keyed spec files count only the cell's entry; recorded stamps with per-file hashes are restated against #713 and #714 rules. Stamps without per-file hashes stay stale once any hashed input changed. Independent review APPROVE after two rounds of fixes. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/vigilant-cartwright-671b5f"}
   ]
 }

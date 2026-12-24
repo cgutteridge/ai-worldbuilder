@@ -46,19 +46,7 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "GOAL. Find whether trees and decor need a separate designer. .agents/skills/redo/SKILL.md says their redos need no designer/builder hand-off; the cell-orchestrator skill and rules/build-roles.md require both roles, on different models.\nOWNER DECISION. The two-model split was decided at the close of the model bake-off (config/build-roles.json). Show the comparison before changing it.\nSCOPE. Compare one-session and two-session runs on the same cell for tokens and result, keeping the trees crown review. Then make the skills, rules and config agree.\nACCEPTANCE. Figures for both, owner verdict in game, one consistent rule.\nBUILDER FLAG. true: a model reads evidence, applies and the result is judged. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nReturned to todo: One-session arm done on 55,-29: trees and decor applied, 0 mismatches and patrols, 45 min, 230k agent tokens. Needs a two-session run (higher designer model, owner OK) and the owner's in-game verdict.\n\n[tasks CLI] Status update recorded; subject to human review."
-    },
-    
-    
-    {
-      "id": 714,
-      "title": "Shared cell-keyed evidence files stale layers of unrelated cells",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. A built cell's layers go stale only when evidence that cell uses changes. SEEN. world southampton-build, cell 50,-43: check --operation labels reported trees and decor \"evidence changed after build: changed reference/decor-furniture.json; changed reference/trees-aerial-crowns.json\" after other sessions added entries for other cells. Crown reads were made per cell by #709; decor-furniture.json, trees-extra-crowns.json and supplement-roads.json (all keyed \"tx,tz\") are still hashed whole, and stamps recorded before #709 stay invalid. Imagery and the download log are #713, not this task. ACCEPTANCE. Test: another cell's entry leaves this cell current, this cell's own entry change stales it; recorded stamps whose own-cell evidence is unchanged do not force a rebuild; no apply or undo in any world.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/vigilant-cartwright-671b5f"}
+    }
   
     
   
