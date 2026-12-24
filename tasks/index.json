@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 733,
+  "nextTaskId": 734,
   "tasks": [
     {
       "id": 599,
@@ -181,6 +181,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Problem: a garden file may name a hedge block as plain `oak_leaves` (no block state). Decor writes it as given, so Minecraft decays it: in cell 51,-43 (journal 4750) 33 of 61 hedge leaf blocks had gone soon after the apply, the readback found mismatches and the entry stayed `begun`.\n\nSeen in the Merton Road and Sherborne Road garden files (7 entries). Woodland bushes and the default hedge block already use persistent=true.\n\nDone when: every leaf block a decor barrier places carries persistent=true whatever the garden file says (persistent=false included), other blocks are unchanged, and a test covers it. Fix in the tool, not by editing the garden files.\n"
+    },
+    {
+      "id": 733,
+      "title": "Untagged construction land shows the hard standing seen on the aerial",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A construction site with no surface tag shows the hard standing visible on the aerial. Covers I-113 (S-203). Amends #158.\nOWNER VERDICT (2026-12-24, in game): the yard is concrete.\nCAUSE. Map way 31181421 is landuse=construction with no surface tag. area_floor_kind (lib/sources/ground_sources.py about :316) makes it dirt at PRI['pitch'], so classify (lib/layers/ground_layer.py about :395) keeps it as mapped surface over the aerial. 1,716 of 1,760 dirt columns in cell 53,-27 come from that polygon; about 1,010 of those read light on the aerial.\nSCOPE. OSMGround marks untagged-construction columns (as .soft does), so surface=dirt and pitches stay distinct; they keep pitch priority. Marked columns whose smoothed aerial class is light or dark take the normal aerial-paving path (the brick vote may apply); brick, lawn, shade and no-aerial stay dirt and are not refilled. An explicit surface tag still wins. Allotments, pitches and tracks are unchanged. Generic, no place names in code. Files: lib/sources/ground_sources.py, lib/layers/ground_layer.py, their tests. Run ground_layer.py tasks one at a time (also #727, #728, #729, #731).\nACCEPTANCE. Synthetic tests (light construction column paves; lawn, brick, shade stay dirt; surface tag wins). python3 scripts/ground_layer.py --world southampton-build --cell 53,-27 --skip-preview (no block writes; saves the world and writes dry report and kinds files): paving on the kinds: line is at least 900 and dirt is under 900.\n S-203 (after a separately authorised ground redo): the yard west of the Itchen near x6800,z-3345 reads as concrete, not bare dirt.\nNOT VERIFIED. In game; rubble and weeds may read neither way; pale bare soil on a real earthworks site may read light and be paved; 144 warm \"brick\" columns in this yard stay dirt; imagery date.\n"
     }
   
     
