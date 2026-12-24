@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 703,
+  "nextTaskId": 704,
   "tasks": [
     {
       "id": 599,
@@ -147,7 +147,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. scripts/site_patrol.py ends with 'patrol cell X: N findings' and the report path. SEEN. 2026-12-23: progress lines every 1024 positions and no total line, so the count was read from report.json. SCOPE. Add the final line; thin the progress lines. ACCEPTANCE. Test on the output."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/702-patrol-total"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/702-patrol-total"},
+    {
+      "id": 703,
+      "title": "Keep the mapped outline of angled footprints (no stair smoothing)",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Problem: zoned shop fronts at roughly 35 degrees are built with 2x3 and 3x3 recesses on every storey although the map outlines are straight and rasterise to 1x1 / 1x2 steps (I-084, snags S-161 and S-175, failed review 2026-12-23).\n\nCause (diagnosed 2026-12-24): feature_roof_zones.square_footprint (morphological close then open, \"kill 1-block stairs\") runs on every zoned footprint and removes corner columns at the joins of angled buildings. Offline replay of the run: four shops lose 4, 17, 33 and 9 columns; with the smoothing off the front steps 1-2 rows per column.\n\nDeliverable: a footprint whose axis is more than 15 degrees from the grid keeps its mapped columns (no smoothing); near-axis footprints are smoothed as before. Scope: lib/builds/feature_roof_zones.py and its tests; roof_read.roof_columns follows through the same helper. Synthetic fixtures: a rotated rectangle keeps every mapped column and a near-axis footprint with a one-block spur is still smoothed.\n\nNot in scope: the few 2x2 steps and one-column glass gaps at shop joins that remain with smoothing off; rebuilding any world element (owner decides; then review S-161 / S-175 in game).\n"
+    }
   
     
   
