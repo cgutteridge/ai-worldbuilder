@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import cellmath
@@ -20,6 +21,8 @@ _TERRAIN_SUFFIXES = ('.tif', '.tiff', '.asc')
 # Cell-scoped map extracts (handled by cell_map_inputs); everything else under
 # reference/ is shared planning evidence (decor, trees, buildings, portals, …).
 _MAP_CLIP_DIRNAMES = frozenset({'vector_map', 'osm'})
+# Cell-keyed hand-read crowns (see trees_layer.aerial_crowns), handled by cell_crown_inputs.
+_CROWN_READS = 'trees-aerial-crowns.json'
 
 
 def _touches_cell(rings, cell):
@@ -67,6 +70,17 @@ def _extent_meets_cell(extent, cell):
     return cx0 <= x1 and cx1 >= x0 and cz0 <= z1 and cz1 >= z0
 
 
+def _crown_read_meets_cell(entry, cell):
+    """Whether a crown entry's zones or crowns reach the cell; True when it cannot be read."""
+    x0, z0, x1, z1 = cellmath.bounds(cell)
+    try:
+        boxes = list(entry.get('zones', []))
+        boxes += [(int(c['x']), int(c['z'])) * 2 for c in entry['crowns']]
+        return any(a <= x1 and c >= x0 and b <= z1 and d >= z0 for a, b, c, d in boxes)
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        return True
+
+
 def file_identity(path):
     """Hash bytes, including changes whose timestamps were deliberately preserved."""
     with Path(path).open('rb') as stream:
@@ -102,11 +116,12 @@ class LocalEvidence:
     def settings_revision(self):
         """Shared settings and reference evidence every cell's plans depend on.
 
-        Hashes ``config/`` plus shared ``reference/`` inputs (decor furniture, tree
-        crowns, buildings, portals, TPO, aerial sheets, …). Cell-scoped map clip
+        Hashes ``config/`` plus shared ``reference/`` inputs (decor furniture, extra
+        tree crowns, buildings, portals, TPO, aerial sheets, …). Cell-scoped map clip
         trees (``reference/vector_map`` and legacy ``reference/osm``) are omitted
         here and audited per cell by :meth:`cell_map_inputs` so a neighbour prepare
-        does not invalidate this cell (task 232).
+        does not invalidate this cell (task 232). Aerial crown reads are likewise
+        audited per cell, by :meth:`cell_crown_inputs` (task 709).
         """
         if self._settings is None:
             rows = []
@@ -121,7 +136,8 @@ class LocalEvidence:
                     if not path.is_file() or path.suffix.lower() not in _CLIP_SUFFIXES:
                         continue
                     rel = path.relative_to(reference)
-                    if rel.parts and rel.parts[0] in _MAP_CLIP_DIRNAMES:
+                    if rel.parts and (rel.parts[0] in _MAP_CLIP_DIRNAMES
+                                      or rel.as_posix() == _CROWN_READS):
                         continue
                     rows.append((str(path.relative_to(self.root)), self.file_id(path)))
             self._settings = content_id(rows)
@@ -193,6 +209,32 @@ class LocalEvidence:
         shared.append(('world-frame', self.file_id(frame)))
         return shared + local
 
+    def cell_crown_inputs(self, cell):
+        """Identity of the aerial crown reads that can affect this cell (task 709).
+
+        Counts the cell's own entry and any other entry whose zones or crowns reach
+        into the cell. Entries that cannot be placed (odd key or shape) count for every
+        cell, and an unreadable file counts whole.
+
+        @param cell: ``(tx, tz)``
+        @returns: no rows, or one ``(relative path, content id)`` row
+        """
+        path = self.root / 'reference' / _CROWN_READS
+        if not path.is_file():
+            return []
+        name = str(path.relative_to(self.root))
+        try:
+            data = json.loads(path.read_text())
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return [(name, self.file_id(path))]
+        own = f'{cell[0]},{cell[1]}'
+        relevant = {key: entry for key, entry in data.items()
+                    if key == own or not re.fullmatch(r'-?\d+,-?\d+', key)
+                    or _crown_read_meets_cell(entry, cell)}
+        return [(name, content_id(relevant))] if relevant else []
+
     def facts(self, cell):
         """Coverage and local cache availability for a named cell."""
         cell = tuple(cell)
@@ -213,9 +255,11 @@ class LocalEvidence:
                 self._aerial = AerialSnapshot(self.root)
             aerial_covered, aerial_uncovered = self._aerial.coverage_counts(cell)
             aerial_total = aerial_covered + aerial_uncovered
-            revision = content_id([self.settings_revision(), map_ids, lidar_ids])
+            crown_ids = self.cell_crown_inputs(cell)
+            revision = content_id([self.settings_revision(), map_ids, lidar_ids]
+                                  + ([crown_ids] if crown_ids else []))
             self._facts[cell] = {'revision': revision,
-                                 'input_identities': sorted(set(self._settings_inputs + map_ids + lidar_ids)),
+                                 'input_identities': sorted(set(self._settings_inputs + map_ids + lidar_ids + crown_ids)),
                                  'source_revision': revision,
                                  'map_revision': content_id(map_ids),
                                  'clip_coverage': fraction,
