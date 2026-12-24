@@ -61,7 +61,7 @@ class StreetLamps(unittest.TestCase):
 
     def test_default_lamp_is_a_post_with_a_lantern_on_top(self):
         self.assertEqual(sf.recipe('street_lamp'),
-                         [(dy, 'oak_fence') for dy in range(1, 6)] + [(6, 'lantern')])
+                         [(dy, 'nether_brick_fence') for dy in range(1, 6)] + [(6, 'lantern')])
         self.assertEqual([row[2:] for row in sf.footprint('street_lamp', height=8)], sf.lamp_stack(8))
         self.assertEqual(sf.footprint('bollard', height=8), [(0, 0, 1, 'stone_brick_wall')])
 
