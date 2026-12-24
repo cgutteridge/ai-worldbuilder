@@ -7060,5 +7060,16 @@
       "builderTask": false,
       "notes": "GOAL. Make cell_registry.py verify, next and status --cell fast. SEEN. While building task 690 (2026-12-23): the time is readiness evidence geometry, mostly structure and station crossing detection, 11-17 s per cell check, unchanged by journal caching. SCOPE. Cache or speed that geometry with sound invalidation; identical results. ACCEPTANCE. Timings before and after; same readiness output.\n\nClosed at e2c4a37288958be9105a7aa906324ce1f389f144: Readiness geometry reused in memory and batched (8135a560), independent review APPROVE, output identical to main. Full verify 2044 s to 362 s; check --cell 10.9 to 6.4 s; status --cell about 14.6 to 10.2 s (scratch copy of southampton-build). Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/694-readiness-speed"}
+  ,
+    {
+      "id": 700,
+      "title": "Suggested prepare command fails without the world lock",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A printed clear: command runs as printed. SEEN. 2026-12-23: previews say 'cell_registry.py --world <world> prepare --cell X --apply'; run as printed it exits 2 'World lock not held' (four cells). SCOPE. prepare --apply takes and releases the lock itself when the caller holds none, as redo_layer does; keep behaviour under an existing SITE_OWNER. ACCEPTANCE. Tests for both.\n\nClosed at b5c6a3f887a97bffb02399bb974cbc5fb7821650: prepare --apply takes and releases the lock when SITE_OWNER holds no fresh one; held locks reused, another owner's lock still refused (b59fc222), independent review APPROVE. clear-dirty and redo_layer may have the same failure. No live run. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/700-prepare-lock"}
   ]
 }
