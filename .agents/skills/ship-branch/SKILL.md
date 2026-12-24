@@ -96,7 +96,8 @@ the round counter. If rounds > 3 → **stop** (below). Else re-run tests
 ### 4. Main moved
 
 If `main` advanced while the branch was open, the fixer merges `main` into the
-branch (`git merge main` in the worktree). Re-review only when the resolution
+branch (`git merge main` in the worktree). Tracker files arriving from `main`
+unchanged pass the hook; edits to them are still refused. Re-review only when the resolution
 changed more than conflict-marker cleanup (real code/docs edits beyond
 markers). Marker-only resolution → continue without a fresh review round.
 

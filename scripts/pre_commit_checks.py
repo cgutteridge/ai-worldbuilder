@@ -4,7 +4,8 @@
 Mechanical checks only:
 
 - On ``task/*`` worker branches, refuse staged edits to the system tracker
-  (``tasks/index.json``, ``tasks/done.json``).
+  (``tasks/index.json``, ``tasks/done.json``). While ``main`` is being merged
+  in, tracker content identical to the merged ``main`` commit is allowed.
 - When staged paths are administrative-only (tracker files, ``docs/``, markdown,
   the root docs files; the same allowlist as ``ship_branch.is_docs_only_path``),
   skip provider-name audit and the unit suite, but validate that any staged
@@ -31,7 +32,7 @@ _TOOL_ROOT = Path(__file__).resolve().parent.parent
 if str(_TOOL_ROOT) not in sys.path:
     sys.path.insert(0, str(_TOOL_ROOT))
 
-from shared_git import git_output
+from shared_git import git_output, git_run
 import python_runtime  # noqa: E402
 
 python_runtime.ensure_python_runtime()
@@ -167,6 +168,43 @@ def is_administrative_only_paths(paths: Iterable[str]) -> bool:
     )
 
 
+def merged_main_heads(repo_root: Path) -> list[str]:
+    """Return the commits being merged in that ``main`` already contains.
+
+    @param repo_root: repository root or linked worktree root
+    @returns: ``MERGE_HEAD`` commit ids reachable from ``main`` (empty when no
+        merge is in progress)
+    """
+    try:
+        path = repo_root / git_output(repo_root, 'rev-parse', '--git-path', 'MERGE_HEAD')
+    except (OSError, subprocess.CalledProcessError):
+        return []  # cannot tell: every tracker edit stays refused
+    if not path.is_file():
+        return []
+    return [
+        head for head in path.read_text(encoding='utf-8').split()
+        if git_run(repo_root, 'merge-base', '--is-ancestor', head,
+                   'refs/heads/main', check=False).returncode == 0
+    ]
+
+
+def drop_merged_main_paths(repo_root: Path, paths: Iterable[str]) -> list[str]:
+    """Drop paths whose staged content is identical to the merged-in ``main``.
+
+    @param repo_root: repository root or linked worktree root
+    @param paths: staged tracker paths a worker checkout would otherwise refuse
+    @returns: the paths that are still real edits
+    """
+    remaining = list(paths)
+    for head in merged_main_heads(repo_root) if remaining else []:
+        remaining = [
+            path for path in remaining
+            if git_run(repo_root, 'diff', '--cached', '--quiet', head, '--', path,
+                       check=False).returncode != 0
+        ]
+    return remaining
+
+
 def invalid_tracker_files(repo_root: Path, paths: Iterable[str]) -> list[str]:
     """Return staged tracker files with invalid JSON or builderTask flags.
 
@@ -246,12 +284,12 @@ def release_wave_lock(repo_root: Path, *, holder: str) -> None:
 
 
 def staged_paths(repo_root: Path) -> list[str]:
-    """List paths staged for commit.
+    """List paths staged for commit, deletions and both sides of renames included.
 
     @param repo_root: repository root
     @returns: relative path strings
     """
-    out = git_output(repo_root, 'diff', '--cached', '--name-only', '--diff-filter=ACMR')
+    out = git_output(repo_root, 'diff', '--cached', '--name-only', '--no-renames')
     if not out:
         return []
     return [line for line in out.splitlines() if line]
@@ -351,7 +389,8 @@ def run_pre_commit(repo_root: Path, *, skip_tests: bool = False) -> int:
     """
     branches = checkout_branch_names(repo_root)
     paths = staged_paths(repo_root)
-    forbidden = forbidden_tracker_paths(branches, paths)
+    forbidden = drop_merged_main_paths(
+        repo_root, forbidden_tracker_paths(branches, paths))
     if forbidden:
         print(
             'pre-commit: worker branch must not edit the system tracker:\n  '
