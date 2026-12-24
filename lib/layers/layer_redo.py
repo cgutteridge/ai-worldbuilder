@@ -155,7 +155,7 @@ def mask_check(reg, cell, layer, undone, has_mask, world, skip_changed=False):
     @returns: ``(refusal or None, left)``; ``left`` lists ``(pos, masked, live)`` positions an undo
       with ``skip_changed`` would leave in place
     """
-    from pass_mask import mask_path, read_mask, plan_undo, shared_positions
+    from pass_mask import mask_path, read_mask, plan_undo, shared_positions, stream_positions
     entries = [e for e in reg.entries(cells=[cell]) if e.kind == 'build' and e.pass_ == layer
                and e.cell == cell and e.status == 'landed' and not e.undone]
     if entries and not has_mask(layer):
@@ -172,7 +172,8 @@ def mask_check(reg, cell, layer, undone, has_mask, world, skip_changed=False):
             return f'{layer}: mask has no matching landed journal owner', []
         if world is None:
             return None, []
-        _clear, conflicts = plan_undo(mask, lambda p: world.block(*p), shared_positions(mask))
+        _clear, conflicts = plan_undo(mask, lambda p: world.block(*p),
+                                       shared_positions(mask) | stream_positions(mask, reg))
     except (KeyError, TypeError, IndexError, ValueError) as exc:
         return f'{layer}: malformed mask; nothing undone ({exc})', []
     if conflicts and not skip_changed:

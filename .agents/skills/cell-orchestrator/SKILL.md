@@ -13,7 +13,7 @@ Progress is the **cell journal** (`registry/journal.jsonl` via `cell_registry.py
 python3 scripts/cell_registry.py --world <world> next
 ```
 
-That command is read-only and deterministic: the next undone item (marker cell if not DONE, else nearest undone non-held cell). Prepared-cell order: features (on the ghost ground) → ground once → ground-redo (only for an older stale ground) → trees → decor → labels → marker-clear; a cell with no planned features gets ground first (task 286). Unprepared cells return `needs-prep` before a build. A trees/decor/ground redo that `redo_layer` would refuse (missing or drifted mask, readiness gap) is not offered: that cell is passed over, or `next` returns `blocked` with the refusal and its clearing step (task 592). `next` does **not** raise the marker; the build task does.
+That command is read-only and deterministic: the next undone item (marker cell if not DONE, else nearest undone non-held cell). Prepared-cell order: features (on the ghost ground) → ground once → ground-redo (only for an older stale ground) → stream → trees → decor → labels → marker-clear; a cell with no planned features gets ground first (task 286). Unprepared cells return `needs-prep` before a build. A trees/decor/ground redo that `redo_layer` would refuse (missing or drifted mask, readiness gap) is not offered: that cell is passed over, or `next` returns `blocked` with the refusal and its clearing step (task 592). `next` does **not** raise the marker; the build task does.
 
 Labels are a required entity layer, separate from the four physical Elements. For a `labels`
 work item, run `scripts/road_labels.py --world <world> --cell <tx,tz>` to inspect its deterministic
@@ -21,6 +21,14 @@ vector-map plan, then `--apply` under the normal world lock. No designer model i
 with zero labels must still land in the journal. Completion requires that recorded pass;
 owner approval alone cannot replace it. Existing finished cells are previewed without cost by
 `road_labels.py --world <world> --backfill`; its explicit `--apply` runs normal passes.
+
+A `stream` work item is the water step of the open mapped waterways reaching a cell with generated
+ground, finished cells included. It is a mechanical apply: no designer or builder agent. Read the dry
+run (the same `stream_water.py` command without `--apply`), then run the item's `command` with this
+run's owner; `site_apply.py run` claims and releases the lock. A run with nothing to build is
+recorded, so the step is gone from the following `next`. Treat a refusal as a build failure. A step
+waiting on another cell's weir is not offered until that cell's stream step lands; the cell stays
+not complete.
 
 Use the cell registry journal for progress; retired queue / aerial-review / focus files, coverage sign-offs and `site/ISSUES.txt` lines are not progress sources. A fresh session picks up progress by running `next`; run state travels by [Session hand-over](#session-hand-over). Mess in a cell → `python3 scripts/cell_registry.py --world <world> reconcile [--fix]`.
 
@@ -149,17 +157,18 @@ at build start. Marker raising can ensure a ghost frontier; report that separate
 ## Cell completion gate
 
 Use `check`/`status`/`verify` for effective completion, rather than the journal's map-free `done`
-flag. A cell needs current validated evidence, landed features and fresh trees/decor/labels, marker down,
+flag. A cell needs current validated evidence, landed features and fresh trees/decor/labels, no open stream step, marker down,
 and resolved in-flight work. Legacy validation/layers require preparation/review. Ground redo
 preserves trees/decor completion; successful trees generation flags decor for inspection.
 Earlier layer changes reopen labels; re-run them after that work. Newly landed or rebuilt
 features flag trees/decor in their layout cells, invalidate labels, and make those cells'
-ground stale (task 285) until the ground is redone.
+ground stale (task 285) until the ground is redone. Stream water does none of this: it is planned
+against the finished ground, and a later ground, trees or decor redo keeps it.
 
 ## Per task
 
 0. Take the JSON from `next`. Handle `needs-prep` and `blocked` as above. Kinds `layer`
-   (ground|trees|decor|labels) and `feature` are build work. Labels use the mechanical tool above.
+   (ground|trees|decor|labels) and `feature` are build work. Labels and `stream` use the mechanical tools above.
    `ground-redo` is offered, not build work:
    log its `ground stale:` cause and `clear:` command, exclude the cell for this run like
    `needs-prep`, and put the redo to the owner; never run it unattended.
@@ -197,7 +206,7 @@ ground stale (task 285) until the ground is redone.
    ```
 
    for every neighbour the feature touches (a railway feature, which needs no aerial, adds `--feature railway_<tx>_<tz>`, also on the home cell's `prepare`). A plan stamped before raise can still refuse with `stale plan: journal geometry or planning assumptions changed` (re-plan); that is planning-revision staleness, not an evidence-facts bug.
-2. **Build roles** (features, trees, decor — not ghosts): resolve designer + builder before spawning anyone:
+2. **Build roles** (features, trees, decor — not ghosts or stream water): resolve designer + builder before spawning anyone:
 
    ```bash
    python3 scripts/build_roles.py --world <world> show --block --element <element>

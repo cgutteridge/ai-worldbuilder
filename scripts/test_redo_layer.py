@@ -390,6 +390,37 @@ class TestAdditionalRedoChecks(unittest.TestCase):
             self.assertEqual(jw.reg.entries(), before)
             self.assertEqual(jw.blocks.read(pos), 'minecraft:stone')
 
+    def test_plants_replaced_by_stream_water_are_not_undo_conflicts(self):
+        """#726: the stream took them with consent, so a decor redo over it stays possible."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from layer_planning import plan_after_undo
+        from layer_redo import mask_check
+        from pass_mask import build_mask, write_mask
+        with JournalWorld() as jw:
+            jw.seed((0, 0), ground=True, trees=True)
+            fern = 'minecraft:fern'
+            blocks = {(20, 61, 20): fern, (21, 61, 20): fern}
+            jw.build('cell_0_0_decor', 'decor', blocks, cell=(0, 0))
+            jw.build('stream_w1_0_0', 'feature', {(20, 61, 20): 'minecraft:cave_air', (20, 60, 20): 'minecraft:water'},
+                     cell=(0, 0), modifies=('cell_0_0_decor',), meta={'kind': 'stream_water', 'way': 'w1'})
+            mask = build_mask('decor', (0, 0), 'cell_0_0_decor', blocks, lambda p: True)
+            world = SimpleNamespace(block=lambda *p: jw.blocks.read(p))
+            masks = jw.root / 'masks'
+            write_mask(mask, masks)
+            with mock.patch('pass_mask.read_mask', return_value=mask), \
+                    mock.patch('pass_mask.shared_positions', return_value=set()):
+                self.assertEqual(mask_check(jw.reg, (0, 0), 'decor', True, lambda layer: True, world), (None, []))
+                jw.blocks.write((21, 61, 20), 'minecraft:stone')
+                refusal, _ = mask_check(jw.reg, (0, 0), 'decor', True, lambda layer: True, world)
+            self.assertIn('1 undo mask conflicts', refusal)             # a hand change still stops it
+            jw.blocks.write((21, 61, 20), fern)
+            self.assertEqual(plan_after_undo('decor', (0, 0), world, mask_dir=masks).conflicts, [])
+            from cell_journal import Undo
+            jw.reg.change(Undo('cell_0_0_decor'), jw.apply)
+            self.assertEqual(jw.blocks.read((20, 61, 20)), 'minecraft:cave_air')
+            self.assertEqual(jw.blocks.read((21, 61, 20)), 'minecraft:air')
+
     def test_production_hover_refuses_missing_player_or_unconfirmed_view(self):
         from types import SimpleNamespace
         from unittest import mock

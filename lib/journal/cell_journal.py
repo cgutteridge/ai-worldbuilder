@@ -68,11 +68,14 @@ PASSES = ELEMENTS + ('labels',) + GHOST_PASSES + NEUTRAL_PASSES
 NOTE_KINDS = ('marker', 'hold', 'coverage', 'coverage-dismiss', 'review', 'issue', 'close',
               'plan_feature', 'plan_feature-dismiss', 'clip_coverage-dismiss', 'readiness',
               'readiness_evidence', 'builder_registration', 'approval', 'layer_inspected',
-              'ground_order-override')
+              'ground_order-override', 'stream_pass')
 # Layers a cell approval can cover (#327). An approval says which of these the owner signed off;
 # it never stands in for the pass itself (ground-layer work needs a landed ground pass).
 # ``labels`` is a required entity layer, separate from the four physical Elements.
 APPROVAL_LAYERS = ('ghost', 'buildings', 'ground', 'trees', 'decor', 'dressing', 'labels')
+# stream_pass: one way's stream water step planned nothing to build in the cell (#726).
+STREAM_KIND = 'stream_water'
+STREAM_PREFIX = 'stream_'
 DRIFT_KINDS = ('in-flight', 'missing', 'foreign', 'mismatched', 'ghost-missing')
 AIR = 'minecraft:air'
 # Cancellation is an exact sentinel policy, not the volume definition of air.
@@ -93,6 +96,17 @@ JOURNAL_SCHEMA = 2
 SAMPLE = 10
 # Large ghost plans must not multiply retained memory across cells.
 MAX_CACHED_BLOB_BLOCKS = 262144
+
+
+def is_stream_water(build) -> bool:
+    """A mapped-waterway fill (``stream_water``): generated from the map line, never a cell-plan feature.
+
+    It is planned against the finished ground and gives way only over air, plants and soil, so it
+    neither stales the ground nor reopens trees, decor or labels.
+
+    @param build: a Build or a journalled entry
+    """
+    return (build.meta or {}).get('kind') == STREAM_KIND and build.plan.startswith(STREAM_PREFIX)
 
 
 # --- errors (all loud; nothing is swallowed) -----------------------------------------------------
@@ -350,6 +364,7 @@ class CellView:
     @param done: ground generated, trees, decor, labels, every planned feature built, no marker, no warnings,
         nothing in flight
     @param left: short human reasons work remains (same wording as ``what_is_left``)
+    @param streams: live stream water plans writing in the cell (never cell-plan features)
     """
 
     cell: Cell
@@ -365,6 +380,7 @@ class CellView:
     done: bool = False
     left: tuple[str, ...] = ()
     labels: bool = False
+    streams: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1384,6 +1400,8 @@ class CellRegistry:
                 continue
             if e.finish_seq <= since:
                 continue
+            if is_stream_water(e):
+                continue
             if e.pass_ == 'feature' and cell in set(self._layout_cells_of(e)) | set(e.reopened):
                 cause = f'feature {e.plan} new/rebuilt; may have overwritten layer blocks'
             elif e.pass_ == 'trees' and e.cell == cell and layer.pass_ == 'decor':
@@ -1506,9 +1524,10 @@ class CellRegistry:
             if e.status == 'begun':
                 flight.append(InFlightView(e.seq, e.plan, e.pass_))
             if e.kind == 'undo' and e.status == 'landed' and not e.undone:
-                if any(self._entries[target].pass_ in ELEMENTS for target in e.targets):
+                if any(self._entries[target].pass_ in ELEMENTS and not is_stream_water(self._entries[target])
+                       for target in e.targets):
                     events.append((e.finish_seq, 2, e))
-            if e.kind != 'build' or e.undone:
+            if e.kind != 'build' or e.undone or is_stream_water(e):
                 continue
             events.append((e.seq, 0, e))
             if e.status == 'landed':
@@ -1543,11 +1562,16 @@ class CellRegistry:
         ns = self._note_state()
         live: dict[str, str] = {}
         ever: set[str] = set()
+        streams: set[str] = set()
         for seq in self._by_cell.get(cell, ()):
             e = self._entries[seq]
             if e.kind != 'build' or e.pass_ != 'feature' or cell not in e.cells:
                 continue
             if e.status == 'abandoned':
+                continue
+            if is_stream_water(e):
+                if not e.undone:
+                    streams.add(e.plan)
                 continue
             ever.add(e.plan)
         for plan in ever:
@@ -1608,7 +1632,8 @@ class CellRegistry:
         done = (ground == 'generated' and trees and decor and labels and not marker and not warns
                 and all(f.status == 'built' for f in feats) and not flight)
         view = CellView(cell, ground, GhostView(ghost_ground), trees, decor, tuple(feats),
-                        tuple(flight), marker, hold, notes, done, tuple(left), labels)
+                        tuple(flight), marker, hold, notes, done, tuple(left), labels,
+                        tuple(sorted(streams)))
         self._derived[cell] = view
         return view
 
@@ -1648,7 +1673,7 @@ class CellRegistry:
         for c in self._known_cells():
             v = self._derive(c)
             started = any(f.status != 'planned' for f in v.features)
-            if v.ground == 'generated' or v.trees or v.decor or started:
+            if v.ground == 'generated' or v.trees or v.decor or started or v.streams:
                 out.append(c)
         return out
 
@@ -2261,7 +2286,7 @@ class CellRegistry:
         for seq in self._by_cell.get(cell, ()):
             e = self._entries[seq]
             if (e.kind == 'build' and e.pass_ == 'feature' and cell in e.cells
-                    and e.status != 'abandoned'):
+                    and e.status != 'abandoned' and not is_stream_water(e)):
                 ever.add(e.plan)
         return (ever | set(ns['plan'].get(cell, ()))) - dismissed
 

@@ -1491,6 +1491,41 @@ class SyntheticGroundBox:
         return plan, stats, kind, skipped
 
 
+class TestGroundOverStream(SyntheticGroundBox, unittest.TestCase):
+    """#726: a ground redo around landed stream water neither clashes with it nor writes over it."""
+
+    @staticmethod
+    def lidar(x, z):
+        return 40
+
+    def test_redo_keeps_water_weir_cleared_air_and_banks(self):
+        from journal_testkit import JournalWorld
+        from site_kit import World
+        x0, z0, x1, z1 = self.BOX
+        grass = 'minecraft:grass_block'
+        with JournalWorld() as jw:
+            jw.blocks.write_many({(x, y, z): 'minecraft:stone' for x in range(x0 - 1, x1 + 2)
+                                  for z in range(z0 - 1, z1 + 2) for y in range(30, 41)})
+            jw.build('cell_0_0_ground', 'ground',
+                     {(x, 40, z): grass for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)}, cell=(0, 0))
+            jw.build('cell_0_0_decor', 'decor', {(5, 41, 3): 'minecraft:fern'}, cell=(0, 0))
+            stream = {(x, 40, 3): 'minecraft:water' for x in range(x0, x1 + 1)}
+            stream.update({(x, 39, 3): 'minecraft:gravel' for x in range(x0, x1 + 1)})
+            stream.update({(5, 41, 3): 'minecraft:cave_air', (7, 41, 4): 'minecraft:mossy_cobblestone'})
+            stream.update({(x, 40, z1): grass for x in range(x0, x1 + 1)})      # bank strip away from the water
+            givers = frozenset({'cell_0_0_ground', 'cell_0_0_decor'})
+            jw.build('stream_w1_0_0', 'feature', stream, cell=(0, 0), meta={'kind': 'stream_water', 'way': 'w1'},
+                     modifies_by_column={(x, z): givers for x, _y, z in stream})
+            states = {p: s for p, s in lc.neighbour_owned_states((0, 0)).items() if p in stream}
+            self.assertEqual(states, stream)
+            plan, *_ = self.run_plan(self.Osm(), World(store=jw.blocks), owned_states=states)
+            self.assertTrue(plan.cells)
+            self.assertFalse(set(plan.cells) & set(stream))
+            jw.build('cell_0_0_ground', 'ground', plan.cells, cell=(0, 0))      # a clash would raise
+            self.assertEqual({p: jw.blocks.read(p) for p in stream}, stream)
+            self.assertEqual(jw.reg.owned(stream), {p: ('stream_w1_0_0', s) for p, s in stream.items()})
+
+
 class TestRoofOverhangGround(SyntheticGroundBox, unittest.TestCase):
     """#576: real roof tops stay owned while terrain below the fringe becomes ground."""
 

@@ -235,6 +235,23 @@ def shared_positions(mask: dict, mask_dir: Path = MASK_DIR) -> set[Pos]:
     return shared
 
 
+def stream_positions(mask: dict, registry) -> set[Pos]:
+    """Positions of this mask that gave way to stream water, which owns them now (#726).
+
+    The stream step replaces plants and air with the layer's consent, so an undo of the
+    layer leaves these in place instead of reading them as hand changes.
+
+    @param registry: cell journal
+    """
+    from cell_journal import is_stream_water
+    streams = {e.plan for e in registry.entries(cells=[tuple(mask['cell'])])
+               if e.kind == 'build' and not e.undone and is_stream_water(e)}
+    if not streams:
+        return set()
+    owned = registry.owned(mask_placements(mask), real_only=True)
+    return {pos for pos, (plan, _state) in owned.items() if plan in streams}
+
+
 def plan_undo(mask: dict, live_block, shared: set[Pos] = frozenset()) -> tuple[list[Pos], list[tuple[Pos, str, str]]]:
     """Plan an undo without writing anything.
 

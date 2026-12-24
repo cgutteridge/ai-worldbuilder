@@ -21,7 +21,8 @@ def plan_after_undo(pass_name, cell, world, *, mask_dir=None, skip_changed=False
     @param skip_changed: as ``element_undo --skip-changed``: clear the rest and leave the drifted
         positions, listed in ``conflicts``, in the simulated world with no mask of this pass
     """
-    from pass_mask import MASK_DIR, mask_path, mask_placements, plan_undo, read_mask
+    from pass_mask import MASK_DIR, mask_path, mask_placements, plan_undo, read_mask, stream_positions
+    from cell_registry import view_registry
 
     directory = MASK_DIR if mask_dir is None else mask_dir
     path = mask_path(pass_name, cell, directory)
@@ -33,7 +34,8 @@ def plan_after_undo(pass_name, cell, world, *, mask_dir=None, skip_changed=False
             continue
         m = read_mask(other)
         remaining.update({p: f"{m['pass']} {m['cell'][0]},{m['cell'][1]}" for p in mask_placements(m)})
-    cleared, conflicts = plan_undo(mask, lambda p: world.block(*p), own & remaining.keys()) if mask else ([], [])
+    keep = (own & remaining.keys()) | stream_positions(mask, view_registry()) if mask else set()
+    cleared, conflicts = plan_undo(mask, lambda p: world.block(*p), keep) if mask else ([], [])
     if conflicts and not skip_changed:
         masked = {**dict.fromkeys(own, f'{pass_name} {cell[0]},{cell[1]}'), **remaining}
         return UndoPreview(world, masked, own, conflicts)

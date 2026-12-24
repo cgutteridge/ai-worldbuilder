@@ -26,7 +26,7 @@ from script_env import ROOT
 
 from layer_common import ignored_builds
 from place_config import plan_name
-from pass_mask import mask_path, mask_placements, read_mask, shared_positions, verify_integrity
+from pass_mask import mask_path, mask_placements, read_mask, shared_positions, stream_positions, verify_integrity
 from site_kit import Plan, World, apply, same, undo, warm_reads
 
 
@@ -132,6 +132,11 @@ def run(cell: tuple[int, int], pass_name: str, live: bool, skip_changed: bool = 
         raise SystemExit('mask integrity check failed; file does not match its sha256')
     to_air, conflicts = [], []
     shared = shared_positions(mask)          # a crown merged with another cell's: that mask still owns it
+    from cell_registry import view_registry
+    streams = stream_positions(mask, view_registry()) - shared
+    if streams:
+        print(f'{pass_name} {tx},{tz}: {len(streams)} mask position(s) hold stream water now and stay')
+    shared |= streams
     placements = mask_placements(mask)
     # Known mask positions: one batched warm, not one MCP scan per crown voxel.
     warm_reads(world, (pos for pos in placements if pos not in shared))

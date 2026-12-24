@@ -2,11 +2,17 @@
 """Synthetic tests for water along mapped waterway lines (task 695)."""
 from __future__ import annotations
 
+import contextlib
+import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import stream_water as sw
-from cell_readiness import is_stream_water
+from cell_readiness import is_stream_water, stream_steps
 from cell_journal import Build, Undo
 from journal_testkit import JournalWorld
 from site_kit import Plan, full
@@ -319,6 +325,78 @@ class TestOwnersAndSurfaces(unittest.TestCase):
         self.assertTrue(is_stream_water(build))
         self.assertFalse(is_stream_water(SimpleNamespace(plan='house_1', meta={'kind': sw.KIND})))
         self.assertFalse(is_stream_water(SimpleNamespace(plan='stream_w1_0_0', meta=None)))
+
+
+class TestQueuedStep(unittest.TestCase):
+    """#726: which cells a way's step covers, and what a run records."""
+
+    def clips(self, root, *features):
+        folder = root / 'vector_map' / 'clip'
+        folder.mkdir(parents=True)
+        (folder / 'lines.geojson').write_text(json.dumps({'features': [
+            {'properties': {'osm_id': ref, 'waterway': 'stream', **tags},
+             'geometry': {'type': 'LineString', 'coordinates': pts}} for ref, tags, pts in features]}))
+        return root / 'vector_map'
+
+    def test_open_waterways_cover_every_cell_the_channel_can_reach(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch('world_frame.transform_epsg', lambda pairs, *_: list(pairs)), \
+                mock.patch('world_frame.osgb_to_mc', lambda e, n: (e, n)), \
+                mock.patch('world_frame.load_frame', return_value='synthetic'), \
+                mock.patch.object(sw.cellmath, 'bounds',
+                                  lambda c, m=0: (c[0] * 128 - m, c[1] * 128 - m, c[0] * 128 + 127 + m, c[1] * 128 + 127 + m)):
+            clips = self.clips(Path(tmp), ('1', {}, [[-300, 120], [300, 120]]),     # no vertex inside 0,0
+                               ('2', {'other_tags': '"tunnel"=>"culvert"'}, [[10, 10], [20, 20]]))
+            cells = {c: sorted(sw.open_waterways(c, clips)) for c in ((0, 0), (0, 1), (0, -1), (0, 2))}
+            self.assertEqual({(0, 0): ['1'], (0, 1): ['1'], (0, -1): [], (0, 2): []}, cells)
+            self.assertEqual(['1', '2'], sorted(sw.waterways((0, 0), clips)))
+
+    def test_a_pool_that_needs_another_cells_weir_waits_for_that_cell(self):
+        # The east pool stands a block higher. Its weir belongs in the hole at (-1, 5), whose tall
+        # plant the west pool may not clear: that would open the east water.
+        line, west, east = TestCrossCell.LINE, (-1, 0), (0, 0)
+        world = World()
+        world.ground = {(x, z): valley(x, z) + (x >= 0) for x in range(-50, 50) for z in range(-24, 30)}
+        world.ground[(-1, 5)] = 59
+        world.over.update({(-1, y, 5): 'minecraft:large_fern' for y in (60, 61)})
+        pools, skips = world.pools(line)
+        self.assertEqual({east}, {sw.pool_cell(p) for p in pools})
+        self.assertEqual([(west, east)], [(s.cell, s.waits_on) for s in skips if s.reason == 'water would spill'])
+        world.over.update({p: full(b) for pool in pools for p, b in pool.blocks.items()})
+        pools, skips = world.pools(line)
+        self.assertIn(west, {sw.pool_cell(p) for p in pools})
+        self.assertFalse([s for s in skips if s.waits_on])
+
+    def test_a_pool_its_own_cell_or_no_cell_can_close_waits_for_nobody(self):
+        skip = sw.Skip('water would spill', 9, (0, 60, 2), (-1, 0))
+        self.assertIsNone(sw.waits_on(skip, {(-1, 0): {(0, 60, 2): sw.WEIR}}))
+        self.assertIsNone(sw.waits_on(skip, {(0, 0): {(0, 60, 2): sw.CLEAR}}))
+        self.assertIsNone(sw.waits_on(skip._replace(reason='pool too small'), {(0, 0): {(0, 60, 2): sw.WEIR}}))
+
+    def test_a_waiting_step_adds_to_its_pools_under_a_new_plan(self):
+        with JournalWorld() as jw:
+            self.assertEqual('stream_w1_0_0', sw.plan_name('1', (0, 0), jw.reg))
+            jw.build('stream_w1_0_0', 'feature', {(1, 60, 1): 'minecraft:water'}, cell=(0, 0),
+                     meta={'kind': sw.KIND, 'way': 'w1', 'waiting': ['1,0']})
+            self.assertEqual('stream_w1_0_0_2', sw.plan_name('1', (0, 0), jw.reg))
+            jw.build('stream_w1_0_0_2', 'feature', {(2, 60, 1): 'minecraft:water'}, cell=(0, 0),
+                     meta={'kind': sw.KIND, 'way': 'w1', 'waiting': []})
+            self.assertIsNone(sw.plan_name('1', (0, 0), jw.reg))
+
+    def test_only_an_apply_records_that_nothing_was_built(self):
+        with JournalWorld() as jw, \
+                mock.patch.object(sw, 'waterways', return_value={'1': ({'waterway': 'stream'}, LINE)}), \
+                mock.patch.object(sw, 'way_plan', return_value=sw.WayPlan(None, {}, ['1,0'])), \
+                mock.patch('site_kit.fresh_planning_world'), mock.patch('site_kit.planning_world'), \
+                mock.patch('cell_registry.open_registry', return_value=jw.reg), \
+                mock.patch('readiness_evidence.require_ready') as ready, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, sw.main(['--cell', '0,0', '--offline']))
+            self.assertEqual((), jw.reg.notes((0, 0)))
+            self.assertEqual(0, sw.main(['--cell', '0,0', '--apply']))
+            ready.assert_called_once_with([(0, 0)], 'feature')
+            self.assertEqual([{'way': 'w1', 'status': 'waiting', 'cells': ['1,0']}],
+                             stream_steps(jw.reg, (0, 0), ['w1']))
 
 
 if __name__ == '__main__':
