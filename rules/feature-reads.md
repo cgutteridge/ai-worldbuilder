@@ -46,7 +46,9 @@ copied from a neighbour or the district default where the read has an answer.
   eave and ridge) and a plain feature shop that touch are joined by `typology_spec` into one `feature_build`
   spec named for the lowest map ref, the id cell prep gives the combined plan; each building keeps its own storeys
   and roof form. A run of body shops only, with no reader, stays one `house_build` body spec. A house row is
-  never joined to shops. Ordinary non-house buildings join across `building` tags; civic/transport
+  never joined to shops. A house row joins only outlines that share a wall (touching block columns are
+  not enough; mapping slack is a 0.2 m gap or 0.25 m overlap, so wider gaps or overlaps up to about 0.5 m are ambiguous and mostly
+  read as detached). A footprint wider than the class `body.max_span_m` is never drafted as a terrace-house body. Ordinary non-house buildings join across `building` tags; civic/transport
   buildings and landmarks stay separate. A generic `building=yes` member attached to a run of one known
   commercial or industrial class takes that class with a recorded note, retaining its own geometry,
   storeys and roof evidence. A generic building alone still needs a designer.

@@ -2,6 +2,8 @@
 """Rule-based specs for house_build and feature_build, with optional per-building image reads.
 
 Rules choose the builder and grouping; a requested reader supplies appearance evidence.
+Houses make a row only where their mapped outlines share a wall
+(:func:`house_footprints.shares_wall`); without outlines, touching columns decide.
 A footprint of any orientation is taken as drawn
 (the builder fits it); a sliver or a multi-part shape comes back as needs-designer.
 House tags (terrace, semi-detached, detached, or a plain
@@ -116,9 +118,10 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
 
     Each building mapping needs ``way_id``, ``cells`` (block columns), ``tags``,
     ``lidar_m`` (median DSM minus DTM, metres, or None) and ``profile`` (a
-    validated district document, or None). None, and a profile that omits the
+    validated district document, or None), and optionally ``outline`` (mapped rings). None, and a profile that omits the
     class, fall back to the land-use class default. ``streets`` is a list of
-    polylines in block coordinates. Buildings within one block of each other are one row.
+    polylines in block coordinates. Buildings within one block of each other are one row,
+    except that houses with outlines must also share a wall.
 
     @param buildings: one mapping per footprint
     @param streets: polylines, each a sequence of (x, z) points
@@ -346,6 +349,8 @@ def load_buildings(index, *, way_ids=None, bbox=None, footprints=None, lidar=Non
         })
         if row.get('footprint'):
             buildings[-1]['footprint'] = row['footprint']
+        if _outline(row):
+            buildings[-1]['outline'] = _outline(row)
         if bbox is not None and row['tags'].get('building') in HOUSE_TAGS:
             outside = sum(not (lo_x <= x <= hi_x and lo_z <= z <= hi_z) for x, z in row['cells'])
             if outside:
@@ -524,7 +529,8 @@ def main(argv=None) -> int:
 def _prepare(raw: dict, way_id: str, streets=(), *, run_class=None) -> dict:
     """One footprint's decision, or the first reason it cannot be decided."""
     cells = _as_cells(raw.get('cells'))
-    base = {'way_id': way_id, 'reason': None, 'box': None, 'cells': cells or set(), 'tags': {}}
+    base = {'way_id': way_id, 'reason': None, 'box': None, 'cells': cells or set(), 'tags': {},
+            'outline': _outline(raw)}
     tags = dict(raw.get('tags') or {})
     box = _footprint(cells, tags.get('building') in HOUSE_TAGS) if cells else None
     base.update(box=box, tags=tags)
@@ -629,13 +635,16 @@ def _body_evidence(cls, tags: dict, raw: dict, streets=()):
 
     Lidar is read over the body columns, not the front strip, using the front the street gives this
     building. A ``roof:shape=flat`` tag, a ridge less than the recipe's ``min_rise_m`` above the eave,
-    missing lidar, or no street to face leaves the building on its ordinary path. Keyed on the land-use
+    missing lidar, no street to face, or a footprint wider than the recipe's ``max_span_m`` (a large shop
+    or unit is not a house-like body) leaves the building on its ordinary path. Keyed on the land-use
     class table, so a new class gains the typology by adding a ``body`` row, not by code.
     """
     params = land_use.body_recipe(cls) if cls else None
     cells = _as_cells(raw.get('cells'))
     rises = raw.get('rises')
     if params is None or tags.get('roof:shape') == 'flat' or not cells or not isinstance(rises, dict):
+        return None
+    if terrace_body.wider_than(cells, params['max_span_m']):
         return None
     front, _reason = _front(cells, streets, None)
     heights = terrace_body.eave_ridge(rises, cells, front, params) if front else None
@@ -857,8 +866,24 @@ def _material(section: dict) -> tuple[str | None, str | None, str | None]:
     return None, None, 'palette has no roof material'
 
 
+def _outline(row: dict):
+    """A building's mapped rings (map record or explicit footprint), or None when only columns are known."""
+    return row.get('outline') or (row.get('footprint') or {}).get('rings') or None
+
+
+def _detached(a: dict, b: dict) -> bool:
+    """True when both outlines are known and they share no wall."""
+    first, second = _outline(a), _outline(b)
+    if not first or not second:
+        return False
+    from house_footprints import shares_wall
+    return not shares_wall(first, second)
+
+
 def _components(prepared: list[dict]) -> list[list[dict]]:
     """Rows: decided footprints of one kind within ROW_GAP empty columns of each other.
+
+    A house is a neighbour only of what its outline shares a wall with (:func:`_detached`).
 
     A terrace, semi or detached count depends on every neighbour, so a house row that sits next to a
     refused footprint is refused with it. Shops and bodies are built one by one, so a refused
@@ -879,6 +904,10 @@ def _components(prepared: list[dict]) -> list[list[dict]]:
                 other = owner.get((x + dx, z + dz))
                 if other and other != row['way_id']:
                     near[row['way_id']].add(other)
+    for way, others in near.items():
+        others -= {other for other in others
+                   if 'house' in (by_way[way].get('path'), by_way[other].get('path'))
+                   and _detached(by_way[way], by_way[other])}
     parent = {row['way_id']: row['way_id'] for row in boxed if not row['reason']}
 
     def find(way_id: str) -> str:
@@ -1614,26 +1643,33 @@ def _index_records(index) -> list[dict]:
         way_id = str(props.get('osm_way_id') or props.get('osm_id') or '')
         if not way_id:
             continue
-        records.append({'way_id': way_id, 'cells': cells, 'tags': tags})
+        records.append({'way_id': way_id, 'cells': cells, 'tags': tags, 'outline': _rings})
     return records
 
 
 def _touching(records: list[dict], selected: set[str]) -> list[dict]:
-    """Selected footprints plus every footprint within ROW_GAP columns of one of them."""
+    """Selected footprints plus every footprint within ROW_GAP columns of one of them.
+
+    Between two house-tagged footprints the outlines must also share a wall.
+    """
     owner = {}
     for row in records:
         for cell in row['cells']:
             owner.setdefault(cell, row['way_id'])
+    by_way = {row['way_id']: row for row in records}
     seen = set(selected)
     frontier = set(selected)
     while frontier:
         nxt = set()
         for way_id in frontier:
-            cells = next(row['cells'] for row in records if row['way_id'] == way_id)
-            for x, z in cells:
+            row = by_way[way_id]
+            for x, z in row['cells']:
                 for dx, dz in itertools.product(range(-ROW_GAP - 1, ROW_GAP + 2), repeat=2):
                     other = owner.get((x + dx, z + dz))
-                    if other and other not in seen:
+                    if other and other not in seen and not (
+                            row['tags'].get('building') in HOUSE_TAGS
+                            and by_way[other]['tags'].get('building') in HOUSE_TAGS
+                            and _detached(row, by_way[other])):
                         seen.add(other)
                         nxt.add(other)
         frontier = nxt

@@ -58,6 +58,17 @@ def building(way, cells, tags, lidar=8.0, profile=PROFILE):
     }
 
 
+def outlined(way, x0, width, tag='house', z0=0.0, depth=8.0, profile=PROFILE):
+    """A house with the mapped outline it was rasterised from (block-centre columns)."""
+    x1, z1 = x0 + width, z0 + depth
+    ring = [(x0, z0), (x1, z0), (x1, z1), (x0, z1), (x0, z0)]
+    cells = {(x, z) for x in range(int(x0) - 1, int(x1) + 2) for z in range(int(z0) - 1, int(z1) + 2)
+             if x0 <= x + 0.5 < x1 and z0 <= z + 0.5 < z1}
+    row = building(way, cells, {'building': tag, 'building:levels': '2'}, profile=profile)
+    row['outline'] = [ring]
+    return row
+
+
 def house_row(tag, count, levels='2', lidar=8.0, profile=PROFILE):
     """Houses side by side, sharing the short wall, street to the south."""
     return [building(
@@ -149,6 +160,110 @@ def terrace_ordered(count, family='brick', form='gable'):
             'cls': 'residential',
         })
     return rows
+
+
+class DetachedHouseTest(unittest.TestCase):
+    """Houses make a row only where their outlines share a wall, not where their columns meet (#706)."""
+
+    def sizes(self, rows):
+        report = T.generate(rows, STREET)
+        self.assertEqual(report['needs_designer'], [])
+        return sorted(len(item['spec']['ways']) for item in report['specs'])
+
+    def test_houses_with_narrow_gaps_stay_detached(self):
+        rows = [outlined(i + 1, i * 7.0, 6.6) for i in range(4)]
+        self.assertEqual(self.sizes(rows), [1, 1, 1, 1])
+        self.assertTrue(all(item['spec']['name'].startswith('typology_detached_')
+                            for item in T.generate(rows, STREET)['specs']))
+
+    def test_houses_sharing_a_wall_are_still_one_terrace(self):
+        self.assertEqual(self.sizes([outlined(i + 1, i * 7.0, 7.0) for i in range(4)]), [4])
+
+    def test_a_shared_wall_of_unequal_depths_needs_no_shared_corner(self):
+        rows = [outlined(1, 0.0, 6.0, depth=10.0), outlined(2, 6.0, 6.0, z0=2.0, depth=6.0)]
+        self.assertEqual(self.sizes(rows), [2])
+
+    def test_semi_detached_pairs_with_side_passages_stay_pairs(self):
+        rows = [outlined(i + 1, x, 6.0, tag='semidetached_house')
+                for i, x in enumerate((0.0, 6.0, 12.6, 18.6))]
+        self.assertEqual(self.sizes(rows), [2, 2])
+
+    def test_corner_touching_and_nearly_touching_walls_are_not_shared(self):
+        corner = [outlined(1, 0.0, 6.0), outlined(2, 6.0, 6.0, z0=8.0)]
+        self.assertEqual(self.sizes(corner), [1, 1])
+        for gap in (0.25, 0.3):  # past the slack allowed for mapping
+            self.assertEqual(self.sizes([outlined(1, 0.0, 6.0), outlined(2, 6.0 + gap, 6.0)]), [1, 1], gap)
+
+    def test_walls_touching_at_one_corner_and_opening_past_the_slack_are_not_shared(self):
+        skewed = outlined(2, 6.0, 6.0)
+        skewed['outline'] = [[(6.0, 0.0), (12.0, 0.0), (12.0, 8.0), (6.21, 8.0), (6.0, 0.0)]]
+        self.assertEqual(self.sizes([outlined(1, 0.0, 6.0), skewed]), [1, 1])
+
+    def test_mapping_slack_up_to_a_quarter_block_still_shares_the_wall(self):
+        for slack in (0.15, 0.2, -0.2, -0.3):
+            pair = [outlined(1, 0.0, 6.0), outlined(2, 6.0 + slack, 6.0)]
+            self.assertEqual(self.sizes(pair), [2], slack)
+        for slack in (0.15, -0.25):
+            stepped = [outlined(1, 0.0, 6.0, depth=10.0),
+                       outlined(2, 6.0 + slack, 6.0, z0=2.0, depth=6.0)]
+            self.assertEqual(self.sizes(stepped), [2], slack)
+
+    def test_a_tagged_terrace_with_mapping_slack_is_not_sent_to_a_designer(self):
+        rows = [outlined(i + 1, i * 6.15, 6.0, tag='terrace') for i in range(3)]
+        self.assertEqual(self.sizes(rows), [3])
+
+    def test_an_undecided_house_across_a_gap_holds_nothing_back(self):
+        other = outlined(2, 7.0, 6.6)
+        other['tags']['building:levels'] = '3'
+        report = T.generate([outlined(1, 0.0, 6.6), other], STREET)
+        self.assertEqual([row['way_id'] for row in report['needs_designer']], ['2'])
+        self.assertEqual(len(report['specs']), 1)
+
+    def test_loading_a_box_does_not_pull_in_a_detached_neighbour(self):
+        rows = [outlined(1, 0.0, 6.6), outlined(2, 7.0, 6.6), outlined(3, 13.6, 6.0)]
+        index = mock.Mock()
+        index.buildings = [(row['outline'], {'osm_way_id': row['way_id'], **row['tags']}) for row in rows]
+        index.cells.return_value = {cell: i for i, row in enumerate(rows) for cell in row['cells']}
+        index.streets = [('High Street', 'residential', [(-20, 30), (80, 30)])]
+        buildings, streets = T.load_buildings(
+            index, bbox=(0, 0, 5, 7), lidar=lambda _cells: 8.0, profile_at=lambda _cell: PROFILE)
+        self.assertEqual([row['way_id'] for row in buildings], ['1'])
+        buildings, streets = T.load_buildings(
+            index, way_ids=['2', '3'], lidar=lambda _cells: 8.0, profile_at=lambda _cell: PROFILE)
+        self.assertEqual({row['way_id'] for row in buildings}, {'2', '3'})
+        self.assertEqual([len(item['spec']['ways']) for item in T.generate(buildings, streets)['specs']], [2])
+
+    def test_explicit_footprint_rings_follow_the_same_rule(self):
+        table = {f'r{i}': {'label': 'a', 'rings': outlined(i, i * 7.0, 6.6)['outline']} for i in range(2)}
+        buildings, _streets = T.load_buildings(
+            None, footprints=table, lidar=lambda _cells: 8.0, profile_at=lambda _cell: PINNED)
+        report = T.generate(buildings, STREET)
+        self.assertEqual(len(report['specs']), 2)
+
+
+class LargeCommercialTest(unittest.TestCase):
+    """The terrace-house body is for house-sized buildings; a larger commercial unit stays a shell (#706)."""
+
+    def unit(self, width, depth, tags):
+        cells = rect(0, 0, width, depth)
+        row = building('1', cells, tags, profile=None)
+        row['rises'] = {(x, z): 4.0 + 0.5 * min(z, depth - 1 - z) for x, z in cells}
+        return row
+
+    def test_a_large_shop_is_not_drafted_as_a_house(self):
+        for tags in ({'building': 'yes', 'shop': 'wholesale'}, {'building': 'retail'},
+                     {'building': 'commercial'}):
+            report = T.generate([self.unit(40, 32, tags)], [[(-20.0, 45.0), (80.0, 45.0)]])
+            self.assertEqual(report['needs_designer'], [], tags)
+            item = report['specs'][0]
+            self.assertEqual(item['builder'], 'feature_build', tags)
+            self.assertEqual(item['spec']['roofs']['a']['kind'], 'flat', tags)
+            self.assertNotIn('body', item['spec'])
+            self.assertNotIn('Terrace-house body', item['spec']['notes'])
+
+    def test_a_house_sized_shop_keeps_the_terrace_body(self):
+        report = T.generate([self.unit(7, 18, {'building': 'retail'})], STREET)
+        self.assertEqual([item['builder'] for item in report['specs']], ['house_build'])
 
 
 class TypologySpecs(unittest.TestCase):

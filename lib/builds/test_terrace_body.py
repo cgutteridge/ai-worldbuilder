@@ -44,7 +44,7 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(west['front_depth'], 3)
 
     def test_recipe_comes_from_the_class_table_and_degrades_without_one(self):
-        self.assertEqual(PARAMS, {'front_depth': 3, 'attic_rise_m': 3.0, 'min_rise_m': 1.5})
+        self.assertEqual(PARAMS, {'front_depth': 3, 'attic_rise_m': 3.0, 'min_rise_m': 1.5, 'max_span_m': 16})
         self.assertIsNone(land_use.body_recipe('residential'))
         self.assertIsNone(land_use.body_recipe('banana'))
         bare = S.recipe(6.5, 10.0, FOOTPRINT, 'S')   # no recipe: no strip, still a body
@@ -114,6 +114,22 @@ class EvidenceTest(unittest.TestCase):
                     {**r, 'body': bad} if r is row else r for r in doc['classes']]})
         land_use.validate_table({**doc, 'classes': [
             {**r, 'body': {'front_depth': 0}} if r is row else r for r in doc['classes']]})
+
+    def test_class_table_bounds_the_body_span(self):
+        import json
+        doc = json.loads(land_use.TABLE_PATH.read_text())
+        row = next(r for r in doc['classes'] if r['id'] == 'residential')
+
+        def table(body):
+            return {**doc, 'classes': [{**r, 'body': body} if r is row else r for r in doc['classes']]}
+
+        for bad in (3, 65, -1, True, '16', None):
+            with self.subTest(bad=bad), self.assertRaises(land_use.TableError):
+                land_use.validate_table(table({'max_span_m': bad}))
+        for good in (4, 16.5, 64):
+            land_use.validate_table(table({'max_span_m': good}))
+        with mock.patch.object(land_use, 'defaults', return_value={'body': {}}):
+            self.assertEqual(land_use.body_recipe('any')['max_span_m'], 16)
 
     def test_override_replaces_the_derived_values(self):
         block = S.recipe(6.0, 8.0, FOOTPRINT, 'S', PARAMS, override={'bay': False, 'dormers': 1, 'front_depth': 0})

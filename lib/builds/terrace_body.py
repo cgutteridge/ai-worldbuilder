@@ -27,9 +27,10 @@ STOREY_H = 3
 # house_build treats a roof_pitch of 0.5 or less as legacy slab rings; a pitched
 # body needs more. One block per block is a 45 degree roof.
 MIN_PITCH, MAX_PITCH = 0.6, 1.0
-# Class recipe fallbacks (the land-use table row overrides them): no front strip, and a dormer
-# needs a sill, two panes and a cap (four blocks) of roof above the eave.
-DEFAULTS = {'front_depth': 0, 'attic_rise_m': 3.0, 'min_rise_m': 1.5}
+# Class recipe fallbacks (the land-use table row overrides them): no front strip, a dormer
+# needs a sill, two panes and a cap (four blocks) of roof above the eave, and a footprint wider
+# than max_span_m everywhere across is not a house-like body.
+DEFAULTS = {'front_depth': 0, 'attic_rise_m': 3.0, 'min_rise_m': 1.5, 'max_span_m': 16}
 # Percentiles of body-column lidar that read as eave and ridge.
 EAVE_PERCENTILE, RIDGE_PERCENTILE = 0.15, 0.95
 MIN_SAMPLES = 6
@@ -46,6 +47,22 @@ def storeys_from_eave(eave_m: float) -> int:
     @returns: storeys of wall, at least 1 and at most ``MAX_STOREYS``
     """
     return max(1, min(MAX_STOREYS, int((eave_m + 1.0) // STOREY_H)))
+
+
+def wider_than(cells: set, span: float) -> bool:
+    """Whether a circle more than ``span`` blocks across fits inside a footprint.
+
+    The measure does not depend on the footprint's angle, and a long narrow range or the
+    arm of an L counts by its own width, not by the length or the bounding box.
+
+    @param cells: footprint columns
+    @param span: width, blocks
+    @returns: True when some part of the footprint is wider than ``span`` in every direction
+    """
+    radius = (span + 1) / 2
+    reach = range(-int(radius), int(radius) + 1)
+    disc = [(dx, dz) for dx in reach for dz in reach if math.hypot(dx, dz) <= radius]
+    return any(all((x + dx, z + dz) in cells for dx, dz in disc) for x, z in cells)
 
 
 def half_span_steps(short_side: int) -> int:
