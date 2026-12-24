@@ -989,12 +989,13 @@ class McpWriter:
                  if is_bottom_half_slab(st) and pos in pending]
         signs = writes.signs or (plan.signs if plan is payload else ())
         entities = writes.entities or (plan.entities if plan is payload else ())
+        block_nbt = getattr(writes, 'block_nbt', ())
         if observed is not None and len(pending) != len(plan.cells):
             print(
                 f'fill: left {len(plan.cells) - len(pending)} already-correct '
                 f'cells unsent ({len(boxes)} boxes)'
             )
-        if not boxes and not slabs and not signs and not entities:
+        if not boxes and not slabs and not signs and not entities and not block_nbt:
             return
         lo, hi = plan.bounds()
         label = getattr(plan, 'name', None) or writes.plan
@@ -1006,7 +1007,7 @@ class McpWriter:
         restore = _bring_player(
             m, lo, hi,
             why=f'{why}: moving you over the build so chunks load; I will put you back.',
-            positions=chain(pending, (sign[0] for sign in signs),
+            positions=chain(pending, (sign[0] for sign in signs), (item[0] for item in block_nbt),
                             (entity[1] for entity in entities)),
         )
         if restore is None:
@@ -1025,6 +1026,8 @@ class McpWriter:
                     nbt = ('{is_waxed:1b,front_text:{messages:[' + ','.join(json.dumps(t) for t in lines) +
                            f'],color:"{col}",has_glowing_text:{1 if glow else 0}b}},back_text:{{messages:[' +
                            ','.join(json.dumps(t) for t in lines) + f'],color:"{col}",has_glowing_text:{1 if glow else 0}b}}}}')
+                    m.call('block_entity_set_nbt', {'dimension': D, 'position': xyz(pos), 'nbt': nbt})
+                for pos, nbt in block_nbt:
                     m.call('block_entity_set_nbt', {'dimension': D, 'position': xyz(pos), 'nbt': nbt})
                 for kind, pos, snbt in entities:
                     args = {'dimension': D, 'entity_type': kind, 'position': xyz(pos)}
@@ -1605,7 +1608,8 @@ def load_before_structure_blocks(structure_meta, m=None, save_root=None):
     """Absolute world blocks from a site_kit ``before_<plan>`` structure save.
 
     Tests: FakePaced keeps an in-memory absolute map under ``structures[name]``.
-    Live: gzip ``.nbt`` under ``<save>/generated/<ns>/structures/<local>.nbt``.
+    Live: gzip ``.nbt`` under ``<save>/generated/<ns>/structures/<local>.nbt``, read from disk
+    because the game cannot load it after a restart (see ``structure_nbt.structure_file_path``).
 
     @param structure_meta: ``{'name', 'from', 'to'}`` from a build entry's meta
     @param m: paced MCP client (or FakePaced); used to find in-memory structures
@@ -1619,21 +1623,47 @@ def load_before_structure_blocks(structure_meta, m=None, save_root=None):
             out.update(load_before_structure_blocks(tile, m=m, save_root=save_root))
         return out
     name = structure_meta['name']
-    origin = structure_meta['from']
     structs = getattr(type(m), 'structures', None) if m is not None else None
     if isinstance(structs, dict) and name in structs:
         return dict(structs[name])
+    from structure_nbt import absolute_blocks, read_structure_file
+    _size, rel = read_structure_file(_structure_backup_file(name, save_root))
+    return absolute_blocks(rel, structure_meta['from'])
+
+
+def load_before_block_entities(structure_meta, m=None, save_root=None):
+    """Block entity data of a ``before_<plan>`` backup, as SNBT at absolute positions.
+
+    Parameters as :func:`load_before_structure_blocks`; the in-memory test maps hold none.
+
+    @returns: ``{(x, y, z): snbt}``
+    @raises SystemExit: structure cannot be loaded
+    """
+    if structure_meta.get('tiles'):
+        out = {}
+        for tile in structure_meta['tiles']:
+            out.update(load_before_block_entities(tile, m=m, save_root=save_root))
+        return out
+    name = structure_meta['name']
+    structs = getattr(type(m), 'structures', None) if m is not None else None
+    if isinstance(structs, dict) and name in structs:
+        return {}
+    from structure_nbt import absolute_blocks, read_block_entities
+    return absolute_blocks(read_block_entities(_structure_backup_file(name, save_root)), structure_meta['from'])
+
+
+def _structure_backup_file(name, save_root=None):
+    """The on-disk ``.nbt`` of a backup; SystemExit when there is none."""
     _ensure_world_config()
     import active_world
     root = save_root or active_world.save_path(required=False)
     if not root:
         raise SystemExit(f'cannot load structure {name}: no save_path in world.json')
-    from structure_nbt import absolute_blocks, read_structure_file, structure_file_path
+    from structure_nbt import structure_file_path
     path = structure_file_path(root, name)
     if not path.is_file():
         raise SystemExit(f'cannot load structure {name}: missing {path}')
-    _size, rel = read_structure_file(path)
-    return absolute_blocks(rel, origin)
+    return path
 
 
 def verify_erase_matches_before(footprints, erase, m, *, save_root=None, ghost_filled=frozenset(),
@@ -1748,7 +1778,12 @@ def undo(target, *, strict=True, meta=None, keep_changed=False, restore_cleared=
                         if e.kind == 'build' and e.pass_ == pass_ and not e.undone and e.status != 'begun'
                         and (e.cell == cell or pass_ == 'feature')})
     footprints = _before_footprints(registry, names)
-    positions = [p for n in names for p in (registry.recorded(n) or {})]
+    # The undo writes what every live build of these names wrote, not only the latest one, and the
+    # backup box must cover all of it for recovery (#730).
+    written = [p for n in names for e in registry.entries(plan=n)
+               if e.kind == 'build' and not e.undone and e.status != 'begun'
+               for p in (registry.cells_at(e.seq) or {})]
+    positions = list(dict.fromkeys([p for n in names for p in (registry.recorded(n) or {})] + written))
     record = dict(meta or {})
     if positions:
         box_plan = Plan('undo')

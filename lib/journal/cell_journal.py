@@ -246,6 +246,7 @@ class Writes:
     @param ghost_filled: undo positions restored to ghost ground instead of the (air) prior
     @param kept: hand-changed positions an undo leaves out of ``cells`` (see :class:`Undo`)
     @param unwound: undo positions restored past the block of a build undone since the prior snapshot
+    @param block_nbt: ``(pos, snbt)`` block entity data to merge after the blocks (rollback from a backup)
     """
 
     plan: str
@@ -259,6 +260,7 @@ class Writes:
     ghost_filled: frozenset = frozenset()
     kept: frozenset = frozenset()
     unwound: frozenset = frozenset()
+    block_nbt: tuple = ()
 
 
 @dataclass(frozen=True, eq=False)

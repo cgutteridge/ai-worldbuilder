@@ -414,6 +414,7 @@ class OSMGround:
         self.tree_rows: list = []     # natural=tree_row polylines as [(x, z), ...] in MC (#157)
         self.furniture: list = []     # (x, z, kind) street furniture from Point features (#127)
         self.road_lines: list = []    # {'highway','points','half','lit','footway'} per mapped carriageway (#260)
+        self.deck_road_lines: list = []   # the same per bridge or raised carriageway: lamp heights only (#719)
         self.path_lines: list = []    # same, per mapped path (footway, path, cycleway, pedestrian, ...)
         feats = load_osm(cell)
         self.n_features = len(feats)  # reporting for dry runs (#113); 0 is legitimate
@@ -533,6 +534,8 @@ class OSMGround:
                 self.tunnel |= cells
             else:
                 self.deck |= cells
+                if hw in ROAD_CLASSES or hw in ('service', 'track'):
+                    self.deck_road_lines.append(_way_line(t, pts, road_width(t) / 2))
             return
         if hw in ROAD_CLASSES or hw == 'service' or hw == 'track':
             half = road_width(t) / 2

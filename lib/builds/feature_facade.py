@@ -14,7 +14,7 @@ from feature_doors import pair_hinge
 from feature_spec import STOREY_H
 from site_kit import AIR_IDS, bid
 from stoop import FACE
-from window_openings import STAIR_TREAD_MAX
+from window_openings import STAIR_TREAD_MAX, tread_pairs
 import facade_plan as facade_plan_mod
 import land_use
 import sign_options
@@ -555,21 +555,12 @@ class FacadePlanning:
         @param keep: corner cells with evidenced glazing
         @returns: roles with each tread window on the flat column
         """
-        edge = 1 if face in 'NS' else 0
-        flat = [sum(self.exposed(c, d) for d in DIRS) == 1 for c in run]
         out = list(roles)
-        start = 0
-        for end in range(1, len(run) + 1):
-            if end < len(run) and run[end][edge] == run[start][edge]:
+        for i, corner in tread_pairs(run, face, self.exposed):
+            if 'W' not in (roles[i], roles[corner]) or run[corner] in keep:
                 continue
-            if end - start == 2 and flat[start] != flat[start + 1] and 'W' in roles[start:end]:
-                i, corner = (start, start + 1) if flat[start] else (start + 1, start)
-                if run[corner] in keep:
-                    start = end
-                    continue
-                out[corner] = '_'
-                out[i] = 'W' if 0 < i < len(run) - 1 else '_'
-            start = end
+            out[corner] = '_'
+            out[i] = 'W' if 0 < i < len(run) - 1 else '_'
         return out
 
     def windows(self, f: Feature):

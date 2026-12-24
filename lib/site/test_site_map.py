@@ -141,7 +141,8 @@ class TestSiteMap(unittest.TestCase):
     def _build(self, **kw):
         stages = {(1, 1): {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor', 'labels')}}
         gaps_cache = {'1,1': {'in_flight': [], 'unbuilt_footprint': []}}
-        fake_gaps = types.SimpleNamespace(cell_gaps=mock.Mock(return_value={'in_flight': [], 'unbuilt_footprint': ['x']}))
+        fake_gaps = types.SimpleNamespace(gaps_by_cell=mock.Mock(
+            return_value={(1, 1): {'in_flight': [], 'unbuilt_footprint': ['x']}}))
         with tempfile.TemporaryDirectory() as d:
             pages = Path(d) / 'pages'
             cache = pages / '.gaps-cache.json'
@@ -179,9 +180,9 @@ class TestSiteMap(unittest.TestCase):
     def test_build_uses_cache_unless_fresh(self):
         _, text, _, fake = self._build(with_cache=True, grid=True)
         self.assertIn('1,1: Completed', text)            # cached gaps are empty -> Completed
-        fake.cell_gaps.assert_not_called()
+        fake.gaps_by_cell.assert_not_called()
         _, text, _, fake = self._build(with_cache=True, fresh=True, grid=True)
-        fake.cell_gaps.assert_called_once()
+        fake.gaps_by_cell.assert_called_once()
         self.assertIn('1,1: Built, items remaining', text)    # fresh gaps list an unbuilt footprint
 
     def test_empty_registry(self):

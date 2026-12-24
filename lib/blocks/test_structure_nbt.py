@@ -1,79 +1,14 @@
 """#123: parse Java structure ``.nbt`` templates (before_<plan> backups)."""
 from __future__ import annotations
 
-import gzip
-import struct
 import tempfile
 import unittest
 from pathlib import Path
 
-from structure_nbt import absolute_blocks, palette_state, read_structure_file, structure_file_path
-
-# Minimal NBT writer for fixtures (production nbt_read has no write path).
-_END, _BYTE, _SHORT, _INT, _LONG, _FLOAT, _DOUBLE, _BYTE_ARRAY, _STRING, _LIST, _COMPOUND = range(11)
-
-
-class _T:
-    def __init__(self, kind, value):
-        self.kind, self.value = kind, value
-
-
-def _w(t: _T) -> bytes:
-    k, v = t.kind, t.value
-    if k == _BYTE:
-        return struct.pack('>b', v)
-    if k == _SHORT:
-        return struct.pack('>h', v)
-    if k == _INT:
-        return struct.pack('>i', v)
-    if k == _STRING:
-        b = v.encode('utf-8')
-        return struct.pack('>H', len(b)) + b
-    if k == _LIST:
-        sub, items = v
-        return bytes([sub]) + struct.pack('>i', len(items)) + b''.join(_w(i) for i in items)
-    if k == _COMPOUND:
-        out = b''
-        for name, child in v.items():
-            nb = name.encode('utf-8')
-            out += bytes([child.kind]) + struct.pack('>H', len(nb)) + nb + _w(child)
-        return out + b'\x00'
-    raise ValueError(k)
-
-
-def _named_root(compound: _T, name: str = '') -> bytes:
-    nb = name.encode('utf-8')
-    return bytes([compound.kind]) + struct.pack('>H', len(nb)) + nb + _w(compound)
-
-
-def _write_structure(path: Path, *, size, palette, blocks) -> None:
-    """Write a gzip structure ``.nbt`` with relative ``blocks`` and a ``palette``."""
-    pal_tags = []
-    for entry in palette:
-        if isinstance(entry, str):
-            pal_tags.append(_T(_COMPOUND, {'Name': _T(_STRING, entry)}))
-        else:
-            name, props = entry
-            prop_map = {k: _T(_STRING, v) for k, v in props.items()}
-            pal_tags.append(_T(_COMPOUND, {
-                'Name': _T(_STRING, name),
-                'Properties': _T(_COMPOUND, prop_map),
-            }))
-    block_tags = []
-    for (x, y, z), state_i in blocks.items():
-        block_tags.append(_T(_COMPOUND, {
-            'pos': _T(_LIST, (_INT, [_T(_INT, x), _T(_INT, y), _T(_INT, z)])),
-            'state': _T(_INT, state_i),
-        }))
-    root = _T(_COMPOUND, {
-        'size': _T(_LIST, (_INT, [_T(_INT, c) for c in size])),
-        'palette': _T(_LIST, (_COMPOUND, pal_tags)),
-        'blocks': _T(_LIST, (_COMPOUND, block_tags)),
-        'entities': _T(_LIST, (_COMPOUND, [])),
-        'DataVersion': _T(_INT, 4903),
-    })
-    path.write_bytes(gzip.compress(_named_root(root)))
-
+from nbt_testkit import T, BYTE, COMPOUND, INT, LIST, LONG, STRING, write_structure
+from nbt_read import BYTE_ARRAY, FLOAT, INT_ARRAY, LONG_ARRAY, Tag
+from structure_nbt import (absolute_blocks, palette_state, read_block_entities, read_structure_file,
+                           snbt, structure_file_path)
 
 class TestPaletteState(unittest.TestCase):
     def test_name_only(self):
@@ -93,7 +28,7 @@ class TestReadStructureFile(unittest.TestCase):
     def test_relative_blocks_and_size(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'before_demo.nbt'
-            _write_structure(
+            write_structure(
                 path,
                 size=(2, 2, 1),
                 palette=['minecraft:air', 'minecraft:dirt',
@@ -118,6 +53,25 @@ class TestReadStructureFile(unittest.TestCase):
             structure_file_path(root, 'worldbuilder:before_house'),
             root / 'generated' / 'worldbuilder' / 'structures' / 'before_house.nbt',
         )
+
+
+class TestReadBlockEntities(unittest.TestCase):
+    def test_snbt_arrays_and_wide_numbers(self):
+        self.assertEqual(snbt(Tag(COMPOUND, {
+            'f': Tag(FLOAT, 1.5), 'l': Tag(LONG, 9), 'b': Tag(BYTE_ARRAY, bytes([1, 255])),
+            'i': Tag(INT_ARRAY, [2, -3]), 'n': Tag(LONG_ARRAY, [4])})),
+            '{"f":1.5f,"l":9L,"b":[B;1b,-1b],"i":[I;2,-3],"n":[L;4L]}')
+
+    def test_snbt_keeps_types_and_escapes_text(self):
+        sign = {'is_waxed': T(BYTE, 1),
+                'front_text': T(COMPOUND, {'messages': T(LIST, (STRING, [T(STRING, 'say "hi"\nbye')])),
+                                           'count': T(INT, 3)})}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'before_demo.nbt'
+            write_structure(path, size=(2, 1, 1), palette=['minecraft:oak_sign'],
+                            blocks={(0, 0, 0): 0, (1, 0, 0): 0}, block_nbt={(1, 0, 0): sign})
+            self.assertEqual(read_block_entities(path), {
+                (1, 0, 0): '{"is_waxed":1b,"front_text":{"messages":["say \\"hi\\"\\nbye"],"count":3}}'})
 
 
 if __name__ == '__main__':

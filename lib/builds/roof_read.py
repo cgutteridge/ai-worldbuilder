@@ -31,11 +31,13 @@ image alike), so every attribute of every volume is checked against more than on
    are degraded, the value falls back to the row, then the land-use class default.
 5. **Propose.** A ``feature_build`` spec proposal: automatic lidar plateau zoning for supported stepped
    flats; one region per continuous pitched roof inside the way with ``surface: "fit"`` and ``stairs: "fit"``,
-   ``finish: "carpet"`` for a flat volume on a zoned roof, and ``volumes`` for a volume beyond the way whose height rests on lidar. It is written
+   ``finish: "carpet"`` for a flat volume on a zoned roof, and ``volumes`` for a volume beyond the way whose height rests on lidar
+   and has no leaf cover. It is written
    beside the read, never over a world spec.
 
 Storeys use the terrace-body rules (:func:`terrace_body.storeys_from_eave`), read per volume in the plot
-frame, so a rotated footprint's low front no longer pulls the body eave down. The front feature rule is
+frame, so a rotated footprint's low front no longer pulls the body eave down. Where no surface fits a volume,
+a tag or image count above the eave's wins as far as the lidar top reaches. The front feature rule is
 the terrace-body one: room in the roof (``attic_rise_m``) gives a dormer, else a bay on two storeys or
 more. A footprint wider than the recipe's ``max_span_m`` is not a house-like body, so it gets no front rule;
 an image front still counts.
@@ -967,6 +969,14 @@ def trust(vol: Volume, label: dict | None, *, defaults: dict, tag_levels: int | 
     image_s = label.get('storeys') if image_ok and label else None
     storeys, rests = next(((v, src) for v, src in ((by_eave(eave), out['height']['rests_on']), (tag_s, 'tag'))
                            if v is not None), (defaults['storeys'], 'class default'))
+    if rests == 'lidar' and vol.form_basis == 'profile':
+        # No surface fits, so the low percentile can be a lower range or garden clutter, not the eave: a tag
+        # or the image may say more storeys, as far as the lidar top reaches.
+        for more, src in ((tag_s, 'tag'), (image_s, 'image')):
+            if more is not None and more > storeys and top >= more * terrace_body.STOREY_H - 1.0:
+                why.append(f'lidar eave {eave:.1f} m reads as a low part (no roof surface fits, top {top:.1f} m)')
+                storeys, rests = more, src
+                break
     out['storeys'] = {'value': storeys, 'rests_on': rests, 'lidar': _status(lidar_s, storeys, same),
                       'row': _status(row_s, storeys, same), 'tag': _status(tag_s, storeys, same),
                       'image': _status(image_s, storeys, same)}
@@ -1141,6 +1151,8 @@ def proposal(result: dict, *, name: str, way_id: str, front: str | None, wall: s
         tr = vol['trust']
         if tr['height']['rests_on'] != 'lidar':
             continue          # a volume beyond the way is only proposed when lidar confirms its mass
+        if vol['green'] is not None and vol['green'] > GREEN_MAX:
+            continue          # leaves over it: a crown or hedge in the garden, not a part of the building
         colour = tr['colour']['value']
         kind = 'pitched' if tr['form']['value'] in PITCHED else 'flat'
         extra.append({

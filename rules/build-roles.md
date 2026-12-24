@@ -23,9 +23,15 @@ live in `lib/builds/build_roles.py`.
 multi-line brief to paste into an agent prompt: both models, who applies, and
 the hand-off.
 
+Trees and decor are **one session** on the builder model: the config's
+`one_session_elements` makes the designer default to the builder when
+`--element` is `trees` or `decor` (owner decision 2026-12-24, task 687). The
+session still writes the evidence table first, and keeps the trees crown review.
+Houses and other features keep two models.
+
 Override per task (orchestrator / redo prompt). When the tool matches the
-config tool and designer is omitted, the config designer is used. When the
-tool differs, omitted designer equals the builder so both roles stay named
+config tool and designer is omitted, the config designer is used (except for
+one-session elements). When the tool differs, omitted designer equals the builder so both roles stay named
 without borrowing another host's models.
 
 ## Behaviour

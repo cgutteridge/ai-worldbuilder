@@ -88,16 +88,30 @@ class StreetLamps(unittest.TestCase):
 
     def test_heights_read_from_designer_rows_and_observations(self):
         spec = {'0,0': {
-            'items': [{'x': 1, 'z': 2, 'kind': 'street_lamp', 'height': 5},
-                      {'x': 3, 'z': 2, 'kind': 'street_lamp', 'height': 'tall'},
+            'items': [{'x': 1, 'z': 2, 'kind': 'street_lamp', 'height': 5, 'source': 'photo_read'},
+                      {'x': 3, 'z': 2, 'kind': 'street_lamp', 'height': 'tall', 'source': 'photo_read'},
                       {'x': 4, 'z': 2, 'kind': 'street_lamp', 'height': 9, 'source': 'inference'}],
             'observations': [{'kind': 'street_lamp', 'cell': [8, 9], 'height': 40},
+                             {'kind': 'street_lamp', 'cell': [7, 9], 'height': 7, 'source': 'guess'},
                              {'kind': 'street_lamp', 'cell': [9, 9], 'height': 7, 'unresolved_reason': 'blurred'},
                              {'kind': 'sign', 'cell': [10, 9], 'height': 7}]}}
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'decor-furniture.json'
             path.write_text(json.dumps(spec))
             self.assertEqual(sf.observed_lamp_heights((0, 0), path), {(1, 2): 5, (8, 9): 12})
+
+    def test_item_rows_the_decor_plan_reads_as_inference_record_no_height(self):
+        def lamp(x, **extra):
+            return {'x': x, 'z': 2, 'kind': 'street_lamp', 'height': 5, **extra}
+
+        items = [lamp(1), lamp(2, note='guessed spacing'), lamp(3, source='aerial'),
+                 lamp(4, note='seen in a photo'), lamp(5, evidence='street view')]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'decor-furniture.json'
+            path.write_text(json.dumps({'0,0': {'items': items}}))
+            self.assertEqual(sorted(sf.observed_lamp_heights((0, 0), path)), [(3, 2), (4, 2), (5, 2)])
+            path.write_text(json.dumps({'0,0': {'evidence': 'aerial', 'items': items[:2]}}))
+            self.assertEqual(sorted(sf.observed_lamp_heights((0, 0), path)), [(1, 2), (2, 2)])
 
 
 class RoadEdgeKinds(unittest.TestCase):

@@ -30,7 +30,10 @@ way whose height rests on lidar).
   the volume, it is under 0.6 of the local roofs' brightness, or the model says hidden. Green plus a row
   disagreement makes smooth lidar suspect. The row speaks only when both neighbours' columns at the same
   position agree within 1 m. Map tags check the main volume only (`building:levels` its storeys,
-  `roof:shape` its form family). Fallback order: lidar (height, form), the image (form, colour), the row, the
+  `roof:shape` its form family). Storeys come from the lidar eave, except where no roof surface fits the
+  volume: its low percentile may be a lower range or garden clutter, so a higher `building:levels` or else
+  image count wins when the lidar top reaches it (flagged `reads as a low part`). A volume beyond the way
+  with leaf green over more than 25% of it is not proposed. Fallback order: lidar (height, form), the image (form, colour), the row, the
   land-use class default. A value resting on one source is flagged (`height rests on lidar alone`).
 
 ## Row read: typology specs read each building on its own
@@ -57,6 +60,11 @@ copied from a neighbour or the district default where the read has an answer.
   storeys and roof evidence. A generic building alone still needs a designer.
   Each positive street-photo customer-front check supplies that building's own cardinal front;
   unverified buildings keep the mapped run vote. A corner run can therefore have several fronts.
+- The mapped front is the nearest street. Back lanes and footpaths (`service`, `track`, `footway`, `path`,
+  `cycleway`, `bridleway`, `steps`) give way to an ordinary street in reach unless under half its distance.
+- A feature building with no street face gets one drafted front entrance, on its own front (without it
+  the builder places no door). A class borrowed from the attached run brings no shopfront glazing or awning.
+  Both are low-confidence defaults to check against evidence.
 - Houses stay on `house_build`: their own read supplies roof kind and colour, while the house storeys,
   geometry, shared terrace ridge and party-wall chimney recipe stay in the house builder. Each image roof
   type (look) uses its catalogue family throughout the run, consolidating alternate family names for the

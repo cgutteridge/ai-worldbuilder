@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Mapping
 
 from block_store import Pos, canonical_state
-from nbt_read import read_named_root
+from nbt_read import (BYTE, BYTE_ARRAY, COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST, LONG, LONG_ARRAY, SHORT,
+                      STRING, Tag, read_named_root)
 
 
 def palette_state(entry: Mapping) -> str:
@@ -34,6 +35,9 @@ def palette_state(entry: Mapping) -> str:
 def structure_file_path(save_root: Path | str, namespaced: str) -> Path:
     """On-disk path for a namespaced structure id under a world save.
 
+    This is where the save mod writes (``structures``). The game itself reads ``structure``
+    (26.2), so it cannot load these files once it has dropped them from memory: read them here.
+
     @param save_root: Minecraft save directory (contains ``generated/``)
     @param namespaced: e.g. ``worldbuilder:before_house``
     @returns: ``…/generated/<ns>/structures/<local>.nbt``
@@ -53,12 +57,7 @@ def read_structure_file(path: Path | str) -> tuple[tuple[int, int, int], dict[Po
     @raises OSError: file missing or unreadable
     @raises ValueError: NBT shape is not a structure template
     """
-    raw = Path(path).read_bytes()
-    try:
-        data = gzip.decompress(raw)
-    except OSError:
-        data = raw
-    root = read_named_root(data).value
+    root = _root(path)
     try:
         size_tags = root['size'].value[1]
         size = (int(size_tags[0].value), int(size_tags[1].value), int(size_tags[2].value))
@@ -73,6 +72,69 @@ def read_structure_file(path: Path | str) -> tuple[tuple[int, int, int], dict[Po
     except (KeyError, IndexError, TypeError, AttributeError) as exc:
         raise ValueError(f'not a structure template: {path}: {exc}') from exc
     return size, blocks
+
+
+def read_block_entities(path: Path | str) -> dict[Pos, str]:
+    """Block entity data (sign text, container items, ...) stored in a structure template.
+
+    @param path: ``.nbt`` file (gzip-compressed)
+    @returns: ``{relative pos: SNBT compound}``, only for blocks that carry data
+    @raises OSError: file missing or unreadable
+    @raises ValueError: NBT shape is not a structure template
+    """
+    root = _root(path)
+    try:
+        out: dict[Pos, str] = {}
+        for b in root['blocks'].value[1]:
+            bm = _tag_map(b)
+            if 'nbt' in bm and bm['nbt'].value:
+                pos = tuple(int(_plain(v)) for v in bm['pos'].value[1])
+                out[pos] = snbt(bm['nbt'])
+    except (KeyError, IndexError, TypeError, AttributeError) as exc:
+        raise ValueError(f'not a structure template: {path}: {exc}') from exc
+    return out
+
+
+_SUFFIX = {BYTE: 'b', SHORT: 's', INT: '', LONG: 'L', FLOAT: 'f', DOUBLE: 'd'}
+_ARRAY = {BYTE_ARRAY: ('B', 'b'), INT_ARRAY: ('I', ''), LONG_ARRAY: ('L', 'L')}
+
+
+def snbt(tag: Tag) -> str:
+    """SNBT text of one tag, keeping its numeric type (for ``block_entity_set_nbt``).
+
+    @param tag: decoded NBT value
+    @returns: e.g. ``{"is_waxed":1b}``
+    """
+    kind, v = tag.kind, tag.value
+    if kind in _SUFFIX:
+        return f'{v}{_SUFFIX[kind]}'
+    if kind == STRING:
+        return _quoted(v)
+    if kind == COMPOUND:
+        return '{' + ','.join(f'{_quoted(k)}:{snbt(child)}' for k, child in v.items()) + '}'
+    if kind == LIST:
+        return '[' + ','.join(snbt(child) for child in v[1]) + ']'
+    if kind in _ARRAY:
+        head, suffix = _ARRAY[kind]
+        items = [n - 256 if n > 127 else n for n in v] if kind == BYTE_ARRAY else v
+        return f'[{head};' + ','.join(f'{n}{suffix}' for n in items) + ']'
+    raise ValueError(f'unknown NBT tag kind {kind}')
+
+
+def _quoted(text: str) -> str:
+    # the value ends up in a one-line /data command, so line breaks are escaped too
+    for char, escape in (('\\', '\\\\'), ('"', '\\"'), ('\n', '\\n'), ('\r', '\\r'), ('\t', '\\t')):
+        text = text.replace(char, escape)
+    return f'"{text}"'
+
+
+def _root(path: Path | str) -> Mapping:
+    raw = Path(path).read_bytes()
+    try:
+        data = gzip.decompress(raw)
+    except OSError:
+        data = raw
+    return read_named_root(data).value
 
 
 def absolute_blocks(relative: Mapping[Pos, str], origin: tuple[int, int, int] | list[int]) -> dict[Pos, str]:

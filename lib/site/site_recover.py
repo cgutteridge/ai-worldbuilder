@@ -32,8 +32,9 @@ Decision, per in-flight entry touching the cell (conservative: when unsure it re
       every air cell reads as non-air) -> 'nothing-landed': nothing to restore, so the entry is closed
       'abandoned' with the recorded reason. This writes the journal, so it needs the owner's yes
       (OWNER_QUESTION; rerun with --confirm-nothing-landed). Partly landed and no backup stays 'unsure'.
-      otherwise -> restore the structure saved for THIS apply (restore_structure_backup), entry
-      'abandoned' (rolled back: it owns nothing, so the work reappears). Trees/decor re-applied after
+      otherwise -> write back the planned positions from the structure saved for THIS apply
+      (restore_structure_backup, read from the file on disk so a game restart does not matter),
+      read them back, then entry 'abandoned' (rolled back: it owns nothing, so the work reappears). Trees/decor re-applied after
       a journal undo: the structure taken before that undo is restored too (and the archived mask
       put back), so the cell is not left bare.
   * the stale lock is released only after a successful recovery and only when its owner is the
@@ -186,7 +187,7 @@ def _nothing_landed_question(cell, plan, seq, planned, air) -> str:
                 '--apply --confirm-nothing-landed')
 
 
-def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=None, observe=None,
+def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=None, observe=None,
             confirm_nothing_landed: bool = False) -> dict:
     """Resolve the in-flight journal entry of one cell. Returns {'cell', 'action', 'detail'}.
 
@@ -194,7 +195,7 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=No
     (prefixed 'would-' unless apply).
     ``confirm_nothing_landed`` records the owner's yes to close an entry with no planned block in the
     world and no backup; without it that case reports the question and writes nothing.
-    flush / world_factory / loader are injectable for tests.
+    flush / world_factory / restorer are injectable for tests.
     observe receives optional stage timing records; it does not select a block store.
     """
     cell = tuple(cell)
@@ -349,21 +350,25 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, loader=No
     verified = []
     try:
         site_lock.claim(OWNER, f'recover {cell[0]},{cell[1]} {e.plan}')
-        if loader is None:
-            import restore_structure_backup
-            loader = restore_structure_backup.load_structure
-        for name, struct, _positions in steps:
+        import restore_structure_backup
+        restorer = restorer or restore_structure_backup.restore_positions
+        # the writes come from a file, so nothing else stops them reaching another open world
+        site_kit.ensure_region_matches_open_world()
+        for name, struct, positions in steps:
+            if name == 'before-undo':
+                # undo backups taken before #730 could be boxed smaller than what the undo wrote
+                positions, outside = restore_structure_backup.split_covered(struct, positions)
+                if outside:
+                    say(f'{len(outside)} positions of the undo lie outside {struct["name"]} and were '
+                        f'left as they are, e.g. {outside[0]}')
             with timing_stage('restore-' + name, observe):
-                if struct.get('tiles'):
-                    from restore_structure_backup import restore_positions
-                    restore_positions(struct, _positions)
-                else:
-                    loader(struct['name'], struct['from'])
+                restored = restorer(struct, positions)
             with timing_stage('rollback-flush', observe):
-                flush()
+                store.flush()
+            restore_structure_backup.check_restored(restored, store)
             verified.append({'step': name, 'structure': struct['name']})
             say(f'restored {name}: {struct["name"]}')
-    except (OSError, SystemExit) as exc:
+    except (OSError, SystemExit, ValueError, RuntimeError) as exc:    # corrupt file, MCP error
         res['action'] = 'failed'
         say(f'rollback failed: {exc}. Entry stays in flight; original lock restored. Report to the user.')
         if original:

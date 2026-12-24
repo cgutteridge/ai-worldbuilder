@@ -11,7 +11,8 @@ import feature_build as F
 import house_build as H
 from site_kit import Plan
 from cellmath import DIRS
-from window_openings import Window, choose_windows, report_lines
+from window_openings import (Window, choose_rhythm_windows, choose_windows, pier_rhythm,
+                             report_lines)
 
 
 class WindowReportTest(unittest.TestCase):
@@ -147,6 +148,69 @@ class WindowReportTest(unittest.TestCase):
             'omitted=6 (corner pier / tread too short=6)'])
 
 
+class PierRhythmTest(unittest.TestCase):
+    """#724: the every-other-column rhythm only picks glazeable columns."""
+
+    @staticmethod
+    def mass(columns):
+        walls = {c for c in columns if any((c[0] + dx, c[1] + dz) not in columns
+            for dx in (-1, 0, 1) for dz in (-1, 0, 1))}
+        def exposed(c, face):
+            return (c[0] + DIRS[face][0], c[1] + DIRS[face][1]) not in columns
+        return walls, exposed
+
+    def glaze(self, columns):
+        walls, exposed = self.mass(columns)
+        blocks = {(x, y, z): 'bricks' for x, z in walls for y in range(4)}
+        stepped, faces = {}, {}
+        for face in DIRS:
+            cols = [c for c in walls if exposed(c, face)]
+            stepped[face] = len({c[1 if face in 'NS' else 0] for c in cols}) > 1
+            faces[face] = pier_rhythm(face, cols, walls=walls, exposed=exposed, stepped=stepped[face])
+
+        def openings(c, face):
+            return [Window((c[0], y, c[1]), face, stepped[face]) for y in (1, 2)]
+
+        def choose(candidates):
+            ground = {(w.pos[0] + DIRS[w.face][0], w.pos[2] + DIRS[w.face][1]): -1 for w in candidates}
+            return choose_windows(candidates, block=lambda x, y, z: blocks.get((x, y, z), 'air'),
+                walls=walls, exposed=exposed, outside_ground=ground)
+
+        plain = [w for face in DIRS for c in walls
+                 if exposed(c, face) and c[0 if face in 'NS' else 1] % 2 == 0 for w in openings(c, face)]
+        _, writes, report = choose_rhythm_windows(faces, openings=openings, choose=choose)
+        return writes, report, choose(plain)[0], walls, exposed
+
+    def test_straight_walls_keep_the_plain_rhythm(self):
+        writes, report, plain, _, _ = self.glaze({(x, z) for x in range(10) for z in range(7)})
+        self.assertEqual(writes, plain)
+        self.assertNotIn('corner pier / tread too short', str(report))
+
+    def test_two_column_treads_move_off_the_corner_and_keep_every_pane(self):
+        # one-in-two fronts: each tread is a corner column and a flat column
+        for shift in (0, 1):
+            with self.subTest(shift=shift):
+                columns = {(x, z + (x + shift) // 2) for x in range(14) for z in range(9)}
+                writes, report, plain, walls, exposed = self.glaze(columns)
+                self.assertLessEqual(plain.keys(), writes.keys())
+                self.assertGreater(len(writes), len(plain))
+                self.assertNotIn('corner pier / tread too short', str(report))
+                for face in ('N', 'S'):
+                    flat = {c for c in walls if exposed(c, face)
+                            and sum(exposed(c, d) for d in DIRS) == 1}
+                    self.assertGreaterEqual(len(flat & {(x, z) for x, _, z in writes}), len(flat) - 2, face)
+
+    def test_a_stepped_face_whose_rhythm_only_hits_corners_still_gets_a_window(self):
+        # a setback front whose even columns are all corners; columns 1 and 3 are flat
+        columns = ({(x, z) for x in range(3) for z in range(7)}
+                   | {(x, z) for x in range(3, 5) for z in range(3, 7)})
+        writes, _, plain, _, exposed = self.glaze(columns)
+        north = lambda glass: {(x, z) for x, _, z in glass if exposed((x, z), 'N')}
+        self.assertFalse(north(plain))
+        self.assertLessEqual(plain.keys(), writes.keys())
+        self.assertEqual(north(writes), {(3, 3)})   # the reserve column nearest the middle
+
+
 class WindowPolicyTest(unittest.TestCase):
     rectangle = {(x, z) for x in range(10, 22) for z in range(20, 25)}
     stepped = {(x, z) for x in range(10, 22) for z in range(20, 25 + (x - 10) // 3)}
@@ -220,7 +284,9 @@ class WindowPolicyTest(unittest.TestCase):
                 self.assertTrue(any('glass_pane' in s for s in glass.values()))
                 for x, y, z in glass:
                     self.assertLessEqual(sum(b.exposed((x, z), face) for face in DIRS), 1)
-                self.assertIn('corner pier / tread too short', report)
+                # the house rhythm never intends a corner pier, so it reports no drop (#724)
+                check = self.assertIn if kind == 'feature' else self.assertNotIn
+                check('corner pier / tread too short', report)
 
     def test_stepped_treads_get_solid_glass_in_both_builders(self):
         for kind in ('feature', 'house'):
@@ -254,7 +320,9 @@ class WindowPolicyTest(unittest.TestCase):
                 plan, _, report, b, h = self.run_builder(kind, cells)
                 for p in self.glass(plan):
                     self.assertLessEqual(sum(b.exposed((p[0], p[2]), f) for f in DIRS), 1, p)
-                self.assertIn('corner pier / tread too short', report)
+                # the house rhythm never intends a corner pier, so it reports no drop (#724)
+                check = self.assertIn if kind == 'feature' else self.assertNotIn
+                check('corner pier / tread too short', report)
 
     def test_outside_sill_and_unknown_ground_in_both_builders(self):
         for kind in ('feature', 'house'):

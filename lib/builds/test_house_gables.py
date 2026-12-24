@@ -64,7 +64,10 @@ ONE = {'A': block_cells(0, 0, 11, 11)}
 
 
 class UnchangedTest(unittest.TestCase):
-    """Hashes captured before task 707: a spec without the new keys builds the same blocks."""
+    """Hashes captured before task 707: a spec without the new keys builds the same blocks.
+
+    The rotated hash was recaptured for task 724, which adds glass to angled walls.
+    """
 
     CASES = {
         'semi_pitched': (SEMI, {}),
@@ -76,7 +79,7 @@ class UnchangedTest(unittest.TestCase):
         'semi_pitched': 'b027e0fb70d218d067b91601672a2ec3b8698ef9b3a067f841a2bcfca10e876b',
         'semi_group': 'ce7289b81729cddfada4fc832822f49cccdaa27684a5d8e545d4760ce8be5eca',
         'flatish': '4f594c59879c3905cb9d5699f5f11f077abfc3ad99549897d05de2d9e69caf0f',
-        'rotated': 'ceec4a4406f065935953527419ae3297d36b5e8f0ff304518b8d856de933d49e',
+        'rotated': 'd4ddf4ea6503e91c710f6419b5a77b7ef018b2aaf65ba19b1c648522ab5d38e0',
     }
 
     def test_specs_without_gables_or_walls_are_unchanged(self):

@@ -7357,5 +7357,82 @@
       "builderTask": false,
       "notes": "Problem: a garden file may name a hedge block as plain `oak_leaves` (no block state). Decor writes it as given, so Minecraft decays it: in cell 51,-43 (journal 4750) 33 of 61 hedge leaf blocks had gone soon after the apply, the readback found mismatches and the entry stayed `begun`.\n\nSeen in the Merton Road and Sherborne Road garden files (7 entries). Woodland bushes and the default hedge block already use persistent=true.\n\nDone when: every leaf block a decor barrier places carries persistent=true whatever the garden file says (persistent=false included), other blocks are unchanged, and a test covers it. Fix in the tool, not by editing the garden files.\n\n\nClosed at 3d91b19b14088ead3fe2a43f1a3d02b6eeb4406f: Every leaf block a decor barrier places is now persistent, whatever the garden file names. Full suite and independent review passed. Cell 51,-43 rebuild still to run.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/732-hedge-leaves", "claimedChatId": "local_3d0649ab-d485-4e18-b5b6-a99333515287"}
+  ,
+    {
+      "id": 722,
+      "title": "typology_spec: pay for image reads only on the requested ways, and show failed reads",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Asking for one terrace way should not buy reads for its whole row. SCOPE. load_buildings pulls in touching houses (kept for geometry) and each gets paid image reads; limit reads to requested ways, or say up front how many will be read. Check that the brief report shows a failed read and its class-default fallback. ACCEPTANCE. Synthetic fixture: a one-way request on a long row asks only for that way; a failed ask is visible in the brief output. EVIDENCE (task 686 trial, 2026-12-24): 274,622 read tokens for 12 requested ways, of which 195,058 were for 37 other ways. The silent-fallback point is a designer report, not yet reproduced.\n\nClosed at 701c07548ae722ee9ed335d5e9f497b193c07287: Only requested buildings get image reads; brief report gains read_scope. Silent failed read not reproducible with synthetic fixtures (failed ask already shows with its fallback); tests added. Reviewed c3921f32: APPROVE.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-722"}
+  ,
+    {
+      "id": 725,
+      "title": "Trees keep doorways and door steps clear",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Trees keep doorways and door steps clear. Covers I-112 (S-202, S-206).\nCAUSE. The trees pass has no doorway exclusion. The space in front of a door is air, the journal does not own air, and lib/layers/trees_layer.py (about :98, :1020-1021) keeps trees off owned positions only. Journal seq 4405/4571 (Blenheim Gardens door) and 4597 (Leyton Road door 6755,16,-3115). An offline scan found 4 blocked openings in 27 tree cells.\nSCOPE. Trees write nothing into the clear volume of a landed door: two blocks above the sill and above each tread of its step flight. Canopy higher up stays. No trunk in the column directly outside. Include doors of neighbouring cells within crown reach (landed_doorway_sills returns only the requested cell). entrance_columns returns columns only, covers both sides and skips doors away from ground level, so a voxel helper is needed. Files: lib/layers/trees_layer.py, lib/builds/entrance_approach.py, lib/layers/decor_layer.py (share the step-flight logic), lib/layers/test_trees_layer.py.\nACCEPTANCE. Synthetic tests. World check, separately authorised and outside closing this task: python3 scripts/redo_layer.py --world southampton-build --cell 52,-25 --layers trees --apply (and 50,-43), then site_patrol.\n S-206: 6753,17,-3115 and 6754,17,-3115 are air; patrol of 52,-25 shows door_to_wall 0.\n S-202: 6486,47,-5387 is not leaves; patrol of 50,-43 no longer reports the door at 6486,46,-5388.\nNOT VERIFIED. Walked in game.\n\n\nClosed at 5525ce22956c75c73e995cfb191cf896c5fcb94c: Trees write nothing into the clear space of a landed door or its step flight, neighbour cells included. Reviewed f69cd6b3: APPROVE. In-game check (tree redo in 52,-25 and 50,-43) not run.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-725"}
+  ,
+    {
+      "id": 723,
+      "title": "typology_spec: fix draft faults in front direction, entrances, shopfronts and storeys",
+      "status": "done",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Generated house and shop specs need less rework. SCOPE. Faults reported by the designer in the task 686 trial (2026-12-24, one run, not yet reproduced; reproduce each with a synthetic fixture first): houses get no street-level read and two adjoining ones faced away from the road; no entrances drafted; a shopfront placed on flats; a block given 1 storey where photos show 2-3, and split into two volumes over a garden. ACCEPTANCE. Each reproduced fault fixed generically with a test, or recorded as not reproducible. Draft-first routing was dropped by the owner; this does not restore it.\n\nClosed at 48f85d68219f4fdabe8c03490fd835bba70ea17f: Street choice, plain entrance, shopfront, storey and leafy-volume faults fixed, each reproduced only on synthetic fixtures. 'Houses get no street-level read' not changed: existing design (#566), owner decision. Reviewed 9aa594f9: APPROVE.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-723"}
+  ,
+    {
+      "id": 730,
+      "title": "Rollback backups load after a game restart",
+      "status": "done",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Observed 2026-12-24 (southampton-build): site_recover recover could not roll back because the game answered Unknown structure for before_highfield_51_m43_decor. Cause (from the jars): the save mod writes templates to generated/<ns>/structures/, game 26.2 reads generated/<ns>/structure/, so a game load works only while the template is in memory. Fix: every recovery reads the .nbt from disk and writes the journalled positions (with block entity data) back, checks the readback before closing the entry, and refuses a wrong open world. Develop with fixtures; no live writes.\n\nClosed at 893febb59e504237e2880836ce9d7b558ebf2280: Recovery and restore_structure_backup read backups from disk and write the journalled positions back with block entity data, with readback and open-world check; undo backups cover every erased build. Fixture-tested; not yet run live.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-730"}
+  ,
+    {
+      "id": 720,
+      "title": "Site pages rebuild now takes over 90 minutes",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "python3 scripts/site_pages.py --world southampton-build ran over 90 minutes of CPU on 2026-12-24 (started after the #714 and #715 merges, about 472 cell pages, other sessions writing at the same time); an earlier run the same day finished within about 10 minutes. Cause not investigated. Guess to check first: the slower search for old evidence stamps added by #714, run per cell by cell_gaps. Profile before changing anything.\n\nClosed at edafacf999567b3600739aaf5acb267edaa31bce: cell_gaps shares journal, vector map and built columns across a pass. Full rebuild on a copy of the 474-cell world: 276 s (about 2.1 h extrapolated before). Reviewed a6ed43c0: APPROVE.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-720"}
+  ,
+    {
+      "id": 727,
+      "title": "Industrial and commercial ground is paved unless lawn is seen",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Industrial and commercial ground is paved unless lawn is seen. Covers I-110, S-204.\nCAUSE. Warm hazy hardstanding reads as \"brick\" or \"shade\". Brick away from mapped ways becomes lawn (lib/layers/ground_layer.py about :401-408) and so does unseen paving (:466); neither checks land use. Cell 54,-25 has the industrial class; an offline probe cut grass in the S-204 point window from 426 to 121.\nSCOPE. On mapped industrial or commercial land use, those two fallbacks give paving (not brick); aerial-seen lawn is unchanged and unknown land use keeps today's behaviour. ADR 006 (about :59-63) and rules/craftsmanship.md say other land-use classes stay unread by ground paint: add a surface.* key in config/land-use-classes.json (as #316 did), validate it in lib/sources/land_use.py, and amend both documents. Generic, no place names in code. Files: lib/layers/ground_layer.py, lib/sources/land_use.py, config/land-use-classes.json, rules/craftsmanship.md, docs/adr/006, tests.\nACCEPTANCE. Synthetic tests. python3 scripts/ground_layer.py --world southampton-build --cell 54,-25 --skip-preview (no block writes; saves the world and writes dry report and kinds files): total grass on the printed kinds: line falls from about 4,000 to under 2,000, and the kinds PNG shows paving in the yard at x6982,z-3125.\n S-204 (after a separately authorised ground redo): the concrete yard behind the Northam Road terrace is paved, not grass.\nNOT VERIFIED. In game; dark warm columns there may be something else; probe numbers are approximate. S-200 is separate (its spot has no land-use class).\n\n\nClosed at 967aebf84246b75735596dbc0452ecd73d233302: Industrial and commercial land paves the two lawn guesses. Offline dry run of 54,-25: grass 4185 to 1640; S-204 not checked in game. First merge reverted for an incomplete test stub; fix reviewed 0d338991: APPROVE.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-727"}
+  ,
+    {
+      "id": 724,
+      "title": "House builder keeps windows and doors on angled walls",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. House builder keeps windows and doors on angled walls. Covers I-109 (S-205, S-209). S-199 (flats) is feature-builder output and is not in this task.\nCAUSE. #692 changed only the feature builder. lib/builds/house_build.py has its own door/window code. Windows go on every even column (about :868), often two-way corners that lib/builds/window_openings.py:102-110 rejects. Doors (about :749) need interior directly behind the wall cell, else return silently. Porting #692 alone covers only part of the dropped columns (agent replay, not re-checked: 9 of 42 on Blenheim).\nSCOPE. Require a door wherever any wall cell can take one, reusing the #692 door/window logic in feature_doors.py / feature_facade.py rather than a second copy, and remove the old pick; warn by house number only when no wall cell can. Window rhythm chooses glazeable columns: selected glass never falls, every face with a glazeable column gets a window, intended corner piers are not reported as drops, straight-wall output unchanged (window_openings.py is shared with feature_build). Files: lib/builds/house_build.py, lib/builds/window_openings.py, colocated tests, rules/house-builds.md.\nACCEPTANCE. Synthetic angled-wall and straight-wall tests. Dry runs, no block writes: python3 scripts/house_build.py --world southampton-build site/builds/<name>.json\n S-205: houses_northam_road_w1384929101 shows a door for no 220 and the evidence line has no \"no door\".\n S-209: houses_blenheim_gardens_w176649313, houses_hartley_avenue_w159865609, houses_hartley_avenue_w176650764, houses_merton_road_w176650763 show no \"more than a quarter\" warning, and glass counts have not dropped.\nNOT VERIFIED. Seen in game; Hartley and Merton not replayed.\n\n\nClosed at 14fc0dacf40dbc2cf57e3a913e2039762f02bb1e: Angled walls keep doors and glazeable windows. Not checked in game. A straight face whose only glazeable columns are odd still gets no window. Four of five replayed builds refuse to rebuild over later layers, before and after. Reviewed 7856cb4d: APPROVE.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-724"}
   ]
 }

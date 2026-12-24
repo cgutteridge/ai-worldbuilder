@@ -41,8 +41,9 @@ Default: stop after ONE task from `next` has finished. The user may widen it ("w
 Default: blocking agents, one task at a time. Only when the owner asks for a swarm or
 parallel designers, run independent designers in parallel. Designers only read evidence and
 write their own hand-off artefacts; use separate designer and builder sessions in this mode
-even if their model identifiers match. Dispatch one builder at a time, under the site lock,
-after its designer returns. Preserve registry order and dependencies: parallel design does
+even if their model identifiers match. Trees and decor are the exception: each is one session
+that designs and applies, so it counts as a builder. Dispatch one builder at a time, under the
+site lock, after its designer returns. Preserve registry order and dependencies: parallel design does
 not authorize an early layer apply, a second writer, or work beyond the stop point.
 
 On an interim subagent "waiting" notice, check the lock, recovery status and registry once:
@@ -213,7 +214,7 @@ against the finished ground, and a later ground, trees or decor redo keeps it.
    # overrides: resolve --designer … --builder … --tool … --block --element <element>
    ```
 
-   `<element>` is `house` (houses and terraces), `feature` (any other feature), `ground`, `trees` or `decor`. Paste that output into every agent prompt so both models and the reading lists are named; the Orchestrator list is this session's own. In default mode, same designer and builder → **one** blocking agent that still does evidence table then apply. Different models → **two** blocking agents in order: (1) designer only — evidence table + hand-off artefact, no apply; (2) builder only — claim lock, apply from the hand-off, readback, release. Swarm mode follows the separate-session rule above. Hand-off: non-house feature → `site/builds/<name>.json` (`feature_build`); trees/decor → evidence table then layer script. Ground ghost apply stays mechanical (`lidar_ghost`) — no designer/builder. A `ground` layer task has one agent: run the same command with `--element ground` and have it read both the Designer and Builder lists. Labels need no reading list.
+   `<element>` is `house` (houses and terraces), `feature` (any other feature), `ground`, `trees` or `decor`. Paste that output into every agent prompt so both models and the reading lists are named; the Orchestrator list is this session's own. In default mode, same designer and builder → **one** blocking agent that still does evidence table then apply. Different models → **two** blocking agents in order: (1) designer only — evidence table + hand-off artefact, no apply; (2) builder only — claim lock, apply from the hand-off, readback, release. Swarm mode follows the separate-session rule above. Trees and decor resolve to one session (`one_session_elements`); when the stop point covers both passes of a cell, the same agent does trees and then decor, running the step 0b decor check itself between them. Hand-off: non-house feature → `site/builds/<name>.json` (`feature_build`); trees/decor → evidence table then layer script. Ground ghost apply stays mechanical (`lidar_ghost`) — no designer/builder. A `ground` layer task has one agent: run the same command with `--element ground` and have it read both the Designer and Builder lists. Labels need no reading list.
 3. Build: dispatch designer and builder agent(s) using the selected execution mode. Use the
    `cell-builder` agent type (`.claude/agents/cell-builder.md`, a short tool list with a smaller
    starting context). Use a general-purpose agent where that type is not offered (other hosts, or

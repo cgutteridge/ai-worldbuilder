@@ -103,6 +103,21 @@ Write the spec from **this** run's evidence (footprint ways, lidar storeys/roof,
 Street View / aerial frontage). Do not copy a peer spec or a per-run build
 script.
 
+Doors and windows on angled walls (#724):
+
+- Every house gets a front door wherever a wall cell can take one. A cell takes
+  a door when the main room is directly behind it, or, on an angled wall with no
+  such cell, when the enclosed wall column behind it can be cleared into that
+  room (the feature builder's rule, shared). With none on the front, the builder
+  tries the other faces and prints `door on face`; it warns by house number only
+  when no wall cell at all can take a door. A missing jamb on an angled wall is
+  built in the wall material (`door_frame: false` skips this).
+- Windows follow every-other-column rhythm on glazeable columns only. Corner
+  piers are not intended glass, so they are not reported as drops. On a
+  stepped face, a two-column tread whose rhythm falls on the corner glazes its
+  flat column instead, and a face that would otherwise have no glass takes
+  another glazeable column. Straight faces keep the plain rhythm.
+
 House only: no gardens. Lawn is GROUND; trees/shrubs TREES; fences, sheds,
 planting DECOR.
 

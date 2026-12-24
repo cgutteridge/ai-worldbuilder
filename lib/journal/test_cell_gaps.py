@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import cell_gaps as gaps
+import cell_registry
 from cell_journal import Build, Note
 from journal_testkit import JournalWorld
 
@@ -25,6 +26,7 @@ class CellGapsTest(unittest.TestCase):
         self.addCleanup(self.world.__exit__)
         for patch in (
             mock.patch('cell_features.footprint_progress', return_value=EMPTY_FOOTPRINT.copy()),
+            mock.patch('osm_footprints.OSMIndex', return_value=object()),
             mock.patch('pass_mask.trees_rule_current', return_value=True),
             mock.patch.object(gaps, 'lidar_lumps', return_value=[]),
         ):
@@ -43,6 +45,14 @@ class CellGapsTest(unittest.TestCase):
         self.assertEqual(result['unbuilt_footprint'], [])
         self.assertEqual(result['trees_over_roof'], [])
         self.assertFalse(result['trees_stale'])
+
+    def test_an_open_stream_step_is_a_gap_until_it_is_recorded(self):
+        """#726"""
+        self.seed()
+        with mock.patch('stream_water.open_waterways', return_value={'1': ({}, [])}):
+            self.assertEqual(gaps.cell_gaps(CELL)['streams'], ['stream w1: water step pending'])
+            self.world.reg.change(Note(CELL, 'stream_pass', '{"waiting": []}', 'w1'))
+            self.assertEqual(gaps.cell_gaps(CELL)['streams'], [])
 
     def test_ghost_ground_requires_ground_before_later_layers(self):
         self.world.seed(CELL, ghost_ground=True)
@@ -108,7 +118,7 @@ class CellGapsTest(unittest.TestCase):
             hold='review needed', features=[SimpleNamespace(id='railway_1_1', status='proposed'),
                                           SimpleNamespace(id='house', status='built')],
         )
-        with mock.patch.object(gaps, '_view', return_value=view):
+        with mock.patch.object(gaps.SharedInputs, 'view', return_value=view):
             result = gaps.cell_gaps(CELL, features=False)
         self.assertEqual(result['features'], ['railway_1_1=proposed'])
         self.assertEqual(result['hold'], 'review needed')
@@ -122,6 +132,24 @@ class CellGapsTest(unittest.TestCase):
             self.world.reg.change(Note(CELL, 'review', 'crown kept', 'trees-over-roof:5,5,30,30'))
             self.assertEqual(gaps.cell_gaps(CELL)['trees_over_roof'], [])
         self.assertEqual(gaps.resolved_trees_over_roof(CELL), [{'bbox': [5, 5, 30, 30], 'reason': 'crown kept'}])
+
+    def test_many_cells_load_the_world_wide_inputs_once(self):
+        """#720: a pass over every cell must not reload the journal, map and built columns per cell."""
+        cells = [CELL, (2, 1), (3, 1)]
+        self.seed()
+        self.world.seed((2, 1), ground=True)
+        index, covered = object(), {(1, 2)}
+        with mock.patch('cell_registry.view_registry', wraps=cell_registry.view_registry) as registry, \
+                mock.patch('osm_footprints.OSMIndex', return_value=index) as load_index, \
+                mock.patch('cell_features.feature_columns', return_value=covered) as load_covered, \
+                mock.patch('cell_features.footprint_progress', return_value=EMPTY_FOOTPRINT.copy()) as progress:
+            result = gaps.gaps_by_cell(cells)
+            for load in (registry, load_index, load_covered):
+                load.assert_called_once_with()
+            self.assertEqual(progress.call_args_list,
+                             [mock.call(*cell, idx=index, covered=covered) for cell in cells])
+            self.assertEqual(result, {cell: gaps.cell_gaps(cell) for cell in cells})
+        self.assertEqual([result[c]['layers'] for c in cells], [[], ['trees', 'decor', 'labels'], ['ground']])
 
     def test_tree_review_does_not_hide_an_unrelated_lump(self):
         self.seed()
