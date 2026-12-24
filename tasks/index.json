@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 710,
+  "nextTaskId": 711,
   "tasks": [
     {
       "id": 599,
@@ -163,7 +163,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. An edit to trees-aerial-crowns.json for one place does not force re-prepare of unaffected cells. SEEN. 2026-12-24, parallel builds on cells 55,-26 and 55,-29. ACCEPTANCE. Synthetic test: a zone edit outside a cell leaves its validation fresh; inside stales it."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/709-crown-zone-staleness"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/709-crown-zone-staleness"},
+    {
+      "id": 710,
+      "title": "Agent decor rejections print as 'owner: not real'",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A rejection made by an agent is never reported as an owner verdict. SEEN. 2026-12-24, cell 53,-26: eight lidar garages/sheds an agent rejected in decor-furniture.json print as 'owner: not real'. ACCEPTANCE. Rejections record who made them; output says so; existing entries without a source read as unknown. Test."
+    }
   
     
   
