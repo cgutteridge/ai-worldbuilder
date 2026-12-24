@@ -145,10 +145,15 @@ LIDAR OBJECTS IN DECOR
     observations unresolved with unresolved_reason; do not guess a label from
     lidar shape or colour samples alone.
   - A street lamp stands 6 blocks high, lantern included, or 8 beside a mapped
-    motorway, trunk, primary or secondary road. Where a street photo shows
-    another height, record it as "height" (blocks, about metres; 3 to 12) on the
-    lamp's `street_lamp` item or observation. Under a canopy or other block the
-    lamp is shortened, not dropped, and the report row carries shortened_from.
+    motorway, trunk, primary or secondary road, at ground level or on a bridge.
+    A road in a tunnel or below ground level does not raise a lamp. Where a street
+    photo shows another height, record it as "height" (blocks, about metres; 3 to
+    12) on the lamp's `street_lamp` item or observation. An item row counts only
+    when it is observed: its source is photo_read or aerial, or its note or
+    evidence (the cell's when the row has none) names a photo, street view or
+    aerial. Under a canopy or other block the lamp is shortened, not dropped, and
+    the report row carries shortened_from. With fewer than 3 clear blocks the
+    lamp is not built and is listed as unplaced.
   - The owner can mark a decor item as not real in the cell's
     `reference/decor-furniture.json`. `rejected_items` is a list of
     `{"cell": [x, z], "by": "owner", "note": "..."}`. `by` records who made a

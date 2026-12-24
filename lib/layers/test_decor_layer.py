@@ -1,9 +1,12 @@
 """Unit tests for decor_layer (join_pieces + street furniture + empty apply + woodland #351)."""
 from __future__ import annotations
 
+import json
 import os
+import tempfile
 import types
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -1869,6 +1872,62 @@ class TestWoodlandDecorPlanCell(unittest.TestCase):
         self.assertEqual(off_stats['woodland_decor']['fern'], 0)
         # Barriers still place when the woodland key is off.
         self.assertTrue(any('leaves' in b for b in off_placed.values()))
+
+
+class TestLampHeightsPlanCell(unittest.TestCase):
+    """plan_cell gives resolved and fallback lamps their road and recorded heights (#719)."""
+
+    GY = 64
+
+    def test_resolved_and_fallback_lamps_take_road_and_recorded_heights(self):
+        def lamp(x, z):
+            return {'role': 'furniture', 'kind': 'street_lamp', 'id': f'lamp-{x}-{z}', 'cell': [x, z],
+                    'provenance': {'source': 'vector_map'}}
+
+        def spare(x, z):
+            return {'kind': 'street_lamp', 'cell': [x, z], 'source': 'photo_read', 'distance': 1.0,
+                    'winners': [{'kind': 'street_lamp', 'cell': [x + 1, z], 'id': 'winner'}]}
+
+        def road(z, highway='primary'):
+            return {'highway': highway, 'points': [(0.0, z), (100.0, z)], 'half': 3.0}
+
+        plan = {'items': [lamp(10, 12), lamp(20, 40), lamp(30, 12), lamp(40, 72)],
+                'suppressed_observations': [spare(50, 12), spare(60, 72), spare(70, 40)]}
+        vmap = SimpleNamespace(**{k: set() for k in
+            ('road', 'feat', 'water', 'water_line', 'hedge', 'wall', 'fence', 'marks', 'open_paved')},
+            furniture=[], path_lines=[], road_lines=[road(8.0)], deck_road_lines=[road(78.0)])
+        world = mock.Mock(spec=['block'])
+        world.block = lambda x, y, z: 'minecraft:grass_block' if y <= self.GY else 'minecraft:air'
+        spec = {'0,0': {'evidence': 'street view', 'observations': [
+            {'kind': 'street_lamp', 'cell': [30, 12], 'height': 5},
+            {'kind': 'street_lamp', 'cell': [70, 40], 'height': 4}]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'decor-furniture.json'
+            path.write_text(json.dumps(spec))
+            with mock.patch('ground_sources.OSMGround', return_value=vmap), \
+                    mock.patch('osm_footprints.OSMIndex',
+                               return_value=mock.Mock(cells=lambda: {}, buildings=[], areas=[])), \
+                    mock.patch.object(dl, 'neighbour_owned', return_value=set()), \
+                    mock.patch.object(dl, 'load_masked_positions', return_value={}), \
+                    mock.patch.object(dl.dplan, 'build_decor_plan', return_value=plan), \
+                    mock.patch.object(dl.ob, 'mapped_outbuilding_footprints', return_value=[]), \
+                    mock.patch.object(dl.ob, 'lidar_rise', return_value=None), \
+                    mock.patch.object(dl.sf, 'DESIGNER_SPEC', path), \
+                    mock.patch.object(dl.sf, 'rejected_items', return_value=[]), \
+                    mock.patch.object(dl.sf, 'designer_items', return_value=[]), \
+                    mock.patch.object(dl.sf, 'designer_observations', return_value=[]), \
+                    mock.patch.object(dl, 'place_furniture', return_value=({}, [], [])) as place, \
+                    mock.patch('lidar_heightmap.reference_world',
+                               return_value=mock.Mock(heightmap=lambda c: None)):
+                dl.plan_cell((0, 0), Plan('lamp-heights'), world)
+
+        def heights(rows):
+            return {(r['x'], r['z']): r['height'] for r in rows}
+
+        self.assertEqual(heights(place.call_args.args[1]),
+                         {(10, 12): 8, (20, 40): 6, (30, 12): 5, (40, 72): 8})
+        self.assertEqual(heights(place.call_args.kwargs['fallbacks']),
+                         {(50, 12): 8, (60, 72): 8, (70, 40): 4})
 
 
 class TestOutbuildingReservation(unittest.TestCase):

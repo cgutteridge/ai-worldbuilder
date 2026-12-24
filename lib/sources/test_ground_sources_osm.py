@@ -450,6 +450,16 @@ class WayLinesForFurnitureTest(unittest.TestCase):
         self.assertEqual(paths['path']['half'], GS.PATH_WIDTH['path'] / 2)
         self.assertIsNone(paths['path']['lit'])                                        # absent stays None
 
+    def test_bridge_and_raised_carriageways_are_kept_apart_and_tunnels_left_out(self):
+        ways = [{'highway': 'primary', 'bridge': 'yes'}, {'highway': 'secondary', 'layer': '1'},
+                {'highway': 'trunk', 'tunnel': 'yes'}, {'highway': 'trunk', 'layer': '-1'},
+                {'highway': 'footway', 'bridge': 'yes'}]
+        ground = _ground_from_features([
+            self.line(str(i), props, [[10.0, 20.0 + i * 10], [60.0, 20.0 + i * 10]])
+            for i, props in enumerate(ways)])
+        self.assertEqual(ground.road_lines, [])
+        self.assertEqual([w['highway'] for w in ground.deck_road_lines], ['primary', 'secondary'])
+
 
 class RoadWidthTest(unittest.TestCase):
     """#634: a primary road is drawn as wide as its lanes and the road it continues into."""
