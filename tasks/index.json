@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 719,
+  "nextTaskId": 720,
   "tasks": [
     {
       "id": 599,
@@ -47,18 +47,16 @@
       "builderTask": true,
       "notes": "GOAL. Find whether trees and decor need a separate designer. .agents/skills/redo/SKILL.md says their redos need no designer/builder hand-off; the cell-orchestrator skill and rules/build-roles.md require both roles, on different models.\nOWNER DECISION. The two-model split was decided at the close of the model bake-off (config/build-roles.json). Show the comparison before changing it.\nSCOPE. Compare one-session and two-session runs on the same cell for tokens and result, keeping the trees crown review. Then make the skills, rules and config agree.\nACCEPTANCE. Figures for both, owner verdict in game, one consistent rule.\nBUILDER FLAG. true: a model reads evidence, applies and the result is judged. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nReturned to todo: One-session arm done on 55,-29: trees and decor applied, 0 mismatches and patrols, 45 min, 230k agent tokens. Needs a two-session run (higher designer model, owner OK) and the owner's in-game verdict.\n\n[tasks CLI] Status update recorded; subject to human review.\n\nONE-SESSION FIGURES (2026-12-24, transcript usage summed once per message id): claude-sonnet-5-6 at high effort (inherited; config builder is sonnet medium), 72 API calls, input 146, cache write 200,932, cache read 12,010,913, output 46,966, 44 min. Cell 55,-29: 51 trees + 1 bush, 154 decor blocks. Set the two-session figures against these, not the 230k total, which leaves out cache read.\n\nOWNER VERDICT, one-session arm (2026-12-24, in game): \"ok excpet the lamp issue\". Trees and decor accepted apart from lamp height, filed as I-116 in southampton-build; the lamp kit is shared by both arms, so it does not count between them. Two-session arm still needs the owner OK for Opus and, on the same cell, for undoing trees and decor."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
-    
-    
     {
-      "id": 718,
-      "title": "Street lamps stand at a realistic height",
-      "status": "doing",
-      "priority": "medium",
+      "id": 719,
+      "title": "Street lamp height: review follow-ups",
+      "status": "todo",
+      "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "Owner, judging a cell in game for #687: street lamps look like short bollards. Every mapped or observed `street_lamp` builds the same 3-block stack in `lib/sources/street_furniture.py`; street photos show residential columns about 5 to 6 m or more (1 block is about 1 m).\n\nChange: give the lamp a height (blocks including the lantern). Default 6; 8 beside a mapped motorway, trunk, primary or secondary road; a `height` on a designer row or observation wins. Under a canopy or other obstruction the lamp shortens (never below 3) instead of being dropped. Tool only, generic over place and provider; no live cell is redone without the owner's yes, and the in-game look is the owner's verdict.\n\nDone: tests cover the new shape, branch reviewed and merged (ADR 005), and the built cells still holding 3-block lamps are reported.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9", "claimedChatId": "zen-newton-11adf9"}
+      "notes": "Nonblocking review nits from #718 (street lamp height, merged e16e25ae). Tool only, `lib/sources/street_furniture.py` and `lib/layers/decor_layer.py`.\n\n1. No test covers `plan_cell` passing `road_lines` and `observed_lamp_heights` to `set_lamp_heights` (resolved rows and fallbacks).\n2. `observed_lamp_heights` skips only a literal `source: inference` or an `unresolved_reason`; a designer row the decor plan itself treats as inference can still set a mapped lamp's height.\n3. `OSMGround.road_lines` omits bridge, tunnel and `layer != 0` ways, so lamps beside an elevated main road get 6, not 8.\n4. `rules/handoff-layered-passes.md` says a lamp under a canopy is shortened, not dropped; under 3 blocks of clearance it is still refused.\n\nDone: each is fixed or recorded as intended.\n"
+    }
   
     
   
