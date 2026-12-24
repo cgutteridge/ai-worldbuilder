@@ -51,16 +51,7 @@
     
     
     
-    {
-      "id": 696,
-      "title": "Commit hook refuses merging main into a task branch",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. ship-branch 'Main moved' (git merge main in the worktree) works when main's tracker files changed. SEEN. 2026-12-23 on tasks 681 and 685: scripts/pre_commit_checks.py refused tasks/*.json staged by the merge; a manual squash workaround for 685 nearly reverted 691. SCOPE. On task/* branches allow tracker paths whose staged content is identical to the merged-in main; still refuse real edits. ACCEPTANCE. Tests for both."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/696-hook-merge-main"},
+    
     
     {
       "id": 698,

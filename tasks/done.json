@@ -7214,5 +7214,16 @@
       "builderTask": false,
       "notes": "GOAL. Undo restores every block a build changed, including ones it cleared (ADR 004 decision 4). SEEN. 2026-12-24, reproduced during the task 695 review: no plain 'air' build write is restored by undo, whether the old block had an earlier owner or only a recorded prior; 'cave_air' restores both. CAUSE. lib/journal/cell_journal.py ~1139 drops ownership for air and ~1850 restores only owned positions. AFFECTS feature_build, house_build, water_body, structure_feature, station_feature, stoop, roof_passage, feature_details. ACCEPTANCE. Tests for both cases; existing journals still read.\n\nClosed at adcafde9a7e043006d233021752eaf347adfc307: Independent review APPROVE at 1502fcc1 after two blockers were fixed. Undo restores positions a build cleared, following the chain past undone builds; ADR 004 updated. Not tried live: restored water or unsupported plants could fail strict readback; sign text and container contents are not restored; feature undo has no --skip-changed; a later ground rebuild may leave old terrain restorable above the new surface.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/704-undo-air-clears"}
+  ,
+    {
+      "id": 696,
+      "title": "Commit hook refuses merging main into a task branch",
+      "status": "done",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. ship-branch 'Main moved' (git merge main in the worktree) works when main's tracker files changed. SEEN. 2026-12-23 on tasks 681 and 685: scripts/pre_commit_checks.py refused tasks/*.json staged by the merge; a manual squash workaround for 685 nearly reverted 691. SCOPE. On task/* branches allow tracker paths whose staged content is identical to the merged-in main; still refuse real edits. ACCEPTANCE. Tests for both.\n\nClosed at efb80e4c55f92ca1591ff3158be23fedba5a103f: Independent review APPROVE at 7d42e7cb. A merge of main into a task branch may stage main's tracker files; ship_branch reverts a merge whose tests on main fail.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/696-hook-merge-main"}
   ]
 }
