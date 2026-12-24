@@ -99,11 +99,9 @@ docstring):
 - optional: `floor_min`, `step_max`, `ledge_stair`, `door_frame`, `keep_edits`,
   `notes`
 
-Start from the generator's draft
-([draft first](build-roles.md#draft-first-for-houses-and-shops)); hand-write only
-`needs_designer` cases. Check and correct the spec from **this** run's evidence
-(footprint ways, lidar storeys/roof, Street View / aerial frontage). Do not copy
-a peer spec or a per-run build script.
+Write the spec from **this** run's evidence (footprint ways, lidar storeys/roof,
+Street View / aerial frontage). Do not copy a peer spec or a per-run build
+script.
 
 House only: no gardens. Lawn is GROUND; trees/shrubs TREES; fences, sheds,
 planting DECOR.
