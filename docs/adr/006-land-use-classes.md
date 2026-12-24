@@ -60,14 +60,7 @@ Ground paint (#338): `amenity=parking` is the one land-use polygon that paints a
 exception to the #158 rule that the class keys (`landuse=residential`, `retail`, `commercial`, `industrial`,
 and the rest of this table) stay out of ground paint. A surface car park (not `parking=multi-storey`,
 `underground` or `rooftop`) is tarmac at the car-park priority, and the mosaic aerial does not turn it to grass;
-covered parking paints nothing. No other land-use polygon paints ground.
-
-Ground guesses: the ground layer reads the class only to settle what it guesses (`surface.*` in the table),
-never over a mapped way or aerial-seen lawn. `surface.unmapped_paving` (#316, park, rural, natural) and
-`surface.path_widen` (#325, park) reinterpret aerial paving. `surface.hardstanding` (#727, industrial and
-commercial: `paving`) replaces the two lawn guesses (brick colour away from mapped ways; unseen ground away
-from mapped ways) with paving, because warm hazy concrete reads as brick or shade there. Mapped grass,
-private frontage, ground taking the nearest seen lawn and unknown land use keep the lawn.
+covered parking paints nothing. Every other class remains unread by the ground layer.
 
 One polygon with several keys: first match in the order `amenity`, `leisure`, `landuse`, `natural`, then
 the rest. A value not in the table is `unknown` and is counted in the classifier report so new rows are

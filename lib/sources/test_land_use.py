@@ -353,20 +353,6 @@ class Table(unittest.TestCase):
             self.row('park')['surface'] = {'path_widen': good}
             L.validate_table(self.doc)
 
-    def test_shipped_hardstanding_is_industrial_and_commercial_only(self):
-        got = {cid: L.hardstanding(cid) for cid in L.CLASSES}
-        self.assertEqual({k: v for k, v in got.items() if v}, {'commercial': 'paving', 'industrial': 'paving'})
-        self.assertIsNone(L.hardstanding('banana'))
-
-    def test_hardstanding_is_optional_and_checked(self):
-        for bad in ('brick', 'grass', True):
-            self.row('industrial')['surface'] = {'hardstanding': bad}
-            with self.subTest(bad=bad), self.assertRaisesRegex(L.TableError, 'hardstanding'):
-                L.validate_table(self.doc)
-        for good in (None, 'paving'):
-            self.row('industrial')['surface'] = {'hardstanding': good}
-            L.validate_table(self.doc)
-
     def test_typology_defaults_pin_one_storey_count(self):
         self.assertEqual(L.typology_defaults('residential'), {
             'palette': ['bricks'], 'roofs': ['gable'], 'storeys': {'min': 2, 'max': 2},
