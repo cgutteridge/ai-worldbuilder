@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 730,
+  "nextTaskId": 731,
   "tasks": [
     {
       "id": 599,
@@ -158,7 +158,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A path's surface does not spread into unseen ground. Covers I-117 (S-210).\nCAUSE. Woodland not mapped as wood reads as shade; the shade fill copies the nearest seen column within 12, here the asphalt footway (lib/layers/ground_layer.py about :452-465). The mapped-way-within-3 limit (:466) covers paving and brick but not tarmac. Footway half-width is 1; the S-210 box has 446 tarmac columns, 36 mapped.\nSCOPE. A guessed column outside a mapped path's width never takes that path's surface (tarmac, gravel, dirt), across shade fill, bridge_paths and denoise. Extend the #679 past_road pattern; the replacement must not be paving (or a paving halo appears). Keep observed #325 widening and road and car-park behaviour. Files: lib/layers/ground_layer.py and its test. Same file as the other two ground tasks: run one at a time.\nACCEPTANCE. Synthetic tests. python3 scripts/ground_layer.py --world southampton-build --cell 50,-40 --skip-preview: tarmac in the box x6468..6495, z-5092..-5060 of the kinds PNG is at most 40 columns.\n S-210 (after a separately authorised ground redo): only the footpath is tarmac; the woodland beside it is not.\nNOT VERIFIED. In game.\n"
-    }
+    },
+    {
+      "id": 730,
+      "title": "Rollback backups load after a game restart",
+      "status": "doing",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Observed 2026-12-24 (southampton-build): site_recover recover could not roll back because the game answered Unknown structure for before_highfield_51_m43_decor. Cause (from the jars): the save mod writes templates to generated/<ns>/structures/, game 26.2 reads generated/<ns>/structure/, so a game load works only while the template is in memory. Fix: every recovery reads the .nbt from disk and writes the journalled positions (with block entity data) back, checks the readback before closing the entry, and refuses a wrong open world. Develop with fixtures; no live writes."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-730"}
   
     
   
