@@ -50,16 +50,7 @@
     
     
     
-    {
-      "id": 695,
-      "title": "Mapped streams are not built, leaving dry channels",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "l",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Build water along mapped waterway lines. SEEN. Owner snag S-198 on I-108 (cell 52,-44): OSM way 160484800 waterway=stream has a 2.5 m lidar channel and no water; water bodies come only from water polygons (lib/journal/cell_features.py:18, task 163), and the ground layer skips the bank strip. SCOPE. A generic step for open waterway lines (not tunnel or culvert) that fills the lidar channel without flooding neighbours, journalled, with dry run; respects existing bridges. No live-world apply in the build task. ACCEPTANCE. Synthetic tests; dry run on the named stream; owner judges it in game."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/695-stream-water"},
+    
     {
       "id": 696,
       "title": "Commit hook refuses merging main into a task branch",

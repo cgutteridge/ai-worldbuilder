@@ -7071,5 +7071,16 @@
       "builderTask": false,
       "notes": "GOAL. A printed clear: command runs as printed. SEEN. 2026-12-23: previews say 'cell_registry.py --world <world> prepare --cell X --apply'; run as printed it exits 2 'World lock not held' (four cells). SCOPE. prepare --apply takes and releases the lock itself when the caller holds none, as redo_layer does; keep behaviour under an existing SITE_OWNER. ACCEPTANCE. Tests for both.\n\nClosed at b5c6a3f887a97bffb02399bb974cbc5fb7821650: prepare --apply takes and releases the lock when SITE_OWNER holds no fresh one; held locks reused, another owner's lock still refused (b59fc222), independent review APPROVE. clear-dirty and redo_layer may have the same failure. No live run. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/700-prepare-lock"}
+  ,
+    {
+      "id": 695,
+      "title": "Mapped streams are not built, leaving dry channels",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "l",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Build water along mapped waterway lines. SEEN. Owner snag S-198 on I-108 (cell 52,-44): OSM way 160484800 waterway=stream has a 2.5 m lidar channel and no water; water bodies come only from water polygons (lib/journal/cell_features.py:18, task 163), and the ground layer skips the bank strip. SCOPE. A generic step for open waterway lines (not tunnel or culvert) that fills the lidar channel without flooding neighbours, journalled, with dry run; respects existing bridges. No live-world apply in the build task. ACCEPTANCE. Synthetic tests; dry run on the named stream; owner judges it in game.\n\nClosed at c17ff5a4a1a1bd25037d07f5b87721a26b9d557e: New scripts/stream_water.py fills open mapped streams one block deep in the lidar channel, dry run by default (65bb840a, 81811ef3), high-effort independent review APPROVE after four blockers fixed. Never applied live; owner judges in game. Nits: pools needing another cell's weir are skipped until it is built; later plain-air writes over stream cave_air will clash. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/695-stream-water"}
   ]
 }
