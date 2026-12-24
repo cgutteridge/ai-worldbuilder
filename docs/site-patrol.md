@@ -19,19 +19,18 @@ another writer, so complete the apply before starting the check. It does not
 perform an evidence readiness check or mark an element complete.
 
 The command prints and flushes progress when it starts loading cell owners,
-after loading them (position and owner counts), before and after each batch of
-up to 1,024 owned positions, and on completion. Each progress line names the
-cell and elapsed seconds. It then prints finding counts, up to six examples
-of each kind, and the full report path:
+after loading them (position and owner counts), and on completion. Positions
+are read in batches of up to 1,024; a batch count follows at most once every
+30 seconds. Each progress line names the cell and elapsed seconds. It then
+prints finding counts, up to six examples of each kind, and ends with one
+result line: the cell, the total findings and the full report path.
 
 ```text
 patrol cell 53,-41: loading cell owners (0.0s)
 patrol cell 53,-41: 2 owned positions, 1 owners (0.0s)
-patrol cell 53,-41: reading/checking 1-2/2 (0.0s)
-patrol cell 53,-41: checked 2/2; 1 findings (0.1s)
 patrol cell 53,-41: complete: 2 positions checked; findings are nonblocking (0.1s)
 ...
-report: <world>/verification/site/patrol/<UTC timestamp>/report.json
+patrol cell 53,-41: 1 findings; report: <world>/verification/site/patrol/<UTC timestamp>/report.json
 ```
 
 The JSON report includes `cell`, `checked_positions`, `wall_seconds`,

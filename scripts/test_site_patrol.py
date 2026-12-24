@@ -73,18 +73,27 @@ class CellPatrolTests(unittest.TestCase):
                             for x, y, z in self.world.requested))
         self.assertEqual(self.world.batches, self.world.forgotten)
         self.assertIn('loading cell owners', output[0])
-        self.assertTrue(any('reading/checking 1-1/1' in line for line in output))
         self.assertIn('findings are nonblocking', output[-1])
 
-    def test_multiple_batches_emit_progress_and_empty_cell_reads_no_blocks(self):
+    def test_quick_batches_emit_no_progress_lines(self):
         self.jw.build('second', 'feature', {(10, 60, 10): DOOR})
         output = []
         with mock.patch.object(patrol, '_BATCH_SIZE', 1):
+            patrol.patrol_cell((0, 0), reg=self.reg, world=self.world, progress=output.append)
+        self.assertEqual(len(self.world.batches), 2)
+        self.assertEqual(len(output), 3)
+        self.assertIn('complete: 2 positions checked', output[-1])
+
+    def test_slow_batches_emit_progress_and_empty_cell_reads_no_blocks(self):
+        self.jw.build('second', 'feature', {(10, 60, 10): DOOR})
+        output = []
+        with mock.patch.object(patrol, '_BATCH_SIZE', 1), \
+             mock.patch.object(patrol, '_PROGRESS_SECONDS', 0):
             report = patrol.patrol_cell((0, 0), reg=self.reg, world=self.world, progress=output.append)
         self.assertEqual(report['checked_positions'], 2)
         self.assertEqual(len(self.world.batches), 2)
         self.assertTrue(any('checked 1/2' in line for line in output))
-        self.assertTrue(any('checked 2/2' in line for line in output))
+        self.assertFalse(any('checked 2/2;' in line for line in output))
         empty = MemoryWorld(self.jw.blocks)
         report = patrol.patrol_cell((2, 2), reg=self.reg, world=empty, progress=output.append)
         self.assertEqual(report['checked_positions'], 0)
@@ -125,12 +134,11 @@ class CellPatrolTests(unittest.TestCase):
     def test_cli_writes_report_prints_progress_and_logs_success_despite_findings(self):
         status, out, err = self.run_cli('--cell', '0,0')
         self.assertEqual((status, err), (0, ''))
-        self.assertIn('reading/checking 1-1/1', out)
         report_path, = (self.jw.root / 'verification/site/patrol').glob('*/report.json')
         report = json.loads(report_path.read_text())
         self.assertEqual(report['cell'], [0, 0])
         self.assertTrue(report['found']['broken_bed_or_door'])
-        self.assertIn('report: ' + str(report_path), out)
+        self.assertEqual(out.splitlines()[-1], f'patrol cell 0,0: 2 findings; report: {report_path}')
         path = step_log.log_path(self.jw.root, cell=(0, 0))
         rows = [json.loads(line) for line in path.read_text().splitlines()]
         self.assertEqual(rows[-1]['exit_status'], 0)
@@ -154,6 +162,7 @@ class CellPatrolTests(unittest.TestCase):
         status, out, err = self.run_cli('--cell=-1,-2')
         self.assertEqual((status, err), (0, ''))
         self.assertIn('patrol cell -1,-2: complete: 0 positions checked', out)
+        self.assertIn('patrol cell -1,-2: 0 findings; report: ', out.splitlines()[-1])
 
     def test_world_is_required_before_any_patrol(self):
         with mock.patch.object(sys, 'argv', ['site_patrol.py', '--cell', '0,0']), \
