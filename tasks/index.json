@@ -60,13 +60,13 @@
     {
       "id": 713,
       "title": "An imagery fetch stales trees, decor and labels in every cell",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen overnight 2026-12-24 while two cell builds ran: fetching new aerial tiles for one cell made trees, decor and labels stale in other, unrelated cells, causing repeated redos and refusals that left layers undone for a time. #709 fixed per-cell crown hashing; another staleness input still covers the whole world. Done: readiness and staleness for a cell depend only on the imagery covering that cell (and any margin it really reads), with a synthetic test; recorded evidence hashes do not all go stale once from the change, or the one-off cost is stated."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/713-imagery-staleness"}
   
     
   
