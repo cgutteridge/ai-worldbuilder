@@ -62,13 +62,13 @@
     {
       "id": 722,
       "title": "typology_spec: pay for image reads only on the requested ways, and show failed reads",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Asking for one terrace way should not buy reads for its whole row. SCOPE. load_buildings pulls in touching houses (kept for geometry) and each gets paid image reads; limit reads to requested ways, or say up front how many will be read. Check that the brief report shows a failed read and its class-default fallback. ACCEPTANCE. Synthetic fixture: a one-way request on a long row asks only for that way; a failed ask is visible in the brief output. EVIDENCE (task 686 trial, 2026-12-24): 274,622 read tokens for 12 requested ways, of which 195,058 were for 37 other ways. The silent-fallback point is a designer report, not yet reproduced."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-722"},
     {
       "id": 723,
       "title": "typology_spec: fix draft faults in front direction, entrances, shopfronts and storeys",
@@ -166,13 +166,13 @@
     {
       "id": 732,
       "title": "Decor: keep hedge leaves named in garden files from decaying",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Problem: a garden file may name a hedge block as plain `oak_leaves` (no block state). Decor writes it as given, so Minecraft decays it: in cell 51,-43 (journal 4750) 33 of 61 hedge leaf blocks had gone soon after the apply, the readback found mismatches and the entry stayed `begun`.\n\nSeen in the Merton Road and Sherborne Road garden files (7 entries). Woodland bushes and the default hedge block already use persistent=true.\n\nDone when: every leaf block a decor barrier places carries persistent=true whatever the garden file says (persistent=false included), other blocks are unchanged, and a test covers it. Fix in the tool, not by editing the garden files.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-732"},
     {
       "id": 733,
       "title": "Untagged construction land shows the hard standing seen on the aerial",
