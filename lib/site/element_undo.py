@@ -8,7 +8,8 @@ left (#134). Dry run by default; ``--apply`` needs ``SITE_OWNER`` and a claimed
 lock (prefer ``scripts/site_lock.py run``). Trees and decor keep the mask
 integrity path (``mask_undo``); feature and ground go straight to ``site_kit.undo``.
 A trees/decor plan undone by name also archives its now-stale mask (#570).
-A feature undo leaves a block placed by hand in space the build cleared, and prints the count (#711).
+A feature undo leaves a block placed by hand in space the build cleared, and prints the count;
+``--restore-cleared`` restores over it (#711).
 
   python3 scripts/element_undo.py --world <name> house
   python3 scripts/element_undo.py --world <name> --cell 48,-44 --pass ground
@@ -173,18 +174,19 @@ def _plan_mask_passes(plan: str) -> set[tuple[tuple[int, int], str]]:
             and e.pass_ in MASK_PASSES and e.cell is not None}
 
 
-def _apply_journal(target, *, keep_changed: bool = False) -> int:
+def _apply_journal(target, *, keep_changed: bool = False, restore_cleared: bool = False) -> int:
     """Live ``site_kit.undo`` after SITE_OWNER check.
 
     @param target: plan name or ``(cell, pass)``
     @param keep_changed: leave hand-changed blocks in the world
+    @param restore_cleared: restore over hand-changed blocks in space a feature cleared
     @returns: 0
     @raises SystemExit: owner missing or undo refused
     """
     if not os.environ.get('SITE_OWNER'):
         raise SystemExit('SITE_OWNER is not set; claim the lock first (scripts/site_lock.py run ...)')
     from site_kit import undo
-    receipt = undo(target, strict=True, keep_changed=keep_changed)
+    receipt = undo(target, strict=True, keep_changed=keep_changed, restore_cleared=restore_cleared)
     if isinstance(target, str):
         from mask_undo import finish_plan_undo
         finish_plan_undo(receipt.seq)
@@ -217,14 +219,28 @@ def passes_above_ghost(cell: tuple[int, int], registry=None) -> list[str]:
     return present
 
 
+def _dry_run_note(target, restore_cleared: bool) -> None:
+    """Say before apply what a feature undo does with hand blocks: the flag is no use afterwards.
+
+    @param target: plan name or ``(cell, pass)``
+    @param restore_cleared: the option as given
+    """
+    feature = isinstance(target, str) or target[1] == 'feature'
+    if feature and not restore_cleared:
+        print('(a feature undo leaves blocks placed by hand where the build cleared; '
+              '--restore-cleared restores over them)')
+    print('(dry run; pass --apply to write)')
+
+
 def _run_one_pass(cell: tuple[int, int], pass_name: str, *, live: bool,
-                  skip_changed: bool) -> int:
+                  skip_changed: bool, restore_cleared: bool = False) -> int:
     """Undo a single cell pass (preview or apply). Same path as a lone ``--pass``.
 
     @param cell: ``(tx, tz)``
     @param pass_name: one of :data:`ELEMENTS`
     @param live: write when True
     @param skip_changed: trees/decor only
+    @param restore_cleared: features only
     @returns: 0 on success
     @raises SystemExit: nothing to undo or apply refused
     """
@@ -239,13 +255,15 @@ def _run_one_pass(cell: tuple[int, int], pass_name: str, *, live: bool,
 
     print(f'undo {_label(target)}: {len(names)} plan(s) ({", ".join(names)}), {n} blocks')
     if not live:
-        print('(dry run; pass --apply to write)')
+        _dry_run_note(target, restore_cleared)
         return 0
-    return _apply_journal(target, keep_changed=skip_changed and pass_name in MASK_PASSES)
+    return _apply_journal(target, keep_changed=skip_changed and pass_name in MASK_PASSES,
+                          restore_cleared=restore_cleared)
 
 
 def run_whole_cell(cell: tuple[int, int], *, live: bool = False,
-                   skip_changed: bool = False, force: bool = False) -> int:
+                   skip_changed: bool = False, force: bool = False,
+                   restore_cleared: bool = False) -> int:
     """Undo every Element above ghost in ``cell``, in :data:`CELL_UNDO_ORDER`.
 
     Dry run lists the ordered passes and previews each without writing. ``--apply``
@@ -257,6 +275,7 @@ def run_whole_cell(cell: tuple[int, int], *, live: bool = False,
     @param live: when True, write through the journal
     @param skip_changed: forwarded to mask_undo for trees/decor
     @param force: skip rebuild readiness checks for deliberate destructive cleanup
+    @param restore_cleared: forwarded to the feature step
     @returns: 0 when every present pass undid cleanly
     @raises SystemExit: nothing above ghost, or a pass refused mid-chain
     """
@@ -272,7 +291,8 @@ def run_whole_cell(cell: tuple[int, int], *, live: bool = False,
     left = list(order)
     for pass_name in order:
         try:
-            _run_one_pass(cell, pass_name, live=live, skip_changed=skip_changed)
+            _run_one_pass(cell, pass_name, live=live, skip_changed=skip_changed,
+                          restore_cleared=restore_cleared)
         except SystemExit as exc:
             print(f'stopped at {pass_name}: {exc}')
             print(f'undone: {", ".join(undone) if undone else "(none)"}')
@@ -293,7 +313,7 @@ def run_whole_cell(cell: tuple[int, int], *, live: bool = False,
 
 def run(*, plan: str | None = None, cell: tuple[int, int] | None = None,
         pass_name: str | None = None, live: bool = False,
-        skip_changed: bool = False, force: bool = False) -> int:
+        skip_changed: bool = False, force: bool = False, restore_cleared: bool = False) -> int:
     """Plan (and with ``live`` apply) an element undo. Returns 0 on success.
 
     ``--cell`` alone undoes the whole cell (#134). Trees/decor with a mask on disk
@@ -308,12 +328,14 @@ def run(*, plan: str | None = None, cell: tuple[int, int] | None = None,
     @param live: when True, write through the journal (needs SITE_OWNER + lock)
     @param skip_changed: trees/decor only; leave hand-changed blocks
     @param force: skip rebuild readiness checks for deliberate destructive cleanup
+    @param restore_cleared: features only; restore over hand-changed blocks in cleared space
     @returns: 0 on success
     @raises SystemExit: nothing to undo, lock/owner missing, or apply failure
     """
     target = resolve_target(plan=plan, cell=cell, pass_name=pass_name)
     if isinstance(target, tuple) and target[1] is None:
-        return run_whole_cell(target[0], live=live, skip_changed=skip_changed, force=force)
+        return run_whole_cell(target[0], live=live, skip_changed=skip_changed, force=force,
+                              restore_cleared=restore_cleared)
 
     names, n = _journal_preview(target)
     if live and not force:
@@ -330,10 +352,10 @@ def run(*, plan: str | None = None, cell: tuple[int, int] | None = None,
     if stale:
         print('masks to archive: ' + ', '.join(f'{p} {c[0]},{c[1]}' for c, p in sorted(stale)))
     if not live:
-        print('(dry run; pass --apply to write)')
+        _dry_run_note(target, restore_cleared)
         return 0
     trees_or_decor = bool(stale) if isinstance(target, str) else target[1] in MASK_PASSES
-    _apply_journal(target, keep_changed=skip_changed and trees_or_decor)
+    _apply_journal(target, keep_changed=skip_changed and trees_or_decor, restore_cleared=restore_cleared)
     return 0
 
 
@@ -353,6 +375,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument('--force', action='store_true', help='undo even when rebuild inputs are not ready')
     ap.add_argument('--skip-changed', action='store_true',
                     help='trees/decor only: undo the rest and leave hand-changed or later-build blocks')
+    ap.add_argument('--restore-cleared', action='store_true',
+                    help='features: restore over blocks placed by hand where the build cleared')
     args = ap.parse_args(argv)
     cell = None
     if args.cell:
@@ -361,7 +385,8 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(f'--cell must be tx,tz, got {args.cell!r}')
         cell = (int(parts[0]), int(parts[1]))
     return run(plan=args.plan, cell=cell, pass_name=args.pass_name,
-               live=args.apply, skip_changed=args.skip_changed, force=args.force)
+               live=args.apply, skip_changed=args.skip_changed, force=args.force,
+               restore_cleared=args.restore_cleared)
 
 
 if __name__ == '__main__':

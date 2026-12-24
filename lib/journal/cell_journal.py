@@ -81,6 +81,11 @@ _CANCEL_EXTRAS = frozenset({'minecraft:light'})
 CANCEL = (frozenset(full(name) for name in _AIR_SHORT_IDS if name not in _CANCEL_AIR_EXCLUSIONS)
           | _CANCEL_EXTRAS)
 AIR_IDS = frozenset(full(name) for name in _AIR_SHORT_IDS)
+# What arrives by itself in space a build cleared: fluids, snow layers, fire and falling blocks
+# (plus every ``*_concrete_powder``). A feature undo restores over these there (#711).
+_PHYSICS_IDS = frozenset(full(name) for name in (
+    'water', 'lava', 'bubble_column', 'snow', 'fire', 'soul_fire',
+    'sand', 'red_sand', 'gravel', 'suspicious_sand', 'suspicious_gravel'))
 DEFAULT_RING = 2
 # Begin-line schema: 1 = legacy (no ``schema`` key), 2 = adds ``schema`` and, on feature builds,
 # optional provenance in meta (builder_name, builder_sha, spec_hash). Older lines load unchanged.
@@ -183,12 +188,15 @@ class Undo:
     @param meta: small JSON-able dict journalled on the ``begin`` line
     @param keep_changed: leave hand-changed blocks (see :meth:`CellRegistry._drop_changed`).
         Without it, a feature undo still leaves those in space the build cleared (#711)
+    @param restore_cleared: restore over hand-changed blocks in cleared space too (no effect
+        with ``keep_changed``)
     """
 
     target: str | tuple[Cell, str]
     strict: bool = True
     meta: Mapping[str, Any] | None = None
     keep_changed: bool = False
+    restore_cleared: bool = False
 
 
 @dataclass(frozen=True)
@@ -1884,7 +1892,7 @@ class CellRegistry:
         return changed
 
     def _drop_changed(self, erase: dict[Pos, str], wrote: Mapping[Pos, str], *,
-                      restored_ok: bool = False) -> list[Pos]:
+                      in_cleared_space: bool = False) -> list[Pos]:
         """Remove hand-changed positions from an undo's erase plan (#677).
 
         A position is hand-changed when its block is not air and no longer matches what the targeted
@@ -1894,17 +1902,36 @@ class CellRegistry:
 
         @param erase: ``{pos: state}`` the undo would write; edited in place
         @param wrote: state the targeted build left; only erase positions in it are checked
-        @param restored_ok: a block that already reads as the state to restore is not a hand change
+        @param in_cleared_space: ``wrote`` holds only cleared positions (#711): a block that already
+            reads as the state to restore, or that physics moves in (``_PHYSICS_IDS``), is not a
+            hand change, and a position that cannot be read refuses the undo
         @returns: the removed positions, sorted
+        @raises Refused: ``in_cleared_space`` and a checked position cannot be read
         """
         checked = [p for p in erase if p in wrote]
         if not checked:
             return []
         self.blocks.flush()
         actual = self.blocks.read_many(checked)
-        kept = sorted(p for p in checked if not same_state(wrote[p], actual[p])
-                      and (actual[p] is None or block_id(actual[p]) not in AIR_IDS)
-                      and not (restored_ok and same_state(erase[p], actual[p])))
+        if in_cleared_space:
+            unread = sorted(p for p in checked if actual[p] is None)
+            if unread:
+                raise Refused(f'{len(unread)} cleared position(s) cannot be read, e.g. {unread[0]}; '
+                              'load the area and retry', unread[:SAMPLE])
+
+        def hand_changed(p: Pos) -> bool:
+            now = actual[p]
+            if same_state(wrote[p], now):
+                return False
+            if now is None:
+                return True
+            bid = block_id(now)
+            if bid in AIR_IDS:
+                return False
+            return not (in_cleared_space and (same_state(erase[p], now) or bid in _PHYSICS_IDS
+                                              or bid.endswith('_concrete_powder')))
+
+        kept = sorted(p for p in checked if hand_changed(p))
         for p in kept:
             del erase[p]
         return kept
@@ -1962,9 +1989,9 @@ class CellRegistry:
         kept: list[Pos] = []
         if u.keep_changed:
             kept = self._drop_changed(erase, wrote)
-        elif keep_cleared and any(e.pass_ == 'feature' for e in targets):
+        elif keep_cleared and not u.restore_cleared and any(e.pass_ == 'feature' for e in targets):
             # #711: a block put by hand into space a feature cleared survives its undo.
-            kept = self._drop_changed(erase, cleared, restored_ok=True)
+            kept = self._drop_changed(erase, cleared, in_cleared_space=True)
         # A feature built before its cell's ghost left those columns outside the ghost plan, so
         # nothing owns them and the prior is air: undo would dig a pit under the footprint.
         # Fall back to the ghost (lidar height) the cell is meant to have.

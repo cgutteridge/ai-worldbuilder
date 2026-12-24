@@ -544,7 +544,7 @@ class TestUndoMatchesBeforeStructure(ElementUndoCase):
         self.assertEqual(self.blocks.read((X0 + 1, 60, Z0)), 'minecraft:dirt')
         self.assertEqual(self.blocks.read((X0, 61, Z0)), AIR)
 
-    def test_undo_keeps_a_hand_block_in_cleared_space_and_prints_the_count(self):
+    def _cleared_house_with_a_hand_block(self):
         self.blocks.write((X0 + 1, 60, Z0), 'minecraft:dirt')
         self.blocks.flush()
         plan = site_kit.Plan('house')
@@ -554,13 +554,33 @@ class TestUndoMatchesBeforeStructure(ElementUndoCase):
         self.blocks.write((X0, 60, Z0), 'minecraft:glass')
         self.blocks.flush()
 
+    def test_undo_keeps_a_hand_block_in_cleared_space_and_prints_the_count(self):
+        self._cleared_house_with_a_hand_block()
+
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(self.run_live(plan='house', live=True), 0)
 
-        self.assertIn('left 1 hand-changed block(s) in place', out.getvalue())
+        text = out.getvalue()
+        self.assertIn(f'left 1 hand-changed block(s) in place at ({X0},60,{Z0})', text)
+        self.assertIn('meta.kept of registry/journal.jsonl entry', text)
+        self.assertIn('--restore-cleared', text)
         self.assertEqual(self.blocks.read((X0, 60, Z0)), 'minecraft:glass')
         self.assertEqual(self.blocks.read((X0 + 1, 60, Z0)), 'minecraft:dirt')
+
+    def test_restore_cleared_flag_reaches_named_pass_and_whole_cell_undo(self):
+        for argv in (['house'], ['--cell', f'{CELL[0]},{CELL[1]}', '--pass', 'feature'],
+                     ['--cell', f'{CELL[0]},{CELL[1]}']):
+            with self.subTest(argv=argv):
+                self._cleared_house_with_a_hand_block()
+                dry = io.StringIO()
+                with contextlib.redirect_stdout(dry):
+                    element_undo.main(argv)
+                self.assertIn('--restore-cleared restores over them', dry.getvalue())
+                with mock.patch.object(site_lock, 'check', lambda owner=None: None), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(element_undo.main([*argv, '--apply', '--restore-cleared']), 0)
+                self.assertEqual(self.blocks.read((X0, 60, Z0)), 'minecraft:dirt')
 
     def test_undo_in_build_order_passes_the_before_check(self):
         base = site_kit.Plan('base')
