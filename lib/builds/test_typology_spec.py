@@ -191,8 +191,26 @@ class DetachedHouseTest(unittest.TestCase):
     def test_corner_touching_and_nearly_touching_walls_are_not_shared(self):
         corner = [outlined(1, 0.0, 6.0), outlined(2, 6.0, 6.0, z0=8.0)]
         self.assertEqual(self.sizes(corner), [1, 1])
-        close = [outlined(1, 0.0, 6.0), outlined(2, 6.3, 6.0)]
-        self.assertEqual(self.sizes(close), [1, 1])
+        for gap in (0.25, 0.3):  # past the slack allowed for mapping
+            self.assertEqual(self.sizes([outlined(1, 0.0, 6.0), outlined(2, 6.0 + gap, 6.0)]), [1, 1], gap)
+
+    def test_walls_touching_at_one_corner_and_opening_past_the_slack_are_not_shared(self):
+        skewed = outlined(2, 6.0, 6.0)
+        skewed['outline'] = [[(6.0, 0.0), (12.0, 0.0), (12.0, 8.0), (6.21, 8.0), (6.0, 0.0)]]
+        self.assertEqual(self.sizes([outlined(1, 0.0, 6.0), skewed]), [1, 1])
+
+    def test_mapping_slack_up_to_a_quarter_block_still_shares_the_wall(self):
+        for slack in (0.15, 0.2, -0.2, -0.3):
+            pair = [outlined(1, 0.0, 6.0), outlined(2, 6.0 + slack, 6.0)]
+            self.assertEqual(self.sizes(pair), [2], slack)
+        for slack in (0.15, -0.25):
+            stepped = [outlined(1, 0.0, 6.0, depth=10.0),
+                       outlined(2, 6.0 + slack, 6.0, z0=2.0, depth=6.0)]
+            self.assertEqual(self.sizes(stepped), [2], slack)
+
+    def test_a_tagged_terrace_with_mapping_slack_is_not_sent_to_a_designer(self):
+        rows = [outlined(i + 1, i * 6.15, 6.0, tag='terrace') for i in range(3)]
+        self.assertEqual(self.sizes(rows), [3])
 
     def test_an_undecided_house_across_a_gap_holds_nothing_back(self):
         other = outlined(2, 7.0, 6.6)

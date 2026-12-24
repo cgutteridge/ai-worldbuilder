@@ -722,6 +722,7 @@ def _validate_body(cid: str, body) -> None:
     Null or absent means the class builds no pitched body from lidar. A map sets how deep the one-storey
     front strip is (columns), how far the lidar ridge must stand above the eave to leave room for dormers,
     how far above it to read as pitched at all, and how wide a footprint can be and still be house-like.
+    An absent ``max_span_m`` means 16, not unlimited.
     """
     if body is None:
         return
@@ -743,7 +744,8 @@ def body_recipe(cls: str) -> dict | None:
     """The class's terrace-house body recipe with defaults filled, or None when it has none.
 
     @param cls: class id; unknown ids use the ``unknown`` row
-    @returns: ``{front_depth, attic_rise_m, min_rise_m, max_span_m}`` or None
+    @returns: ``{front_depth, attic_rise_m, min_rise_m, max_span_m}`` (``max_span_m`` 16 when the row
+        omits it) or None
     """
     body = defaults(cls).get('body')
     if body is None:

@@ -38,8 +38,12 @@ def footprint_columns(footprints):
     return out
 
 
-# An outline point this close to the other outline (blocks, so metres) lies on it.
-WALL_TOL = 0.1
+# Slack for party walls mapped loosely, in blocks (so metres). A gap may be a real passage, so
+# little is allowed; buildings cannot really overlap, so a little more is. Known limit: a gap
+# over 0.2 and up to 0.5, or a like overlap, is ambiguous (a narrow passage or loose mapping)
+# and is read as detached, with no needs-designer flag.
+WALL_GAP = 0.2
+WALL_OVERLAP = 0.25
 # Outlines share a wall when a stretch at least this long lies on both.
 WALL_MIN = 2.0
 
@@ -49,7 +53,8 @@ def shares_wall(rings_a, rings_b) -> bool:
 
     Block columns cannot tell: houses a side passage apart rasterise to touching columns.
     A shared wall runs between two outline points that each lie on both outlines, with its
-    middle on both too. A gap, a corner contact, or walls that only run close do not count.
+    middle on both too. A corner contact, or a gap over ``WALL_GAP``, does not count; nor does
+    an overlap over ``WALL_OVERLAP``, except that walls whose ends line up tolerate twice that.
 
     @param rings_a: rings of ``(x, z)`` points in Minecraft coordinates
     @param rings_b: the other outline's rings
@@ -72,13 +77,17 @@ def _edges(rings) -> list:
 
 
 def _on(point, edges) -> bool:
-    """Whether a point is within ``WALL_TOL`` of any segment."""
+    """Whether a point lies on an outline, within ``WALL_GAP`` outside it or ``WALL_OVERLAP`` inside."""
     px, pz = point
+    # even-odd rule over every ring, so a courtyard counts as outside
+    inside = sum((az > pz) != (bz > pz) and px < ax + (pz - az) * (bx - ax) / (bz - az)
+                 for (ax, az), (bx, bz) in edges) % 2
+    reach = (WALL_OVERLAP if inside else WALL_GAP) + 1e-9
     for (ax, az), (bx, bz) in edges:
         dx, dz = bx - ax, bz - az
         denom = dx * dx + dz * dz
         t = 0.0 if denom == 0 else max(0.0, min(1.0, ((px - ax) * dx + (pz - az) * dz) / denom))
-        if math.hypot(px - ax - t * dx, pz - az - t * dz) <= WALL_TOL:
+        if math.hypot(px - ax - t * dx, pz - az - t * dz) <= reach:
             return True
     return False
 
