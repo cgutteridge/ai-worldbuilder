@@ -50,13 +50,13 @@
     {
       "id": 715,
       "title": "Site pages: finished cells never show as Completed",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "cell_gaps returns a 'done' flag that site_pages.classify, site_pages.gap_text and site_status.gap_summary treat as remaining work, so a finished cell reads 'Built, items remaining' / 'done'. Exclude it as a status flag; test with a gaps dict that carries done=True."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/site-pages-done"}
   
     
   
