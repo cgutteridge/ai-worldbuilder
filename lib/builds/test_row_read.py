@@ -84,6 +84,12 @@ class ReadBuilding(unittest.TestCase):
         self.assertEqual(record['asks'][0]['model'], 'claude-opus-5-5')
         self.assertIn('way 1: read', RW.summary_line(record))
 
+    def test_the_read_passes_the_footprint_so_a_wide_unit_gets_no_front_rule(self):
+        runner = Runner(json.dumps(TR.answer(front='unsure')))
+        self.assertIn('front rests on rule alone', self.read(loaded(TR.shop), runner)['unsure'])
+        wide = {**loaded(TR.shop), 'cells': {(x, z) for x in range(20) for z in range(20)}}
+        self.assertIn('front unread: class default', self.read(wide, runner)['unsure'])
+
     def test_hidden_stepped_flats_keep_lidar_height_and_do_not_reuse_hidden_rgb(self):
         for neighbours in (False, True):
             with self.subTest(neighbours=neighbours):
