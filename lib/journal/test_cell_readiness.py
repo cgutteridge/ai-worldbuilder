@@ -1194,6 +1194,117 @@ class ReadinessTest(unittest.TestCase):
             self.assertIn(stale, check()['blockers'], data)
             validate()
 
+    def _imagery_world(self):
+        """Cell 1,1 with identity pixel mapping, one mosaic over its margin, and validation (713).
+
+        @returns: ``(reference, mosaic, check)``; ``mosaic(name, paint)`` writes an aerial PNG
+        """
+        import json
+        from unittest import mock
+        import aerial_coverage
+        from cell_readiness import ReadinessPolicy
+        from PIL import Image
+        from readiness_evidence import LocalEvidence
+        root = self.world.root
+        frame = root / 'config' / 'world-frame.json'
+        frame.parent.mkdir()
+        frame.write_text(json.dumps({'offsets': {'easting': 0, 'northing': 0, 'sea_level': 0}}))
+        clip = root / 'reference' / 'vector_map' / 'home' / 'buildings-bbox-128-128-255-255.geojson'
+        clip.parent.mkdir(parents=True)
+        clip.write_text('{"type":"FeatureCollection","features":[]}')
+        self.world.seed((1, 1), ghost_ground=True)
+        for patch in (mock.patch.object(LocalEvidence, 'lidar_status', return_value=([], [])),
+                      mock.patch.object(aerial_coverage, 'mc_batch_to_wgs84', lambda points: points),
+                      mock.patch.object(aerial_coverage, 'wgs84_to_wm_global_px',
+                                        lambda x, z, zoom: (x, z))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        def mosaic(name, paint=()):
+            """A 2x2-tile grey mosaic; ``paint`` is ``(box, colour)`` in block coordinates."""
+            path = root / 'reference' / 'aerial' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            image = Image.new('RGB', (512, 512), (90, 90, 90))
+            for box, colour in paint:
+                image.paste(colour, box)
+            image.save(path)
+
+        def check():
+            return ReadinessPolicy(self.world.reg, LocalEvidence(root), require_plan_identity=True).check((1, 1))
+
+        mosaic('home/mosaic-z19-2x2-0-0.png')
+        ReadinessPolicy(self.world.reg, LocalEvidence(root), require_plan_identity=True).validate((1, 1))
+        return root / 'reference', mosaic, check
+
+    def test_imagery_fetched_for_other_cells_leaves_validation_fresh(self):
+        import json
+        reference, mosaic, check = self._imagery_world()
+        before = check()['revision_parts']
+        # A neighbour's copy of the same tiles (chosen first by name), a difference beyond
+        # the read margin, a mosaic far away, photos and their log rows elsewhere.
+        mosaic('a-neighbour/mosaic-z19-2x2-0-0.png', [((300, 0, 512, 512), (10, 200, 10))])
+        mosaic('far/mosaic-z19-2x2-20-20.png')
+        photo = reference / 'photos' / 'far' / 'front.png'
+        photo.parent.mkdir(parents=True)
+        photo.write_bytes(b'far')
+        rows = [{'kind': 'street', 'path': 'photos/far/front.png', 'mc_tiles': ['128:9:9'],
+                 'bbox_mc': [1152, 1152, 1279, 1279]},
+                {'kind': 'aerial', 'path': 'aerial/a-neighbour/mosaic-z19-2x2-0-0.png',
+                 'mc_tiles': ['128:1:1'], 'bbox_mc': [0, 0, 511, 511]}]
+        (reference / 'manifest.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        report = check()
+        self.assertTrue(report['validated'], report['blockers'])
+        self.assertEqual(report['revision_parts'], before)
+
+    def test_changed_imagery_over_the_cell_or_its_margin_stales_validation(self):
+        reference, mosaic, check = self._imagery_world()
+        before = check()['revision']
+        for box in ((150, 150, 160, 160), (90, 150, 95, 160), (290, 150, 295, 160)):
+            mosaic('home/mosaic-z19-2x2-0-0.png', [(box, (10, 200, 10))])
+            self.assertNotEqual(check()['revision'], before, box)
+        mosaic('home/mosaic-z19-2x2-0-0.png', [((0, 0, 80, 80), (10, 200, 10))])
+        self.assertEqual(check()['revision'], before)
+        mosaic('finer/mosaic-z20-2x2-0-0.png', [((0, 0, 512, 512), (10, 200, 10))])
+        self.assertIn('validation stale (evidence facts changed)', check()['blockers'])
+
+    def test_imagery_log_rows_count_for_the_cells_they_concern(self):
+        import json
+        reference, _mosaic, check = self._imagery_world()
+        before = check()['revision']
+        log = reference / 'manifest.jsonl'
+        for row in ({'kind': 'street', 'mc_tiles': ['128:1:1']},
+                    {'kind': 'street', 'mc_tiles': [], 'bbox_mc': [200, 200, 300, 300]},
+                    {'kind': 'facade', 'mc_tiles': [], 'bbox_mc': None}):
+            log.write_text(json.dumps(row) + '\n')
+            self.assertNotEqual(check()['revision'], before, row)
+        log.write_text('{"kind": ')
+        self.assertNotEqual(check()['revision'], before)
+
+    def test_registered_aerial_counts_only_where_it_reaches(self):
+        import json
+        from PIL import Image
+        reference, _mosaic, check = self._imagery_world()
+        before = check()['revision']
+        folder = reference / 'aerial' / 'user'
+        folder.mkdir()
+        Image.new('RGB', (50, 50), (1, 2, 3)).save(folder / 'shot.png')
+
+        def register(x0):
+            (folder / 'shot.png.registration.json').write_text(json.dumps(
+                {'image': 'aerial/user/shot.png', 'A': [[1, 0, -x0], [0, 1, -150]]}))
+
+        register(900)
+        self.assertEqual(check()['revision'], before)
+        register(60)        # covers x 60..109, inside the margin that starts at 88
+        self.assertNotEqual(check()['revision'], before)
+
+    def test_imagery_read_margin_reaches_as_far_as_the_planners_sample(self):
+        import aerial_coverage
+        import frontage_profile
+        import ground_sources
+        self.assertGreaterEqual(aerial_coverage.READ_MARGIN, frontage_profile.MAX_REACH)
+        self.assertGreaterEqual(aerial_coverage.READ_MARGIN, ground_sources.MARGIN)
+
     def test_apply_refreshes_stale_validation_under_the_lock_when_checks_pass(self):
         """Task 232: apply re-checks readiness and rewrites validation when only the note is stale."""
         from cell_journal import Note
