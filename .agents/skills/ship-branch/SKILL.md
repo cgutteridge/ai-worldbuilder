@@ -108,6 +108,7 @@ On `APPROVE` (or after skip-review with green tests):
 python3 scripts/ship_branch.py merge <branch>
 ```
 
+Call it directly, once per branch; concurrent calls queue on the merge lock.
 Done when that command exits 0. It merges into `main`, re-tests, cleans up the
 local branch, and pushes `main` to its upstream (or `origin`). Do not merge by
 hand. Follow the owner's destination authorization before any push; without an

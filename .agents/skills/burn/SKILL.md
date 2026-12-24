@@ -24,7 +24,7 @@ It does not authorize: pushing, committing hand-edits to hand-made cells, cleari
 
 1. `python3 scripts/which_world.py`, then confirm the world with `--world <name>`. Unknown or ambiguous: the only pre-start stop.
 2. `python3 scripts/ship_branch.py sweep`; note leftover branches in the parked list, do not merge code.
-3. Create the run record `worlds/<world>/site/burn/<UTC start>.md` with sections **Done**, **Parked**, **Skipped (stretch)**, **Needs owner eyes**, **Rebuild queue**. Every other lane writes there as it goes: the file is the memory, not chat. A continued run reuses the record named in its prompt.
+3. Create the run record `worlds/<world>/site/burn/<UTC start>.md` with sections **Done**, **Parked**, **Skipped (stretch)**, **Needs owner eyes**, **Rebuild queue**. Every other lane writes there as it goes: the file is the memory, not chat. A continued run reuses the record named in its prompt. Head the record with: `After a context summary, re-read .agents/skills/burn/SKILL.md.`
 4. Record the stop condition if the owner gave one (time, rounds, item count). Otherwise run until a hard stop.
 
 ## The loop
@@ -70,7 +70,7 @@ Lane 2 is empty when the queue has no target that passes the filter. Move to lan
 
 ### Lane 3: build more world, fresh
 
-Follow `cell-orchestrator` Per task, with these changes:
+Follow `cell-orchestrator` Per task, with these changes. `next` can offer built cells with stale evidence, so take fresh cells from `grow-candidates` (step 2).
 
 1. `next` with this run's `--exclude-cell` list. `needs-prep`: run `check`, then `prepare --apply` (add `--evidence-only` neighbours as the orchestrator says). A readiness blocker that prepare cannot clear (missing PBF, lidar, aerial) excludes that cell for the run and is logged in **Parked**; try the next cell.
 2. `next` returns `blocked` or null: **grow the universe** (this deliberately overrides cell-orchestrator's "do not invent new cells" line, which applies to plain orchestrator runs). `next` only walks cells the journal mentions, so a cell nobody has touched is invisible to it until a successful `prepare --apply` writes to the journal (the cached-lidar ghost ground, a readiness note or plan notes). List candidates with `python3 scripts/cell_registry.py --world <world> grow-candidates --ring 2 --limit 8` (read-only; unmentioned cells, the home cell itself first when the journal does not mention it, then nearest ring around the home cell and each seed, `cellmath.ring_candidates`). For the first, run `check --cell` then `prepare --cell <tx,tz> --apply`. A preparation that stops on a blocker (missing PBF, lidar or aerial) stops before any repair and leaves the cell unmentioned: log it in **Parked**, skip it for this run, take the next candidate. Skip any whose evidence cannot be fetched under the guard. After a ready result, `next` again; it now selects that cell (ground first). Prepared-only cells are not seeds, so they do not widen the candidate list until built. If `next` still returns nothing after a ready prepare, park the finding and end lane 3.
