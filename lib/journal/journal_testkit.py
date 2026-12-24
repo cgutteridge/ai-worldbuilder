@@ -324,10 +324,6 @@ class FakePaced:
         if name == 'structure_save_from_world':
             FakePaced.structures[args['name']] = dict(b._blocks)
             return 'saved'
-        if name == 'structure_load_to_world':
-            b._blocks.clear()
-            b._blocks.update(FakePaced.structures[args['name']])
-            return 'loaded'
         if name == 'block_fill_batch':
             if FakePaced.fill_reader:
                 FakePaced.seen_at_fill.append(FakePaced.fill_reader())

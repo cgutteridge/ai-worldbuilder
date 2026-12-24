@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Profile real recovery logic against generated journals and MemoryBlocks only.
 
-No world argument, source-journal input, live factory or default loader is accepted.
+No world argument, source-journal input, live factory or default restorer is accepted.
 Output must be a new directory, holding fixtures, JSONL stage records and cProfiles.
 """
 from __future__ import annotations
@@ -39,6 +39,7 @@ def profile_recovery(output: Path, *, history=832, cells=389, history_blocks=256
     # This context binds all world-dependent module imports to disposable config.
     with unit_test_world():
         import cell_registry
+        import site_kit
         import site_lock
         import site_recover
         from block_store import MemoryBlocks
@@ -78,11 +79,11 @@ def profile_recovery(output: Path, *, history=832, cells=389, history_blocks=256
             elif scenario == 'interrupted-redo':
                 reg.change(Build('trees', 'trees', plans, cell=CELL), lambda w: blocks.write_many(w.cells))
                 snapshots['before-undo'] = {p: blocks.read(p) for p in plans}
-                reg.change(Undo((CELL, 'trees'), meta={'structure': {'name': 'before-undo', 'from': [0, 61, 0]}}),
+                reg.change(Undo((CELL, 'trees'), meta={'structure': {'name': 'before-undo', 'from': [0, 61, 0], 'to': [127, 61, 127]}}),
                            lambda w: blocks.write_many(w.cells))
                 snapshots['before-apply'] = {p: blocks.read(p) for p in plans}
                 ticket = reg.begin(Build('pending', 'trees', {p: 'minecraft:oak_log' for p in plans}, cell=CELL,
-                                         meta={'structure': {'name': 'before-apply', 'from': [0, 61, 0]}}))
+                                         meta={'structure': {'name': 'before-apply', 'from': [0, 61, 0], 'to': [127, 61, 127]}}))
                 blocks.write_many(dict(list(ticket.writes.cells.items())[:plan_blocks // 2]))
             blocks.flush()
             before_journal = (root / 'registry/journal.jsonl').read_bytes()
@@ -94,9 +95,11 @@ def profile_recovery(output: Path, *, history=832, cells=389, history_blocks=256
                 with site_recover.timing_stage('ownership', observe):
                     return original_owners(registry, *args, **kwargs)
 
-            def load(name, origin):
-                assert origin == [0, 61, 0]
-                blocks.write_many(snapshots[name])
+            def restore(struct, positions):
+                assert struct['from'] == [0, 61, 0]
+                cells = {p: snapshots[struct['name']][p] for p in map(tuple, positions)}
+                blocks.write_many(cells)
+                return cells
 
             with (root / 'stages.jsonl').open('w') as stream:
                 def observe(event):
@@ -106,13 +109,14 @@ def profile_recovery(output: Path, *, history=832, cells=389, history_blocks=256
                 profiler = cProfile.Profile()
                 with mock.patch.dict(os.environ, {cell_registry.REGISTRY_ROOT_ENV: str(root)}), \
                         mock.patch.object(site_lock, 'LOCK', root / 'LOCK.json'), \
+                        mock.patch.object(site_kit, 'ensure_region_matches_open_world', lambda region=None: None), \
                         mock.patch.object(CellRegistry, '_cell_owners', owners):
                     profiler.enable()
                     try:
                         with site_recover.timing_stage('recover', observe):
                             result = site_recover.recover(CELL, apply=scenario == 'interrupted-redo',
                                                           flush=blocks.flush, world_factory=lambda: blocks,
-                                                          loader=load, observe=observe)
+                                                          restorer=restore, observe=observe)
                     finally:
                         profiler.disable()
                         profiler.dump_stats(str(root / 'recovery.prof'))
