@@ -1190,6 +1190,106 @@ class TestTracedFencePanels(unittest.TestCase):
             faces = {f for run in cells for f in self._fence(run)['facing'].values()}
             self.assertEqual(faces, {side})
 
+    def _assert_joined(self, traces, **kw):
+        import garden_sources as gs
+
+        rows = [{'kind': 'plank_fence', 'source': 'designer', 'cells': [list(c) for c in t], **kw.get('row', {})}
+                for t in traces]
+        items = dp.build_decor_plan((0, 0), map_barriers={}, garden=[], rgb={}, canopy=set(), footprint=set(),
+                                    designer_items=rows, way=kw.get('way'))['items']
+        self.assertEqual(len(items), len(traces))
+        face = {}
+        for trace, item in zip(traces, items):
+            columns = {tuple(c) for c in item['cells']}
+            keys = {f'{x},{z}' for x, z in columns}
+            self.assertLessEqual(set(trace), columns)                  # nothing moved between items
+            self.assertEqual(set(item['facing']), keys)
+            self.assertEqual(set(item['facing_basis']), keys)
+            self.assertFalse(face.keys() & keys)                       # each closer goes to one item
+            face.update(item['facing'])
+            for x, z in item['closers']:
+                self.assertIn('closing piece', item['facing_basis'][f'{x},{z}'])
+        self.assertTrue(gs.boards_joined({'facing': face}))
+        return items
+
+    def test_hairpins_and_turned_u_shapes_turn_side_at_their_corners(self):
+        import garden_sources as gs
+
+        def trace(*corners):
+            return list(dict.fromkeys(q for a, b in zip(corners, corners[1:]) for q in gs.line4(a, b)))
+
+        shapes = {
+            'turned U': trace((0, 0), (3, 6), (-1, 8), (-3, 4), (2, 1)),
+            'hairpin': trace((0, 0), (9, 4), (8, 6), (0, 3)),
+            'slanted U': trace((-4, 6), (7, 0), (9, -1), (-1, -2), (0, -6), (-1, -9)),
+        }
+        for name, cells in shapes.items():
+            with self.subTest(name):
+                [item] = self._assert_joined([cells])
+                self.assertGreater(len(set(item['facing'].values())), 1)
+                way = {(x + 4, z) for x, z in cells} - set(cells)
+                closers = {tuple(c) for c in self._fence(cells, way=way)['closers']}
+                self.assertFalse(closers & way)
+
+    def test_separate_traces_that_touch_are_joined(self):
+        row, column = [(x, 5) for x in range(2, 9)], [(9, z) for z in range(5, 12)]
+        leg = [(x, x + 4) for x in range(2, 8)]
+        for name, traces in (('corner', [row, column]),
+                             ('end on the side', [row, [(5, z) for z in range(6, 10)]]),
+                             ('diagonal end', [row, [(9, 6), (10, 7), (11, 8)]]),
+                             ('three legs', [row, column, leg]),
+                             ('lone column', [row, [(9, 6)]])):
+            with self.subTest(name):
+                self._assert_joined(traces)
+
+    def test_a_touching_trace_allowed_against_a_build_opens_only_its_own_closer(self):
+        rows = [{'kind': 'plank_fence', 'source': 'designer', 'cells': [list(q)], 'allow_against_build': allowed}
+                for q, allowed in zip(self.STEP, (False, False))]
+        for allowed, closer in ((False, (11, 10)), (True, (10, 11))):
+            rows[0]['allow_against_build'] = allowed
+            items = dp.build_decor_plan((0, 0), map_barriers={}, garden=[], rgb={}, canopy=set(),
+                                        footprint={(9, 12)}, designer_items=rows)['items']
+            cells = {tuple(c) for i in items for c in i['cells'] if i['id'].startswith('designer-')}
+            self.assertEqual(cells - set(self.STEP), {closer})
+
+    def test_an_item_keeps_a_column_stranded_from_the_rest_of_it(self):
+        row = [(x, 0) for x in range(8)]
+        for name, cells, kw, left in (
+                ('entrance opening', row, {'openings': {(6, 0)}}, (7, 0)),
+                ('detached column', [(0, 0), (1, 0), (2, 0), (10, 10)], {}, (10, 10))):
+            with self.subTest(name):
+                item = self._fence(cells, **kw)
+                self.assertIn(list(left), item['cells'])
+                self.assertEqual(set(item['facing']), {f'{x},{z}' for x, z in item['cells']})
+                self.assertEqual(set(item['facing_basis']), set(item['facing']))
+
+    def test_a_closer_beside_a_build_goes_to_the_touching_item_that_allows_it(self):
+        from decor_layer import place_barriers_from_plan
+
+        rows = [{'kind': 'plank_fence', 'source': 'designer', 'cells': [list(q)], 'allow_against_build': allowed}
+                for q, allowed in zip(self.STEP, (False, True))]
+        items = dp.build_decor_plan((0, 0), map_barriers={}, garden=[], rgb={}, canopy=set(),
+                                    footprint={(9, 12)}, designer_items=rows)['items']
+        [first, second] = [i for i in items if i['id'].startswith('designer-')]
+        self.assertEqual(first['closers'], [])
+        self.assertEqual(second['closers'], [[10, 11]])
+        world = mock.Mock()
+        world.block = lambda x, y, z: 'minecraft:grass_block' if y <= 64 else 'minecraft:air'
+        with mock.patch('surface_probe.surface_y', return_value=(64, 'grass_block')), \
+                mock.patch('decor_layer.on_carriageway', return_value=False):
+            _, report, _ = place_barriers_from_plan(
+                (0, 0), items, world, way=set(), near1={(10, 11)}, owned=set(), masked=set())
+        self.assertIn((10, 11), {(row['x'], row['z']) for row in report})
+
+    def test_a_closer_never_goes_to_a_separate_item_beside_it(self):
+        lone, step = [(-1, 2)], [(0, 0), (1, 1)]
+        rows = [{'kind': 'plank_fence', 'source': 'designer', 'cells': [list(q) for q in c]} for c in (lone, step)]
+        items = dp.build_decor_plan((0, 0), map_barriers={}, garden=[], rgb={}, canopy=set(), footprint=set(),
+                                    designer_items=rows)['items']
+        [first, second] = [i for i in items if i['id'].startswith('designer-')]
+        self.assertEqual((first['cells'], first['facing_basis']), ([[-1, 2]], {'-1,2': 'solid plank'}))
+        self.assertEqual(second['closers'], [[0, 1]])
+
     def test_placed_columns_are_shelves(self):
         from decor_layer import place_barriers_from_plan
 
