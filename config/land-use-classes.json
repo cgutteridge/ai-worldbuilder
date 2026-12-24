@@ -58,7 +58,8 @@
    "body": {
     "front_depth": 3,
     "attic_rise_m": 3.0,
-    "min_rise_m": 1.5
+    "min_rise_m": 1.5,
+    "max_span_m": 16
    },
    "facade": {
     "front": {

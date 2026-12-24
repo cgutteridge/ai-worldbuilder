@@ -44,7 +44,7 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(west['front_depth'], 3)
 
     def test_recipe_comes_from_the_class_table_and_degrades_without_one(self):
-        self.assertEqual(PARAMS, {'front_depth': 3, 'attic_rise_m': 3.0, 'min_rise_m': 1.5})
+        self.assertEqual(PARAMS, {'front_depth': 3, 'attic_rise_m': 3.0, 'min_rise_m': 1.5, 'max_span_m': 16})
         self.assertIsNone(land_use.body_recipe('residential'))
         self.assertIsNone(land_use.body_recipe('banana'))
         bare = S.recipe(6.5, 10.0, FOOTPRINT, 'S')   # no recipe: no strip, still a body

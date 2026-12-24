@@ -38,6 +38,51 @@ def footprint_columns(footprints):
     return out
 
 
+# An outline point this close to the other outline (blocks, so metres) lies on it.
+WALL_TOL = 0.1
+# Outlines share a wall when a stretch at least this long lies on both.
+WALL_MIN = 2.0
+
+
+def shares_wall(rings_a, rings_b) -> bool:
+    """Whether two mapped outlines have a stretch of wall in common.
+
+    Block columns cannot tell: houses a side passage apart rasterise to touching columns.
+    A shared wall runs between two outline points that each lie on both outlines, with its
+    middle on both too. A gap, a corner contact, or walls that only run close do not count.
+
+    @param rings_a: rings of ``(x, z)`` points in Minecraft coordinates
+    @param rings_b: the other outline's rings
+    @returns: whether a common stretch of at least ``WALL_MIN`` blocks exists
+    """
+    edges_a, edges_b = _edges(rings_a), _edges(rings_b)
+    points = [p for p, _q in edges_a if _on(p, edges_b)] + [p for p, _q in edges_b if _on(p, edges_a)]
+    for i, p in enumerate(points):
+        for q in points[i + 1:]:
+            if math.dist(p, q) >= WALL_MIN:
+                middle = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+                if _on(middle, edges_a) and _on(middle, edges_b):
+                    return True
+    return False
+
+
+def _edges(rings) -> list:
+    """Every outline segment, closing a ring that does not repeat its first point."""
+    return [(ring[i], ring[(i + 1) % len(ring)]) for ring in rings for i in range(len(ring))]
+
+
+def _on(point, edges) -> bool:
+    """Whether a point is within ``WALL_TOL`` of any segment."""
+    px, pz = point
+    for (ax, az), (bx, bz) in edges:
+        dx, dz = bx - ax, bz - az
+        denom = dx * dx + dz * dz
+        t = 0.0 if denom == 0 else max(0.0, min(1.0, ((px - ax) * dx + (pz - az) * dz) / denom))
+        if math.hypot(px - ax - t * dx, pz - az - t * dz) <= WALL_TOL:
+            return True
+    return False
+
+
 def register_footprints(ids):
     """Resolve building-register ids to explicit rings; return (table, missing references).
 
