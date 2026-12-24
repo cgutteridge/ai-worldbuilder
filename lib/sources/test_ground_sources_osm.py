@@ -389,6 +389,52 @@ class GroundAreaTagsTest(unittest.TestCase):
                                  f'landuse={lu}+surface must still leave kind empty')
 
 
+class UntaggedConstructionTest(unittest.TestCase):
+    """#733: construction land with no surface tag is dirt unless the aerial shows hard standing."""
+
+    SITE = {'landuse': 'construction'}
+    # mosaic colours, one per aerial_class
+    LIGHT, DARK = (0.70, 0.69, 0.68), (0.30, 0.30, 0.31)
+    LAWN, BRICK, SHADE = (0.64, 0.60, 0.54), (0.70, 0.45, 0.35), (0.44, 0.39, 0.27)
+
+    def kinds(self, tags, colour):
+        """Kinds ``classify`` gives a lone area polygon under one aerial colour (None: no aerial)."""
+        import ground_layer as gl
+        g = _ground_from_features([_area_feature('300', tags)])
+        cols = sorted(g.kind)
+        rgb = {q: colour for q in cols} if colour else {}
+        kind, _ = gl.classify((0, 0), {q: (50, 'stone') for q in cols}, g, rgb)
+        return set(kind.values())
+
+    def test_only_untagged_construction_is_marked_and_keeps_pitch_priority(self):
+        g = _ground_from_features([_area_feature('300', self.SITE)])
+        self.assertEqual(g.untagged_construction, set(g.kind))
+        self.assertEqual({g.pri[q] for q in g.kind}, {GS.PRI['pitch']})
+        for tags in (dict(self.SITE, surface='dirt'), dict(self.SITE, surface='sand'),
+                     dict(self.SITE, leisure='pitch'), {'landuse': 'allotments'}, {'leisure': 'pitch'}):
+            self.assertFalse(_ground_from_features([_area_feature('300', tags)]).untagged_construction, tags)
+
+    def test_a_later_surface_over_the_site_takes_the_mark(self):
+        for tags in ({'leisure': 'pitch'}, dict(self.SITE, surface='dirt'), {'amenity': 'parking'}):
+            g = _ground_from_features([_area_feature('300', self.SITE), _area_feature('301', tags)])
+            self.assertFalse(g.untagged_construction, tags)
+        under = _ground_from_features([_area_feature('301', {'amenity': 'parking'}), _area_feature('300', self.SITE)])
+        self.assertFalse(under.untagged_construction, 'the car park outranks the site')
+
+    def test_light_and_dark_hard_standing_is_paved(self):
+        for colour in (self.LIGHT, self.DARK):
+            self.assertEqual(self.kinds(self.SITE, colour), {'paving'}, colour)
+
+    def test_lawn_brick_shade_and_no_aerial_stay_dirt(self):
+        for colour in (self.LAWN, self.BRICK, self.SHADE, None):
+            self.assertEqual(self.kinds(self.SITE, colour), {'dirt'}, colour)
+
+    def test_explicit_surface_tag_and_other_areas_win_over_the_aerial(self):
+        for tags, want in ((dict(self.SITE, surface='dirt'), 'dirt'), (dict(self.SITE, surface='gravel'), 'gravel'),
+                           ({'leisure': 'pitch'}, 'grass')):
+            self.assertEqual(self.kinds(tags, self.LIGHT), {want}, tags)
+
+
 class SurfaceCarParkTest(unittest.TestCase):
     """#338: a surface amenity=parking polygon is tarmac at PRI['parking']; covered parking is not ground paint."""
 

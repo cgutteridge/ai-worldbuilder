@@ -39,7 +39,8 @@ SURFACE_KIND = {
 }
 # Priority: a higher number wins where two features cover one column.
 # ``pitch`` is leisure pitch/playground/track and landuse=construction (#158): hard enough
-# that classify() treats them as mapped surface (pri >= 40), above soft grass/wood.
+# that classify() treats them as mapped surface (pri >= 40), above soft grass/wood. Construction with
+# no surface tag is the exception where the aerial reads paving (``OSMGround.untagged_construction``, #733).
 PRI = {
     'wood': 20, 'grass': 30, 'pedestrian': 40, 'pitch': 45,
     'parking': 50, 'path': 60, 'service': 70, 'road': 90,
@@ -408,6 +409,7 @@ class OSMGround:
         self.wall: set = set()
         self.fence: set = set()
         self.soft: set = set()        # mapped surface car park columns: only a sharp registered aerial lawn overrides tarmac (#338)
+        self.untagged_construction: set = set()  # landuse=construction dirt no surface tag chose: aerial paving shows (#733)
         self.parking_areas: list = []  # one column set per surface car park polygon (#336, bay lines)
         self.parking_aisles: list = []  # mapped service=parking_aisle centrelines; bay lines (#449) do not read them
         self.trees: list = []         # (x, z) natural=tree points
@@ -425,6 +427,7 @@ class OSMGround:
         for q in cells:
             if x0 <= q[0] <= x1 and z0 <= q[1] <= z1 and pri >= self.pri.get(q, -1):
                 self.kind[q], self.pri[q] = kind, pri
+                self.untagged_construction.discard(q)
                 if feat is None:
                     self.feat.pop(q, None)
                 else:
@@ -510,7 +513,10 @@ class OSMGround:
         elif (floor := area_floor_kind(t)) is not None:
             # leisure pitch/playground/track; landuse construction/allotments;
             # natural wetland/grassland/shrubbery — surface=* / sport=* choose the floor (#158).
-            self._put(poly_cells(polys), floor, area_floor_pri(t))
+            cs = poly_cells(polys)
+            self._put(cs, floor, area_floor_pri(t))
+            if floor == 'dirt' and t.get('landuse') == 'construction' and not t.get('surface'):
+                self.untagged_construction |= {q for q in cs if self.pri.get(q) == PRI['pitch']}
         if t.get('barrier') == 'hedge':
             for rings in polys:
                 self.hedge |= set(line_cells(rings[0], 0.6))

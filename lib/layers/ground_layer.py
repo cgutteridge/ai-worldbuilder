@@ -391,6 +391,9 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
     orange, shaded and tinted-grey columns are sun-bleached tarmac, parked cars and tree shade, not open ground.
     Only a sharp registered aerial (``RegRGB``) that reads lawn there makes grass, as in a mapped plaza; a mapped
     aisle (``PRI['service']``) through it always stays tarmac. Bay lines (#336) rely on the kept tarmac.
+    Construction land with no surface tag (``vmap.untagged_construction``, #733) is dirt only by default: where
+    the aerial reads light or dark it is read as unmapped ground is (hard standing gives paving). Its brick,
+    lawn, shaded and unsampled columns stay dirt.
     A mapped path's tarmac, gravel or dirt (its observed ``path_widen`` columns included) is never
     guessed past that: shade fill there gives lawn, shade bridging and denoising do not carry it (#729).
     ``path_widen`` (#325, ``land_use.path_widen`` per column) is ``{column: reach}`` for columns of a class
@@ -417,6 +420,7 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
     yard = {q: k for q, k in (hardstanding or {}).items()  # where those two guesses give hardstanding instead (#727)
             if q not in private_frontage and vmap.kind.get(q) != 'grass'}
     yard_paved: set = set()
+    site = getattr(vmap, 'untagged_construction', ())       # dirt by default only: aerial paving wins (#733)
     for q in free:
         a = aer.get(q)
         ok = vmap.kind.get(q)
@@ -426,7 +430,7 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
         elif ok and vmap.pri[q] == PRI['pedestrian'] and a == 'lawn' and isinstance(rgb.get(q), RegRGB):
             kind[q] = 'grass'                             # lawn strip/planter inside a mapped plaza, seen in a sharp registered aerial
             how['registered aerial lawn inside mapped plaza'] += 1
-        elif ok and vmap.pri[q] >= 40:                     # a mapped road, path, car park or plaza
+        elif ok and vmap.pri[q] >= 40 and not (q in site and a in ('light', 'dark')):   # a mapped surface
             kind[q] = ok
             how['vector map surface'] += 1
         elif a == 'lawn':
