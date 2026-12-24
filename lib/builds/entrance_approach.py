@@ -1,17 +1,21 @@
 """Read-only description of a house entrance approach (#240).
 
-Pure data, no world access, so ground, decor and the frontage description can read it without
-importing either builder. Import these helpers directly from this module.
+Pure data, no world access, so ground, decor, trees and the frontage description can read it without
+importing another builder. Import these helpers directly from this module.
 """
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 
+from block_store import block_id  # noqa: E402
 from site_kit import AIR_IDS
-from cellmath import DIRS, OPP, cell_of  # noqa: E402
+from cellmath import DIRS, FACING, OPP, cell_of  # noqa: E402
 FACING_FACE = {'north': 'N', 'south': 'S', 'west': 'W', 'east': 'E'}   # door facing = outward
 SCAN_DOWN = 5          # steps/landings are looked for this far below the door's floor
 MAX_APPROACH = 8       # outward columns scanned for feature steps
+FLIGHT_MAX = 16        # columns followed out from a door along its steps
+HEADROOM = 2           # clear blocks a doorway needs above its sill and each tread
 
 
 def entrance_approach(door, front, *, approach_cells=(), base_y=None, generated=True, headroom=2,
@@ -86,6 +90,102 @@ def _lower_door_facing(state):
         return None
     facing = re.search(r'facing=(\w+)', match[1])
     return FACING_FACE.get(facing[1]) if facing else None
+
+
+def _flight(states: Mapping[tuple[int, int, int], str], door: tuple[int, int, int], way: tuple[int, int],
+            lidar_hm=None) -> tuple[list[tuple[int, int]], list[int]]:
+    """:func:`step_flight` with heights.
+
+    @returns: ``(columns, tops)``: the columns of :func:`step_flight` and the top block y of the sill and
+        each tread, one per column from the door outward; a further last column is the foot
+    """
+    from layer_common import is_air
+    from surface_probe import terrain_y
+
+    x, y, z = door
+    dx, dz = way
+    level, columns, tops, last, stepped = y - 1, [], [], None, False
+    uphill = next(name for name, way_of in FACING.items() if way_of == (-dx, -dz))
+    for k in range(1, FLIGHT_MAX + 1):
+        q = (x + k * dx, z + k * dz)
+        columns.append(q)
+        clear = {by: is_air(states.get((q[0], by, q[1]), 'minecraft:air')) for by in range(level - 1, level + 3)}
+        top = next((by for by in (level, level - 1) if not clear[by]), None)
+        if top is None or not (clear[top + 1] and clear[top + 2]):
+            break
+        state = str(states[q[0], top, q[1]])
+        block = block_id(state, policy='read')
+        stair = block.endswith('_stairs')
+        if stair and ('half=top' in state or f'facing={uphill}' not in state):
+            break
+        step = stair or (block.endswith('_slab') and 'type=double' not in state)
+        stepped = stepped or step
+        if step or (stepped and top < level):
+            last = (k, top, q)
+        level = top
+        tops.append(top)
+    if last is None:
+        return [], []
+    k, top, q = last
+    terrain = terrain_y(lidar_hm, *q)
+    if terrain is not None and top - terrain > 2:
+        return [], []
+    return columns[:k + 1], tops[:k]
+
+
+def step_flight(states: Mapping[tuple[int, int, int], str], door: tuple[int, int, int], way: tuple[int, int],
+                lidar_hm=None) -> list[tuple[int, int]]:
+    """Columns of one straight flight of stair or slab steps from a door down to the ground, and its foot.
+
+    Each column outward must hold a feature block level with the last one or one lower, with two
+    clear blocks above it. Stairs must rise back towards the door. A flight that ends well above the
+    terrain, such as a balcony floor, gives nothing.
+
+    @param states: ``{(x, y, z): block state}`` of landed features
+    @param door: lower door half ``(x, y, z)``
+    @param way: ``(dx, dz)`` from the door to the side being followed
+    @param lidar_hm: lidar height map; without terrain at the last step the flight counts
+    @returns: ``[(x, z), ...]`` from the door's neighbour to the foot; empty without a flight
+    """
+    return _flight(states, door, way, lidar_hm)[0]
+
+
+def door_clearance(states: Mapping[tuple[int, int, int], str],
+                   lidar_hm=None) -> tuple[set[tuple[int, int, int]], set[tuple[int, int]]]:
+    """Space that stays empty so every landed door and its steps can be walked.
+
+    Every lower door leaf counts, at any height, on both sides along its axis (shop door states face
+    inward, #513). Clear: ``HEADROOM`` blocks above the sill, above each tread of its step flight
+    (:func:`step_flight`) and above the ground at the foot of the flight. The journal does not own
+    this air, so a layer that fills air must ask for it here.
+
+    @param states: ``{(x, y, z): block state}`` of landed features (``neighbour_owned_states``)
+    @param lidar_hm: lidar height map for the flight and its foot
+    @returns: ``(voxels, doorsteps)``: clear ``(x, y, z)`` positions, and the ``(x, z)`` columns directly
+        beside each door
+    """
+    from surface_probe import terrain_y
+
+    voxels: set[tuple[int, int, int]] = set()
+    doorsteps: set[tuple[int, int]] = set()
+    for (x, y, z), state in states.items():
+        face = _lower_door_facing(state)
+        if face is None:
+            continue
+        dx, dz = DIRS[face]
+        for side in (-1, 1):
+            way = (side * dx, side * dz)
+            sill = (x + way[0], z + way[1])
+            doorsteps.add(sill)
+            voxels.update((sill[0], y + dy, sill[1]) for dy in range(HEADROOM))
+            columns, tops = _flight(states, (x, y, z), way, lidar_hm)
+            for (a, b), top in zip(columns, tops):
+                voxels.update((a, top + dy, b) for dy in range(1, HEADROOM + 1))
+            for a, b in columns[len(tops):]:      # the foot: from the ground to head height off the last step
+                terrain = terrain_y(lidar_hm, a, b)
+                low = tops[-1] if terrain is None else min(terrain + 1, tops[-1])
+                voxels.update((a, by, b) for by in range(low, tops[-1] + HEADROOM))
+    return voxels, doorsteps
 
 
 def landed_doorway_sills(cell, states, exclude=()):
