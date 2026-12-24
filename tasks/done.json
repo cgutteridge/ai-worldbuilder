@@ -7082,5 +7082,16 @@
       "builderTask": false,
       "notes": "GOAL. Build water along mapped waterway lines. SEEN. Owner snag S-198 on I-108 (cell 52,-44): OSM way 160484800 waterway=stream has a 2.5 m lidar channel and no water; water bodies come only from water polygons (lib/journal/cell_features.py:18, task 163), and the ground layer skips the bank strip. SCOPE. A generic step for open waterway lines (not tunnel or culvert) that fills the lidar channel without flooding neighbours, journalled, with dry run; respects existing bridges. No live-world apply in the build task. ACCEPTANCE. Synthetic tests; dry run on the named stream; owner judges it in game.\n\nClosed at c17ff5a4a1a1bd25037d07f5b87721a26b9d557e: New scripts/stream_water.py fills open mapped streams one block deep in the lidar channel, dry run by default (65bb840a, 81811ef3), high-effort independent review APPROVE after four blockers fixed. Never applied live; owner judges in game. Nits: pools needing another cell's weir are skipped until it is built; later plain-air writes over stream cave_air will clash. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/695-stream-water"}
+  ,
+    {
+      "id": 701,
+      "title": "Guidance: no merge wrappers, and re-read burn after a context summary",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Two one-line guidance fixes. SEEN. 2026-12-23: hand-written queues around ship_branch merge were unneeded (merge waits on the flock) and one deadlocked on its own pgrep; after compaction the burn skill was not re-read, so three startable trial tasks were treated as needing the owner. SCOPE. ship-branch step 5: call merge once per branch, concurrent calls queue on the lock. burn setup: the run record says to re-read .agents/skills/burn/SKILL.md after a context summary; also say lane 3 'next' can offer built cells with stale evidence, so fresh building uses grow-candidates.\n\nClosed at e893b72eadb3ee79358da609eb11fbd715490095: Added guidance: ship-branch merge is called directly once per branch, burn records say to re-read the skill after a context summary, burn lane 3 takes fresh cells from grow-candidates (bff04dc8, 7892cec0), independent review APPROVE. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/701-guidance-lines"}
   ]
 }

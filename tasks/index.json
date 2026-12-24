@@ -92,16 +92,7 @@
       "notes": "GOAL. A model ceiling holds without the agent remembering a flag. SEEN. 2026-12-23: scripts/typology_spec.py read with the configured designer (claude-opus-5-5-low) unless --no-read, about 0.51 USD outside a Sonnet-only approval; task 686 routes designers to it. SCOPE. Under UNATTENDED, default to no model reads unless asked explicitly; print the model before any call. ACCEPTANCE. Tests for both modes."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/699-model-ceiling"},
     
-    {
-      "id": 701,
-      "title": "Guidance: no merge wrappers, and re-read burn after a context summary",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Two one-line guidance fixes. SEEN. 2026-12-23: hand-written queues around ship_branch merge were unneeded (merge waits on the flock) and one deadlocked on its own pgrep; after compaction the burn skill was not re-read, so three startable trial tasks were treated as needing the owner. SCOPE. ship-branch step 5: call merge once per branch, concurrent calls queue on the lock. burn setup: the run record says to re-read .agents/skills/burn/SKILL.md after a context summary; also say lane 3 'next' can offer built cells with stale evidence, so fresh building uses grow-candidates."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/701-guidance-lines"},
+    
     {
       "id": 702,
       "title": "Cell patrol has no one-line result",
