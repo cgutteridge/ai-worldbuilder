@@ -113,13 +113,13 @@
     {
       "id": 710,
       "title": "Agent decor rejections print as 'owner: not real'",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A rejection made by an agent is never reported as an owner verdict. SEEN. 2026-12-24, cell 53,-26: eight lidar garages/sheds an agent rejected in decor-furniture.json print as 'owner: not real'. ACCEPTANCE. Rejections record who made them; output says so; existing entries without a source read as unknown. Test."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/710-agent-reject-label"}
   
     
   
