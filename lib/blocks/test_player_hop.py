@@ -19,7 +19,9 @@ class FakeMcp:
         self.calls = []
         self.probes = {}
         self.loaded_after = loaded_after
-        self.near = near
+        self.at = (160, 65.5, -2.75) if near else (1.25, 65.5, -2.75)
+        self.leave_after = {}  # tool name -> times another session takes the player away after it
+        self.landed = []       # writes sent while the player was over the build
         self.error = error
         self.batch_supported = batch_supported
         self.interval = interval
@@ -31,7 +33,18 @@ class FakeMcp:
 
     def call(self, name, args):
         self.calls.append((name, args))
+        if name == 'entity_teleport':
+            self.at = tuple(args['position'][k] for k in 'xyz')
+        self.wrote(name, args)
         return {'content': [{'text': 'ok'}]}
+
+    def wrote(self, name, args):
+        """Record a write that took effect, then move the player away if the test asks."""
+        if name.startswith('block_') and name != 'block_get_state' and self.at[0] > 100:
+            self.landed.append((name, args))
+        if self.leave_after.get(name):
+            self.leave_after[name] -= 1
+            self.at = (-900.0, 70.0, 900.0)
 
     def text(self, name, args):
         player_hop.time.sleep(self.interval)
@@ -52,7 +65,7 @@ class FakeMcp:
                     loaded = False
             return 'successCount: 1' if loaded else 'successCount: 0\nerror: Test failed'
         if name == 'player_get_info':
-            return (f'x: {160 if self.near else 1.25}\ny: 65.5\nz: -2.75\n'
+            return (f'x: {self.at[0]}\ny: {self.at[1]}\nz: {self.at[2]}\n'
                     'yaw: 123.5\npitch: -17.25\ngameMode: creative')
         if name == 'block_get_state':
             pos = tuple(args['position'][k] for k in 'xyz')
@@ -62,6 +75,7 @@ class FakeMcp:
             if self.loaded_after is None or self.probes[pos] < self.loaded_after:
                 raise RuntimeError('Block position not loaded')
             return self.state_reply
+        self.wrote(name, args)
         return 'filled'
 
     @staticmethod
@@ -235,7 +249,6 @@ class TestPlayerHop(unittest.TestCase):
                 restore()
                 self.assertEqual(len(m.teleports()), 1)
         self.assertEqual(len(m.teleports()), 2)
-        self.assertEqual([name for name, _ in m.calls].count('player_get_info'), 1)
         self.assertEqual(self.output.getvalue().count('timing start: player restore'), 1)
         self.assertTrue(any('put you back' in args.lower()
                             for name, args in m.calls if name == 'tell'))
@@ -282,6 +295,62 @@ class TestPlayerHop(unittest.TestCase):
                 McpWriter(m)(writes())
         self.assertEqual(len(m.teleports()), 2)
 
+    # A fill into unloaded chunks reports success and changes nothing (task 735).
+    def test_fill_is_sent_again_when_the_player_was_taken_away(self):
+        m = FakeMcp()
+        # Taken away while the chunks are being checked, before the fill goes out.
+        m.leave_after = {'command_execute': 1}
+        text = m.text
+
+        def checked(name, args):
+            reply = text(name, args)
+            if name == 'command_execute':
+                m.wrote(name, args)
+            return reply
+        m.text = checked
+        McpWriter(m)(writes())
+        self.assertEqual([name for name, _ in m.calls].count('block_fill_batch'), 2)
+        self.assertEqual([name for name, _ in m.landed], ['block_fill_batch'])
+        self.assertEqual(m.at, (1.25, 65.5, -2.75))   # where they were before the apply
+
+    def test_only_the_interrupted_slab_group_is_placed_again(self):
+        from site_kit import SLAB_CHECK_EVERY
+        m = FakeMcp()
+        m.leave_after = {'block_set_state': 1}
+        w = writes()
+        w.cells = {(150, 64, z): 'minecraft:brick_slab[type=bottom,waterlogged=false]'
+                   for z in range(SLAB_CHECK_EVERY + 5)}
+        McpWriter(m)(w)
+        placed = {args['position']['z'] for name, args in m.landed if name == 'block_set_state'}
+        self.assertEqual(placed, set(range(SLAB_CHECK_EVERY + 5)))
+        self.assertEqual([name for name, _ in m.calls].count('block_set_state'),
+                         2 * SLAB_CHECK_EVERY + 5)
+        self.assertEqual([name for name, _ in m.calls].count('block_fill_batch'), 1)
+
+    def test_nearby_player_taken_away_is_brought_back_then_restored(self):
+        m = FakeMcp(near=True)
+        m.leave_after = {'block_fill_batch': 1}
+        McpWriter(m)(writes())
+        self.assertEqual(len(m.landed), 2)
+        self.assertEqual(m.at, (-900.0, 70.0, 900.0))   # back where the other move put them
+
+    def test_session_moves_a_departed_player_again_and_keeps_the_first_restore(self):
+        m = FakeMcp()
+        with player_hop.player_hop_session():
+            McpWriter(m)(writes())
+            m.at = (-900.0, 70.0, 900.0)
+            McpWriter(m)(writes(176))
+            self.assertEqual(len(m.landed), 2)
+        self.assertEqual(m.at, (1.25, 65.5, -2.75))
+
+    def test_player_who_keeps_leaving_stops_the_write_and_is_restored(self):
+        m = FakeMcp()
+        m.leave_after = {'block_fill_batch': 99}
+        with self.assertRaisesRegex(RuntimeError, 'moved away from the build'):
+            McpWriter(m)(writes())
+        self.assertEqual([name for name, _ in m.calls].count('block_fill_batch'), 4)
+        self.assertEqual(m.at, (1.25, 65.5, -2.75))
+
 
 class TestApplyHop(LiveApplyCase):
     def test_direct_apply_readback_retry_shares_one_hop(self):
@@ -301,10 +370,14 @@ class TestApplyHop(LiveApplyCase):
                 self.blocks.write((160, 64, 0), 'minecraft:air')
             return result
 
+        def teleport(**kw):
+            m.call('entity_teleport', {'position': dict(zip('xyz', kw['position']))})
+
         with mock.patch('site_kit._bring_player', player_hop.bring_player), \
+                mock.patch('site_kit._player_displaced', player_hop.player_displaced), \
                 mock.patch.object(FakePaced, 'text', text), \
-                mock.patch('mc_player.move_player', side_effect=lambda **kw: m.call('entity_teleport', kw)), \
-                mock.patch('mc_player.restore_player', side_effect=lambda **kw: m.call('entity_teleport', kw)), \
+                mock.patch('mc_player.move_player', side_effect=teleport), \
+                mock.patch('mc_player.restore_player', side_effect=teleport), \
                 redirect_stdout(io.StringIO()):
             report = self.run_apply(plan, readback_retries=1)
         self.assertEqual(report['mismatches'], 0)

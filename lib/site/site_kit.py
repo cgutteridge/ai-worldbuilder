@@ -17,7 +17,8 @@ Guard and readback reports land in verification/site/<name>-*.json.
 """
 import json, math, time
 from stage_timing import timed_stage
-from player_hop import bring_player as _bring_player, player_hop_session
+from player_hop import (bring_player as _bring_player, player_displaced as _player_displaced,
+                        player_hop_session)
 from pathlib import Path
 
 import script_env  # noqa: E402
@@ -875,9 +876,13 @@ FILL_BATCH = 8000
 # 965 slabs took 18 of the 23 minutes its apply held the site lock (#693).
 SLAB_INTERVAL = 0.2
 SLAB_PROGRESS_EVERY = 100
+# Slabs between checks that the player is still over the build (about 5 s at SLAB_INTERVAL).
+SLAB_CHECK_EVERY = 25
+# Attempts at one write when the player keeps being moved away from the build.
+WRITE_ATTEMPTS = 4
 
 
-def _place_slabs(m, cells, slabs) -> None:
+def _place_slabs(m, cells, slabs, in_place) -> None:
     """Set each bottom-half slab with ``block_set_state``, paced at :data:`SLAB_INTERVAL`.
 
     The client's own interval is restored afterwards, and progress is printed every
@@ -886,6 +891,7 @@ def _place_slabs(m, cells, slabs) -> None:
     @param m: MCP client; an ``interval`` attribute, when present, is lowered for this loop
     @param cells: planned ``{pos: state}``
     @param slabs: positions to place, in order
+    @param in_place: runs a repeatable write, again if the player was moved away during it
     @raises RuntimeError: a slab placement reports failure
     """
     if not slabs:
@@ -898,10 +904,17 @@ def _place_slabs(m, cells, slabs) -> None:
         m.interval = min(normal, SLAB_INTERVAL)
     start = time.monotonic()
     try:
-        for n, pos in enumerate(slabs, 1):
-            res = m.call('block_set_state', {'dimension': D, 'position': xyz(pos),
-                                             'block': _block_arg(cells[pos])})
-            McpWriter._check_slab(pos, res)
+        for done in range(0, total, SLAB_CHECK_EVERY):
+            group = slabs[done:done + SLAB_CHECK_EVERY]
+
+            def place():
+                for pos in group:
+                    res = m.call('block_set_state', {'dimension': D, 'position': xyz(pos),
+                                                     'block': _block_arg(cells[pos])})
+                    McpWriter._check_slab(pos, res)
+
+            in_place(place)
+            n = done + len(group)
             if n % SLAB_PROGRESS_EVERY == 0 or n == total:
                 print(f'slabs: {n}/{total} placed in {time.monotonic() - start:.0f} s', flush=True)
     finally:
@@ -939,7 +952,8 @@ class McpWriter:
     the journal begin snapshot, cells that snapshot already accepts are left out and
     the rest are merged again. Signs and entities come from ``Writes`` (journalled
     on begin) or, for a live apply, from a :class:`Plan` payload. The player is hopped
-    over far builds so their chunks load (:func:`_bring_player`).
+    over far builds so their chunks load (:func:`_bring_player`). If anything moves them
+    away during a write, they are brought back and that write is sent again.
 
     @param m: MCP client (default: a new ``mc_paced.Paced``)
     """
@@ -1004,12 +1018,35 @@ class McpWriter:
         # fills into unloaded chunks silently do nothing: if the player is far from the build,
         # hop them (spectator) over it while filling, then put them back exactly
         from itertools import chain
+        positions = list(chain(pending, (sign[0] for sign in signs), (item[0] for item in block_nbt),
+                               (entity[1] for entity in entities)))
         restore = _bring_player(
             m, lo, hi,
             why=f'{why}: moving you over the build so chunks load; I will put you back.',
-            positions=chain(pending, (sign[0] for sign in signs), (item[0] for item in block_nbt),
-                            (entity[1] for entity in entities)),
+            positions=positions,
         )
+
+        def in_place(send):
+            """Run a repeatable write until the player is still over the build after it."""
+            nonlocal restore
+            for attempt in range(1, WRITE_ATTEMPTS + 1):
+                send()
+                if not _player_displaced(m, lo, hi):
+                    return
+                if attempt == WRITE_ATTEMPTS:
+                    break
+                print('player was moved away during the write; bringing them back and '
+                      'sending it again', flush=True)
+                again = _bring_player(
+                    m, lo, hi, positions=positions,
+                    why=f'{why}: you were moved away before it finished, so moving you back over '
+                        'the build; I will put you back.')
+                restore = restore or again
+            raise RuntimeError(
+                f'{label}: the player was moved away from the build during {WRITE_ATTEMPTS} attempts '
+                'at one write, so blocks may be missing. Stop other sessions moving the player, '
+                'then recover this entry')
+
         if restore is None:
             from mc_player import tell_player
             tell_player(why, m=m)
@@ -1017,18 +1054,31 @@ class McpWriter:
             with timed_stage('fills, slabs, signs and entities'):
                 for i in range(0, len(boxes), FILL_BATCH):
                     chunk = boxes[i:i + FILL_BATCH]
-                    res = m.text('block_fill_batch', {'dimension': D, 'fills': [
-                        {'from': list(a), 'to': list(b), 'block': s} for a, b, s in chunk]})
-                    self.fill_results.append(res)
-                    print(f'fill: {i + len(chunk)}/{len(boxes)} boxes;', res.replace('\n', '; ')[:300], flush=True)
-                _place_slabs(m, plan.cells, slabs)
-                for pos, lines, col, glow in signs:
-                    nbt = ('{is_waxed:1b,front_text:{messages:[' + ','.join(json.dumps(t) for t in lines) +
-                           f'],color:"{col}",has_glowing_text:{1 if glow else 0}b}},back_text:{{messages:[' +
-                           ','.join(json.dumps(t) for t in lines) + f'],color:"{col}",has_glowing_text:{1 if glow else 0}b}}}}')
-                    m.call('block_entity_set_nbt', {'dimension': D, 'position': xyz(pos), 'nbt': nbt})
-                for pos, nbt in block_nbt:
-                    m.call('block_entity_set_nbt', {'dimension': D, 'position': xyz(pos), 'nbt': nbt})
+
+                    def fill():
+                        res = m.text('block_fill_batch', {'dimension': D, 'fills': [
+                            {'from': list(a), 'to': list(b), 'block': s} for a, b, s in chunk]})
+                        self.fill_results.append(res)
+                        print(f'fill: {i + len(chunk)}/{len(boxes)} boxes;', res.replace('\n', '; ')[:300],
+                              flush=True)
+
+                    in_place(fill)
+                _place_slabs(m, plan.cells, slabs, in_place)
+
+                def block_data():
+                    for pos, lines, col, glow in signs:
+                        nbt = ('{is_waxed:1b,front_text:{messages:[' + ','.join(json.dumps(t) for t in lines) +
+                               f'],color:"{col}",has_glowing_text:{1 if glow else 0}b}},back_text:{{messages:[' +
+                               ','.join(json.dumps(t) for t in lines) + f'],color:"{col}",has_glowing_text:{1 if glow else 0}b}}}}')
+                        m.call('block_entity_set_nbt', {'dimension': D, 'position': xyz(pos), 'nbt': nbt})
+                    for pos, nbt in block_nbt:
+                        m.call('block_entity_set_nbt', {'dimension': D, 'position': xyz(pos), 'nbt': nbt})
+
+                if signs or block_nbt:
+                    in_place(block_data)
+                # Summoning is not repeatable, so make sure of the player first.
+                if entities:
+                    in_place(lambda: None)
                 for kind, pos, snbt in entities:
                     args = {'dimension': D, 'entity_type': kind, 'position': xyz(pos)}
                     if snbt:
