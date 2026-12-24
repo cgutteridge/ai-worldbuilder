@@ -34,6 +34,62 @@ def pair_hinge(facing: str, low: bool) -> str:
     return 'left' if low == (facing in ('north', 'east')) else 'right'
 
 
+def entrance_wall_candidates(walls, cells, inner, face, exposed, solid=None) -> list:
+    """Wall cells on ``face`` that can take a door: interior behind, or through an angled wall.
+
+    On a 45 degree front the column behind every face cell is a wall column too (it
+    touches outside diagonally). Only when no cell on the face has interior directly
+    behind it, a cell on a stair tread (:data:`STAIR_TREAD_MAX`) counts if the column
+    behind is the mass's own, all four sides of it are enclosed and one of them is
+    interior: clearing it gives a way in and no other hole. Straight fronts keep the
+    direct rule.
+
+    @param walls: wall columns of the mass; the result keeps their iteration order
+    @param cells: all columns of the mass
+    @param inner: interior columns
+    @param face: ``N``/``S``/``E``/``W``
+    @param exposed: callback (column, face) for exterior geometry
+    @param solid: columns that enclose the column behind (default ``cells``)
+    @returns: candidate ``(x, z)`` cells
+    """
+    dx, dz = DIRS[face]
+    lx, lz = abs(dz), abs(dx)
+    solid = cells if solid is None else solid
+    out = {c for c in walls if exposed(c, face)}
+
+    def on_tread(c: tuple[int, int]) -> bool:
+        length = 1
+        for sign in (1, -1):
+            step = 1
+            while (c[0] + sign * step * lx, c[1] + sign * step * lz) in out:
+                length += 1
+                step += 1
+        return length <= STAIR_TREAD_MAX
+
+    def enclosed_way_in(c: tuple[int, int]) -> bool:
+        behind = (c[0] - dx, c[1] - dz)
+        sides = [(behind[0] + sx, behind[1] + sz) for sx, sz in DIRS.values()]
+        return (behind in cells and all(n in solid for n in sides)
+                and any(n in inner for n in sides))
+
+    found = [c for c in walls if c in out and (c[0] - dx, c[1] - dz) in inner]
+    return found or [c for c in walls if c in out and on_tread(c) and enclosed_way_in(c)]
+
+
+def missing_jambs(cell, face: str, b: int, is_solid) -> list:
+    """Jamb positions beside a door that are not solid at door height (#164).
+
+    @param cell: door wall ``(x, z)``
+    @param face: ``N``/``S``/``E``/``W``
+    @param b: floor y under the door
+    @param is_solid: callback ``(x, y, z)``
+    @returns: ``[(x, y, z)]`` on the wall line, at ``b+1``/``b+2``
+    """
+    lat = ((1, 0), (-1, 0)) if face in 'NS' else ((0, 1), (0, -1))
+    return [(cell[0] + lx, y, cell[1] + lz) for lx, lz in lat for y in (b + 1, b + 2)
+            if not is_solid(cell[0] + lx, y, cell[1] + lz)]
+
+
 class DoorPlanning:
     """Evidence-driven feature doors, approaches and entrance covers.
 
@@ -63,12 +119,7 @@ class DoorPlanning:
         @param b: floor y under the door
         @returns: whether both jamb columns are solid at ``b+1`` and ``b+2``
         """
-        lat = ((1, 0), (-1, 0)) if face in 'NS' else ((0, 1), (0, -1))
-        return all(
-            self._is_solid(cell[0] + lx, b + 1, cell[1] + lz)
-            and self._is_solid(cell[0] + lx, b + 2, cell[1] + lz)
-            for lx, lz in lat
-        )
+        return not missing_jambs(cell, face, b, self._is_solid)
 
     def _ensure_door_jambs(self, cell, face: str, b: int) -> None:
         """Build missing jamb solids at ``b+1``/``b+2`` and keep them (#164).
@@ -80,22 +131,12 @@ class DoorPlanning:
         @param face: ``N``/``S``/``E``/``W``
         @param b: floor y under the door
         """
-        lat = ((1, 0), (-1, 0)) if face in 'NS' else ((0, 1), (0, -1))
-        for lx, lz in lat:
-            jx, jz = cell[0] + lx, cell[1] + lz
-            for y in (b + 1, b + 2):
-                if not self._is_solid(jx, y, jz):
-                    self.keep.add((jx, y, jz))
-                    self.set(jx, y, jz, self.wall)
+        for q in missing_jambs(cell, face, b, self._is_solid):
+            self.keep.add(q)
+            self.set(*q, self.wall)
 
     def _entrance_wall_candidates(self, f: Feature, face: str, placed: set) -> list:
-        """Wall cells on ``face`` with interior behind, or through an angled wall.
-
-        On a 45 degree front the column behind every face cell is a wall column too (it
-        touches outside diagonally). Only when no cell on the face has interior directly
-        behind it, a cell on a stair tread (:data:`STAIR_TREAD_MAX`) counts if the mass
-        encloses all four sides of the column behind and one of them is interior: clearing
-        it gives a way in and no other hole. Straight fronts keep the direct rule.
+        """Unused wall cells on ``face`` from :func:`entrance_wall_candidates`.
 
         Jamb framing is ensured at place time via ``_ensure_door_jambs`` (#164);
         do not drop nearer cells when a framed cell exists elsewhere on the face
@@ -106,28 +147,7 @@ class DoorPlanning:
         @param placed: wall cells already used by a door
         @returns: candidate ``(x, z)`` cells
         """
-        dx, dz = DIRS[face]
-        lx, lz = abs(dz), abs(dx)
-        exposed = {c for c in f.walls if self.exposed(c, face)}
-
-        def on_tread(c: tuple[int, int]) -> bool:
-            length = 1
-            for sign in (1, -1):
-                step = 1
-                while (c[0] + sign * step * lx, c[1] + sign * step * lz) in exposed:
-                    length += 1
-                    step += 1
-            return length <= STAIR_TREAD_MAX
-
-        def enclosed_way_in(c: tuple[int, int]) -> bool:
-            behind = (c[0] - dx, c[1] - dz)
-            sides = [(behind[0] + sx, behind[1] + sz) for sx, sz in DIRS.values()]
-            return (behind in f.cells and all(n in f.cells for n in sides)
-                    and any(n in f.inner for n in sides))
-
-        found = [c for c in f.walls if c in exposed and (c[0] - dx, c[1] - dz) in f.inner]
-        if not found:
-            found = [c for c in f.walls if c in exposed and on_tread(c) and enclosed_way_in(c)]
+        found = entrance_wall_candidates(f.walls, f.cells, f.inner, face, self.exposed)
         return [c for c in found if c not in placed]
 
     def _pick_entrance_wall(

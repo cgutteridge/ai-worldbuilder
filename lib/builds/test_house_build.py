@@ -705,6 +705,105 @@ class DoorFrameTest(unittest.TestCase):
         self.assertEqual(b.with_jamb_walls(h, walls, 'N'), walls)
 
 
+class AngledDoorTest(unittest.TestCase):
+    """#724: a house keeps its door and windows on an angled wall."""
+
+    diamond = {(x, z) for x in range(-7, 8) for z in range(-7, 8) if abs(x) + abs(z) <= 7}
+    rectangle = {(x, z) for x in range(9) for z in range(8)}
+
+    def plan(self, *footprints, front='N', door_frame=True):
+        from site_kit import Plan
+        labels = [str(i) for i in range(len(footprints))]
+        group = {'nos': labels, 'front': front, 'mode': 'each'}
+        b = H.Build.__new__(H.Build)
+        b.groups, b.houses = [group], []
+        for label, cells in zip(labels, footprints):
+            house = H.House(label, cells, group)
+            house.b = 50
+            b.houses.append(house)
+        b.owner = {c: i for i, cells in enumerate(footprints) for c in cells}
+        b.foreign, b.shared, b.keep = set(), set(), set()
+        b.spec = {'door_frame': door_frame, 'keep_edits': False, 'step_max': 4, 'ledge_stair': False}
+        b.p, b.window_reports = Plan('angled_door'), {}
+        b.live = mock.Mock()
+        b.live.block.side_effect = lambda x, y, z: 'minecraft:stone' if y <= 50 else 'minecraft:air'
+        for k, house in enumerate(b.houses):
+            b.shell(k, house)
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch('floor_reference.outside_ground',
+                                              side_effect=lambda ps: dict.fromkeys(ps, 50)):
+            for k, house in enumerate(b.houses):
+                b.doors(k, house, set())
+            for k, house in enumerate(b.houses):
+                b.windows(k, house)
+        return b, out.getvalue()
+
+    def assert_way_in(self, b, house, door):
+        from cellmath import DIRS, N4
+        state = b.p.cells[(door[0], 51, door[1])]
+        face = state.split('facing=')[1][0].upper()
+        start = (door[0] - DIRS[face][0], door[1] - DIRS[face][1])
+
+        def open_(c):
+            return all(b.p.cells.get((c[0], y, c[1]), '?').split('[')[0].endswith(('air', '_stairs'))
+                       for y in (51, 52))
+        seen, todo = {start}, [start]
+        while todo:
+            x, z = todo.pop()
+            for dx, dz in N4:
+                n = (x + dx, z + dz)
+                if n in house.cells and n not in seen and open_(n):
+                    seen.add(n)
+                    todo.append(n)
+        self.assertTrue(open_(start))
+        self.assertGreater(len(seen & H.main_room(house.inner)), 10, 'door opens into a pocket')
+
+    def test_diagonal_front_gets_a_framed_door_into_the_house_and_windows(self):
+        from site_kit import door_frame_issues
+        for front in 'NESW':
+            with self.subTest(front=front):
+                b, out = self.plan(self.diamond, front=front)
+                h = b.houses[0]
+                self.assertIsNotNone(h.door)
+                self.assertIn(f'facing={ {"N": "north", "S": "south", "E": "east", "W": "west"}[front]}',
+                              b.p.cells[(h.door[0], 51, h.door[1])])
+                self.assertEqual(door_frame_issues(b.p, b.live.block), [])
+                self.assert_way_in(b, h, h.door)
+                self.assertIsNotNone(h.rear)
+                self.assert_way_in(b, h, h.rear)
+                self.assertNotIn('no door', out)
+                self.assertNotIn('corner pier', out)
+                for face in 'NESW':
+                    self.assertIn(f'0 face {face}: windows', out)
+
+    def test_straight_front_keeps_the_middle_door_and_adds_no_jambs(self):
+        b, out = self.plan(self.rectangle)
+        h = b.houses[0]
+        self.assertEqual((h.door, h.rear), ((4, 0), (4, 7)))
+        walls = {(x, z) for x, z in h.cells if x in (0, 8) or z in (0, 7)}
+        outside = {q for q, s in b.p.cells.items() if q[1] > 50 and (q[0], q[2]) not in walls | h.inner
+                   and not s.endswith('air')}
+        self.assertEqual(outside, set(), 'a straight wall needs no built jamb')
+        self.assertNotIn('door on face', out)
+
+    def test_front_taken_by_a_neighbour_puts_the_door_on_another_face(self):
+        front = {(x, z) for x in range(9) for z in range(-8, 0)}
+        b, out = self.plan(self.rectangle, front)
+        h = b.houses[0]
+        self.assertEqual(h.door[0], 8)
+        self.assertIn('0 door on face E: no wall cell on front N can take one', out)
+
+    def test_warns_by_house_number_only_when_no_wall_cell_can_take_a_door(self):
+        b, out = self.plan({(0, 0), (1, 0), (0, 1), (1, 1)})
+        self.assertIsNone(getattr(b.houses[0], 'door', None))
+        self.assertIn('0 WARNING: no door; no wall cell can take one', out)
+
+    def test_main_room_drops_pockets_cut_off_by_an_angled_wall(self):
+        room = {(x, z) for x in range(3) for z in range(3)}
+        self.assertEqual(H.main_room(room | {(3, 3)}), room)
+        self.assertEqual(H.main_room(set()), set())
+
+
 class DoorUpperHalfTest(unittest.TestCase):
     """#579: a one-storey house's door upper half stands in the wall's top course, under the eave."""
 

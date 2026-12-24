@@ -25,7 +25,8 @@ instead of a script copy:
   floor_min      minimum floor y (front pavement height) or null
   step_max       how far a door stoop looks outward for ground to level or step (default 4; 13 on long ledges)
   ledge_stair    true: ground that ends at a 1-block ledge beyond 4 columns gets a rising stair (default false)
-  door_frame     true (default): doors only where the wall has a wall cell each side, so they are framed on angled walls
+  door_frame     true (default): doors prefer a wall cell each side, and a jamb missing on an angled wall is
+                 built; false does neither
   keep_edits     true: stoop/step cells survive the earlier-build clash filter (needed when `modifies` a ground build)
   body           optional {"<label>": {...}} terrace-house body (task #333): storeys (wall storeys, default 2),
                  front_depth (columns of one-storey flat roof in front of the body, default 0), dormers (flush wall
@@ -77,8 +78,9 @@ import house_parts  # noqa: E402
 import house_gables  # noqa: E402
 import stoop  # noqa: E402
 from stoop import FACE, GROUND, TOWARD, stair  # noqa: E402
-from site_kit import (Plan, apply, fresh_planning_world, full, door_frame_issues,  # noqa: E402
+from site_kit import (AIR_IDS, Plan, apply, bid, fresh_planning_world, full, door_frame_issues,  # noqa: E402
                       guard_door_frames, guard_roof_jogs, preview)
+from feature_doors import entrance_wall_candidates, missing_jambs  # noqa: E402
 
 WALL, FLOOR = 'bricks', 'spruce_planks'
 _COLOURS = ('white', 'light_gray', 'gray', 'black', 'brown', 'red', 'orange', 'yellow', 'lime', 'green',
@@ -99,6 +101,29 @@ TOP = 20
 STOREY = terrace_body.STOREY_H
 CHIMNEY_MODES = ('per_house', 'per_pair', 'party_walls', 'none')
 from cellmath import DIRS, N4, N8, OPP, majority_cell  # noqa: E402
+
+
+def main_room(cells):
+    """The largest 4-connected part of ``cells``: an angled wall can cut off pockets a door must not open into.
+
+    @param cells: interior columns
+    @returns: set of columns (all of them when connected)
+    """
+    left, best = set(cells), set()
+    while left:
+        room, todo = set(), [min(left)]
+        left.discard(todo[0])
+        while todo:
+            x, z = todo.pop()
+            room.add((x, z))
+            for dx, dz in N4:
+                n = (x + dx, z + dz)
+                if n in left:
+                    left.discard(n)
+                    todo.append(n)
+        if len(room) > len(best):
+            best = room
+    return best
 
 
 def footprint_party_walls(footprints):
@@ -721,7 +746,7 @@ class Build:
         """Door candidates with a wall cell on both sides along the wall, exposed the same way.
 
         On a diagonal (stair-stepped) wall a door in a step corner has air beside it and lacks jambs.
-        spec door_frame false restores the old pick (kept only to prove the generator against old scripts).
+        spec door_frame false keeps every candidate.
         Second choice: both neighbours are wall cells but one is set forward (a notch). Last: ``cand`` unchanged.
 
         @param h: house mass
@@ -739,32 +764,73 @@ class Build:
         # a notch (neighbour wall set forward of the door) still frames it; air beside the door does not
         return [c for c in cand if all((c[0] + lx, c[1] + lz) in h.walls for lx, lz in lat)] or cand
 
+    def is_solid(self, x, y, z):
+        """Whether the plan, else the live world, has a non-air block here."""
+        state = self.p.cells.get((x, y, z)) or self.live.block(x, y, z)
+        return bool(state) and bid(state)[10:] not in AIR_IDS
+
+    def door_cell(self, h, face, placed=(), *, clear_of_foreign=False):
+        """Wall cell for a door on ``face``, or None when no wall cell there can take one.
+
+        A flat face takes the framed cell nearest the middle of its face-most run. An angled face,
+        with no interior directly behind any cell, takes the framed cell nearest the middle of the face.
+
+        @param h: house mass, after every shell is built
+        @param face: ``N``/``S``/``E``/``W``
+        @param placed: wall cells already used by a door
+        @param clear_of_foreign: skip cells that open into an unbuilt neighbouring footprint
+        @returns: ``(x, z)`` or None
+        """
+        fx, fz = DIRS[face]
+        low = h.part['low'] if hasattr(h, 'part') else ()
+        solid = h.cells.union(*(getattr(o, 'walls', ()) for o in self.houses))
+        room = main_room(h.inner)
+        cand = [c for c in entrance_wall_candidates(h.walls, h.cells, room, face, self.exposed, solid)
+                if c not in placed and c not in low
+                and not (clear_of_foreign and (c[0] + fx, c[1] + fz) in self.foreign)]
+        if not cand:
+            return None
+        angled = all((c[0] - fx, c[1] - fz) not in room for c in cand)
+        cand = self.with_jamb_walls(h, cand, face)
+        along = 0 if face in 'NS' else 1
+        if not angled:
+            if face in 'NS':
+                e = min(c[1] for c in cand) if face == 'N' else max(c[1] for c in cand)
+                cand = [c for c in cand if (c[1] <= e + 2 if face == 'N' else c[1] >= e - 2)]
+            elif face == h.front:
+                e = min(c[0] for c in cand)
+                cand = [c for c in cand if c[0] <= e + 1]
+            else:
+                e = max(c[0] for c in cand)
+                cand = [c for c in cand if c[0] >= e - 1]
+        mid = sum(c[along] for c in cand) / len(cand)
+        return min(cand, key=lambda c: abs(c[along] - mid))
+
+    def frame_door(self, h, c, face, bd):
+        """Build the jamb solids a door on an angled wall lacks (#164); spec door_frame false skips it."""
+        if not self.spec['door_frame']:
+            return
+        for q in missing_jambs(c, face, bd, self.is_solid):
+            self.keep.add(q)
+            self.set(*q, self.wall_of(h))
+
     def doors(self, k, h, taken):
         b = h.b
-        f = h.front
-        r = OPP[f]
-        fx, fz = DIRS[f]
-        # front door cell: wall cell exposed to the front, nearest the middle of the
-        # front-most run of the house (per unit for the block group)
-        cand = [c for c in h.walls if self.exposed(c, f) and (c[0] - fx, c[1] - fz) in h.inner]
-        if not cand:
+        front = h.front
+        sides = 'EW' if front in 'NS' else 'NS'
+        # the front, else any other face: a house gets a door wherever a wall cell can take one
+        c0, f = self.door_cell(h, front), front
+        for face in (*sides, OPP[front]):
+            if c0 is not None:
+                break
+            c0, f = self.door_cell(h, face, clear_of_foreign=True), face
+        if c0 is None:
+            print(f'{h.no} WARNING: no door; no wall cell can take one')
             return
-        cand = self.with_jamb_walls(h, cand, f)
-        if f == 'N':
-            front_edge = min(c[1] for c in cand)
-            cand = [c for c in cand if c[1] <= front_edge + 2]
-            mid = sum(c[0] for c in cand) / len(cand)
-            c0 = min(cand, key=lambda c: abs(c[0] - mid))
-        elif f == 'S':
-            front_edge = max(c[1] for c in cand)
-            cand = [c for c in cand if c[1] >= front_edge - 2]
-            mid = sum(c[0] for c in cand) / len(cand)
-            c0 = min(cand, key=lambda c: abs(c[0] - mid))
-        else:
-            front_edge = min(c[0] for c in cand)
-            cand = [c for c in cand if c[0] <= front_edge + 1]
-            mid = sum(c[1] for c in cand) / len(cand)
-            c0 = min(cand, key=lambda c: abs(c[1] - mid))
+        if f != front:
+            print(f'{h.no} door on face {f}: no wall cell on front {front} can take one')
+        r = OPP[front]
+        fx, fz = DIRS[f]
         h.door = c0
         st = (c0[0] + fx, c0[1] + fz)
         bd = self.door_level(st, b)
@@ -775,6 +841,7 @@ class Build:
             self.stoop_set(st[0], y, st[1], 'air')
         self.step_out(st, f, bd)
         self.raise_inner(c0, f, b, bd)
+        self.frame_door(h, c0, f, bd)
         # stair inward from the door, ascending away from the front
         ix, iz = -fx, -fz
         cells = [(c0[0] + ix * d, c0[1] + iz * d) for d in (2, 3, 4)]
@@ -788,19 +855,8 @@ class Build:
             h.rear = None
             return
         # rear door
-        cand = [c for c in h.walls if self.exposed(c, r) and (c[0] - DIRS[r][0], c[1] - DIRS[r][1]) in h.inner]
-        if cand:
-            cand = self.with_jamb_walls(h, cand, r)
-            if r in 'NS':
-                e = min(c[1] for c in cand) if r == 'N' else max(c[1] for c in cand)
-                cc = [c for c in cand if (c[1] <= e + 2 if r == 'N' else c[1] >= e - 2)]
-                m = sum(c[0] for c in cc) / len(cc)
-                c1 = min(cc, key=lambda c: abs(c[0] - m))
-            else:
-                e = max(c[0] for c in cand)
-                cc = [c for c in cand if c[0] >= e - 1]
-                m = sum(c[1] for c in cc) / len(cc)
-                c1 = min(cc, key=lambda c: abs(c[1] - m))
+        c1 = None if f == r else self.door_cell(h, r, placed={c0})
+        if c1 is not None:
             h.rear = c1
             rf = {'N': 'north', 'E': 'east', 'S': 'south', 'W': 'west'}[r]
             sx, sz = c1[0] + DIRS[r][0], c1[1] + DIRS[r][1]
@@ -812,6 +868,7 @@ class Build:
                 self.stoop_set(sx, y, sz, 'air')
             self.step_out((sx, sz), r, bd)
             self.raise_inner(c1, r, b, bd)
+            self.frame_door(h, c1, r, bd)
         else:
             h.rear = None
 
@@ -847,7 +904,7 @@ class Build:
     def windows(self, k, h):
         """Apply the shared bounded-opening policy to the house's pier rhythm."""
         from floor_reference import outside_ground
-        from window_openings import Window, choose_windows, report_lines
+        from window_openings import Window, choose_rhythm_windows, choose_windows, pier_rhythm, report_lines
         del k
         door = {q for q in (getattr(h, 'door', None), getattr(h, 'rear', None)) if q}
         # a body wall above the front strip roof is not a shell wall but is exposed to the front
@@ -857,27 +914,29 @@ class Build:
             return self.exposed(c, d) or (c in h.upper_row and d == h.front)
 
         rows = tuple(STOREY * s + 2 for s in range(h.storeys))
-        candidates = []
+        faces, stepped = {}, {}
         for face in ('N', 'S', 'E', 'W'):
             cols = [c for c in walls if exposed(c, face)]
             edge = 1 if face in 'NS' else 0
-            stepped = len({c[edge] for c in cols}) > 1
-            for c in sorted(cols):
-                if any(abs(c[0] - q[0]) + abs(c[1] - q[1]) < 3 for q in door):
-                    continue
-                if (c[0] if face in 'NS' else c[1]) % 2:
-                    continue
-                for dy in rows:
-                    if (c in h.strip and dy >= STOREY) or (hasattr(h, 'part') and c in h.part['low']):
-                        continue   # the front strip's walls stop under its flat roof: no wall to glaze above it
-                    candidates.append(Window((c[0], h.b + dy, c[1]), face, stepped))
-        positions = {(w.pos[0] + DIRS[w.face][0], w.pos[2] + DIRS[w.face][1])
-                     for w in candidates}
+            stepped[face] = len({c[edge] for c in cols}) > 1
+            keepout = {c for c in cols if any(abs(c[0] - q[0]) + abs(c[1] - q[1]) < 3 for q in door)}
+            faces[face] = pier_rhythm(face, cols, walls=walls, exposed=exposed, stepped=stepped[face],
+                                      keepout=keepout)
+
+        def openings(c, face):
+            # the front strip's walls stop under its flat roof: no wall to glaze above it
+            return [Window((c[0], h.b + dy, c[1]), face, stepped[face]) for dy in rows
+                    if not ((c in h.strip and dy >= STOREY) or (hasattr(h, 'part') and c in h.part['low']))]
+
+        positions = {(c[0] + DIRS[face][0], c[1] + DIRS[face][1])
+                     for face, groups in faces.items() for group in groups for c in group}
         ground = outside_ground(positions)
         def block(x, y, z):
             return self.p.cells.get((x, y, z), 'minecraft:air')
-        writes, report = choose_windows(candidates, block=block, walls=walls,
-            exposed=exposed, outside_ground=ground)
+        def choose(candidates):
+            return choose_windows(candidates, block=block, walls=walls,
+                                  exposed=exposed, outside_ground=ground)
+        candidates, writes, report = choose_rhythm_windows(faces, openings=openings, choose=choose)
         from build_evidence import window_fit_summary
         self.window_reports[h.no] = window_fit_summary(candidates, writes, report)
         for pos, state in writes.items():

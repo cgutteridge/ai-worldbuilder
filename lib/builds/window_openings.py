@@ -35,6 +35,142 @@ def structural(state):
                                    'lantern', 'pressure_plate', 'candle', 'banner'))
 
 
+def is_tread(c, walls, exposed, step=None):
+    """A tread corner of a diagonal staircase: no neighbouring wall cell shares any face it exposes.
+
+    A sharp corner of an L-shape or setback has a straight run along at least one exposed face, so
+    it is not a tread and keeps its pier. An outside face is compared with outside faces and a
+    zone-step face with zone-step faces, as the two are planned apart.
+
+    @param c: wall column (x, z)
+    @param walls: shell wall columns
+    @param exposed: callback (column, face) for exterior geometry
+    @param step: optional callback (column, face) for a zone-step face
+    """
+    step = step or (lambda c, d: False)
+    outside_faces = [d for d in DIRS if exposed(c, d)]
+    for face in outside_faces or [d for d in DIRS if step(c, d)]:
+        outside = bool(outside_faces)
+        along = ((1, 0), (-1, 0)) if face in 'NS' else ((0, 1), (0, -1))
+        if any((c[0] + dx, c[1] + dz) in walls
+               and (exposed((c[0] + dx, c[1] + dz), face) if outside
+                    else step((c[0] + dx, c[1] + dz), face) and not exposed((c[0] + dx, c[1] + dz), face))
+               for dx, dz in along):
+            return False
+    return True
+
+
+def corner_pier(c, walls, exposed, *, stepped, evidenced=False, step=None):
+    """Whether a column is a corner that stays solid: exposed two ways, not an evidenced corner or tread.
+
+    @param c: wall column (x, z)
+    @param stepped: the window's face is stair-stepped
+    @param evidenced: explicit evidence glazes this corner
+    @returns: True when :func:`choose_windows` refuses glass on this column for its shape
+    """
+    step = step or (lambda c, d: False)
+    outside = sum(exposed(c, d) for d in DIRS)
+    corner = outside > 1 or (outside == 0 and sum(step(c, d) for d in DIRS) > 1)
+    return corner and not (evidenced or (stepped and is_tread(c, walls, exposed, step)))
+
+
+def tread_pairs(run, face, exposed):
+    """Two-column treads of a slanted front: one corner column and one flat column (#692).
+
+    @param run: ordered run or flight of wall columns on ``face``
+    @param face: ``N``/``S``/``E``/``W``
+    @param exposed: callback (column, face) for exterior geometry
+    @returns: [(index of the flat column, index of the corner column)] in ``run``
+    """
+    edge = 1 if face in 'NS' else 0
+    flat = [sum(exposed(c, d) for d in DIRS) == 1 for c in run]
+    pairs = []
+    start = 0
+    for end in range(1, len(run) + 1):
+        if end < len(run) and run[end][edge] == run[start][edge]:
+            continue
+        if end - start == 2 and flat[start] != flat[start + 1]:
+            pairs.append((start, start + 1) if flat[start] else (start + 1, start))
+        start = end
+    return pairs
+
+
+def pier_rhythm(face, columns, *, walls, exposed, stepped, keepout=()):
+    """Sort one face's wall columns for an every-other-column rhythm that only picks glazeable ones.
+
+    A rhythm column is one with an even coordinate along the face. Corner piers are left out, so
+    they are not intended glass. On a stepped face, a two-column tread whose rhythm falls on its
+    corner moves to its flat column, and other glazeable columns are offered in reserve. A straight
+    face keeps the plain rhythm.
+
+    @param face: ``N``/``S``/``E``/``W``
+    @param columns: all wall columns exposed to ``face``
+    @param walls: shell wall columns
+    @param exposed: callback (column, face) for exterior geometry
+    @param stepped: the face is stair-stepped
+    @param keepout: columns that take no window (beside an entrance)
+    @returns: (rhythm columns, columns moved off a tread corner, other glazeable columns nearest
+        the middle of the face first)
+    """
+    along = 0 if face in 'NS' else 1
+    edge = 1 - along
+    columns = sorted(columns, key=lambda c: (c[edge], c[along]))
+    open_ = [c for c in columns
+             if c not in keepout and not corner_pier(c, walls, exposed, stepped=stepped)]
+    rhythm = [c for c in open_ if c[along] % 2 == 0]
+    runs = []
+    for c in columns:
+        if runs and c[edge] == runs[-1][-1][edge] and c[along] == runs[-1][-1][along] + 1:
+            runs[-1].append(c)
+        else:
+            runs.append([c])
+    moved = [run[i] for run in runs if stepped for i, corner in tread_pairs(run, face, exposed)
+             if run[corner][along] % 2 == 0 and run[corner] not in open_ and run[i] in open_]
+    moved = [c for c in moved if c not in rhythm]
+    spare = [c for c in open_ if stepped and c not in rhythm and c not in moved]
+    if spare:
+        mid = sum(c[along] for c in open_) / len(open_)
+        spare.sort(key=lambda c: (abs(c[along] - mid), c))
+    return rhythm, moved, spare
+
+
+def choose_rhythm_windows(faces, *, openings, choose):
+    """Choose glass for a pier rhythm without ever losing glass the plain rhythm selects.
+
+    Moved tread columns are added where they keep every other pane. A face that still has no
+    glass then takes the first reserve column that gets some.
+
+    @param faces: {face: (rhythm, moved, spare)} from :func:`pier_rhythm`
+    @param openings: callback (column, face) -> Window list for that column, one per glazed row
+    @param choose: callback (candidates) -> (writes, report), as :func:`choose_windows`
+    @returns: (candidates, writes, report)
+    """
+    candidates = [w for face, (rhythm, _moved, _spare) in faces.items()
+                  for c in rhythm for w in openings(c, face)]
+    writes, report = choose(candidates)
+
+    def add(extra, must_glaze):
+        nonlocal candidates, writes, report
+        if not extra:
+            return False
+        trial, trial_report = choose(candidates + extra)
+        if not writes.keys() <= trial.keys() or (must_glaze and not any(w.pos in trial for w in extra)):
+            return False
+        candidates, writes, report = candidates + extra, trial, trial_report
+        return True
+
+    for face, (_rhythm, moved, _spare) in faces.items():
+        for c in moved:
+            add(openings(c, face), False)
+    for face, (_rhythm, _moved, spare) in faces.items():
+        if any(w.face == face and w.pos in writes for w in candidates):
+            continue
+        for c in spare:
+            if add(openings(c, face), True):
+                break
+    return candidates, writes, report
+
+
 def choose_windows(candidates, *, block, walls, exposed, outside_ground, protected=(), step=None):
     """Resolve all intended openings against one shell snapshot, independently of write order.
 
@@ -66,24 +202,6 @@ def choose_windows(candidates, *, block, walls, exposed, outside_ground, protect
 
     step = step or (lambda c, d: False)
 
-    def is_tread(c):
-        """A tread corner of a diagonal staircase: no neighbouring wall cell shares any face it exposes.
-
-        A sharp corner of an L-shape or setback has a straight run along at least one exposed face, so
-        it is not a tread and keeps its pier. An outside face is compared with outside faces and a
-        zone-step face with zone-step faces, as the two are planned apart.
-        """
-        outside_faces = [d for d in DIRS if exposed(c, d)]
-        for face in outside_faces or [d for d in DIRS if step(c, d)]:
-            outside = bool(outside_faces)
-            along = ((1, 0), (-1, 0)) if face in 'NS' else ((0, 1), (0, -1))
-            if any((c[0] + dx, c[1] + dz) in walls
-                   and (exposed((c[0] + dx, c[1] + dz), face) if outside
-                        else step((c[0] + dx, c[1] + dz), face) and not exposed((c[0] + dx, c[1] + dz), face))
-                   for dx, dz in along):
-                return False
-        return True
-
     active = {}
     for pos, choices in sorted(grouped.items()):
         # A corner with two evidenced faces still has one deterministic material.
@@ -98,6 +216,7 @@ def choose_windows(candidates, *, block, walls, exposed, outside_ground, protect
         choices = kept or choices
         w = min(choices, key=lambda v: (not v.corner_evidence, v.face))
         corner = outside > 1 or (outside == 0 and sum(step(c, d) for d in DIRS) > 1)
+        evidenced = any(v.corner_evidence for v in choices)
         if pier and pos not in protected and structural(block(*pos)):
             record(pos, 'corner pier / tread too short')
             continue
@@ -105,8 +224,8 @@ def choose_windows(candidates, *, block, walls, exposed, outside_ground, protect
             reason = 'protected entrance'
         elif not structural(block(*pos)):
             reason = 'non-wall'
-        elif corner and not (any(v.corner_evidence for v in choices)
-                             or (any(v.stepped for v in choices) and is_tread(c))):
+        elif corner_pier(c, walls, exposed, stepped=any(v.stepped for v in choices),
+                         evidenced=evidenced, step=step):
             reason = 'corner pier / tread too short'
         else:
             heights = [outside_ground.get((x + DIRS[v.face][0], z + DIRS[v.face][1]))
