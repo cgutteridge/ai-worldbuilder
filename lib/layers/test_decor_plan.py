@@ -1167,6 +1167,23 @@ class TestTracedFencePanels(unittest.TestCase):
                     else:
                         self.assertEqual(basis, dp.TRACED_RUN_BASIS)
 
+    def test_bent_runs_at_an_angle_to_the_grid_have_joined_boards(self):
+        import garden_sources as gs
+
+        turned_l = [(0, 0), (1, -1), (2, -2), (3, -1), (4, 0), (5, 1), (6, 2)]
+        two_leg = [(0, 0), (1, 0), (2, 1), (3, 1), (4, 2), (5, 2), (6, 2), (7, 3), (8, 3),
+                   (8, 4), (7, 5), (7, 6), (6, 7), (6, 8), (6, 9), (5, 10), (5, 11)]   # (0,0)-(8,3)-(5,11)
+        row = [(x, 30) for x in range(2, 9)]
+        for name, cells in (('turned L', turned_l), ('two legs', two_leg),
+                            ('two pieces', turned_l + row)):
+            with self.subTest(name):
+                item = self._fence(cells)
+                self.assertLessEqual(set(cells), {tuple(c) for c in item['cells']})
+                self.assertEqual(set(item['facing']), {f'{x},{z}' for x, z in item['cells']})
+                self.assertTrue(gs.boards_joined(item))
+        # The row needs no other side, so the bent piece beside it does not move it.
+        self.assertEqual({self._fence(turned_l + row)['facing'][f'{x},30'] for x, _ in row}, {'south'})
+
     def test_collinear_traces_take_the_same_side(self):
         for cells, side in ((([(5, z) for z in range(2, 5)], [(5, z) for z in range(20, 24)]), 'east'),
                             (([(x, 5) for x in range(2, 5)], [(x, 5) for x in range(20, 24)]), 'south')):
@@ -1194,6 +1211,8 @@ class TestTracedFencePanels(unittest.TestCase):
         self.assertEqual(item['facing_basis'], {'10,10': 'solid plank'})
 
     def test_an_added_closer_keeps_off_blocked_columns(self):
+        import garden_sources as gs
+
         inner, other = (10, 11), (11, 10)
         self.assertEqual(self._added(), {inner})
         lamp = [(*inner, 'street_lamp')]
@@ -1207,6 +1226,7 @@ class TestTracedFencePanels(unittest.TestCase):
                 ('entrance opening', {'openings': {inner}})):
             with self.subTest(name):
                 self.assertEqual(self._added(**kw), {other})
+                self.assertTrue(gs.boards_joined(self._fence(self.STEP, **kw)))
         self.assertEqual(self._added(way={inner, other}), set())
 
     def test_an_allowed_fence_may_close_beside_a_building_but_not_on_it(self):

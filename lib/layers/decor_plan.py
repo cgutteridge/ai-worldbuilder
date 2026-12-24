@@ -57,33 +57,58 @@ def shelf_block(plank: str, facing: str | None) -> str:
 
 
 TRACED_RUN_BASIS = 'traced run: fixed side, no plot evidence'
-# A traced fence has no plot, so ``panel_runs`` gets an owner id no column carries and a centre far to
-# the west: every column votes alike, and a run's side does not depend on where it lies.
+# A traced fence has no plot, so ``panel_runs`` gets an owner id no column carries and a far-off
+# centre: every column votes alike, and a run's side does not depend on where it lies. The first
+# centre (west) is the usual one: a north-south run faces east, an east-west row south, and a shallow
+# sloping east-west run north or south by its slope. The others are tried in order only when the
+# boards of that run do not join.
 _NO_PLOT = -1
-_TRACED_RUN_CENTRE = (-10 ** 9, 0)
+_TRACED_RUN_CENTRES = ((-10 ** 9, 0), (0, -10 ** 9), (10 ** 9, 0), (0, 10 ** 9))
+
+
+def _traced_run(cells: list[tuple[int, int]], closed: set[tuple[int, int]]) -> dict[str, Any]:
+    """``panel_runs`` for one connected traced piece, on the first side whose boards join.
+
+    @param cells: 8-connected traced columns
+    @param closed: columns no added closer may stand on
+    @returns: the first joined run, else the usual side's run
+    """
+    import garden_sources as gs
+
+    usual = None
+    for centre in _TRACED_RUN_CENTRES:
+        run = gs.panel_runs(cells, _NO_PLOT, 'front', {}, closed, centre, fit=False)
+        if gs.boards_joined(run):
+            return run
+        usual = usual or run
+    return usual
 
 
 def _panel_traced_fence(item: dict[str, Any], closed: set[tuple[int, int]]) -> None:
     """Give a designer-traced plank fence item its per-column panel facing, in place.
 
     Traced columns are not moved. ``panel_runs`` may add closer columns at diagonal steps; a
-    single-column item has no run to join and stays a solid plank.
+    single-column item has no run to join and stays a solid plank. Each connected piece picks its
+    side on its own (:func:`_traced_run`).
 
     @param item: ``plank_fence`` barrier item with ``cells``
     @param closed: columns no added closer may stand on
     """
-    import garden_sources as gs
-
     cells = [(int(x), int(z)) for x, z in item['cells']]
     if len(cells) < 2:
         item['facing_basis'] = {f'{x},{z}': 'solid plank' for x, z in cells}
         return
-    run = gs.panel_runs(cells, _NO_PLOT, 'front', {}, closed, _TRACED_RUN_CENTRE, fit=False)
-    item['cells'] = [list(q) for q in run['cells']]
-    item['closers'] = [list(q) for q in run['closers']]
-    item['facing'] = run['facing']
-    item['facing_basis'] = {key: run['basis'][key] if key in run['cross'] else TRACED_RUN_BASIS
-                            for key in run['facing']}
+    taken, closers, facing, basis = set(cells), set(), {}, {}
+    for piece in sorted(map(sorted, cellmath.components(cells, cellmath.N8)), key=min):
+        run = _traced_run(piece, closed | (taken - set(piece)))
+        taken.update(run['cells'])
+        closers.update(run['closers'])
+        facing.update(run['facing'])
+        basis.update({key: run['basis'][key] if key in run['cross'] else TRACED_RUN_BASIS
+                      for key in run['facing']})
+    item['cells'] = [list(q) for q in sorted(taken)]
+    item['closers'] = [list(q) for q in sorted(closers)]
+    item['facing'], item['facing_basis'] = facing, basis
 
 
 MIN_BORDER_CELLS = 4
