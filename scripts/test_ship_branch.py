@@ -253,6 +253,20 @@ class ShipBranchMergeTest(unittest.TestCase):
         self.assertIn('reverted', report)
         self.assertFalse((self.root / 'feature.txt').exists())
 
+    def test_later_hand_merge_of_the_branch_is_not_the_one_reverted(self) -> None:
+        def merge_again(repo: Path) -> None:
+            _git(repo, 'checkout', self.branch)
+            (repo / 'late.txt').write_text('late\n', encoding='utf-8')
+            _git(repo, 'add', 'late.txt')
+            _git(repo, 'commit', '-m', 'late')
+            _git(repo, 'checkout', 'main')
+            _git(repo, 'merge', '--no-ff', '-m', f"Merge branch '{self.branch}'",
+                 self.branch)
+
+        self._fail_on_main(merge_again)
+        self.assertFalse((self.root / 'feature.txt').exists())
+        self.assertTrue((self.root / 'late.txt').exists())
+
     def test_staged_work_of_another_session_survives(self) -> None:
         def stage(repo: Path) -> None:
             (repo / 'other.txt').write_text('staged\n', encoding='utf-8')

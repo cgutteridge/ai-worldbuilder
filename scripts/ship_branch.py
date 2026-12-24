@@ -441,7 +441,8 @@ def undo_failed_merge(
     """
     subject = f"Merge branch '{branch}'"
     # Found by subject: main or the branch may have gained commits since.
-    log = git_out(repo_root, 'log', '--merges', '--first-parent',
+    # Oldest first: this run's merge precedes any later merge of the branch.
+    log = git_out(repo_root, 'log', '--reverse', '--merges', '--first-parent',
                   '--format=%H %s', f'{base}..refs/heads/{main_branch}')
     merged = next((line.split(' ', 1)[0] for line in log.splitlines()
                    if line.split(' ', 1)[1] == subject), None)
