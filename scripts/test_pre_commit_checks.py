@@ -20,6 +20,55 @@ class QueuedSuiteTest(unittest.TestCase):
             self.assertEqual(pcc.run_unit_tests(Path('/tmp/repo')), 2)
         self.assertIn('--wait', call.call_args.args[0])
 
+    def test_subset_takes_no_lock(self):
+        with mock.patch.object(pcc.subprocess, 'call', return_value=0) as call:
+            pcc.run_unit_tests(Path('/tmp/repo'), only=['test_a', 'test_b'])
+        self.assertEqual(call.call_args.args[0][2:],
+                         ['--only', 'test_a', '--only', 'test_b'])
+
+
+class BranchTestSelectionTest(unittest.TestCase):
+    """task/* commits run the changed-file subset; main runs everything."""
+
+    def _run(self, branch, paths, *, heads=(), against_main=()):
+        def staged(_root, base='HEAD'):
+            return list(paths if base == 'HEAD' else against_main)
+
+        root = Path(__file__).resolve().parent.parent
+        with mock.patch.object(pcc, 'checkout_branch_names', return_value=[branch]), \
+                mock.patch.object(pcc, 'staged_paths', side_effect=staged), \
+                mock.patch.object(pcc, 'merged_main_heads', return_value=list(heads)), \
+                mock.patch.object(pcc, 'run_provider_name_audit', return_value=0), \
+                mock.patch.object(pcc, 'run_unit_tests', return_value=0) as tests, \
+                mock.patch('builtins.print'):
+            self.assertEqual(pcc.run_pre_commit(root), 0)
+        return tests
+
+    def test_task_branch_runs_mapped_modules(self):
+        tests = self._run('task/1-x', ['scripts/shared_git.py', 'scripts/test_run_tests.py'])
+        self.assertEqual(tests.call_args.kwargs['only'],
+                         ['test_run_tests', 'test_shared_git'])
+
+    def test_main_runs_the_full_suite(self):
+        tests = self._run('main', ['scripts/test_run_tests.py'])
+        self.assertEqual(tests.call_args.kwargs, {})
+
+    def test_unmapped_code_and_runner_changes_stay_full(self):
+        for path in ('config/unmapped.json', 'scripts/run_tests.py'):
+            with self.subTest(path=path):
+                tests = self._run('task/1-x', [path])
+                self.assertEqual(tests.call_args.kwargs, {})
+
+    def test_checked_markdown_runs_the_tests_that_read_it(self):
+        tests = self._run('task/1-x', ['rules/process.md'])
+        self.assertEqual(tests.call_args.kwargs['only'],
+                         list(pcc.CHECKED_MARKDOWN_TESTS))
+
+    def test_merging_main_tests_the_branch_work_only(self):
+        tests = self._run('task/1-x', ['scripts/run_tests.py'], heads=['abc'],
+                          against_main=['scripts/test_run_tests.py'])
+        self.assertEqual(tests.call_args.kwargs['only'], ['test_run_tests'])
+
 
 class TrackerOwnershipTest(unittest.TestCase):
     def test_worker_branch_rejects_system_tracker_paths(self) -> None:

@@ -6,6 +6,9 @@ Mechanical checks only:
 - On ``task/*`` worker branches, refuse staged edits to the system tracker
   (``tasks/index.json``, ``tasks/done.json``). While ``main`` is being merged
   in, tracker content identical to the merged ``main`` commit is allowed.
+- On ``task/*`` branches the unit tests are the changed-file subset
+  (``ship_branch.plan_tip_tests``); ``ship_branch`` runs the full suite after
+  the merge. Other branches run the full suite here.
 - When staged paths are administrative-only (tracker files, ``docs/``, markdown,
   the root docs files; the same allowlist as ``ship_branch.is_docs_only_path``),
   skip provider-name audit and the unit suite, but validate that any staged
@@ -40,6 +43,8 @@ python_runtime.ensure_python_runtime()
 TRACKER_PATHS = frozenset({'tasks/index.json', 'tasks/done.json'})
 WAVE_LOCK_NAME = '.wave-lock'
 DEFAULT_TRACEBACK_LINES = 40
+# Tests that read the checked markdown itself; no module name maps to them.
+CHECKED_MARKDOWN_TESTS = ('test_build_roles', 'test_skill_stubs')
 
 
 class WaveLockError(RuntimeError):
@@ -283,13 +288,14 @@ def release_wave_lock(repo_root: Path, *, holder: str) -> None:
     path.unlink()
 
 
-def staged_paths(repo_root: Path) -> list[str]:
+def staged_paths(repo_root: Path, base: str = 'HEAD') -> list[str]:
     """List paths staged for commit, deletions and both sides of renames included.
 
     @param repo_root: repository root
+    @param base: commit the index is compared with
     @returns: relative path strings
     """
-    out = git_output(repo_root, 'diff', '--cached', '--name-only', '--no-renames')
+    out = git_output(repo_root, 'diff', '--cached', '--name-only', '--no-renames', base)
     if not out:
         return []
     return [line for line in out.splitlines() if line]
@@ -363,14 +369,58 @@ def run_provider_name_audit(repo_root: Path) -> int:
     return result.returncode
 
 
-def run_unit_tests(repo_root: Path) -> int:
-    """Run the repo's stdlib unit test suite (quiet reporter).
+def run_unit_tests(
+    repo_root: Path,
+    *,
+    only: Sequence[str] = (),
+    include_bakeoff: bool = False,
+) -> int:
+    """Run the repo's stdlib unit tests (quiet reporter).
 
     @param repo_root: repository root
+    @param only: module stems; empty runs the full suite, waiting for its lock
+    @param include_bakeoff: pass ``--bakeoff`` with ``only``
     @returns: process exit code from ``scripts/run_tests.py``
     """
     script = repo_root / 'scripts' / 'run_tests.py'
-    return subprocess.call([sys.executable, str(script), '--wait'], cwd=repo_root)
+    flags = ['--bakeoff'] if include_bakeoff else []
+    for stem in only:
+        flags += ['--only', stem]
+    return subprocess.call(
+        [sys.executable, str(script), *(flags or ['--wait'])], cwd=repo_root)
+
+
+def run_worker_tests(repo_root: Path, paths: Sequence[str]) -> int:
+    """Run the tests a ``task/*`` commit needs, per ``ship_branch.plan_tip_tests``.
+
+    While ``main`` is being merged in, the plan covers what differs from that
+    ``main`` commit (the branch's own work), not everything ``main`` brought.
+
+    @param repo_root: repository root or linked worktree root
+    @param paths: staged paths
+    @returns: process exit code (0 when nothing needs testing)
+    """
+    import ship_branch
+
+    heads = merged_main_heads(repo_root)
+    if heads:
+        paths = staged_paths(repo_root, heads[0])
+    plan = ship_branch.plan_tip_tests(paths, repo_root)
+    modules = set(plan.modules)
+    if plan.kind != 'full' and any(_is_checked_markdown(p) for p in paths):
+        modules.update(CHECKED_MARKDOWN_TESTS)
+    if plan.kind == 'full':
+        return run_unit_tests(repo_root)
+    if not modules:
+        print('unit tests: skipped (nothing to test)', file=sys.stderr)
+        return 0
+    only = sorted(modules)
+    print(
+        f'pre-commit: task branch, running --only {", ".join(only)}; '
+        'the full suite runs after the merge',
+        file=sys.stderr,
+    )
+    return run_unit_tests(repo_root, only=only, include_bakeoff=plan.include_bakeoff)
 
 
 def run_pre_commit(repo_root: Path, *, skip_tests: bool = False) -> int:
@@ -380,8 +430,9 @@ def run_pre_commit(repo_root: Path, *, skip_tests: bool = False) -> int:
     skipped when ``skip_tests`` is True, or when staged paths are administrative-only
     (:func:`is_administrative_only_paths`: tracker, docs, markdown) so archive and
     docs commits on ``main`` need no ``--skip-tests``; staged tracker files must
-    still parse as JSON. Otherwise the disposable-world unit suite always runs
-    (no env gate).
+    still parse as JSON. Otherwise the disposable-world unit tests always run
+    (no env gate): the changed-file subset on ``task/*`` branches
+    (:func:`run_worker_tests`), the full suite elsewhere.
 
     @param repo_root: repository root
     @param skip_tests: when True, skip provider audit and unit suite (ownership only)
@@ -412,6 +463,8 @@ def run_pre_commit(repo_root: Path, *, skip_tests: bool = False) -> int:
     code = run_provider_name_audit(repo_root)
     if code != 0:
         return code
+    if any(is_worker_branch(name) for name in branches):
+        return run_worker_tests(repo_root, paths)
     return run_unit_tests(repo_root)
 
 

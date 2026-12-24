@@ -69,6 +69,16 @@ the owner's visual verdict.
 - Bootstrap tickets that introduced the gate (#61–#65) used orchestrator manual
   pass + merge; later waves use the full ship-branch path.
 
+## Amendment (2026-12-24)
+
+To stop builders queueing on the full-suite lock, the pre-commit hook on
+`task/*` runs only the changed-file subset (`ship_branch.plan_tip_tests`;
+unmapped code and runner or hook changes still run everything). Commits on
+`main` and the post-merge run stay full, so some breaks first show at merge:
+`ship_branch.py merge` then takes the merge back off `main` (reset, or a revert
+when `main` has moved or been pushed) and keeps the branch. This replaces
+"leave the failed merge on main" and the full task-commit check of 2026-11-30.
+
 ## Amendment (2026-11-05)
 
 The project `done` and `parallel-task-wave` override skills were replaced. The
