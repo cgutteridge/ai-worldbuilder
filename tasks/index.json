@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 705,
+  "nextTaskId": 706,
   "tasks": [
     {
       "id": 599,
@@ -149,6 +149,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Undo restores every block a build changed, including ones it cleared (ADR 004 decision 4). SEEN. 2026-12-24, reproduced during the task 695 review: no plain 'air' build write is restored by undo, whether the old block had an earlier owner or only a recorded prior; 'cave_air' restores both. CAUSE. lib/journal/cell_journal.py ~1139 drops ownership for air and ~1850 restores only owned positions. AFFECTS feature_build, house_build, water_body, structure_feature, station_feature, stoop, roof_passage, feature_details. ACCEPTANCE. Tests for both cases; existing journals still read."
+    },
+    {
+      "id": 705,
+      "title": "road_labels apply fails when there are no existing labels",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. road_labels.py --apply works on a cell with no labels yet. SEEN. 2026-12-24, cell 55,-26: apply failed twice because an empty entity_query returns [] with no count header; journal entry labels_55_-26 left in flight, no labels summoned. ACCEPTANCE. Test with an empty reply; say how to clear the in-flight entry."
     }
   
     
