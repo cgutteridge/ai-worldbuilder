@@ -140,19 +140,21 @@ def layers_applied(sts: dict) -> bool:
     return all(layer_status(sts, n) in GOOD for n in LAYER_KEYS)
 
 
-def cell_footprint(cell) -> dict:
+def cell_footprint(cell, shared=None) -> dict:
     """Built vs unbuilt vector-map footprint area for a cell (#142).
 
     Swallows map / world errors the same way ``cell_gaps.residual_features`` does,
     so status and morning stay readable when the clip is missing.
 
     @param cell: (tx, tz)
+    @param shared: optional ``cell_gaps.SharedInputs``; pass one instance for a pass over several cells
     @returns: ``{built_area, unbuilt_area, unbuilt, unbuilt_names}`` (zeros / empty on failure)
     """
     empty = {'built_area': 0, 'unbuilt_area': 0, 'unbuilt': [], 'unbuilt_names': []}
     try:
         from cell_features import footprint_progress
-        return footprint_progress(int(cell[0]), int(cell[1]))
+        loaded = {} if shared is None else {'idx': shared.index, 'covered': shared.covered}
+        return footprint_progress(int(cell[0]), int(cell[1]), **loaded)
     except (OSError, ValueError, KeyError, RuntimeError, SystemExit):
         return empty
 
@@ -178,10 +180,14 @@ def format_footprint(fp: dict | None) -> str:
 NOT_GAPS = ('done', 'footprint')
 
 
-def gap_summary(cell) -> str:
-    """Authoritative: cell_gaps.cell_gaps (slow). '' when the cell is truly done."""
+def gap_summary(cell, shared=None) -> str:
+    """Authoritative: cell_gaps.cell_gaps (slow). '' when the cell is truly done.
+
+    @param cell: (tx, tz)
+    @param shared: optional ``cell_gaps.SharedInputs``; pass one instance for a pass over several cells
+    """
     import cell_gaps
-    g = cell_gaps.cell_gaps(cell)
+    g = cell_gaps.cell_gaps(cell, **({} if shared is None else {'shared': shared}))
     parts = [k.replace('_', ' ') if v is True else f"{k} {len(v) if isinstance(v, (list, tuple, set, dict)) else v}"
              for k, v in g.items() if v and k not in (*NOT_GAPS, 'in_flight', 'unbuilt_footprint')]
     if g.get('in_flight'):
@@ -227,6 +233,8 @@ def fmt_event(e: dict, with_note: bool = False) -> str:
 
 
 def cmd_status(stages: dict, gaps: bool = False) -> str:
+    from cell_gaps import SharedInputs
+    shared = SharedInputs()          # the map and built columns: loaded once, not once per cell
     here = marker_cell()
     lines = [f'MARKER (where work is): {here[0]},{here[1]}' if here else 'MARKER: none',
              f'LOCK: {lock_line()}', '']
@@ -245,10 +253,10 @@ def cmd_status(stages: dict, gaps: bool = False) -> str:
             row = f"  {flag} {c[0]:>3},{c[1]:<4} {layer_marks(stages[c])}"
             if bad:
                 row += f"   ⚠ {', '.join(bad)}"
-            fp = cell_footprint(c)
+            fp = cell_footprint(c, shared)
             row += f'   footprint {format_footprint(fp)}'
             if gaps:
-                g = gap_summary(c)
+                g = gap_summary(c, shared)
                 n_done += not g
                 row += f"   {'DONE' if not g else 'gaps: ' + g}"
             lines.append(row)
@@ -388,8 +396,10 @@ def cmd_morning(stages: dict, since: datetime | None) -> str:
         lines += ['', 'STALE GROUND (a feature landed after the ground; redo offered, not started):'] + stale
     lines += ['', 'FOOTPRINT (built vs unbuilt vector-map area per cell):']
     any_fp = False
+    from cell_gaps import SharedInputs
+    shared = SharedInputs()          # the map and built columns: loaded once, not once per cell
     for c in sorted(stages):
-        fp = cell_footprint(c)
+        fp = cell_footprint(c, shared)
         if not (fp.get('built_area') or fp.get('unbuilt_area')):
             continue
         any_fp = True
