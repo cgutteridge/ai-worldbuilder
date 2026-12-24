@@ -53,7 +53,7 @@ LAMP_MATCH_REACH = 1    # a recorded height applies to a lamp on its column or o
 
 def lamp_stack(height: int) -> list[tuple[int, str]]:
     """Fence post with a lantern on top, ``height`` blocks in all."""
-    return [(dy, 'oak_fence') for dy in range(1, height)] + [(height, 'lantern')]
+    return [(dy, 'nether_brick_fence') for dy in range(1, height)] + [(height, 'lantern')]
 
 
 # Block stacks relative to the live surface: (dy_above_surface, block).

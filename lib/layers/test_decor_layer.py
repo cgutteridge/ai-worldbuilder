@@ -239,7 +239,7 @@ class TestPlaceFurniture(unittest.TestCase):
         items = [{'x': x, 'z': 20, 'kind': 'street_lamp', 'source': 'map'} for x in (10, 13)]
         found, report, unplaced = self._place(items, way=set(), near1=set())
         self.assertEqual(found, {
-            **{(10, self.surface_y + dy, 20): 'oak_fence' for dy in (1, 2, 3)},
+            **{(10, self.surface_y + dy, 20): 'nether_brick_fence' for dy in (1, 2, 3)},
             (10, self.surface_y + 4, 20): 'lantern'})
         self.assertEqual([(r['height'], r['shortened_from']) for r in report], [(4, 6)])
         self.assertEqual([(u['x'], u['provenance']['unresolved_reason']) for u in unplaced],
