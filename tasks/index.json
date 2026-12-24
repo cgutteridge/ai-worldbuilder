@@ -60,16 +60,7 @@
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-720"},
     
     
-    {
-      "id": 723,
-      "title": "typology_spec: fix draft faults in front direction, entrances, shopfronts and storeys",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Generated house and shop specs need less rework. SCOPE. Faults reported by the designer in the task 686 trial (2026-12-24, one run, not yet reproduced; reproduce each with a synthetic fixture first): houses get no street-level read and two adjoining ones faced away from the road; no entrances drafted; a shopfront placed on flats; a block given 1 storey where photos show 2-3, and split into two volumes over a garden. ACCEPTANCE. Each reproduced fault fixed generically with a test, or recorded as not reproducible. Draft-first routing was dropped by the owner; this does not restore it."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-723"},
+    
     {
       "id": 724,
       "title": "House builder keeps windows and doors on angled walls",
@@ -80,16 +71,7 @@
       "builderTask": false,
       "notes": "GOAL. House builder keeps windows and doors on angled walls. Covers I-109 (S-205, S-209). S-199 (flats) is feature-builder output and is not in this task.\nCAUSE. #692 changed only the feature builder. lib/builds/house_build.py has its own door/window code. Windows go on every even column (about :868), often two-way corners that lib/builds/window_openings.py:102-110 rejects. Doors (about :749) need interior directly behind the wall cell, else return silently. Porting #692 alone covers only part of the dropped columns (agent replay, not re-checked: 9 of 42 on Blenheim).\nSCOPE. Require a door wherever any wall cell can take one, reusing the #692 door/window logic in feature_doors.py / feature_facade.py rather than a second copy, and remove the old pick; warn by house number only when no wall cell can. Window rhythm chooses glazeable columns: selected glass never falls, every face with a glazeable column gets a window, intended corner piers are not reported as drops, straight-wall output unchanged (window_openings.py is shared with feature_build). Files: lib/builds/house_build.py, lib/builds/window_openings.py, colocated tests, rules/house-builds.md.\nACCEPTANCE. Synthetic angled-wall and straight-wall tests. Dry runs, no block writes: python3 scripts/house_build.py --world southampton-build site/builds/<name>.json\n S-205: houses_northam_road_w1384929101 shows a door for no 220 and the evidence line has no \"no door\".\n S-209: houses_blenheim_gardens_w176649313, houses_hartley_avenue_w159865609, houses_hartley_avenue_w176650764, houses_merton_road_w176650763 show no \"more than a quarter\" warning, and glass counts have not dropped.\nNOT VERIFIED. Seen in game; Hartley and Merton not replayed.\n"
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-724"},
-    {
-      "id": 725,
-      "title": "Trees keep doorways and door steps clear",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Trees keep doorways and door steps clear. Covers I-112 (S-202, S-206).\nCAUSE. The trees pass has no doorway exclusion. The space in front of a door is air, the journal does not own air, and lib/layers/trees_layer.py (about :98, :1020-1021) keeps trees off owned positions only. Journal seq 4405/4571 (Blenheim Gardens door) and 4597 (Leyton Road door 6755,16,-3115). An offline scan found 4 blocked openings in 27 tree cells.\nSCOPE. Trees write nothing into the clear volume of a landed door: two blocks above the sill and above each tread of its step flight. Canopy higher up stays. No trunk in the column directly outside. Include doors of neighbouring cells within crown reach (landed_doorway_sills returns only the requested cell). entrance_columns returns columns only, covers both sides and skips doors away from ground level, so a voxel helper is needed. Files: lib/layers/trees_layer.py, lib/builds/entrance_approach.py, lib/layers/decor_layer.py (share the step-flight logic), lib/layers/test_trees_layer.py.\nACCEPTANCE. Synthetic tests. World check, separately authorised and outside closing this task: python3 scripts/redo_layer.py --world southampton-build --cell 52,-25 --layers trees --apply (and 50,-43), then site_patrol.\n S-206: 6753,17,-3115 and 6754,17,-3115 are air; patrol of 52,-25 shows door_to_wall 0.\n S-202: 6486,47,-5387 is not leaves; patrol of 50,-43 no longer reports the door at 6486,46,-5388.\nNOT VERIFIED. Walked in game.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-725"},
+    
     {
       "id": 726,
       "title": "Cell queue offers the stream water step",

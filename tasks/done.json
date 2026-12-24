@@ -7368,5 +7368,27 @@
       "builderTask": false,
       "notes": "GOAL. Asking for one terrace way should not buy reads for its whole row. SCOPE. load_buildings pulls in touching houses (kept for geometry) and each gets paid image reads; limit reads to requested ways, or say up front how many will be read. Check that the brief report shows a failed read and its class-default fallback. ACCEPTANCE. Synthetic fixture: a one-way request on a long row asks only for that way; a failed ask is visible in the brief output. EVIDENCE (task 686 trial, 2026-12-24): 274,622 read tokens for 12 requested ways, of which 195,058 were for 37 other ways. The silent-fallback point is a designer report, not yet reproduced.\n\nClosed at 701c07548ae722ee9ed335d5e9f497b193c07287: Only requested buildings get image reads; brief report gains read_scope. Silent failed read not reproducible with synthetic fixtures (failed ask already shows with its fallback); tests added. Reviewed c3921f32: APPROVE.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-722"}
+  ,
+    {
+      "id": 725,
+      "title": "Trees keep doorways and door steps clear",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Trees keep doorways and door steps clear. Covers I-112 (S-202, S-206).\nCAUSE. The trees pass has no doorway exclusion. The space in front of a door is air, the journal does not own air, and lib/layers/trees_layer.py (about :98, :1020-1021) keeps trees off owned positions only. Journal seq 4405/4571 (Blenheim Gardens door) and 4597 (Leyton Road door 6755,16,-3115). An offline scan found 4 blocked openings in 27 tree cells.\nSCOPE. Trees write nothing into the clear volume of a landed door: two blocks above the sill and above each tread of its step flight. Canopy higher up stays. No trunk in the column directly outside. Include doors of neighbouring cells within crown reach (landed_doorway_sills returns only the requested cell). entrance_columns returns columns only, covers both sides and skips doors away from ground level, so a voxel helper is needed. Files: lib/layers/trees_layer.py, lib/builds/entrance_approach.py, lib/layers/decor_layer.py (share the step-flight logic), lib/layers/test_trees_layer.py.\nACCEPTANCE. Synthetic tests. World check, separately authorised and outside closing this task: python3 scripts/redo_layer.py --world southampton-build --cell 52,-25 --layers trees --apply (and 50,-43), then site_patrol.\n S-206: 6753,17,-3115 and 6754,17,-3115 are air; patrol of 52,-25 shows door_to_wall 0.\n S-202: 6486,47,-5387 is not leaves; patrol of 50,-43 no longer reports the door at 6486,46,-5388.\nNOT VERIFIED. Walked in game.\n\n\nClosed at 5525ce22956c75c73e995cfb191cf896c5fcb94c: Trees write nothing into the clear space of a landed door or its step flight, neighbour cells included. Reviewed f69cd6b3: APPROVE. In-game check (tree redo in 52,-25 and 50,-43) not run.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-725"}
+  ,
+    {
+      "id": 723,
+      "title": "typology_spec: fix draft faults in front direction, entrances, shopfronts and storeys",
+      "status": "done",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Generated house and shop specs need less rework. SCOPE. Faults reported by the designer in the task 686 trial (2026-12-24, one run, not yet reproduced; reproduce each with a synthetic fixture first): houses get no street-level read and two adjoining ones faced away from the road; no entrances drafted; a shopfront placed on flats; a block given 1 storey where photos show 2-3, and split into two volumes over a garden. ACCEPTANCE. Each reproduced fault fixed generically with a test, or recorded as not reproducible. Draft-first routing was dropped by the owner; this does not restore it.\n\nClosed at 48f85d68219f4fdabe8c03490fd835bba70ea17f: Street choice, plain entrance, shopfront, storey and leafy-volume faults fixed, each reproduced only on synthetic fixtures. 'Houses get no street-level read' not changed: existing design (#566), owner decision. Reviewed 9aa594f9: APPROVE.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-723"}
   ]
 }
