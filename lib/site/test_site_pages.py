@@ -25,6 +25,28 @@ class TestSitePages(unittest.TestCase):
             self.assertEqual(got['cmp-47_m45-strip.png'], 'Comparisons and extras')
             self.assertEqual(sp.find_media((47, -45), sts, d / 'missing'), [])
 
+    def test_full_run_checks_every_cell_in_one_pass_and_caches_the_gaps(self):
+        """#720: the gaps come from one shared pass, and a cached run reuses them without checking."""
+        stages = {(2, 1): {}, (1, 1): {}}
+        found = {(1, 1): {'layers': ['ground']}, (2, 1): {'layers': ['trees']}}
+        check = mock.Mock(return_value=found)
+        with tempfile.TemporaryDirectory() as d:
+            pages = Path(d) / 'pages'
+            with mock.patch.multiple(sp, PAGES=pages, GAPS_CACHE=pages / 'gaps.json', MEDIA=Path(d) / 'media',
+                                     MEDIA_MAP=pages / 'map.json', ISSUES=Path(d) / 'ISSUES.txt', ROOT=Path(d)), \
+                    mock.patch.multiple(sp.ss, load_stages=lambda: stages, marker_cell=lambda: None,
+                                        lock_line=lambda: 'free', LOCK=Path(d) / 'lock.json',
+                                        RUN_LOG=Path(d) / 'log.txt', CENTRE=(1, 1)), \
+                    mock.patch.multiple(sp.dr, load_decisions=dict, load_evidence=dict), \
+                    mock.patch.dict(sys.modules, {'cell_gaps': types.SimpleNamespace(gaps_by_cell=check)}):
+                sp.regenerate()
+                first = (pages / 'cell-1_1.html').read_text()
+                sp.regenerate(cached_gaps=True)
+                again = (pages / 'cell-1_1.html').read_text()
+        check.assert_called_once_with([(1, 1), (2, 1)])
+        for text in (first, again):
+            self.assertIn('remaining per cell_gaps: layers 1', text)
+
     def test_classify(self):
         done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor', 'labels')}
         # cell_gaps always sets footprint to a dict (even all zeros) — must still classify Completed.
