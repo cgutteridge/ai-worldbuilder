@@ -467,7 +467,8 @@ def place_furniture(
     rejected it (:data:`street_furniture.NOT_REAL_REASONS`) and builds nothing.
 
     A ``street_lamp`` stands at the row's ``height`` (:func:`street_furniture.set_lamp_heights`); a
-    block overhead shortens it (row ``shortened_from``), down to ``LAMP_MIN_HEIGHT``.
+    block overhead shortens it (row ``shortened_from``), down to ``LAMP_MIN_HEIGHT``. With less
+    clearance than that it is unplaced, like any other blocked item.
 
     Road-edge kinds (#334): ``traffic_signals`` and ``crossing`` come from OSM nodes on the carriageway, so
     each stands at the nearest column (within :data:`street_furniture.ROADSIDE_REACH` blocks) that passes
@@ -1717,7 +1718,9 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
                     if block_id(world.block(*pos), policy='read') == f'minecraft:{mat}':
                         present[pos] = mat
 
-    road_lines, lamp_heights = getattr(vmap, 'road_lines', ()), sf.observed_lamp_heights(cell)
+    # A bridge or raised main road lights its lamps like any other; a tunnel is left out (#719).
+    road_lines = [*getattr(vmap, 'road_lines', ()), *getattr(vmap, 'deck_road_lines', ())]
+    lamp_heights = sf.observed_lamp_heights(cell)
     furniture, furniture_report, furniture_unplaced = place_furniture(
         cell, sf.set_lamp_heights(dplan.resolved_furniture(decor), road_lines, lamp_heights), world, way=furniture_way, near1=near1, owned=owned, masked=masked,
         lidar_hm=lidar_hm, keep_clear=reserved_gap | doorsteps, barrier_voxels=found, rejected_items=rejected,

@@ -414,18 +414,6 @@ def associate_furniture(items: Sequence[dict[str, Any]], suppressed: Sequence[Ma
     return [i for i in items if id(i) not in dropped], records, conflicts
 
 
-def _designer_source(item: Mapping[str, Any], *, require_observation: bool = False) -> tuple[str, str]:
-    """Map a designer row to (source, confidence); furniture needs an explicit observation."""
-    blob = f"{item.get('evidence') or ''} {item.get('note') or ''}".lower()
-    if ('photo' in blob or 'streetview' in blob or 'street view' in blob
-            or item.get('source') == 'photo_read'):
-        return 'photo_read', 'medium'
-    if ('aerial' in blob or item.get('source') == 'aerial'
-            or (item.get('source') == 'designer' and not require_observation)):
-        return 'aerial', 'medium'
-    return 'inference', 'low'
-
-
 def _footprint_columns(cell: tuple[int, int]) -> set[tuple[int, int]]:
     """Building footprint columns that touch the cell (live OSM index)."""
     from osm_footprints import OSMIndex
@@ -740,7 +728,7 @@ def build_decor_plan(
                     continue
                 for c in fresh:
                     seen_barrier.add(c)
-                src, conf = _designer_source(raw)
+                src, conf = sf.designer_source(raw)
                 items.append(_barrier_item(
                     kind, fresh,
                     source=src, confidence=conf,
@@ -767,7 +755,7 @@ def build_decor_plan(
                 root=root,
             ))
             continue
-        src, conf = _designer_source(raw, require_observation=True)
+        src, conf = sf.designer_source(raw, require_observation=True)
         if (x, z) in seen_furniture:
             winner = anchored[x, z]
             same = winner['kind'] == kind

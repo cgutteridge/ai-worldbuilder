@@ -292,6 +292,23 @@ def _load_designer_entry(cell: tuple[int, int], path: Path | None = None) -> dic
     return entry if isinstance(entry, dict) else {}
 
 
+def designer_source(item: Mapping, *, require_observation: bool = False) -> tuple[str, str]:
+    """Map a designer row to (source, confidence); furniture needs an explicit observation.
+
+    @param item: row with ``source``, ``evidence`` and ``note`` (each optional)
+    @param require_observation: a ``designer`` source alone is then an inference
+    @returns: ``('photo_read'|'aerial', 'medium')`` or ``('inference', 'low')``
+    """
+    blob = f"{item.get('evidence') or ''} {item.get('note') or ''}".lower()
+    if ('photo' in blob or 'streetview' in blob or 'street view' in blob
+            or item.get('source') == 'photo_read'):
+        return 'photo_read', 'medium'
+    if ('aerial' in blob or item.get('source') == 'aerial'
+            or (item.get('source') == 'designer' and not require_observation)):
+        return 'aerial', 'medium'
+    return INFERRED, 'low'
+
+
 def designer_items(cell: tuple[int, int], path: Path | None = None) -> list[dict]:
     """Observed furniture and proposed barrier strips for one cell.
 
@@ -432,7 +449,9 @@ def observed_lamp_heights(cell: tuple[int, int], path: Path | None = None) -> di
     """Lamp heights a designer read from imagery, by column.
 
     Reads ``height`` on ``street_lamp`` rows under ``items`` (``x``, ``z``) and ``observations``
-    (``cell``) of the designer file. An inferred or unresolved row records nothing.
+    (``cell``) of the designer file. An unresolved row records nothing, and nor does one the decor
+    plan reads as inference: an ``items`` row with no photo or aerial in its ``source``, ``note`` or
+    evidence (the row's own, else the cell's), or an observation with another ``source``.
 
     @param cell: (tx, tz)
     @param path: override spec path (tests)
@@ -440,9 +459,18 @@ def observed_lamp_heights(cell: tuple[int, int], path: Path | None = None) -> di
     """
     entry = _load_designer_entry(cell, path)
     out: dict[tuple[int, int], int] = {}
-    for raw in [*(entry.get('items') or []), *(entry.get('observations') or [])]:
+    rows = [(raw, False) for raw in entry.get('items') or []]
+    rows += [(raw, True) for raw in entry.get('observations') or []]
+    for raw, observation in rows:
         if (not isinstance(raw, dict) or raw.get('kind') != 'street_lamp'
                 or raw.get('unresolved_reason') or raw.get('source') == INFERRED):
+            continue
+        if observation:
+            source = raw.get('source') or 'photo_read'
+        else:
+            source = designer_source({**raw, 'evidence': raw.get('evidence') or entry.get('evidence')},
+                                     require_observation=True)[0]
+        if source not in ('photo_read', 'aerial'):
             continue
         column = _as_column(raw['cell'] if 'cell' in raw else (raw.get('x'), raw.get('z')))
         height = parse_lamp_height(raw.get('height'))
@@ -454,7 +482,8 @@ def observed_lamp_heights(cell: tuple[int, int], path: Path | None = None) -> di
 def on_main_road(x: int, z: int, road_lines: Sequence[Mapping]) -> bool:
     """True when column ``(x, z)`` is within :data:`LAMP_ROAD_REACH` of a main carriageway's edge.
 
-    @param road_lines: ``{'highway', 'points', 'half'}`` per mapped carriageway (``OSMGround.road_lines``)
+    @param road_lines: ``{'highway', 'points', 'half'}`` per mapped carriageway
+        (``OSMGround.road_lines`` and ``deck_road_lines``; tunnels are in neither)
     """
     point = (x + 0.5, z + 0.5)
     return any(
