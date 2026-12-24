@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 722,
+  "nextTaskId": 723,
   "tasks": [
     {
       "id": 599,
@@ -76,7 +76,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner, after seeing the 6-block lamps (#718) in game: the height is good, use nether brick fence for the post instead of oak fence. Change lamp_stack in lib/sources/street_furniture.py and its tests; then redo the trial cell 50,-43."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-721", "claimedChatId": "zen-newton-11adf9"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-721", "claimedChatId": "zen-newton-11adf9"},
+    {
+      "id": 722,
+      "title": "typology_spec: pay for image reads only on the requested ways, and show failed reads",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Asking for one terrace way should not buy reads for its whole row. SCOPE. load_buildings pulls in touching houses (kept for geometry) and each gets paid image reads; limit reads to requested ways, or say up front how many will be read. Check that the brief report shows a failed read and its class-default fallback. ACCEPTANCE. Synthetic fixture: a one-way request on a long row asks only for that way; a failed ask is visible in the brief output. EVIDENCE (task 686 trial, 2026-12-24): 274,622 read tokens for 12 requested ways, of which 195,058 were for 37 other ways. The silent-fallback point is a designer report, not yet reproduced."
+    }
   
     
   
