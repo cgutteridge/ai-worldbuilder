@@ -7104,5 +7104,16 @@
       "builderTask": false,
       "notes": "GOAL. road_labels.py --apply works on a cell with no labels yet. SEEN. 2026-12-24, cell 55,-26: apply failed twice because an empty entity_query returns [] with no count header; journal entry labels_55_-26 left in flight, no labels summoned. ACCEPTANCE. Test with an empty reply; say how to clear the in-flight entry.\n\nClosed at c121cfdb15db4208dc1d35167f8a489117fbdbdb: A bare [] entity_query reply reads as no labels (b3a7f77f), independent review APPROVE; rerunning road_labels --apply clears an in-flight entry. Not checked against a live server. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/705-road-labels-empty"}
+  ,
+    {
+      "id": 702,
+      "title": "Cell patrol has no one-line result",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. scripts/site_patrol.py ends with 'patrol cell X: N findings' and the report path. SEEN. 2026-12-23: progress lines every 1024 positions and no total line, so the count was read from report.json. SCOPE. Add the final line; thin the progress lines. ACCEPTANCE. Test on the output.\n\nClosed at 52dfcc82c4af05b9b474045f0e9f1c5fc4097628: A patrol cell run ends with one line of findings and report path; batch progress prints at most every 30 s (f91dca05), independent review APPROVE. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/702-patrol-total"}
   ]
 }
