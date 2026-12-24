@@ -76,9 +76,13 @@ each live apply creates a fresh snapshot under the world lock. This is conservat
 an evidence change elsewhere in the world may also require revalidation.
 Spec files keyed by cell (`reference/decor-furniture.json`, `supplement-roads.json`,
 `trees-extra-crowns.json`) count only the cell's own entry, and `trees-aerial-crowns.json`
-also any entry reaching into the cell. A recorded stamp that hashed one of them whole still
-matches when the recorded bytes can be rebuilt (the current file less entries added since,
-or a version committed in the world's git history) and they gave the cell the same entry.
+also any entry reaching into the cell; a key that is not a cell counts everywhere.
+A recorded stamp with per-file hashes still matches inputs hashed by an older rule when
+they can be produced again and give the cell what it reads now: a keyed file less entries
+added since or as committed in the world's git history, the imagery log less later lines,
+and the recorded mosaics sampled again (never for a registered aerial whose image the stamp
+did not hash, such as a `.jpg`, or has lost). A stamp without per-file hashes matches only when
+nothing it hashed under the previous rules has changed.
 
 `site_kit.Plan` captures source and durable journal planning identities when constructed.
 `site_kit.apply` checks them before live scans/backups and the live registry checks

@@ -628,9 +628,8 @@ class ReadinessPolicy:
         if restate is None:
             return stamp, recorded
         if stamp is None:
-            if recorded != revision and any(
-                    content_id([parts['policy'], evidence, parts['plans']]) == recorded
-                    for evidence in self.evidence.legacy_revisions(cell)):
+            if recorded != revision and recorded == content_id(
+                    [parts['policy'], self.evidence.whole_file_revision(cell), parts['plans']]):
                 return parts, revision
             return stamp, recorded
         if stamp.get('evidence') == parts['evidence']:

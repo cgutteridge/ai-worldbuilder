@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import hashlib
 import re
 from collections import OrderedDict
 from collections.abc import Iterator
@@ -31,6 +32,8 @@ class CoverageError(ValueError):
 RGB_CACHE_BYTES = 64 * 1024 * 1024
 # Side, in image pixels, of the smallest all-black square that reads as missing imagery.
 FILL_SIDE = 16
+# Farthest, in blocks, that a planner samples beyond its cell (frontage_profile.MAX_REACH).
+READ_MARGIN = 40
 
 
 def _file_stamp(path):
@@ -312,6 +315,22 @@ def covering_mosaic(points, sources=None):
     return None
 
 
+def _usable_pixels(points, sources):
+    """Yield ``(columns, xy, usable, rgb)`` per contributing mosaic, finest first.
+
+    ``usable`` marks the columns whose pixel is imagery rather than fill; only those
+    are withheld from later mosaics.
+    """
+    for _, pixels, rgb, covered in _sample_pixels(points, sources):
+        keys = list(pixels)
+        xy = np.asarray(list(pixels.values()), dtype=int)
+        usable = rgb[xy[:, 1], xy[:, 0]].any(axis=1)
+        if not usable.all():
+            usable |= ~fill_mask(rgb)[xy[:, 1], xy[:, 0]]
+        covered.update(p for p, present in zip(keys, usable) if present)
+        yield keys, xy, usable, rgb
+
+
 def coverage_counts(cell, sources=None):
     """Covered and uncovered column counts for a named cell.
 
@@ -321,14 +340,31 @@ def coverage_counts(cell, sources=None):
     """
     points = cell_columns(cell)
     covered = set()
-    for _, pixels, rgb, covered in _sample_pixels(points, mosaics() if sources is None else sources):
-        keys = list(pixels)
-        xy = np.asarray(list(pixels.values()), dtype=int)
-        usable = rgb[xy[:, 1], xy[:, 0]].any(axis=1)
-        if not usable.all():
-            usable |= ~fill_mask(rgb)[xy[:, 1], xy[:, 0]]
+    for keys, _, usable, _ in _usable_pixels(points, mosaics() if sources is None else sources):
         covered.update(p for p, present in zip(keys, usable) if present)
     return len(covered), len(points) - len(covered)
+
+
+def content_digest(cell, sources=None, *, margin=READ_MARGIN):
+    """Identity of the imagery planners read for a cell, whichever files hold it.
+
+    One pixel per column of the cell and its read margin, from the mosaic that
+    ``samples`` would choose. Another copy of the same tiles (a neighbouring cell's
+    overlapping mosaic) leaves it unchanged; imagery elsewhere is never opened.
+
+    @param cell: ``(tx, tz)`` cell address
+    @param sources: mosaics to sample; default every local mosaic
+    @param margin: blocks beyond the cell that count
+    @returns: hex digest, or None when no column has imagery
+    """
+    points = cell_columns(cell, margin)
+    index = {p: i for i, p in enumerate(points)}
+    values = np.zeros((len(points), 4), dtype=np.uint8)
+    for keys, xy, usable, rgb in _usable_pixels(points, mosaics() if sources is None else sources):
+        at = np.asarray([index[p] for p in keys])[usable]
+        values[at, :3] = rgb[xy[usable, 1], xy[usable, 0]]
+        values[at, 3] = 1
+    return hashlib.sha256(values.tobytes()).hexdigest() if values[:, 3].any() else None
 
 
 class AerialSnapshot:
@@ -342,6 +378,11 @@ class AerialSnapshot:
         """Covered/uncovered counts without rediscovering image headers per cell."""
         with rgb_cache(cache=self.cache):
             return coverage_counts(cell, self.sources)
+
+    def content_digest(self, cell):
+        """:func:`content_digest` over this audit's mosaics and decode cache."""
+        with rgb_cache(cache=self.cache):
+            return content_digest(cell, self.sources)
 
 
 def coverage_fraction_text(covered: int, uncovered: int) -> str:

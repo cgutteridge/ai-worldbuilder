@@ -6,6 +6,8 @@ import subprocess
 import unittest
 from unittest import mock
 
+from PIL import Image
+
 import aerial_coverage
 import cell_keyed_evidence
 import readiness_evidence
@@ -25,6 +27,21 @@ FILES = {
 }
 
 
+class Patches:
+    """Several patches entered as one context."""
+
+    def __init__(self, *patches):
+        self.patches = patches
+
+    def __enter__(self):
+        for patch in self.patches:
+            patch.start()
+
+    def __exit__(self, *exc):
+        for patch in reversed(self.patches):
+            patch.stop()
+
+
 class CellKeyedEvidenceTest(unittest.TestCase):
     def setUp(self):
         self.world = JournalWorld()
@@ -39,7 +56,9 @@ class CellKeyedEvidenceTest(unittest.TestCase):
         clip.write_text('{"type":"FeatureCollection","features":[]}')
         for patch in (mock.patch.object(LocalEvidence, 'lidar_status', return_value=([], [])),
                       mock.patch.object(aerial_coverage, 'coverage_counts', return_value=(16384, 0)),
-                      mock.patch.object(aerial_coverage, 'mosaics', return_value=[])):
+                      mock.patch.object(aerial_coverage, 'mc_batch_to_wgs84', lambda points: points),
+                      mock.patch.object(aerial_coverage, 'wgs84_to_wm_global_px',
+                                        lambda x, z, zoom: (x, z))):
             patch.start()
             self.addCleanup(patch.stop)
         self.world.seed(CELL, ground=True)
@@ -84,20 +103,17 @@ class CellKeyedEvidenceTest(unittest.TestCase):
 
     def before_task_709(self):
         """The older identity still: the crown reads hashed whole too."""
-        class Old:
-            def __init__(inner):
-                inner.patches = [self.before_task_714(),
-                                 mock.patch.object(readiness_evidence, '_CROWN_READS', 'no-such-file'),
-                                 mock.patch.object(LocalEvidence, 'cell_crown_inputs', lambda *a: [])]
+        return Patches(self.before_task_714(),
+                       mock.patch.object(readiness_evidence, '_CROWN_READS', 'no-such-file'),
+                       mock.patch.object(LocalEvidence, 'cell_crown_inputs', lambda *a: []))
 
-            def __enter__(inner):
-                for patch in inner.patches:
-                    patch.start()
-
-            def __exit__(inner, *exc):
-                for patch in reversed(inner.patches):
-                    patch.stop()
-        return Old()
+    def before_task_713(self):
+        """Imagery files and the imagery log hashed whole with the other shared inputs."""
+        return Patches(self.before_task_714(),
+                       mock.patch.object(readiness_evidence, '_IMAGERY_DIRNAMES', frozenset()),
+                       mock.patch.object(readiness_evidence, '_MANIFEST', 'no-such-log'),
+                       mock.patch.object(LocalEvidence, 'cell_aerial_inputs', lambda *a: []),
+                       mock.patch.object(LocalEvidence, 'cell_manifest_inputs', lambda *a: []))
 
     def without_input_identities(self):
         """Stamps from before per-file hashes were recorded: the combined id only."""
@@ -164,14 +180,20 @@ class CellKeyedEvidenceTest(unittest.TestCase):
         self._own_entry_changes()
         self.assert_stale(FURNITURE)
 
-    def test_recorded_stamp_without_file_hashes_survives(self):
-        for old in (self.before_task_714, self.before_task_709):
-            with self.subTest(old=old.__name__):
-                self.setUp()
-                self._recorded(old(), self.without_input_identities())
-                self.assert_current()
-                self._own_entry_changes()
-                self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'invalid')
+    def test_recorded_stamp_without_file_hashes_survives_the_upgrade(self):
+        """With combined ids only, unchanged files still match; a later change does not."""
+        self.write(FURNITURE, {'0,0': FILES[FURNITURE](1), '5,5': FILES[FURNITURE](700)})
+        with self.before_task_714(), self.without_input_identities():
+            self.build_layers()
+        self.assert_current()
+        self._own_entry_changes()
+        self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'invalid')
+
+    def test_a_key_that_is_not_a_cell_counts_everywhere(self):
+        self.write(FURNITURE, {'0,0': FILES[FURNITURE](1)})
+        self.build_layers()
+        self.write(FURNITURE, {'0,0': FILES[FURNITURE](1), 'defaults': {'rev': 2}})
+        self.assert_stale(FURNITURE)
 
     def test_recorded_stamp_still_sees_another_shared_file_change(self):
         self._recorded(self.before_task_714())
@@ -201,6 +223,81 @@ class CellKeyedEvidenceTest(unittest.TestCase):
             self.build_layers()
         self.write(FURNITURE, {'0,0': entry(1), '5,5': entry(701)})
         self.assert_stale(FURNITURE)
+
+    # -- imagery, as recorded before task 713 ----------------------------------------------------
+    def mosaic(self, folder, colour=(90, 90, 90)):
+        path = self.root / 'reference' / 'aerial' / folder / 'mosaic-z19-2x2-0-0.png'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new('RGB', (512, 512), colour).save(path)
+
+    def log(self, *rows):
+        with (self.root / 'reference' / 'manifest.jsonl').open('a') as stream:
+            stream.writelines(json.dumps(row) + '\n' for row in rows)
+
+    def _recorded_with_imagery(self):
+        self.mosaic('home')
+        self.log({'kind': 'street', 'mc_tiles': ['128:0:0']})
+        with self.before_task_713():
+            self.build_layers()
+
+    def test_recorded_imagery_stamp_survives_fetches_for_other_cells(self):
+        self._recorded_with_imagery()
+        self.assert_current()
+        self.mosaic('zz-neighbour')                      # the same pixels again, listed later
+        self.log({'kind': 'street', 'mc_tiles': ['128:9:9'], 'bbox_mc': [1152, 1152, 1279, 1279]})
+        self.assert_current()
+
+    def test_recorded_imagery_stamp_sees_new_pixels_and_log_rows_for_this_cell(self):
+        self._recorded_with_imagery()
+        self.mosaic('a-newer', (10, 200, 10))            # listed first, so planners would read it
+        report = self.policy().check(CELL)
+        self.assertEqual(report['layer_states']['trees']['status'], 'invalid')
+        self.assertIn('reference/aerial pixels', ' '.join(report['layer_states']['trees']['causes']))
+        (self.root / 'reference' / 'aerial' / 'a-newer' / 'mosaic-z19-2x2-0-0.png').unlink()
+        self.assert_current()
+        self.log({'kind': 'street', 'mc_tiles': ['128:0:0'], 'note': 'new'})
+        report = self.policy().check(CELL)
+        self.assertIn('manifest.jsonl', ' '.join(report['layer_states']['trees']['causes']))
+
+    def test_recorded_imagery_stamp_with_a_changed_mosaic_stays_stale(self):
+        self._recorded_with_imagery()
+        self.mosaic('home', (10, 200, 10))
+        self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'invalid')
+
+    def registered_aerial(self):
+        folder = self.root / 'reference' / 'aerial' / 'user'
+        folder.mkdir(parents=True)
+        Image.new('RGB', (200, 200), (1, 2, 3)).save(folder / 'shot.png')
+        (folder / 'shot.png.registration.json').write_text(json.dumps(
+            {'image': 'aerial/user/shot.png', 'A': [[1, 0, 140], [0, 1, 140]]}))
+        return folder / 'shot.png'
+
+    def test_losing_a_recorded_registered_aerial_stales_the_stamp(self):
+        for name, old in (('before task 713', self.before_task_713), ('new stamp', Patches)):
+            for change in ('removed', 'shrunk out of reach'):
+                with self.subTest(stamp=name, change=change):
+                    self.setUp()
+                    shot = self.registered_aerial()
+                    with old():
+                        self.build_layers()
+                    self.assert_current()
+                    if change == 'removed':
+                        shot.unlink()
+                    else:
+                        Image.new('RGB', (1, 1)).save(shot)
+                        (shot.parent / 'shot.png.registration.json').write_text(json.dumps(
+                            {'image': 'aerial/user/shot.png', 'A': [[1, 0, 900], [0, 1, 900]]}))
+                    self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'invalid')
+
+    def test_replacing_a_recorded_registered_image_alone_stales_the_stamp(self):
+        for name, old in (('before task 713', self.before_task_713), ('new stamp', Patches)):
+            with self.subTest(stamp=name):
+                self.setUp()
+                shot = self.registered_aerial()
+                with old():
+                    self.build_layers()
+                Image.new('RGB', (50, 50)).save(shot)    # out of reach; the registration is untouched
+                self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'invalid')
 
     def test_recorded_neighbour_evidence_check_survives(self):
         self.write(FURNITURE, {'0,0': FILES[FURNITURE](1)})

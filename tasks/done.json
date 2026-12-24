@@ -7247,5 +7247,16 @@
       "builderTask": false,
       "notes": "From the #706 review. lib/builds/roof_read.py takes land_use.body_recipe for the class and can apply the dormer and bay front rule to units wider than body.max_span_m (default 16). Done: the cap applies there too, specs without large units unchanged, with a test.\n\nClosed at 7b11e5013ed765ea09fb45bfd081d506fbaa9d94: Independent review APPROVE at b28b3ae2. Body front rule is silent on units wider than body.max_span_m. Minor: a wide unit with no front in the image is flagged 'front unread: class default'.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/712-roof-width-cap"}
+  ,
+    {
+      "id": 711,
+      "title": "Feature undo overwrites hand-changed blocks in cleared space",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "From the #704 review. Undo now restores positions a build cleared, but feature undo has no --skip-changed, so a block placed by hand in cleared space with a non-air prior is overwritten. Done: feature undo detects cleared positions that no longer read as the written air, keeps them by default with a printed count or offers --skip-changed like cell undo, with a synthetic test. No live world.\n\nClosed at b84af60278b5464ba22bc2341998a94875bdb728: Independent review APPROVE at 9756cc99 after two blockers were fixed. Feature undo keeps hand-placed blocks in cleared space; element_undo --restore-cleared forces the full restore, only on the undo itself. Fluids, snow, fire and gravity blocks are restored over. Not covered: ice from frozen inflow is kept; ground undo can still overwrite a kept block; not tried live.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/711-undo-hand-blocks"}
   ]
 }

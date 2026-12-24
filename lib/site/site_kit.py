@@ -1707,7 +1707,7 @@ def _before_footprints(registry, names):
     return out
 
 
-def undo(target, *, strict=True, meta=None, keep_changed=False):
+def undo(target, *, strict=True, meta=None, keep_changed=False, restore_cleared=False):
     """Live Undo through the cell journal: erase a plan (name) or a cell pass ``((tx, tz), pass)``
     back to the earlier owners (air where none), with the same gates as :func:`apply`.
 
@@ -1722,7 +1722,9 @@ def undo(target, *, strict=True, meta=None, keep_changed=False):
     @param target: plan name or ``(cell, pass_)``
     @param strict: a readback mismatch raises and leaves the entry 'begun'
     @param meta: extra meta journalled with the entry
-    @param keep_changed: leave hand-changed blocks in the world (``cell_journal.Undo``)
+    @param keep_changed: leave hand-changed blocks in the world (``cell_journal.Undo``); a feature
+        undo leaves those in space the build cleared even without it
+    @param restore_cleared: restore over hand-changed blocks in cleared space too
     @returns: Receipt
     @raises SystemExit: refused, nothing to undo, readback mismatch, or before_<plan> drift
     """
@@ -1757,7 +1759,8 @@ def undo(target, *, strict=True, meta=None, keep_changed=False):
             m, name, lo, hi, positions=positions, tiled=any(st.get('tiles') for _n, st, _p in footprints))
     writer = McpWriter(m)
     try:
-        ticket = registry.begin(Undo(target, strict=strict, meta=record, keep_changed=keep_changed))
+        ticket = registry.begin(Undo(target, strict=strict, meta=record, keep_changed=keep_changed,
+                                     restore_cleared=restore_cleared))
     except (InFlight, Refused) as exc:
         raise _journal_refusal(f'undo {label}', exc) from exc
     try:
@@ -1782,7 +1785,14 @@ def undo(target, *, strict=True, meta=None, keep_changed=False):
     print(format_preview(preview_frontier(registry)), flush=True)
     print(f'undo {label}: entry {receipt.seq} {receipt.status}, {receipt.planned} blocks')
     if ticket.writes.kept:
-        print(f'undo {label}: left {len(ticket.writes.kept)} hand-changed block(s) in place')
+        kept = sorted(ticket.writes.kept)
+        shown = ', '.join(f'({x},{y},{z})' for x, y, z in kept[:5]) + (', ...' if len(kept) > 5 else '')
+        print(f'undo {label}: left {len(kept)} hand-changed block(s) in place at {shown}; all are listed '
+              f'in meta.kept of registry/journal.jsonl entry {receipt.seq}')
+        if not keep_changed:
+            print(f'undo {label}: element_undo --restore-cleared restores over them, but only when given '
+                  'on the undo itself (this one has landed). A later ground undo, including the ground '
+                  'step of a whole-cell undo, can still overwrite them.')
     return receipt
 
 def _apply_readback(plan, blocks):
