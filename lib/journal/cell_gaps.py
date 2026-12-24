@@ -126,7 +126,9 @@ def trees_over_roof_open(cell, lumps=None, shared=None):
 
 
 def open_streams(cell, shared=None):
-    """Stream water steps left in a cell, in words (#726); [] when no map clips are available.
+    """Stream water steps left in a cell, in words (#726).
+
+    A map that cannot be read is one line saying the step is unchecked, never an empty list (#739).
 
     @param cell: (tx, tz)
     @param shared: optional :class:`SharedInputs`
@@ -135,8 +137,9 @@ def open_streams(cell, shared=None):
     from stream_water import open_waterways
     try:
         ways = [f'w{ref}' for ref in open_waterways(cell)]
-    except (OSError, ValueError, KeyError, RuntimeError, SystemExit):
-        return []
+    except (OSError, ValueError, LookupError, RuntimeError, ImportError, AttributeError,
+            TypeError, SystemExit) as exc:
+        return [f'map read error (stream water step unchecked): {exc}']
     return [stream_text(step) for step in stream_steps((shared or SharedInputs()).registry, cell, ways)]
 
 

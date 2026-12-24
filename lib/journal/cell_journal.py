@@ -68,12 +68,13 @@ PASSES = ELEMENTS + ('labels',) + GHOST_PASSES + NEUTRAL_PASSES
 NOTE_KINDS = ('marker', 'hold', 'coverage', 'coverage-dismiss', 'review', 'issue', 'close',
               'plan_feature', 'plan_feature-dismiss', 'clip_coverage-dismiss', 'readiness',
               'readiness_evidence', 'builder_registration', 'approval', 'layer_inspected',
-              'ground_order-override', 'stream_pass')
+              'ground_order-override', 'stream_pass', 'stream_dismiss', 'stream_restore')
 # Layers a cell approval can cover (#327). An approval says which of these the owner signed off;
 # it never stands in for the pass itself (ground-layer work needs a landed ground pass).
 # ``labels`` is a required entity layer, separate from the four physical Elements.
 APPROVAL_LAYERS = ('ghost', 'buildings', 'ground', 'trees', 'decor', 'dressing', 'labels')
 # stream_pass: one way's stream water step planned nothing to build in the cell (#726).
+# stream_dismiss / stream_restore: a mapped stream declined in the cell, or taken back (#739).
 STREAM_KIND = 'stream_water'
 STREAM_PREFIX = 'stream_'
 DRIFT_KINDS = ('in-flight', 'missing', 'foreign', 'mismatched', 'ghost-missing')
@@ -2190,6 +2191,14 @@ class CellRegistry:
                 raise Refused(f'approval body must list layers from {list(APPROVAL_LAYERS)}, got {n.body!r}')
         if n.kind == 'clip_coverage-dismiss' and not n.body.strip():
             raise Refused('dismissing clip query coverage needs a reason')
+        if n.kind in ('stream_dismiss', 'stream_restore'):
+            if not n.ref or not n.body.strip():
+                raise Refused(f'{n.kind} needs a way ref and a reason')
+            if n.kind == 'stream_restore':
+                last = [r['kind'] for r in self.notes(cell, kinds=('stream_dismiss', 'stream_restore'))
+                        if r['ref'] == n.ref]
+                if last[-1:] != ['stream_dismiss']:
+                    raise Refused(f'stream {n.ref} is not declined on cell {list(cell)}')
         if n.kind == 'ground_order-override' and (not n.body.strip() or not n.ref.strip()):
             raise Refused('a ground-order override needs the owner authorisation and reason in its body '
                           'and the planned feature ids it covers in its ref')

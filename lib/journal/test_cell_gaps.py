@@ -54,6 +54,17 @@ class CellGapsTest(unittest.TestCase):
             self.world.reg.change(Note(CELL, 'stream_pass', '{"waiting": []}', 'w1'))
             self.assertEqual(gaps.cell_gaps(CELL)['streams'], [])
 
+    def test_a_map_read_error_is_a_gap_and_a_declined_stream_is_not(self):
+        """#739"""
+        self.seed()
+        for error in (ValueError('bad clip'), FileNotFoundError('no clips')):
+            with mock.patch('stream_water.open_waterways', side_effect=error):
+                self.assertEqual(gaps.cell_gaps(CELL)['streams'],
+                                 [f'map read error (stream water step unchecked): {error}'])
+        with mock.patch('stream_water.open_waterways', return_value={'1': ({}, [])}):
+            self.world.reg.change(Note(CELL, 'stream_dismiss', 'culverted', 'w1'))
+            self.assertEqual(gaps.cell_gaps(CELL)['streams'], [])
+
     def test_ghost_ground_requires_ground_before_later_layers(self):
         self.world.seed(CELL, ghost_ground=True)
         result = gaps.cell_gaps(CELL, features=False)

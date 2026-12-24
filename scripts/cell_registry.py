@@ -30,6 +30,8 @@ Per-cell view (folded, never stored)::
   python3 scripts/cell_registry.py hold clear tx,tz
   python3 scripts/cell_registry.py dismiss-coverage tx,tz --warning-id ID --reason R
   python3 scripts/cell_registry.py dismiss-clip-coverage tx,tz --reason R
+  python3 scripts/cell_registry.py dismiss-stream tx,tz --way ID --reason R
+  python3 scripts/cell_registry.py restore-stream tx,tz --way ID --reason R
   python3 scripts/cell_registry.py allow-ground-first tx,tz --authorized-by 'owner words' --reason R
   python3 scripts/cell_registry.py dismiss-feature tx,tz --feature ID --reason R
   python3 scripts/cell_registry.py approve-deferred tx,tz   (owner, interactive terminal only)
@@ -429,7 +431,9 @@ def _format_status(reg: CellRegistry, cid: str | None, *, policy=None) -> str:
         if getattr(v, layer) and not readiness.get(f'{layer}_done', readiness.get(f'{layer}_current')):
             from cell_readiness import invalid_layer_text
             lines.append('  not complete: ' + invalid_layer_text(layer, readiness.get('layer_states', {}).get(layer, {})))
-    from cell_readiness import stream_command, stream_text
+    from cell_readiness import declined_streams, stream_command, stream_text
+    for way, reason in sorted(declined_streams(reg, v.cell).items()):
+        lines.append(f'  stream {way}: declined ({reason})')
     for step in readiness.get('streams', []):
         lines.append(f'  not complete: {stream_text(step)}')
         if step['status'] == 'pending':
@@ -1144,6 +1148,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('cell')
     p.add_argument('--reason', required=True)
 
+    for command, text in (('dismiss-stream', 'decline a mapped stream in a cell: no water step there (#739)'),
+                          ('restore-stream', 'take back a declined mapped stream (#739)')):
+        p = sub.add_parser(command, help=text)
+        p.add_argument('cell')
+        p.add_argument('--way', required=True, help='map way id of the waterway line (w123 or 123)')
+        p.add_argument('--reason', required=True)
+
     p = sub.add_parser('allow-ground-first', help='owner override: ground may land before the cell\'s planned features (#631)')
     p.add_argument('cell')
     p.add_argument('--authorized-by', required=True, help="the owner's words giving the go-ahead, quoted")
@@ -1366,6 +1377,24 @@ def _dispatch(args):
             note(reg, cell, 'clip_coverage-dismiss', args.reason,
                  facts.get('map_revision', facts['revision']))
             print(f'dismissed clip query coverage on {args.cell}: {args.reason}')
+            return 0
+
+        if args.cmd in ('dismiss-stream', 'restore-stream'):
+            cell = cellmath.parse_cell(args.cell)
+            way = 'w' + args.way.removeprefix('w')
+            if args.cmd == 'dismiss-stream':
+                from stream_water import open_waterways
+                try:
+                    ways = [f'w{ref}' for ref in open_waterways(cell)]
+                except (OSError, ValueError, LookupError) as exc:
+                    raise RegistryError(f'map read error, nothing recorded: {exc}') from exc
+                if way not in ways:
+                    raise RegistryError(f'no open mapped waterway {way} reaches {args.cell}; '
+                                        f'there are: {", ".join(ways) or "none"}')
+            kind = 'stream_dismiss' if args.cmd == 'dismiss-stream' else 'stream_restore'
+            note(reg, cell, kind, args.reason, way)
+            print(f'{"declined" if args.cmd == "dismiss-stream" else "restored"} stream {way} '
+                  f'on {args.cell}: {args.reason}')
             return 0
 
         if args.cmd == 'allow-ground-first':

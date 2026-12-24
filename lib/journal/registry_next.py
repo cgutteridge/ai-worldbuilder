@@ -14,8 +14,8 @@ dismiss-feature and element_undo commands, once no other cell has work. Prepared
 built on the lidar ghost ground) → ground (once, fitted around the landed features; task 286) →
 ground-redo (only when readiness says the ground is stale: a feature landed after an older
 ground, task 285) → stream (the water step of each open mapped waterway, #726) → trees → decor →
-labels → marker-clear. A stream step whose pools wait on another cell's is not offered; the cell is not
-complete until it lands. A cell with no planned features gets its
+labels → marker-clear. A stream step whose pools wait on another cell's, on terrain or on lidar heights
+is not offered; the cell is not complete until that lands. A cell with no planned features gets its
 ground first. Callers explicitly exclude blocked cells.
 
 The build task raises the marker; ``next`` does not.
@@ -389,7 +389,7 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
                     and not report.get('deferred')):
                 from cell_readiness import stream_text
                 stream_waiting[candidate] = [stream_text(step) for step in report['streams']]
-                continue                                 # only another cell's stream step or terrain can move it
+                continue                                 # only another cell's stream step, terrain or lidar can move it
         selected = candidate
         break
     if selected is None:

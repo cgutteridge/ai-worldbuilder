@@ -55,36 +55,56 @@ def _stream_way(entry) -> str | None:
     return entry.meta.get('way') if entry.kind == 'build' and is_stream_water(entry) else None
 
 
-def stream_steps(reg, cell, ways):
+def declined_streams(reg, cell) -> dict:
+    """``{way ref: reason}`` of the mapped streams declined in a cell and not restored (#739)."""
+    out = {}
+    for n in reg.notes(tuple(cell), kinds=('stream_dismiss', 'stream_restore')):
+        if n['kind'] == 'stream_dismiss':
+            out[n['ref']] = n['body']
+        else:
+            out.pop(n['ref'], None)
+    return out
+
+
+def stream_steps(reg, cell, ways, *, has_lidar=None):
     """The stream water step of each mapped waterway that is not finished in a cell (#726).
 
     The step's record is its latest landed build, or the ``stream_pass`` note of a run that
     planned nothing. Either may list cells whose own stream step must build a weir first
-    (``waiting``), where a later stream record makes the step runnable again, or cells whose
+    (``waiting``), where a later stream record makes the step runnable again, cells whose
     terrain was missing beside the water (``terrain``), where later landed ghost or real ground
-    does. A step is offered once per such change, never on its own. Undoing a stream build voids
-    the records before the undo.
+    does, or cells without lidar heights (``lidar``), where the heights being there does. A step
+    is offered once per such change, never on its own. Undoing a stream build voids the records
+    before the undo. A way declined in a cell (:func:`declined_streams`) has no step there, and
+    no other cell waits for its weir.
 
     @param reg: cell journal
     @param cell: ``(tx, tz)``
     @param ways: map refs (``w<id>``) of the open waterways that reach the cell
+    @param has_lidar: ``callable(cell) -> bool`` (default: ``stream_water.has_lidar``)
     @returns: ``[{'way', 'status': 'pending' | 'waiting', 'cells': [stream cell 'tx,tz', ...],
-        'terrain': [terrain cell 'tx,tz', ...]}, ...]``
+        'terrain': [terrain cell 'tx,tz', ...], 'lidar': [lidar cell 'tx,tz', ...]}, ...]``
     """
     cell = tuple(cell)
     out = []
-    for way in sorted(ways):
+    for way in sorted(set(ways) - set(declined_streams(reg, cell))):
         record = _stream_record(reg, cell, way)
         if record is None:
-            out.append({'way': way, 'status': 'pending', 'cells': [], 'terrain': []})
+            out.append({'way': way, 'status': 'pending', 'cells': [], 'terrain': [], 'lidar': []})
             continue
-        seq, waiting, terrain = record
-        if waiting or terrain:
-            moved = (any((later := _stream_record(reg, _cell_of_text(other), way)) and later[0] > seq
-                         for other in waiting)
-                     or any(_terrain_landed(reg, _cell_of_text(other)) > seq for other in terrain))
-            out.append({'way': way, 'status': 'pending' if moved else 'waiting', 'cells': list(waiting),
-                        'terrain': list(terrain)})
+        seq, waiting, terrain, lidar = record
+        if not (waiting or terrain or lidar):
+            continue
+        if lidar and has_lidar is None:
+            from stream_water import has_lidar
+        moved = (any((later := _stream_record(reg, _cell_of_text(other), way)) and later[0] > seq
+                     for other in waiting)
+                 or any(_terrain_landed(reg, _cell_of_text(other)) > seq for other in terrain)
+                 or any(has_lidar(_cell_of_text(other)) for other in lidar))
+        waiting = [other for other in waiting if way not in declined_streams(reg, _cell_of_text(other))]
+        if moved or waiting or terrain or lidar:
+            out.append({'way': way, 'status': 'pending' if moved else 'waiting', 'cells': waiting,
+                        'terrain': list(terrain), 'lidar': list(lidar)})
     return out
 
 
@@ -99,7 +119,7 @@ def _terrain_landed(reg, cell) -> int:
 
 
 def _stream_record(reg, cell, way):
-    """``(seq, stream cells, terrain cells)`` waited on, of a way's current stream step record in a cell, or None."""
+    """``(seq, stream cells, terrain cells, lidar cells)`` of a way's current stream step record in a cell, or None."""
     builds, undone_at = {}, 0
     for e in reg.entries(cells=[cell]):
         if e.cell == cell and _stream_way(e) == way:
@@ -107,7 +127,7 @@ def _stream_record(reg, cell, way):
         elif e.kind == 'undo' and e.status == 'landed' and builds.keys() & set(e.targets):
             undone_at = e.seq
     def row(seq, body):
-        return seq, tuple(body.get('waiting', ())), tuple(body.get('terrain', ()))
+        return seq, *(tuple(body.get(key, ())) for key in ('waiting', 'terrain', 'lidar'))
     records = [row(e.seq, e.meta) for e in builds.values()
                if not e.undone and e.status in ('landed', 'mismatched')]
     records += [row(n['seq'], json.loads(n['body']))
@@ -130,7 +150,8 @@ def stream_text(step):
     """
     if step['status'] == 'waiting':
         waits = [f"{what} of cell {', '.join(cells)}" for what, cells in (
-            ('the stream step', step['cells']), ('the missing terrain', step['terrain'])) if cells]
+            ('the stream step', step['cells']), ('the missing terrain', step['terrain']),
+            ('the lidar heights', step['lidar'])) if cells]
         rerun = ' (rerun the stream step if that terrain is already there)' if step['terrain'] else ''
         return f"stream {step['way']}: pools wait on {' and '.join(waits)}{rerun}"
     return f"stream {step['way']}: water step pending"
@@ -312,6 +333,8 @@ def clearing_command(cell, blocker, *, registry, plan=None, layer=None, ref=None
         return f'{CLI} prepare --cell {c} --apply --evidence-only{scope} (records no feature plans)'
     if blocker.startswith('feature plans:'):
         return f'{CLI} propose-features --cell {c} --record, then dismiss-feature {c} --feature <id> --reason "<why>" for any you reject'
+    if blocker.startswith('map read error'):
+        return f'{CLI} check --cell {c} (fix the named map or lidar input first; no command applies)'
     if blocker.startswith(('validation', 'terrain:', 'candidate evidence error')):
         return f'{CLI} prepare --cell {c} --apply{scope}'
     if blocker.startswith('aerial coverage'):
@@ -549,8 +572,9 @@ class ReadinessPolicy:
         if waterways is not None and v.ground == 'generated' and not neighbour:
             try:
                 streams = stream_steps(self.reg, cell, waterways(cell))
-            except (OSError, ValueError, LookupError, RuntimeError, ImportError) as exc:
-                blockers.append(f'candidate evidence error: {exc}')
+            except (OSError, ValueError, LookupError, RuntimeError, ImportError, AttributeError,
+                    TypeError, SystemExit) as exc:
+                blockers.append(f'map read error (stream water step unchecked): {exc}')
         if facts['clip_coverage'] < 1 and not self.reg.clip_coverage_dismissed(cell):
             blockers.append(f"map query coverage: {facts['clip_coverage']:.1%}")
         if self.reg.clip_coverage_dismissed(cell):
