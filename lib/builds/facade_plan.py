@@ -65,6 +65,7 @@ import math
 from typing import Any
 
 from cellmath import DIRS, components
+from ground_sources import road_class
 import provenance as prov
 
 FACES = ('N', 'S', 'E', 'W')
@@ -118,7 +119,7 @@ def front_columns(footprint: set, streets: Sequence, *, occupied=(), street_name
     @returns: ``{(x, z): 'N'|'S'|'E'|'W'}``; empty without a usable street
     """
     rows = [(pts, tags) for highway, pts, tags in streets
-            if highway in _FRONT_HIGHWAYS and tags.get('service') not in
+            if road_class(highway) in _FRONT_HIGHWAYS and tags.get('service') not in
             ('alley', 'driveway', 'parking_aisle') and len(pts) > 1]
     named = [(pts, tags) for pts, tags in rows if street_name and tags.get('name') == street_name]
     chosen = named or rows

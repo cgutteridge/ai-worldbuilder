@@ -742,9 +742,9 @@ def _track_crossings(road, poly) -> list[tuple[float, tuple[float, float]]]:
 
 def _deck_columns(tags: dict, points: list[tuple]) -> frozenset[tuple[int, int]]:
     """Deck columns for one overhead way, using the ground layer's own rule."""
-    from ground_sources import ROAD_CLASSES, line_cells, road_width
+    from ground_sources import ROAD_CLASSES, line_cells, road_class, road_width
 
-    if tags.get('highway') in ROAD_CLASSES:
+    if road_class(tags.get('highway')) in ROAD_CLASSES:
         half = max(1.5, road_width(tags) / 2)
     else:
         half = 1.5

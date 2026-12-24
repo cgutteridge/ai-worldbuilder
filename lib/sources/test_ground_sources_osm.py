@@ -554,6 +554,53 @@ class RoadWidthTest(unittest.TestCase):
         self.assertEqual(out, [((10.0, 20.0), 4.0), ((10.0, 50.0), 3.0), ((10.0, 80.0), 4.0)])
 
 
+class LinkRoadTest(unittest.TestCase):
+    """#744: a ``highway=*_link`` slip road takes its parent road's class."""
+
+    line = staticmethod(WayLinesForFurnitureTest.line)
+
+    def test_a_link_takes_its_parents_class_and_other_values_stay(self):
+        for parent in ('motorway', 'trunk', 'primary', 'secondary', 'tertiary'):
+            self.assertEqual(GS.road_class(parent + '_link'), parent)
+        for other in ('primary', 'service', 'footway', 'footway_link', None):
+            self.assertEqual(GS.road_class(other), other)
+
+    def test_a_link_is_painted_and_recorded_as_its_parent_road(self):
+        link, parent = (_ground_from_features([
+            self.line('1', {'highway': hw, 'width': '4', 'lanes': '2'}, [[10.0, 20.0], [60.0, 20.0]])])
+            for hw in ('primary_link', 'primary'))
+        self.assertEqual([(w['highway'], w['half']) for w in link.road_lines], [('primary', GS.LANE_WIDTH)])
+        self.assertEqual(link.road_lines, parent.road_lines)
+        self.assertEqual((link.kind, link.pri, link.road, link.marks),
+                         (parent.kind, parent.pri, parent.road, parent.marks))
+        self.assertEqual(link.kind[(30, 20)], 'tarmac')
+        self.assertTrue(link.marks)
+
+    def test_a_link_on_a_bridge_is_as_wide_as_its_parent_road(self):
+        ground = _ground_from_features([
+            self.line('1', {'highway': 'trunk_link', 'bridge': 'yes'}, [[10.0, 20.0], [60.0, 20.0]])])
+        self.assertIn((30, 22), ground.deck)
+        self.assertEqual([w['highway'] for w in ground.deck_road_lines], ['trunk'])
+
+    def test_a_link_widens_only_from_the_same_link_road(self):
+        main = self.line('1', {'highway': 'primary', 'ref': 'A1', 'width': '9'}, [[10.0, 20.0], [40.0, 20.0]])
+        slip = self.line('2', {'highway': 'primary_link', 'ref': 'A1', 'lanes': '1', 'width': '3'},
+                         [[40.0, 20.0], [60.0, 20.0]])
+        on = self.line('3', {'highway': 'primary_link', 'ref': 'A1', 'width': '5'}, [[60.0, 20.0], [90.0, 20.0]])
+        halves = {w['points'][0]: w['half'] * 2 for w in _ground_from_features([main, slip]).road_lines}
+        self.assertEqual(halves[(40.0, 20.0)], 3.0)
+        halves = {w['points'][0]: w['half'] * 2 for w in _ground_from_features([main, slip, on]).road_lines}
+        self.assertEqual(halves[(40.0, 20.0)], 5.0)
+
+    def test_level_crossings_treat_a_link_as_its_parent_road(self):
+        import railway_evidence
+        import railway_plan
+        self.assertTrue(railway_plan.crossing_is_feature({'highway': 'secondary_link'}))
+        points = [(10.0, 20.0), (40.0, 20.0)]
+        self.assertEqual(railway_evidence._deck_columns({'highway': 'secondary_link'}, points),
+                         railway_evidence._deck_columns({'highway': 'secondary'}, points))
+
+
 # Carriageways the map clips omit. This is the table that used to live in ground_sources;
 # A world may keep the same rows in reference/supplement-roads.json.
 _MIGRATED_ROADS = [

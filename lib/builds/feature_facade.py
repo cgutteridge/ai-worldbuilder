@@ -1564,7 +1564,7 @@ class FacadePlanning:
 
     def _loading_bay(self, f: Feature, opening: list, fronts: dict, depth: int) -> None:
         """Paint a bay on continuous forecourt, stopping before roads and obstacles."""
-        from ground_sources import ROAD_CLASSES, road_width
+        from ground_sources import ROAD_CLASSES, road_class, road_width
         paving = {'gray_concrete', 'black_concrete', 'light_gray_concrete', 'stone',
                   'smooth_stone', 'andesite', 'gravel', 'gray_terracotta'}
         rays = []
@@ -1578,7 +1578,7 @@ class FacadePlanning:
         z0, z1 = min(z for x, z in cells), max(z for x, z in cells)
         roads = []
         for highway, points, tags in self.streets:
-            if highway.removesuffix('_link') not in ROAD_CLASSES and highway not in (
+            if road_class(highway) not in ROAD_CLASSES and highway not in (
                     'service', 'living_street', 'track', 'road'):
                 continue
             half = road_width(dict(tags, highway=highway)) / 2

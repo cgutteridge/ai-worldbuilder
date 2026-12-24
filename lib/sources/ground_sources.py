@@ -339,6 +339,17 @@ def area_floor_pri(t: dict) -> int | None:
     return PRI['grass']
 
 
+def road_class(highway):
+    """The road class of a highway value: a ``*_link`` slip road takes its parent road's class.
+
+    Every other value, ``None`` included, comes back unchanged. Compare this, not the raw tag,
+    with :data:`ROAD_CLASSES` and the other sets of road classes.
+    """
+    if isinstance(highway, str) and highway.removesuffix('_link') in ROAD_CLASSES:
+        return highway.removesuffix('_link')
+    return highway
+
+
 def road_width(t: dict) -> float:
     """Carriageway width in blocks from tags: width=*, else lanes (+ painted cycle lanes).
 
@@ -354,7 +365,7 @@ def road_width(t: dict) -> float:
             pass
         else:
             if math.isfinite(mapped) and mapped > 0:
-                if hw in ROAD_CLASSES and t.get('lanes'):
+                if road_class(hw) in ROAD_CLASSES and t.get('lanes'):
                     try:
                         return max(mapped, LANE_WIDTH * int(str(t['lanes']).split(';')[0]))
                     except ValueError:
@@ -382,7 +393,7 @@ STEPS_HALF_WIDTH = 1.2     # highway=steps half width in blocks
 
 def _way_line(t: dict, pts, half: float) -> dict:
     """One mapped way as the furniture inference reads it: class, centreline, half width, lit and footway tags."""
-    return {'highway': t.get('highway'), 'points': [(float(p[0]), float(p[1])) for p in pts],
+    return {'highway': road_class(t.get('highway')), 'points': [(float(p[0]), float(p[1])) for p in pts],
             'half': float(half), 'lit': t.get('lit'), 'footway': t.get('footway')}
 
 
@@ -451,12 +462,12 @@ class OSMGround:
 
         roads = {}
         for i, (t, geom, g) in enumerate(feats):
-            if geom == 'line' and t.get('highway') in ROAD_CLASSES and key(t) and len(g) >= 2:
+            if geom == 'line' and road_class(t.get('highway')) in ROAD_CLASSES and key(t) and len(g) >= 2:
                 for p in (g[0], g[-1]):
                     roads.setdefault((key(t), end(p)), []).append(i)
         out = list(feats)
         for i, (t, geom, g) in enumerate(feats):
-            if geom != 'line' or t.get('highway') not in ROAD_CLASSES or not key(t) or len(g) < 2:
+            if geom != 'line' or road_class(t.get('highway')) not in ROAD_CLASSES or not key(t) or len(g) < 2:
                 continue
             if sum(math.dist(a, b) for a, b in zip(g, g[1:])) > MAX_CONTINUATION_LENGTH:
                 continue
@@ -522,7 +533,7 @@ class OSMGround:
                 self.hedge |= set(line_cells(rings[0], 0.6))
 
     def _line(self, t: dict, pts) -> None:
-        hw, b = t.get('highway'), t.get('barrier')
+        hw, b = road_class(t.get('highway')), t.get('barrier')
         if t.get('natural') == 'tree_row':
             # Keep the polyline in MC; trees_layer samples it into a crown sequence (#157).
             self.tree_rows.append([(float(p[0]), float(p[1])) for p in pts])
