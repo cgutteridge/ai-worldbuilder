@@ -2,8 +2,8 @@
 
 Each building is read on its own, never copied.
 
-``typology_spec.generate`` calls a *reader* for every requested house and every building of a
-feature-path (commercial) row. The reader loads that building's lidar and aerial, runs the read step
+``typology_spec.generate`` calls a *reader* for every requested house and every requested building of a
+feature-path (commercial) row (and every way of a built plan being replaced). The reader loads that building's lidar and aerial, runs the read step
 (:mod:`roof_read`) with one designer ask (plus one bounded house-family retry when needed), and returns a *record*: what was read, what it rests on, what is unsure, what the ask cost, and a *patch* of
 spec keys for that building's label. A missing image or a failed ask drops to lidar alone, and a failed
 read to the class default; one building's design is never taken from its neighbour.
