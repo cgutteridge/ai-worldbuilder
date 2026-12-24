@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 731,
+  "nextTaskId": 732,
   "tasks": [
     {
       "id": 599,
@@ -159,7 +159,19 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Observed 2026-12-24 (southampton-build): site_recover recover could not roll back because the game answered Unknown structure for before_highfield_51_m43_decor. Cause (from the jars): the save mod writes templates to generated/<ns>/structures/, game 26.2 reads generated/<ns>/structure/, so a game load works only while the template is in memory. Fix: every recovery reads the .nbt from disk and writes the journalled positions (with block entity data) back, checks the readback before closing the entry, and refuses a wrong open world. Develop with fixtures; no live writes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-730"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-730"},
+    {
+      "id": 731,
+      "title": "Hazy concrete on unclassed land is not painted as lawn (spike)",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [
+        727
+      ],
+      "builderTask": false,
+      "notes": "GOAL. Spike: keep warm hazy hardstanding on unclassed land from becoming lawn. Covers I-118 (S-200, boatyard, cell 55,-26).\nCAUSE. On the aerial the concrete reads as brick; brick away from mapped ways becomes lawn (lib/layers/ground_layer.py about :401-408) and so does unseen paving (:466). Offline counts for 55,-26: 1,076 of 1,733 grass columns are brick-to-lawn. The industrial polygon does not reach the point x7080,z-3245, which has no land-use class (943 of 1,734 dry-kinds grass columns are unclassed), so a land-use rule cannot help there.\nSCOPE. Find a generic signal (colour, texture, other map tags, other evidence) that separates this hardstanding from garden lawn. Do not change aerial_class (other layers use it); unknown land use keeps today's behaviour unless the signal is observed. Record findings in the task notes: either a tested rule or why none is safe. Run ground_layer.py tasks one at a time (also #728, #729). Files: lib/layers/ground_layer.py, lib/sources/ground_sources.py, tests.\nACCEPTANCE. Findings recorded. If a rule lands: synthetic tests; python3 scripts/ground_layer.py --world southampton-build --cell 55,-26 --skip-preview: grass in box x7068..7092, z-3257..-3233 of the kinds PNG falls from about 210 of 625 to under 60 (suggested threshold); --cell 50,-43 grass on the kinds: line changes by at most 5% from a run made before the change.\n S-200 (if a rule lands, after a separately authorised ground redo): the concrete boatyard by the river is not patched with grass.\nNOT VERIFIED. In game; imagery date.\n"
+    }
   
     
   
