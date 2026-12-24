@@ -7225,5 +7225,16 @@
       "builderTask": false,
       "notes": "GOAL. ship-branch 'Main moved' (git merge main in the worktree) works when main's tracker files changed. SEEN. 2026-12-23 on tasks 681 and 685: scripts/pre_commit_checks.py refused tasks/*.json staged by the merge; a manual squash workaround for 685 nearly reverted 691. SCOPE. On task/* branches allow tracker paths whose staged content is identical to the merged-in main; still refuse real edits. ACCEPTANCE. Tests for both.\n\nClosed at efb80e4c55f92ca1591ff3158be23fedba5a103f: Independent review APPROVE at 7d42e7cb. A merge of main into a task branch may stage main's tracker files; ship_branch reverts a merge whose tests on main fail.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/696-hook-merge-main"}
+  ,
+    {
+      "id": 698,
+      "title": "Full test suite on every task commit queues builders on one lock",
+      "status": "done",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Cut waiting on the full-suite flock. SEEN. 2026-12-23: the pre-commit hook runs the full suite on each task/* commit and ship_branch runs it again on main after merge; at least six builders hit the 1800 s lock timeout. SCOPE. Measure suite time first. On task/* branches the hook runs the changed-file subset (reuse ship_branch.plan_tip_tests); full suite stays after merge. TRADE-OFF for the owner: some breaks first show on main at merge. ACCEPTANCE. Timings; a failing post-merge run is handled, not left on main.\n\nClosed at 06dbfd345000139180276383c990faa8c1fdbbb2: Done on task/696-hook-merge-main with 696; independent review APPROVE at 7d42e7cb.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/696-hook-merge-main"}
   ]
 }
