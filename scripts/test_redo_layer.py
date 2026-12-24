@@ -220,12 +220,14 @@ class TestAdditionalRedoChecks(unittest.TestCase):
 
     def test_existing_site_owner_is_checked_without_claiming_another_lock(self):
         import os
+        import time
         from unittest import mock
         import layer_redo
         backend = mock.Mock()
         backend.has_mask.return_value = False
         with mock.patch.dict(os.environ, {'SITE_OWNER': 'outer-owner'}), \
                 mock.patch('script_env.activate_world_from_args'), \
+                mock.patch('site_lock.read', return_value={'owner': 'outer-owner', 'heartbeat': time.time()}), \
                 mock.patch('site_lock.check') as check, \
                 mock.patch('site_lock.run') as lock, \
                 mock.patch.object(layer_redo, 'LayerCommands', return_value=backend):
@@ -234,6 +236,39 @@ class TestAdditionalRedoChecks(unittest.TestCase):
         check.assert_called_once_with()
         lock.assert_not_called()
         backend.apply.assert_called_once_with((0, 0), 'decor')
+
+    def test_site_owner_without_a_held_lock_claims_it_under_that_name(self):
+        """#734: SITE_OWNER alone must not stop --apply for want of a claim."""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        import layer_redo
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch('site_lock.LOCK', Path(tmp) / 'LOCK.json'), \
+                mock.patch.dict('os.environ', {'SITE_OWNER': 'outer-owner', 'SITE_LOCK_FILE': ''}), \
+                mock.patch('script_env.activate_world_from_args'), \
+                mock.patch('site_lock.run', return_value=0) as run:
+            self.assertEqual(layer_redo.main(['--world', 'unit-test', '--cell', '0,0',
+                                              '--layers', 'decor', '--apply']), 0)
+        self.assertEqual(run.call_args.args[0], 'outer-owner')
+        self.assertIn('--locked', run.call_args.args[2])
+
+    def test_site_owner_does_not_take_another_owners_lock(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        import layer_redo
+        import site_lock
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch('site_lock.LOCK', Path(tmp) / 'LOCK.json'), \
+                mock.patch.dict('os.environ', {'SITE_OWNER': 'outer-owner', 'SITE_LOCK_FILE': ''}), \
+                mock.patch('script_env.activate_world_from_args'), \
+                mock.patch('site_lock.subprocess.Popen') as popen:
+            site_lock.claim('someone-else', 'synthetic task')
+            with self.assertRaisesRegex(SystemExit, 'Held by someone-else'):
+                layer_redo.main(['--world', 'unit-test', '--cell', '0,0', '--layers', 'decor', '--apply'])
+            self.assertEqual(site_lock.read()['owner'], 'someone-else')
+        popen.assert_not_called()
 
     def test_child_command_keeps_owner_and_streams_output(self):
         import os
