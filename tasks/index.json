@@ -109,16 +109,7 @@
       "notes": "GOAL. A house spec can give front gables and different walls per house in one feature. SEEN. 2026-12-24 trial on cell 55,-29: roofs join, front gables missing, angled walls show solid glass. ACCEPTANCE. Tests; owner judges in game."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/707-house-gables"},
     
-    {
-      "id": 709,
-      "title": "Editing shared aerial crown zones stales validation of unrelated cells",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. An edit to trees-aerial-crowns.json for one place does not force re-prepare of unaffected cells. SEEN. 2026-12-24, parallel builds on cells 55,-26 and 55,-29. ACCEPTANCE. Synthetic test: a zone edit outside a cell leaves its validation fresh; inside stales it."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/709-crown-zone-staleness"},
+    
     {
       "id": 710,
       "title": "Agent decor rejections print as 'owner: not real'",
