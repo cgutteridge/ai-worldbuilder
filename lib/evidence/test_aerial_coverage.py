@@ -23,7 +23,9 @@ def _reference_samples(aerial, points, sources, radius=0):
             ix, iy = int(px), int(py)
             win = rgb[max(0, iy - radius):iy + radius + 1,
                       max(0, ix - radius):ix + radius + 1]
-            if win.size and win.any():
+            if win.size and (win.any() or not aerial.fill_mask(rgb)[
+                    max(0, iy - radius):iy + radius + 1,
+                    max(0, ix - radius):ix + radius + 1].all()):
                 out[p] = mosaic, px, py, tuple(win.reshape(-1, 3).mean(0) / 255)
     return out
 
@@ -232,17 +234,55 @@ class MosaicCoverageTest(unittest.TestCase):
         import numpy as np
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'dark.png'
-            im = np.zeros((4, 4, 3), dtype=np.uint8)
+            im = np.zeros((32, 32, 3), dtype=np.uint8)
             im[1, 1] = (1, 1, 1)          # under the old 1% brightness cut
             im[2, 1] = (8, 4, 2)          # dark asphalt-like (row=z, col=x)
             Image.fromarray(im).save(path)
             mosaic = aerial.Mosaic(path, 19, 0, 0)
             with mock.patch.object(aerial.Mosaic, 'pixels',
                                    lambda self, pts: {p: (p[0], p[1]) for p in pts}):
-                out = aerial.samples([(1, 1), (1, 2), (0, 0)], [mosaic])
+                out = aerial.samples([(1, 1), (1, 2), (20, 20)], [mosaic])
         self.assertIn((1, 1), out)
         self.assertIn((1, 2), out)
-        self.assertNotIn((0, 0), out)
+        self.assertNotIn((20, 20), out)
+
+    def test_black_pixels_in_dark_ground_count_as_covered(self):
+        """Speckle and small clipped-shadow patches are evidence, not missing imagery (#708)."""
+        import aerial_coverage as aerial
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'shadow.png'
+            im = np.full((128, 128, 3), 6, dtype=np.uint8)
+            im[::3, ::3] = 0                       # speckle
+            im[40:55, 40:55] = 0                   # patch one pixel short of fill
+            im[80:84, :] = 0                       # long thin shadow line
+            Image.fromarray(im).save(path)
+            mosaic = aerial.Mosaic(path, 19, 0, 0)
+            with mock.patch.object(aerial.Mosaic, 'pixels',
+                                   lambda self, pts: {p: (p[0], p[1]) for p in pts}):
+                self.assertEqual(aerial.coverage_counts((0, 0), [mosaic]), (16384, 0))
+                for radius in (0, 2):
+                    out = aerial.samples([(0, 0), (47, 47), (60, 81)], [mosaic], radius=radius)
+                    self.assertEqual(len(out), 3)
+                self.assertEqual(out[(47, 47)][3], (0.0, 0.0, 0.0))
+
+    def test_solid_black_fill_is_a_gap_even_beside_dark_ground(self):
+        import aerial_coverage as aerial
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'gap.png'
+            im = np.full((128, 128, 3), 6, dtype=np.uint8)
+            im[:, :32] = 0                         # missing strip at the image edge
+            im[60:76, 60:76] = 0                   # smallest hole that reads as fill
+            im[100, 100] = 0                       # real black speckle
+            Image.fromarray(im).save(path)
+            mosaic = aerial.Mosaic(path, 19, 0, 0)
+            with mock.patch.object(aerial.Mosaic, 'pixels',
+                                   lambda self, pts: {p: (p[0], p[1]) for p in pts}):
+                gap = 128 * 32 + 16 * 16
+                self.assertEqual(aerial.coverage_counts((0, 0), [mosaic]), (16384 - gap, gap))
+                points = [(0, 0), (67, 67), (100, 100)]
+                for radius in (0, 2):
+                    self.assertEqual(set(aerial.samples(points, [mosaic], radius=radius)),
+                                     {(100, 100)})
 
     def test_near_complete_coverage_names_the_uncovered_column(self):
         """One missing column must not round to a 100.0% blocker (#422)."""
@@ -250,12 +290,12 @@ class MosaicCoverageTest(unittest.TestCase):
         import numpy as np
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'almost.png'
-            im = np.full((128, 128, 3), 40, dtype=np.uint8)
-            im[0, 0] = 0
+            im = np.full((144, 144, 3), 40, dtype=np.uint8)
+            im[128:, 128:] = 0
             Image.fromarray(im).save(path)
             mosaic = aerial.Mosaic(path, 19, 0, 0)
-            with mock.patch.object(aerial.Mosaic, 'pixels',
-                                   lambda self, pts: {p: (p[0], p[1]) for p in pts}):
+            with mock.patch.object(aerial.Mosaic, 'pixels', lambda self, pts: {
+                    p: (130, 130) if p == (0, 0) else p for p in pts}):
                 self.assertEqual(aerial.coverage_counts((0, 0), [mosaic]), (16383, 1))
                 with self.assertRaisesRegex(aerial.CoverageError,
                                             r'1 uncovered columns \(99\.9939%\)'):

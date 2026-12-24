@@ -1,8 +1,9 @@
 """Local XYZ aerial mosaics: coverage, selection and sampling through the world frame.
 
 Discover both centre-named mosaics and legacy northwest-named mosaics. Images
-are never fetched here. Exact black fill (and RGBA transparent pixels composited
-to black by ``load_rgb``) marks no-data; dark real evidence still counts.
+are never fetched here. Solid blocks of exact black (and RGBA transparent pixels
+composited to black by ``load_rgb``) mark no-data; dark real evidence, including
+scattered or small patches of exact black, still counts.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 from PIL import Image
 
 import cellmath
@@ -27,6 +29,8 @@ class CoverageError(ValueError):
 
 
 RGB_CACHE_BYTES = 64 * 1024 * 1024
+# Side, in image pixels, of the smallest all-black square that reads as missing imagery.
+FILL_SIDE = 16
 
 
 def _file_stamp(path):
@@ -116,6 +120,26 @@ def load_rgb(path: Path) -> np.ndarray:
         rgb.setflags(write=False)
         cache.put(key, rgb)
     return rgb
+
+
+def fill_mask(rgb: np.ndarray) -> np.ndarray:
+    """Pixels that are missing imagery rather than black ground.
+
+    A pixel is fill when it lies in an all-black square of ``FILL_SIDE`` pixels
+    (clipped to the image size): absent tiles and padding are solid, while
+    clipped shadows are speckled or ragged.
+
+    @param rgb: uint8 array shaped ``(height, width, 3)``
+    @returns: boolean array shaped ``(height, width)``
+    """
+    mask = ~rgb.any(axis=2)
+    sides = [min(FILL_SIDE, n) for n in mask.shape]
+    for axis, side in enumerate(sides):
+        mask = sliding_window_view(mask, side, axis=axis).all(axis=-1)
+    for axis, side in enumerate(sides):
+        pad = [(side - 1, side - 1) if a == axis else (0, 0) for a in range(2)]
+        mask = sliding_window_view(np.pad(mask, pad), side, axis=axis).any(axis=-1)
+    return mask
 
 
 class _Coordinates:
@@ -246,17 +270,24 @@ def samples(points, sources, *, radius=0):
     """Best-resolution usable sample per column as ``(mosaic, px, py, RGB)``.
 
     Multiple mosaics may jointly cover a cell. Later sources only fill gaps.
-    A column is no-data only when every pixel in its sample window is exact
-    black fill (``radius`` widens that window); dark non-black evidence counts.
+    A column is no-data only when every pixel in its sample window is black fill
+    (see ``fill_mask``; ``radius`` widens that window); dark evidence counts.
     """
     out = {}
     for mosaic, pixels, rgb, covered in _sample_pixels(list(points), sources):
+        fill = None
         for p, (px, py) in pixels.items():
             ix, iy = int(px), int(py)
-            win = rgb[max(0, iy - radius):iy + radius + 1,
-                      max(0, ix - radius):ix + radius + 1]
-            if win.size == 0 or not win.any():
+            window = (slice(max(0, iy - radius), iy + radius + 1),
+                      slice(max(0, ix - radius), ix + radius + 1))
+            win = rgb[window]
+            if win.size == 0:
                 continue
+            if not win.any():
+                if fill is None:
+                    fill = fill_mask(rgb)
+                if fill[window].all():
+                    continue
             colour = tuple(win.reshape(-1, 3).mean(0) / 255)
             out[p] = mosaic, px, py, colour
             covered.add(p)
@@ -294,6 +325,8 @@ def coverage_counts(cell, sources=None):
         keys = list(pixels)
         xy = np.asarray(list(pixels.values()), dtype=int)
         usable = rgb[xy[:, 1], xy[:, 0]].any(axis=1)
+        if not usable.all():
+            usable |= ~fill_mask(rgb)[xy[:, 1], xy[:, 0]]
         covered.update(p for p, present in zip(keys, usable) if present)
     return len(covered), len(points) - len(covered)
 
