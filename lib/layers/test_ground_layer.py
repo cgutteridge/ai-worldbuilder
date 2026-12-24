@@ -2444,6 +2444,61 @@ class TestDoorwayGround(SyntheticGroundBox, unittest.TestCase):
                 self.assertEqual([lc.full(world.block(*p)) for p in headroom], ['minecraft:air'] * 2)
                 self.assertEqual(lc.full(world.block(6, 46, 7)), flight[(6, 46, 7)])
 
+    def test_ground_keeps_the_approach_step_out_lowers_into_higher_ground(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from block_store import MemoryBlocks
+        from journal_testkit import JournalWorld
+        from site_kit import World
+        import stoop
+
+        # #742: blocks from the real stoop.step_out, door floor y46 below mapped ground y47. It cuts
+        # columns that hold no step (and, for ledge_stair, a stair facing away from the door).
+        door = 'minecraft:oak_door[facing=south,half=lower,hinge=left,open=false]'
+        ghost = {(x, y, z): 'minecraft:gray_concrete' for x in range(16) for z in range(16) for y in range(40, 48)}
+        cases = {'lowered, no stair': (False, 4, {}),
+                 'ledge stair': (True, 13, {(6, 47, 8): 'minecraft:stone_stairs[facing=south,half=bottom]'})}
+        for name, (ledge_stair, step_max, ledge) in cases.items():
+            placed = {}
+            build = SimpleNamespace(live=World(store=MemoryBlocks(ghost)), owner={}, foreign=set(),
+                                    spec={'step_max': step_max, 'ledge_stair': ledge_stair})
+            stoop.step_out(build, (6, 3), 'S', 46, lambda x, y, z, st: placed.__setitem__((x, y, z), lc.full(st)))
+            self.assertEqual({p: placed.get(p) for p in ledge}, ledge)
+            lowered = [(6, z) for z in range(4, 8)]
+            own = mock.patch.object(gl.lc, 'ignored_builds', return_value=frozenset({'box_ground'}))
+            tall = mock.patch.object(self, 'BOX', (0, 0, 15, 15))
+            with self.subTest(name), own, tall, JournalWorld() as jw:
+                jw.blocks.write_many(ghost)
+                jw.build('shop', 'feature', {(6, 46, 3): 'minecraft:smooth_stone', (6, 47, 2): door,
+                                             (6, 48, 2): door.replace('lower', 'upper'), **placed},
+                         cell=(0, 0), strict=True)
+                plan, _ = self.plan_doorway(jw)
+                self.assertFalse([p for p in plan.cells if (p[0], p[2]) in lowered])
+                world = World(store=jw.blocks)
+                self.assertEqual([lc.full(world.block(x, 47, z)) for x, z in lowered], ['minecraft:air'] * 4)
+                for pos, state in ledge.items():
+                    self.assertNotIn(pos, plan.cells)
+                    self.assertEqual(lc.full(world.block(*pos)), state)
+
+    def test_ground_clears_a_surface_left_high_above_a_door_step(self):
+        from unittest import mock
+        from journal_testkit import JournalWorld
+
+        # #742: mapped ground stood three above the tread, so the old surface sits above the headroom.
+        door = 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]'
+        old = {(6, y, 7): 'minecraft:light_gray_concrete' for y in (45, 46, 47)}
+        own = mock.patch.object(gl.lc, 'ignored_builds', return_value=frozenset({'box_ground'}))
+        with own, JournalWorld() as jw:
+            jw.blocks.write_many({(x, 40, z): 'minecraft:stone' for x in range(16) for z in range(8)})
+            jw.build('shop', 'feature', {(6, 45, 6): 'minecraft:smooth_stone', (6, 46, 5): door,
+                                         (6, 47, 5): door.replace('lower', 'upper'),
+                                         (6, 44, 7): 'minecraft:stone_stairs[facing=north,half=bottom]'},
+                     cell=(0, 0), strict=True)
+            jw.build('box_ground', 'ground', old, cell=(0, 0), strict=True)
+            plan, _ = self.plan_doorway(jw)
+            self.assertEqual({p: b for p, b in plan.cells.items() if (p[0], p[2]) == (6, 7)},
+                             dict.fromkeys(old, 'minecraft:air'))
+
     def test_ground_clears_its_own_leftovers_from_a_doorway_once(self):
         from journal_testkit import JournalWorld
         from site_kit import World

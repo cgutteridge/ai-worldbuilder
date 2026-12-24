@@ -31,7 +31,7 @@ margin is surfaced, below that air, task 286; a column where a feature owns only
 the lidar surface is the ground's above the feature's highest owned block, and the fill never
 overwrites them, task 297). A landed door's exterior sill keeps its passage open and its support
 intact (task 666). A door step column whose tread lies below the mapped ground is not surfaced, and
-ground blocks an earlier apply left over a tread are cleared (task 742). A minor roof-only fringe outside a settled building body
+ground blocks an earlier apply left anywhere over a tread are cleared (task 742). A minor roof-only fringe outside a settled building body
 does not enlarge its ground footprint: evidenced outdoor terrain below the eaves can be surfaced
 above buried margin fill, preserving roof blocks, fill and intentional air (tasks 576 and 655).
 Without terrain evidence that fringe stays excluded,
@@ -1274,18 +1274,22 @@ def _fresh_world(strict: bool = False) -> World:
     return fresh_planning_world(strict=strict)
 
 
-def leftover_doorway_blocks(registry, name: str, sills: dict, block) -> set:
+def leftover_doorway_blocks(registry, name: str, sills: dict, block,
+                            treads: Mapping = MappingProxyType({})) -> set:
     """Blocks an earlier apply of ground plan ``name`` left in a landed doorway's opening (task 667).
 
     Ground skips doorway columns, so nothing else would remove them. Only a position this plan
     owns now, whose live block still matches the journal, counts.
 
     @param registry: cell journal
-    @param sills: ``{(x, z): {sill or step tread y}}`` (:func:`landed_doorway_sills`, :func:`door_step_treads`)
+    @param sills: :func:`landed_doorway_sills` result
+    @param treads: :func:`door_step_treads` result; over a tread every height counts, so no surface
+        is left floating above the headroom
     @param block: live reader ``(x, y, z) -> state``
     @returns: positions to set to air
     """
     opening = {(x, y + dy, z) for (x, z), ys in sills.items() for y in ys for dy in (1, 2)}
+    opening |= {(x, y, z) for (x, z), ys in treads.items() for y in range(min(ys) + 1, lc.SCAN_TOP + 1)}
     return {pos for pos, (owner, state) in registry.owned(opening).items()
             if owner == name and block_id(state, policy='read') not in lc.AIRS and same(state, block(*pos))}
 
@@ -1302,8 +1306,8 @@ def _plan_ground(cell, plan, world):
     registry = view_registry()
     sills = landed_doorway_sills(cell, states, ignored)
     treads = door_step_treads(states)
-    openings = {q: sills.get(q, set()) | treads.get(q, set()) for q in sills.keys() | treads.keys()}
-    leftovers = leftover_doorway_blocks(registry, plan_name(cell, 'ground'), openings, world.block) - masked.keys()
+    leftovers = leftover_doorway_blocks(registry, plan_name(cell, 'ground'), sills, world.block,
+                                        treads) - masked.keys()
     bridge = landed_bridge_columns(registry, cellmath.bounds(cell, 1), world.block, ignored)
     result = plan_cell(cell, masked, set(states), plan, world, owned_air=air, settled_fp=settled_footprint(cell),
                        owned_states=states, doorway_sills=sills,
