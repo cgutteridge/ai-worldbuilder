@@ -7137,5 +7137,16 @@
       "builderTask": false,
       "notes": "GOAL. Aerial coverage checks tell real black pixels from missing imagery. SEEN. 2026-12-24 trial on cell 55,-29. ACCEPTANCE. Synthetic tests for dark ground inside coverage and true gaps.\n\nClosed at 6894af3408beb15373775c805f5d53058f956a21: Exact black counts as missing only inside a solid 16x16 block (15514d68), independent review APPROVE. Trade-off: strips under 16 px now read as covered and such black wins over coarser imagery; threshold not checked on real imagery. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/708-black-pixels"}
+  ,
+    {
+      "id": 697,
+      "title": "A conflicted ship_branch merge leaves main half-merged",
+      "status": "done",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. scripts/ship_branch.py leaves main clean when the --no-ff merge fails. SEEN. 2026-12-23 task 681: merge_branch printed 'merge failed' and returned 1 with MERGE_HEAD left in the shared checkout while cell builds ran from it. SCOPE. git merge --abort on that failure path; say so in the message; never abort a merge this run did not start. ACCEPTANCE. Test with a real conflicting repo.\n\nClosed at 65ff836c57d6d0e93b582a593c636e8605f1d87e: A conflicted merge is aborted and reported, an open MERGE_HEAD is refused before any checkout (9ffdcab4, 69d125e0), independent review APPROVE. Residual: a merge opened in the root checkout during tip tests could still be dropped. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/697-merge-abort"}
   ]
 }

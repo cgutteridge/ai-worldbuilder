@@ -61,16 +61,7 @@
       "builderTask": false,
       "notes": "GOAL. ship-branch 'Main moved' (git merge main in the worktree) works when main's tracker files changed. SEEN. 2026-12-23 on tasks 681 and 685: scripts/pre_commit_checks.py refused tasks/*.json staged by the merge; a manual squash workaround for 685 nearly reverted 691. SCOPE. On task/* branches allow tracker paths whose staged content is identical to the merged-in main; still refuse real edits. ACCEPTANCE. Tests for both."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/696-hook-merge-main"},
-    {
-      "id": 697,
-      "title": "A conflicted ship_branch merge leaves main half-merged",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. scripts/ship_branch.py leaves main clean when the --no-ff merge fails. SEEN. 2026-12-23 task 681: merge_branch printed 'merge failed' and returned 1 with MERGE_HEAD left in the shared checkout while cell builds ran from it. SCOPE. git merge --abort on that failure path; say so in the message; never abort a merge this run did not start. ACCEPTANCE. Test with a real conflicting repo."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/697-merge-abort"},
+    
     {
       "id": 698,
       "title": "Full test suite on every task commit queues builders on one lock",
