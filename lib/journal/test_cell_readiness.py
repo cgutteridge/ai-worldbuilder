@@ -1112,6 +1112,88 @@ class ReadinessTest(unittest.TestCase):
                                            meta={'evidence_revision': stamped['evidence_revision'],
                                                  'journal_revision': stamped['journal_revision']}))
 
+    def _crown_checks(self):
+        """Validate cell 0,0, then return ``(write, check)`` for edits to the shared crown reads (709)."""
+        import json
+        from unittest import mock
+        import aerial_coverage
+        from cell_readiness import ReadinessPolicy
+        from readiness_evidence import LocalEvidence
+        root = self.world.root
+        frame = root / 'config' / 'world-frame.json'
+        frame.parent.mkdir()
+        frame.write_text(json.dumps({'offsets': {'easting': 0, 'northing': 0, 'sea_level': 0}}))
+        path = root / 'reference' / 'trees-aerial-crowns.json'
+        clip = path.parent / 'vector_map' / 'home' / 'buildings-cell-0-0.geojson'
+        clip.parent.mkdir(parents=True)
+        clip.write_text('{"type":"FeatureCollection","features":[]}')
+        self.world.seed((0, 0), ghost_ground=True)
+        for patch in (mock.patch.object(LocalEvidence, 'lidar_status', return_value=([], [])),
+                      mock.patch.object(aerial_coverage, 'coverage_counts', return_value=(16384, 0)),
+                      mock.patch.object(aerial_coverage, 'mosaics', return_value=[])):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        def policy():
+            return ReadinessPolicy(self.world.reg, LocalEvidence(root), require_plan_identity=True)
+
+        def write(data):
+            path.write_text(data if isinstance(data, str) else json.dumps(data))
+
+        return write, lambda: policy().check((0, 0)), lambda: policy().validate((0, 0))
+
+    @staticmethod
+    def _crowns(zone, *crowns):
+        return {'evidence': 'sheet', 'zones': [list(zone)],
+                'crowns': [{'x': x, 'z': z, 'r': 3} for x, z in crowns]}
+
+    def test_crown_zone_edits_outside_a_cell_leave_its_validation_fresh(self):
+        write, check, validate = self._crown_checks()
+        without_file = validate()
+        # A first read elsewhere, including one that stops at this cell's edge.
+        write({'3,0': self._crowns((384, 0, 511, 127), (400, 20))})
+        self.assertEqual(check()['revision_parts'], without_file['revision_parts'])
+        write({'3,0': self._crowns((384, 0, 420, 50), (401, 20), (402, 30)),
+               '1,0': self._crowns((128, 0, 255, 127), (128, 20))})
+        report = check()
+        self.assertTrue(report['validated'], report['blockers'])
+        self.assertEqual(report['revision_parts'], without_file['revision_parts'])
+
+    def test_crown_zone_edits_inside_a_cell_stale_its_validation(self):
+        write, check, validate = self._crown_checks()
+        stale = 'validation stale (evidence facts changed)'
+        far = self._crowns((384, 0, 511, 127), (400, 20))
+        write({'3,0': far})
+        validate()
+        for own in (self._crowns((0, 0, 60, 60), (10, 10)),
+                    self._crowns((0, 0, 70, 60), (10, 10)),
+                    self._crowns((0, 0, 70, 60), (12, 10))):
+            write({'0,0': own, '3,0': far})
+            self.assertIn(stale, check()['blockers'])
+            validate()
+        write({'3,0': far})
+        self.assertIn(stale, check()['blockers'])
+
+    def test_crown_read_filed_under_another_cell_but_reaching_in_stales_validation(self):
+        write, check, validate = self._crown_checks()
+        stale = 'validation stale (evidence facts changed)'
+        validate()
+        for entry in (self._crowns((100, 0, 200, 60)), self._crowns((200, 0, 250, 60), (127, 5))):
+            write({'1,0': entry})
+            self.assertIn(stale, check()['blockers'])
+            validate()
+
+    def test_crown_reads_that_cannot_be_placed_stale_validation(self):
+        write, check, validate = self._crown_checks()
+        stale = 'validation stale (evidence facts changed)'
+        validate()
+        for data in ('{"3,0": ', '[]', {'0, 0': self._crowns((0, 0, 9, 9))},
+                     {'3,0': {'zones': [[384, 0]], 'crowns': []}},
+                     {'3,0': {'zones': []}}):
+            write(data)
+            self.assertIn(stale, check()['blockers'], data)
+            validate()
+
     def test_apply_refreshes_stale_validation_under_the_lock_when_checks_pass(self):
         """Task 232: apply re-checks readiness and rewrites validation when only the note is stale."""
         from cell_journal import Note
