@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 717,
+  "nextTaskId": 718,
   "tasks": [
     {
       "id": 599,
@@ -56,7 +56,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the #715 review. cell_gaps reports neither coverage warnings nor the marker, and done=False is falsy, so a cell held back only by a coverage warning can still show Completed/DONE (see lib/journal/cell_journal.py, near line 1608; verify first). Also reword 'cell_gaps is empty' in .agents/skills/cell-orchestrator/SKILL.md (end-of-builder check) and the index text in lib/site/site_pages.py: the dict is never literally empty."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
+    {
+      "id": 717,
+      "title": "Designers sharing a scratch folder can overwrite each other's files",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen in a swarm run on cell 50,-43: parallel designers shared one session scratchpad, one ran another's mk.py and rewrote its build spec (w242322573.json). It came out intact by luck. Give each designer a private scratch subfolder in the dispatch brief (.agents/skills/cell-orchestrator/SKILL.md) or in the tooling."
+    }
   
     
   
