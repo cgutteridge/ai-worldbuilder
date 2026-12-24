@@ -663,6 +663,33 @@ def is_hedge_green(rgb) -> bool:
     return aerial_class(rgb) == 'shade' and HEDGE_HUE[0] <= hsv(rgb)[0] <= HEDGE_HUE[1]
 
 
+# Pale warm mosaic colour: sun-lit concrete, gravel or rubble (#731). Hue at most, saturation from-to,
+# luminance at least. Sunlit lawn on the mosaic is greener (hue above 36) or darker; parched straw lawn
+# measured hue 34-40, saturation 0.23-0.28, luminance 0.55-0.60, outside on saturation and luminance.
+PALE_HUE, PALE_SAT, PALE_LUM = 36.0, (0.13, 0.22), 0.60
+PALE_NEED = 4                           # pale warm columns in a column's 3x3, so one bright pixel is not ground
+
+
+def pale_warm_columns(rgb: dict) -> set:
+    """Columns whose mosaic colour reads as pale warm hard surface, not lawn or brick (#731).
+
+    A column counts when its own hue is at most :data:`PALE_HUE` and at least :data:`PALE_NEED` columns
+    of its 3x3 are pale warm. Registered aerials (``RegRGB``) never count. Says nothing about land use:
+    the caller decides where the signal applies.
+
+    @param rgb: ``{(x, z): 0..1 RGB}``
+    @returns: the columns that count
+    """
+    warm = {q: c for q, c in rgb.items() if not isinstance(c, RegRGB) and hsv(c)[0] <= PALE_HUE}
+    pale = set()
+    for q, c in warm.items():
+        _h, s, lum = hsv(c)
+        if PALE_SAT[0] <= s <= PALE_SAT[1] and lum >= PALE_LUM:
+            pale.add(q)
+    return {(x, z) for x, z in warm
+            if sum((x + a, z + b) in pale for a in (-1, 0, 1) for b in (-1, 0, 1)) >= PALE_NEED}
+
+
 def majority(grid: dict, free: set, passes: int = 2, need: int = 5) -> dict:
     """3×3 majority filter over ``free`` columns so single-pixel speckle does not become blocks."""
     cur = dict(grid)
