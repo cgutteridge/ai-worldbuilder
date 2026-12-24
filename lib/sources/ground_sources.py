@@ -81,8 +81,20 @@ def line_cells(pts, half: float) -> dict:
     """{(x, z): (distance, along)} for columns whose centre is within ``half`` of a polyline."""
     out, acc = {}, 0.0
     for a, b in zip(pts, pts[1:]):
+        z0 = math.floor(min(a[1], b[1]) - half) - 1
+        z1 = math.ceil(max(a[1], b[1]) + half) + 1
+        dx, dz = b[0] - a[0], b[1] - a[1]
+        # Columns further than this from the segment's infinite line cannot be within
+        # ``half`` of the segment, so a diagonal segment need not scan its whole box.
+        reach = (half + 0.01) * math.hypot(dx, dz)
         for x in range(math.floor(min(a[0], b[0]) - half) - 1, math.ceil(max(a[0], b[0]) + half) + 1):
-            for z in range(math.floor(min(a[1], b[1]) - half) - 1, math.ceil(max(a[1], b[1]) + half) + 1):
+            lo, hi = z0, z1
+            if dx:
+                mid = dz * (x + .5 - a[0])
+                za, zb = a[1] + (mid - reach) / dx, a[1] + (mid + reach) / dx
+                lo = max(lo, math.floor(min(za, zb) - .5) - 1)
+                hi = min(hi, math.ceil(max(za, zb) - .5) + 2)
+            for z in range(lo, hi):
                 d, t = cellmath.segment_distance((x + .5, z + .5), a, b, along=True)
                 if d <= half and ((x, z) not in out or d < out[(x, z)][0]):
                     out[(x, z)] = (d, acc + t)

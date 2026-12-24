@@ -205,7 +205,7 @@ def read_map_ways(path: Path, frame: wf.WorldFrame) -> tuple[dict, ...]:
         osm_id = str(tags.get('osm_id') or tags.get('osm_way_id') or '')
         parts = _geom_lines(feat.get('geometry') or {})
         for i, part in enumerate(parts):
-            points = [wf.wgs84_to_mc(c[1], c[0], frame) for c in part if len(c) >= 2]
+            points = wf.wgs84_batch_to_mc([(c[1], c[0]) for c in part if len(c) >= 2], frame)
             if len(points) >= 2:
                 out.append({'osm_id': osm_id if len(parts) == 1 else f'{osm_id}#{i}',
                             'tags': tags, 'points': points})

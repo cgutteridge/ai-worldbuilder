@@ -2,6 +2,9 @@
 """Tests for vector-map download/cache/reference contract (no network)."""
 from __future__ import annotations
 
+import math
+import os
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -141,6 +144,95 @@ class VectorMapGuideLines(unittest.TestCase):
                 _write_clip(vmc.reference_dir(root), 'place')
                 ready = cs.vector_map_guide_lines(0, 0, idx=fake_idx)
                 self.assertTrue(any('HAVE' in line and 'geojson' in line for line in ready))
+
+
+class MemoOverClips(unittest.TestCase):
+    """The in-process memo must never serve rows built from other inputs."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.clip = self.dir / 'a.geojson'
+        self.clip.write_text('one')
+        self.frame = mock.Mock(offset_e=1, offset_n=2)
+        self.builds = 0
+        patch = mock.patch.dict(vmc._CLIP_RESULTS, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def rows(self, sources=None, select=lambda row: True):
+        sources = sorted(self.dir.glob('*.geojson')) if sources is None else sources
+
+        def build():
+            self.builds += 1
+            return [{'text': [p.read_text() for p in sources]}]
+
+        return vmc.memo_over_clips('t', sources, self.frame, build, select)
+
+    def test_unchanged_inputs_build_once_and_callers_get_copies(self):
+        self.rows()[0]['text'].append('mutated')
+        self.assertEqual(self.rows(), [{'text': ['one']}])
+        self.assertEqual(self.builds, 1)
+        self.assertEqual(self.rows(select=lambda row: False), [])
+
+    def test_edit_with_preserved_timestamp_add_and_remove_rebuild(self):
+        self.rows()
+        stamp = self.clip.stat()
+        self.clip.write_text('two')
+        os.utime(self.clip, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(self.rows(), [{'text': ['two']}])
+        other = self.dir / 'b.geojson'
+        other.write_text('more')
+        self.assertEqual(self.rows(), [{'text': ['two', 'more']}])
+        other.unlink()
+        self.assertEqual(self.rows(), [{'text': ['two']}])
+        self.assertEqual(self.builds, 4)
+
+    def test_frame_offset_and_cell_size_rebuild(self):
+        self.rows()
+        self.frame.offset_e = 3
+        self.rows()
+        with mock.patch('cellmath.cell_size', return_value=64):
+            self.rows()
+        self.assertEqual(self.builds, 3)
+
+    def test_clip_rewritten_during_the_build_is_not_remembered(self):
+        def build():
+            self.clip.write_text('later')
+            return ['early']
+
+        vmc.memo_over_clips('t', [self.clip], self.frame, build, bool)
+        self.assertNotIn('t', vmc._CLIP_RESULTS)
+
+
+class LineCellsScan(unittest.TestCase):
+    """The narrowed scan keeps exactly the columns, values and order of a whole-box scan."""
+
+    def test_matches_whole_box_scan(self):
+        import cellmath
+        from ground_sources import line_cells
+
+        def whole_box(pts, half):
+            out, acc = {}, 0.0
+            for a, b in zip(pts, pts[1:]):
+                for x in range(math.floor(min(a[0], b[0]) - half) - 1, math.ceil(max(a[0], b[0]) + half) + 1):
+                    for z in range(math.floor(min(a[1], b[1]) - half) - 1, math.ceil(max(a[1], b[1]) + half) + 1):
+                        d, t = cellmath.segment_distance((x + .5, z + .5), a, b, along=True)
+                        if d <= half and ((x, z) not in out or d < out[(x, z)][0]):
+                            out[(x, z)] = (d, acc + t)
+                acc += math.dist(a, b)
+            return out
+
+        rng = random.Random(694)
+        for trial in range(300):
+            whole = trial % 2
+            pts = [(rng.randint(-40, 40), rng.randint(-40, 40)) if whole
+                   else (rng.uniform(-40, 40), rng.uniform(-40, 40)) for _ in range(rng.randint(2, 4))]
+            if not trial % 7:
+                pts += [pts[-1], (pts[-1][0], pts[-1][1] + 5), (pts[-1][0] + 1e-7, pts[-1][1] - 5)]
+            half = rng.choice((0, 0.5, math.sqrt(0.5), 1.5, 2.5, 6.0))
+            self.assertEqual(list(line_cells(pts, half).items()), list(whole_box(pts, half).items()), (pts, half))
 
 
 if __name__ == '__main__':
