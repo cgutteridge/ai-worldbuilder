@@ -323,8 +323,9 @@ class Plan:
     def boxes(self, cells=None):
         """Greedy merge of ``cells`` into axis-aligned boxes.
 
-        Runs along x, then z, then y. Air is first, then solids bottom-up, then
-        attachables, so a clear is never placed under a block still to be removed.
+        Runs along x, then z, then y. Air is first, then solids bottom-up, then water
+        (so its bed and walls stand before it can flow), then attachables, so a clear
+        is never placed under a block still to be removed.
 
         @param cells: ``{pos: state}`` to merge; default is every cell in the plan
         @returns: ``[(lo, hi, state)]``
@@ -375,7 +376,8 @@ class Plan:
         attach = lambda s: any(k in bid(s) for k in ATTACH)
         # clear (air) first, then solids bottom-up, then attachables: surfaces such as
         # dirt_path or crops are never placed under terrain that is still to be cleared
-        out.sort(key=lambda b: (attach(b[2]), bid(b[2]) != 'minecraft:air', b[0][1], b[0][0], b[0][2]))
+        out.sort(key=lambda b: (attach(b[2]), bid(b[2]) != 'minecraft:air', bid(b[2]) == 'minecraft:water',
+                                b[0][1], b[0][0], b[0][2]))
         return out
 
     def summary(self):
