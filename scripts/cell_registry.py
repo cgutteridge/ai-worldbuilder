@@ -1242,20 +1242,23 @@ def _dispatch(args):
                                     + action + ', then retry prepare')
                     raise RegistryError(f'--feature {args.feature}: not a typed feature planned in the journal '
                                         '(railway, structure, station)' + guidance)
-            if args.cmd == 'prepare' and args.apply and not os.environ.get('SITE_OWNER'):
+            if args.cmd == 'prepare' and args.apply:
                 import site_lock
-                owner = args.owner or f'prepare-{os.getpid()}'
-                command = [sys.executable, str(Path(__file__).resolve()), '--world', args.world]
-                if args.root:
-                    command += ['--root', str(args.root)]
-                command += ['prepare', '--cell', args.cell, '--apply']
-                if args.evidence_only:
-                    command.append('--evidence-only')
-                if args.feature:
-                    command += ['--feature', args.feature]
-                if args.json:
-                    command.append('--json')
-                return site_lock.run(owner, f'prepare cell {args.cell}', command)
+                held = site_lock.read()
+                # A SITE_OWNER with no fresh lock of its own holds nothing: lock here too (#700).
+                if not (site_lock.fresh(held) and held['owner'] == os.environ.get('SITE_OWNER')):
+                    owner = args.owner or f'prepare-{os.getpid()}'
+                    command = [sys.executable, str(Path(__file__).resolve()), '--world', args.world]
+                    if args.root:
+                        command += ['--root', str(args.root)]
+                    command += ['prepare', '--cell', args.cell, '--apply']
+                    if args.evidence_only:
+                        command.append('--evidence-only')
+                    if args.feature:
+                        command += ['--feature', args.feature]
+                    if args.json:
+                        command.append('--json')
+                    return site_lock.run(owner, f'prepare cell {args.cell}', command)
             policy = policy_for(reg)
             if args.cmd == 'check':
                 report = policy.check(cell, args.operation)
