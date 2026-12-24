@@ -692,6 +692,74 @@ class TestUndo(Base):
         self.assertEqual(self.blocks.read(P(0, 0, 1)), DIRT)
         self.assertEqual(self.applied[-1].kept, {P(0, 0)})
 
+    # --- #711: a feature undo keeps hand blocks in cleared space without being asked ------------
+    def test_feature_undo_keeps_a_hand_block_in_a_cleared_position(self):
+        self.blocks.write_many({P(0, 0): DIRT, P(0, 0, 1): DIRT})
+        self.blocks.flush()
+        self.build('house', 'feature', {P(0, 0): AIR, P(0, 0, 1): AIR, P(0, 0, 2): STONE})
+        self.blocks.write_many({P(0, 0): GLASS, P(0, 0, 2): GLASS})
+        self.blocks.flush()
+        self.reg.change(Undo('house'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), GLASS)            # hand block in cleared space
+        self.assertEqual(self.blocks.read(P(0, 0, 1)), DIRT)          # untouched clear restored
+        self.assertEqual(self.blocks.read(P(0, 0, 2)), AIR)           # placed block: as before #711
+        self.assertEqual(self.applied[-1].kept, {P(0, 0)})
+        self.assertEqual(self.lines()[-2]['meta']['kept'], [list(P(0, 0))])
+
+    def test_feature_undo_does_not_count_an_already_restored_block(self):
+        self.blocks.write(P(0, 0), DIRT)
+        self.blocks.flush()
+        self.build('house', 'feature', {P(0, 0): AIR})
+        self.blocks.write(P(0, 0), DIRT)
+        self.blocks.flush()
+        self.reg.change(Undo('house'), self.apply)
+        self.assertEqual(self.applied[-1].kept, frozenset())
+        self.assertEqual(self.blocks.read(P(0, 0)), DIRT)
+
+    def test_feature_undo_restores_over_what_physics_moved_into_cleared_space(self):
+        arrivals = ('minecraft:water[level=1]', 'minecraft:water[level=8]', 'minecraft:water[level=0]',
+                    'minecraft:lava[level=2]', 'minecraft:snow[layers=1]', 'minecraft:sand',
+                    'minecraft:gravel', 'minecraft:red_concrete_powder', 'minecraft:fire')
+        where = [P(0, 0, i) for i in range(len(arrivals))]
+        solid = P(0, 0, len(arrivals))                                # a full block, not a layer
+        self.blocks.write_many(dict.fromkeys([*where, solid], STONE))
+        self.blocks.flush()
+        self.build('house', 'feature', dict.fromkeys([*where, solid], AIR))
+        self.blocks.write_many({**dict(zip(where, arrivals)), solid: 'minecraft:snow_block'})
+        self.blocks.flush()
+        self.reg.change(Undo('house'), self.apply)
+        self.assertEqual({self.blocks.read(p) for p in where}, {STONE})
+        self.assertEqual(self.applied[-1].kept, {solid})
+
+    def test_feature_undo_refuses_before_journalling_when_cleared_space_is_unreadable(self):
+        self.blocks.write(P(0, 0), DIRT)
+        self.blocks.flush()
+        self.build('house', 'feature', {P(0, 0): AIR})
+        before = self.lines()
+        with mock.patch.object(self.blocks, 'read_many', side_effect=lambda ps: dict.fromkeys(ps)):
+            with self.assertRaisesRegex(Refused, 'cannot be read'):
+                self.reg.change(Undo('house'), self.apply)
+        self.assertEqual(self.lines(), before)
+        self.reg.change(Undo('house'), self.apply)                     # still there to retry
+        self.assertEqual(self.blocks.read(P(0, 0)), DIRT)
+
+    def test_feature_undo_restore_cleared_restores_over_a_hand_block(self):
+        self.blocks.write(P(0, 0), DIRT)
+        self.blocks.flush()
+        self.build('house', 'feature', {P(0, 0): AIR})
+        self.blocks.write(P(0, 0), GLASS)
+        self.blocks.flush()
+        self.reg.change(Undo('house', restore_cleared=True), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), DIRT)
+        self.assertEqual(self.applied[-1].kept, frozenset())
+
+    def test_preview_of_a_feature_undo_reads_no_blocks(self):
+        self.blocks.write(P(0, 0), DIRT)
+        self.blocks.flush()
+        self.build('house', 'feature', {P(0, 0): AIR})
+        with mock.patch.object(self.blocks, 'read_many', side_effect=AssertionError('read')):
+            self.assertEqual(self.reg.preview_undo('house').cells, {P(0, 0): DIRT})
+
     def test_undo_removes_a_light_block_the_build_placed(self):
         # light cancels ownership like air, so it went unrestored the same way.
         light = 'minecraft:light[level=15]'
