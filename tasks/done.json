@@ -7324,5 +7324,16 @@
       "builderTask": false,
       "notes": "Owner, judging a cell in game for #687: street lamps look like short bollards. Every mapped or observed `street_lamp` builds the same 3-block stack in `lib/sources/street_furniture.py`; street photos show residential columns about 5 to 6 m or more (1 block is about 1 m).\n\nChange: give the lamp a height (blocks including the lantern). Default 6; 8 beside a mapped motorway, trunk, primary or secondary road; a `height` on a designer row or observation wins. Under a canopy or other obstruction the lamp shortens (never below 3) instead of being dropped. Tool only, generic over place and provider; no live cell is redone without the owner's yes, and the in-game look is the owner's verdict.\n\nDone: tests cover the new shape, branch reviewed and merged (ADR 005), and the built cells still holding 3-block lamps are reported.\n\n\nClosed at e16e25ae23824002bead85c5e27dca41d94ac474: Lamps stand 6 blocks, 8 beside a main road; recorded height wins; shortened under a canopy. Merged locally, not pushed. No live cell redone.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9", "claimedChatId": "zen-newton-11adf9"}
+  ,
+    {
+      "id": 721,
+      "title": "Street lamp posts are nether brick fence",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Owner, after seeing the 6-block lamps (#718) in game: the height is good, use nether brick fence for the post instead of oak fence. Change lamp_stack in lib/sources/street_furniture.py and its tests; then redo the trial cell 50,-43.\n\nClosed at d4747553083e20c6207306e2a4dfe5cdeea98f61: Lamp post is nether brick fence. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-721", "claimedChatId": "zen-newton-11adf9"}
   ]
 }
