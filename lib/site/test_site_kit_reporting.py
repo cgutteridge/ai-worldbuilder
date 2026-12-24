@@ -37,6 +37,42 @@ class TestApplyReporting(LiveApplyCase):
         saved = json.loads((self.t / 'out/house-result.json').read_text())
         self.assertEqual(saved['expected_preserved'], report['expected_preserved'])
 
+    def test_reapply_keeps_the_failed_applys_result_file(self):
+        def house():
+            plan = Plan('house')
+            plan.set(0, 60, 0, 'stone')
+            return plan
+
+        out = self.t / 'out'
+        with redirect_stdout(io.StringIO()):
+            FakePaced.skip_fills = True
+            failed = self.run_apply(house())
+            FakePaced.skip_fills = False
+            clean = self.run_apply(house())
+            again = self.run_apply(house())
+        self.assertEqual((failed['journal_status'], clean['journal_status']), ('mismatched', 'landed'))
+        kept = out / f'house-seq{failed["journal_seq"]}-result.json'
+        self.assertEqual(json.loads(kept.read_text())['mismatches'], 1)
+        saved = json.loads((out / 'house-result.json').read_text())
+        self.assertEqual(saved['journal_seq'], again['journal_seq'])
+        # a clean report is overwritten as before
+        self.assertEqual(sorted(p.name for p in out.glob('house*result.json')),
+                         sorted([kept.name, 'house-result.json']))
+
+    def test_unfinished_or_unreadable_result_files_are_kept(self):
+        from site_kit import keep_failed_result
+        path = self.t / 'out/house-result.json'
+        with redirect_stdout(io.StringIO()):
+            path.write_text(json.dumps({'mismatches': 0, 'journal_seq': 3, 'journal_status': 'begun'}))
+            keep_failed_result(path, 4)
+            path.write_text('{cut off')
+            keep_failed_result(path, 5)
+            path.write_text(json.dumps({'mismatches': 0, 'journal_seq': 5}))   # older clean report
+            keep_failed_result(path, 6)
+        self.assertTrue((self.t / 'out/house-seq3-result.json').is_file())
+        self.assertEqual(len(list((self.t / 'out').glob('house-seq*-result.json'))), 2)
+        self.assertTrue(path.is_file())
+
     def test_rail_audit_bypasses_live_cache_and_retains_observed_states(self):
         memory = self.blocks
         lost = (0, 61, 0)

@@ -264,7 +264,11 @@ Outcome: each finding → a snag on an issue (`scripts/issues.py` / `snag` skill
    The site lock does not cover player moves. Moving the player away from a
    running apply unloads its chunks, so check `site_lock.py status` first and
    wait for a held lock. The writer brings a displaced player back and repeats
-   the write; after four attempts it stops with the entry left `begun`.
+   the write (also one that failed on an unloaded chunk); after four attempts at
+   one write, or six pull-backs in one apply, it stops with the entry left `begun`.
+   Entity summons are never repeated: a move during them prints a warning
+   (`writer_warnings` in the result file), so check those entities. A re-apply
+   keeps a failed apply's report as `<plan>-seq<N>-result.json`.
  - Apply path: site_kit.apply() journals `begun` before any live write and
    `landed`/`mismatched` after readback (CellRegistry). An unfinished `begun`
    entry keeps the cell from DONE.
