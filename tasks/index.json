@@ -98,19 +98,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A house spec can give front gables and different walls per house in one feature. SEEN. 2026-12-24 trial on cell 55,-29: roofs join, front gables missing, angled walls show solid glass. ACCEPTANCE. Tests; owner judges in game."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/707-house-gables"},
-    
-    
-    {
-      "id": 710,
-      "title": "Agent decor rejections print as 'owner: not real'",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. A rejection made by an agent is never reported as an owner verdict. SEEN. 2026-12-24, cell 53,-26: eight lidar garages/sheds an agent rejected in decor-furniture.json print as 'owner: not real'. ACCEPTANCE. Rejections record who made them; output says so; existing entries without a source read as unknown. Test."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/710-agent-reject-label"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/707-house-gables"}
   
     
   

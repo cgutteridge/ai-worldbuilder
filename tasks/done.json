@@ -7181,5 +7181,16 @@
       "builderTask": false,
       "notes": "GOAL. Drafts keep detached houses separate and keep commercial buildings commercial. SEEN. 2026-12-24 trial on cell 55,-29 (task 686): 12 detached Hawkeswood Road houses roofed as one terrace; Company Shop drafted as a dormered house and had to be rewritten. ACCEPTANCE. Synthetic tests for both cases, generic over place.\n\nClosed at e28bde2bf2906e65cd31f7f4602a5f50d42c5c17: Independent review APPROVE at 3132526e. Terraces need 2 m shared wall (0.2 m gap, 0.25 m overlap tolerated); wider near-touching pairs up to about 0.5 m draft detached (documented limit). body.max_span_m defaults 16. Follow-up: roof_read front rule ignores the width cap.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/706-draft-terraces"}
+  ,
+    {
+      "id": 710,
+      "title": "Agent decor rejections print as 'owner: not real'",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A rejection made by an agent is never reported as an owner verdict. SEEN. 2026-12-24, cell 53,-26: eight lidar garages/sheds an agent rejected in decor-furniture.json print as 'owner: not real'. ACCEPTANCE. Rejections record who made them; output says so; existing entries without a source read as unknown. Test.\n\nClosed at 8a8d9b8d3aab3818338d0fc805fc05badda4bf5e: Independent review APPROVE at 7f50402a; follow-up 4a989cc6 restores owner-only rule wording and fixes a docstring. rejected_items takes by: owner or agent; entries without it read unknown. Not done: backfilling by in the world repo.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/710-agent-reject-label"}
   ]
 }
