@@ -30,7 +30,8 @@ occupied building-body columns and columns where a structure build owns the terr
 margin is surfaced, below that air, task 286; a column where a feature owns only blocks buried below
 the lidar surface is the ground's above the feature's highest owned block, and the fill never
 overwrites them, task 297). A landed door's exterior sill keeps its passage open and its support
-intact (task 666). A minor roof-only fringe outside a settled building body
+intact (task 666). A door step column whose tread lies below the mapped ground is not surfaced, and
+ground blocks an earlier apply left over a tread are cleared (task 742). A minor roof-only fringe outside a settled building body
 does not enlarge its ground footprint: evidenced outdoor terrain below the eaves can be surfaced
 above buried margin fill, preserving roof blocks, fill and intentional air (tasks 576 and 655).
 Without terrain evidence that fringe stays excluded,
@@ -53,8 +54,9 @@ import json
 import math
 import sys
 from collections import Counter
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from pathlib import Path
+from types import MappingProxyType
 
 from block_store import block_id
 
@@ -68,7 +70,7 @@ from place_config import plan_name  # noqa: E402
 from site_kit import Plan, World, full, same  # noqa: E402
 from stoop import GROUND as MARGIN_GROUND  # noqa: E402
 from surface_probe import is_water, probe_floor, short_id, surface_y  # noqa: E402
-from entrance_approach import landed_doorway_sills  # noqa: E402
+from entrance_approach import door_step_treads, landed_doorway_sills  # noqa: E402
 import layer_common as lc
 import ground_dressing as gd
 
@@ -979,7 +981,8 @@ def pale_ground_columns(cell: tuple[int, int], idx, classes: dict | None = None)
 def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: Plan, world: World,
               evidence=None, *, owned_air: set = frozenset(), settled_fp: set = frozenset(),
               owned_states: dict | None = None, doorway_sills: Collection = frozenset(),
-              doorway_leftovers: set = frozenset(), built_bridge: set = frozenset()):
+              doorway_leftovers: set = frozenset(), built_bridge: set = frozenset(),
+              step_treads: Mapping = MappingProxyType({})):
     """Plan the ground for one cell. Returns (stats, conflicts, kinds, skipped).
 
     ``owned_air`` (owned positions whose state is air) frees air-only columns such as a
@@ -993,6 +996,8 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     Without states any owned solid block keeps the whole column the structure's.
     ``doorway_sills`` are landed feature columns that keep their opening and support (task 666).
     ``doorway_leftovers`` (:func:`leftover_doorway_blocks`) are set to air (task 667).
+    ``step_treads`` (:func:`door_step_treads`) keep a door step column whose tread lies below the
+    mapped ground: surfacing it would take the headroom over the step (task 742).
     ``built_bridge`` supplies deck columns confirmed by current landed ownership and live blocks.
     The mapped deck remains a candidate, and both sources require terrain below all ownership.
     """
@@ -1011,6 +1016,9 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     # These owned columns keep the entire immediate approach, including the sill's support.
     floors = {q: y for q, y in floors.items() if q not in doorway_sills and x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
     floor_heights = lc.lidar_base_map(floors, ev.get('lidar_maps')) if floors else {}
+    for q, tops in step_treads.items():
+        if q in floors and floor_heights.get(q, math.inf) > min(tops):
+            del floors[q]
     # The map body remains distinct from the written extent. Only its immediate, settled
     # fringe can be roof-only; an owned interior is never freed by overhead geometry.
     deck = _deck(vmap)
@@ -1273,7 +1281,7 @@ def leftover_doorway_blocks(registry, name: str, sills: dict, block) -> set:
     owns now, whose live block still matches the journal, counts.
 
     @param registry: cell journal
-    @param sills: :func:`landed_doorway_sills` result
+    @param sills: ``{(x, z): {sill or step tread y}}`` (:func:`landed_doorway_sills`, :func:`door_step_treads`)
     @param block: live reader ``(x, y, z) -> state``
     @returns: positions to set to air
     """
@@ -1293,11 +1301,13 @@ def _plan_ground(cell, plan, world):
     air = {p for p, b in states.items() if block_id(b, policy='read') in lc.AIRS}
     registry = view_registry()
     sills = landed_doorway_sills(cell, states, ignored)
-    leftovers = leftover_doorway_blocks(registry, plan_name(cell, 'ground'), sills, world.block) - masked.keys()
+    treads = door_step_treads(states)
+    openings = {q: sills.get(q, set()) | treads.get(q, set()) for q in sills.keys() | treads.keys()}
+    leftovers = leftover_doorway_blocks(registry, plan_name(cell, 'ground'), openings, world.block) - masked.keys()
     bridge = landed_bridge_columns(registry, cellmath.bounds(cell, 1), world.block, ignored)
     result = plan_cell(cell, masked, set(states), plan, world, owned_air=air, settled_fp=settled_footprint(cell),
                        owned_states=states, doorway_sills=sills,
-                       doorway_leftovers=leftovers, built_bridge=bridge)
+                       doorway_leftovers=leftovers, built_bridge=bridge, step_treads=treads)
     return masked, ignored, result
 
 

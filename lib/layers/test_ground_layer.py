@@ -2410,6 +2410,40 @@ class TestDoorwayGround(SyntheticGroundBox, unittest.TestCase):
         self.assertEqual(conflicts, [])
         return plan, stats
 
+    def test_ground_keeps_headroom_over_a_door_step_below_the_road(self):
+        from unittest import mock
+        from journal_testkit import JournalWorld
+        from site_kit import World
+
+        # #742: the door floor (y46) is one below the mapped ground (y47); its steps are level with it.
+        door = 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]'
+        stair = 'minecraft:stone_stairs[facing=north,half=bottom]'
+        flights = {'stair beside the sill': {(6, 46, 7): stair},
+                   'lowered ledge before the stair': {(6, 46, 7): 'minecraft:stone', (6, 46, 8): stair}}
+        headroom = [(6, y, 7) for y in (47, 48)]
+        for name, flight in flights.items():
+            own = mock.patch.object(gl.lc, 'ignored_builds', return_value=frozenset({'box_ground'}))
+            with self.subTest(name), own, JournalWorld() as jw:
+                jw.blocks.write_many({(x, 40, z): 'minecraft:stone' for x in range(16) for z in range(8)})
+                jw.build('shop', 'feature', {(6, 46, 6): 'minecraft:smooth_stone', (6, 47, 5): door,
+                                             (6, 48, 5): door.replace('lower', 'upper'), **flight},
+                         cell=(0, 0), strict=True)
+                plan, _ = self.plan_doorway(jw)
+                self.assertFalse([p for p in plan.cells if (p[0], p[2]) == (6, 7)])
+                self.assertIn((8, 47, 7), plan.cells)
+
+                # an earlier apply paved over the step: the next one opens it again
+                jw.build('box_ground', 'ground', {headroom[0]: 'minecraft:light_gray_concrete'},
+                         cell=(0, 0), strict=True)
+                again, stats = self.plan_doorway(jw)
+                self.assertEqual({p: b for p, b in again.cells.items() if (p[0], p[2]) == (6, 7)},
+                                 {headroom[0]: 'minecraft:air'})
+                self.assertEqual(stats['doorway_cleared'], 1)
+                jw.build('box_ground', 'ground', again.cells, cell=(0, 0), strict=True)
+                world = World(store=jw.blocks)
+                self.assertEqual([lc.full(world.block(*p)) for p in headroom], ['minecraft:air'] * 2)
+                self.assertEqual(lc.full(world.block(6, 46, 7)), flight[(6, 46, 7)])
+
     def test_ground_clears_its_own_leftovers_from_a_doorway_once(self):
         from journal_testkit import JournalWorld
         from site_kit import World

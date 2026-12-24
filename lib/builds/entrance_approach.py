@@ -188,6 +188,27 @@ def door_clearance(states: Mapping[tuple[int, int, int], str],
     return voxels, doorsteps
 
 
+def door_step_treads(states: Mapping[tuple[int, int, int], str]) -> dict[tuple[int, int], set[int]]:
+    """Sill and treads of every landed door's step flight (:func:`step_flight`), on both sides of the leaf.
+
+    A layer that surfaces mapped ground must not cover them: ``HEADROOM`` blocks above each stay clear.
+    No terrain test applies, so a raised flight such as a balcony floor is listed too.
+
+    @param states: ``{(x, y, z): block state}`` of landed features (``neighbour_owned_states``)
+    @returns: ``{(x, z): {top block y, ...}}``
+    """
+    treads: dict[tuple[int, int], set[int]] = {}
+    for door, state in states.items():
+        face = _lower_door_facing(state)
+        if face is None:
+            continue
+        dx, dz = DIRS[face]
+        for side in (-1, 1):
+            for q, top in zip(*_flight(states, door, (side * dx, side * dz))):
+                treads.setdefault(q, set()).add(top)
+    return treads
+
+
 def landed_doorway_sills(cell, states, exclude=()):
     """Read sill columns from current landed feature ownership and recorded opening clears.
 
