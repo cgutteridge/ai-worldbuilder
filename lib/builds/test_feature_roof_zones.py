@@ -59,6 +59,36 @@ class ZoneMathTest(unittest.TestCase):
         # Zone step: from high roof looking west onto 50
         self.assertEqual(FZ.edge_wall_expose(roof, ground, (11, 20)), 42)
 
+    @staticmethod
+    def _rotated_rectangle(deg, length=28, width=7, size=40):
+        """Rasterised rectangle (cell centres inside) turned ``deg`` from the grid."""
+        zz, xx = np.mgrid[0:size, 0:size]
+        x, z = xx - size / 2 + 0.5, zz - size / 2 + 0.5
+        c, s = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+        return (np.abs(x * c + z * s) <= length / 2) & (np.abs(z * c - x * s) <= width / 2)
+
+    def test_square_footprint_keeps_every_column_of_an_angled_building(self):
+        for deg in (30, 35, 45, 55):
+            outline = self._rotated_rectangle(deg)
+            self.assertTrue(np.array_equal(FZ.square_footprint(outline), outline), deg)
+
+    def test_square_footprint_still_squares_near_the_grid(self):
+        outline = np.zeros((12, 16), dtype=bool)
+        outline[2:9, 2:14] = True
+        outline[9, 7] = True  # one-block map spur
+        squared = FZ.square_footprint(outline)
+        self.assertFalse(squared[9, 7])
+        self.assertTrue(squared[2:9, 2:14].all())
+
+    def test_off_axis_angle_of_square_and_turned_footprints(self):
+        square = np.ones((9, 9), dtype=bool)
+        square[0, 8] = False
+        zs, xs = np.nonzero(square)
+        self.assertLessEqual(FZ.footprint_off_axis_deg(xs, zs), 3)
+        for deg in (35, 55):
+            zs, xs = np.nonzero(self._rotated_rectangle(deg))
+            self.assertAlmostEqual(FZ.footprint_off_axis_deg(xs, zs), 35, delta=4)
+
     def test_assign_roof_zones_pipeline_square_snap_bucket(self):
         # 6×6 vector outline with a 1-block stair notch; two DSM plateaus
         outline = np.ones((6, 6), dtype=bool)
