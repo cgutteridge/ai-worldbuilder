@@ -23,6 +23,10 @@ _TERRAIN_SUFFIXES = ('.tif', '.tiff', '.asc')
 _MAP_CLIP_DIRNAMES = frozenset({'vector_map', 'osm'})
 # Cell-keyed hand-read crowns (see trees_layer.aerial_crowns), handled by cell_crown_inputs.
 _CROWN_READS = 'trees-aerial-crowns.json'
+# Imagery and its download log grow with every fetch anywhere; handled per cell by
+# cell_aerial_inputs and cell_manifest_inputs (task 713).
+_IMAGERY_DIRNAMES = frozenset({'aerial', 'photos'})
+_MANIFEST = 'manifest.jsonl'
 
 
 def _touches_cell(rings, cell):
@@ -81,6 +85,33 @@ def _crown_read_meets_cell(entry, cell):
         return True
 
 
+def _manifest_row_meets_cell(row, cell, tile):
+    """Whether an imagery log row concerns the cell; True when it cannot be placed.
+
+    Aerial mosaic rows never count: the pixels themselves are audited.
+    """
+    try:
+        if row.get('kind') == 'aerial' and str(row.get('path', '')).startswith('aerial/'):
+            return False
+        tiles, box = row.get('mc_tiles'), row.get('bbox_mc')
+        if not tiles and not box:
+            return True
+        return tile in (tiles or ()) or bool(box) and _extent_meets_cell(box, cell)
+    except (AttributeError, TypeError, ValueError):
+        return True
+
+
+def _registered_meets_cell(source, cell):
+    """Whether a registered user aerial's image reaches the cell's read margin."""
+    from aerial_coverage import READ_MARGIN
+    from PIL import Image
+    x0, z0, x1, z1 = cellmath.bounds(cell, margin=READ_MARGIN)
+    us, vs = zip(*source.pixels([(x0, z0), (x0, z1), (x1, z0), (x1, z1)]).values())
+    with Image.open(source.image_path) as image:
+        width, height = image.size
+    return max(us) >= 0 and min(us) < width and max(vs) >= 0 and min(vs) < height
+
+
 def file_identity(path):
     """Hash bytes, including changes whose timestamps were deliberately preserved."""
     with Path(path).open('rb') as stream:
@@ -105,6 +136,7 @@ class LocalEvidence:
         self._deferred = {}
         self._lidar_client = None
         self._aerial = None
+        self._manifest = None
 
     def file_id(self, path):
         """Hash each file once per snapshot; a new command/refresh always rehashes bytes."""
@@ -121,7 +153,9 @@ class LocalEvidence:
         trees (``reference/vector_map`` and legacy ``reference/osm``) are omitted
         here and audited per cell by :meth:`cell_map_inputs` so a neighbour prepare
         does not invalidate this cell (task 232). Aerial crown reads are likewise
-        audited per cell, by :meth:`cell_crown_inputs` (task 709).
+        audited per cell, by :meth:`cell_crown_inputs` (task 709), and so are aerial
+        imagery and the imagery log, by :meth:`cell_aerial_inputs` and
+        :meth:`cell_manifest_inputs` (task 713).
         """
         if self._settings is None:
             rows = []
@@ -136,8 +170,8 @@ class LocalEvidence:
                     if not path.is_file() or path.suffix.lower() not in _CLIP_SUFFIXES:
                         continue
                     rel = path.relative_to(reference)
-                    if rel.parts and (rel.parts[0] in _MAP_CLIP_DIRNAMES
-                                      or rel.as_posix() == _CROWN_READS):
+                    if rel.parts and (rel.parts[0] in _MAP_CLIP_DIRNAMES | _IMAGERY_DIRNAMES
+                                      or rel.as_posix() in (_CROWN_READS, _MANIFEST)):
                         continue
                     rows.append((str(path.relative_to(self.root)), self.file_id(path)))
             self._settings = content_id(rows)
@@ -166,6 +200,7 @@ class LocalEvidence:
         self._deferred = {}
         self._lidar_client = None
         self._aerial = None
+        self._manifest = None
 
     def lidar_status(self, cell):
         """Required DTM/DSM sampling-edge tiles, with filenames/costs and content identities."""
@@ -235,6 +270,52 @@ class LocalEvidence:
                     or _crown_read_meets_cell(entry, cell)}
         return [(name, content_id(relevant))] if relevant else []
 
+    def cell_aerial_inputs(self, cell):
+        """Identity of the aerial imagery planners read for this cell (task 713).
+
+        Mosaics count by the pixels over the cell and its read margin, so fetching a
+        neighbour's overlapping copy of the same tiles changes nothing. Registered user
+        aerials that reach the margin count by file.
+
+        @param cell: ``(tx, tz)``
+        @returns: ``(relative path, content id)`` rows
+        """
+        from aerial_coverage import AerialSnapshot
+        from aerial_registered import registered
+        if self._aerial is None:
+            self._aerial = AerialSnapshot(self.root)
+        digest = self._aerial.content_digest(cell)
+        rows = [('reference/aerial pixels', digest)] if digest else []
+        for source in registered(self.root):
+            if _registered_meets_cell(source, cell):
+                for path in (source.path, source.image_path):
+                    name = path.relative_to(self.root) if path.is_relative_to(self.root) else path
+                    rows.append((str(name), self.file_id(path)))
+        return rows
+
+    def cell_manifest_inputs(self, cell):
+        """Identity of the imagery log rows that concern this cell (task 713).
+
+        Rows with no recorded position count for every cell, and an unreadable log
+        counts whole.
+
+        @param cell: ``(tx, tz)``
+        @returns: no rows, or one ``(relative path, content id)`` row
+        """
+        path = self.root / 'reference' / _MANIFEST
+        if not path.is_file():
+            return []
+        name = str(path.relative_to(self.root))
+        if self._manifest is None:
+            try:
+                self._manifest = [json.loads(line) for line in path.read_text().splitlines()
+                                  if line.strip()]
+            except ValueError:
+                return [(name, self.file_id(path))]
+        tile = cellmath.mc_tile_for_cell(*cell)
+        relevant = [row for row in self._manifest if _manifest_row_meets_cell(row, cell, tile)]
+        return [(name, content_id(relevant))] if relevant else []
+
     def facts(self, cell):
         """Coverage and local cache availability for a named cell."""
         cell = tuple(cell)
@@ -255,11 +336,12 @@ class LocalEvidence:
                 self._aerial = AerialSnapshot(self.root)
             aerial_covered, aerial_uncovered = self._aerial.coverage_counts(cell)
             aerial_total = aerial_covered + aerial_uncovered
-            crown_ids = self.cell_crown_inputs(cell)
+            cell_ids = (self.cell_crown_inputs(cell) + self.cell_aerial_inputs(cell)
+                        + self.cell_manifest_inputs(cell))
             revision = content_id([self.settings_revision(), map_ids, lidar_ids]
-                                  + ([crown_ids] if crown_ids else []))
+                                  + ([cell_ids] if cell_ids else []))
             self._facts[cell] = {'revision': revision,
-                                 'input_identities': sorted(set(self._settings_inputs + map_ids + lidar_ids + crown_ids)),
+                                 'input_identities': sorted(set(self._settings_inputs + map_ids + lidar_ids + cell_ids)),
                                  'source_revision': revision,
                                  'map_revision': content_id(map_ids),
                                  'clip_coverage': fraction,
