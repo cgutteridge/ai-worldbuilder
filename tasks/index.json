@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 714,
+  "nextTaskId": 715,
   "tasks": [
     {
       "id": 599,
@@ -66,7 +66,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen overnight 2026-12-24 while two cell builds ran: fetching new aerial tiles for one cell made trees, decor and labels stale in other, unrelated cells, causing repeated redos and refusals that left layers undone for a time. #709 fixed per-cell crown hashing; another staleness input still covers the whole world. Done: readiness and staleness for a cell depend only on the imagery covering that cell (and any margin it really reads), with a synthetic test; recorded evidence hashes do not all go stale once from the change, or the one-off cost is stated."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/713-imagery-staleness"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/713-imagery-staleness"},
+    {
+      "id": 714,
+      "title": "Shared cell-keyed evidence files stale layers of unrelated cells",
+      "status": "doing",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A built cell's layers go stale only when evidence that cell uses changes. SEEN. world southampton-build, cell 50,-43: check --operation labels reported trees and decor \"evidence changed after build: changed reference/decor-furniture.json; changed reference/trees-aerial-crowns.json\" after other sessions added entries for other cells. Crown reads were made per cell by #709; decor-furniture.json, trees-extra-crowns.json and supplement-roads.json (all keyed \"tx,tz\") are still hashed whole, and stamps recorded before #709 stay invalid. Imagery and the download log are #713, not this task. ACCEPTANCE. Test: another cell's entry leaves this cell current, this cell's own entry change stales it; recorded stamps whose own-cell evidence is unchanged do not force a rebuild; no apply or undo in any world.\n"
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/vigilant-cartwright-671b5f"}
   
     
   
