@@ -12,6 +12,8 @@ Trees go only where the live block is air (or a grass stem / flower, as in ADR 0
 mask undo is exact. A crown voxel that is not air (roof, wall, a neighbour's block) is
 dropped; leaves may fill air beside or above a feature, but a feature's own blocks and margin air
 (``owned``) are never used. The tree is skipped if too much of it would be dropped or the trunk is blocked.
+Doorways and door steps of landed features are air nobody owns: nothing is written into their headroom
+and no trunk stands directly outside a door (``entrance_approach.door_clearance``).
 A tree belongs to the cell its trunk is in (the trunk is always in-cell); its crown may overhang into
 neighbours' columns where the block is air or a leaf of a neighbour's trees mask (crowns merge), recorded
 in this cell's mask. It never overwrites any other block. Undo skips blocks another mask also lists.
@@ -38,7 +40,8 @@ from block_store import block_id
 from script_env import ROOT  # noqa: E402
 
 from layer_common import (ignored_builds, is_air,  # noqa: E402
-                          load_masked_positions, neighbour_owned, warm_surface_probe)
+                          load_masked_positions, neighbour_owned_states, warm_surface_probe)
+from entrance_approach import door_clearance  # noqa: E402
 from place_config import plan_name  # noqa: E402
 from surface_probe import ground_at, ground_missing_reason, is_water, raised_over_terrain, short_id, surface_y, terrain_y  # noqa: E402
 from pass_mask import build_mask, cell_bounds, clip_to_cell  # noqa: E402
@@ -681,6 +684,8 @@ class TreeInputs:
     source_counts: dict = field(default_factory=dict)  # candidate counts before source precedence/rejections
     land_classes: dict = field(default_factory=dict)   # world (x, z) -> land-use class for species config
     height_source: str = 'none'  # standing-height return selected by the shared reader
+    door_clear: set = field(default_factory=set)  # (x, y, z) headroom of landed doors and their steps
+    doorsteps: set = field(default_factory=set)   # world (x, z) directly beside a landed door: no trunk
 
     def after_undo(self, remaining_masks):
         """A real undo clears only unshared positions; other masks retain ownership."""
@@ -883,7 +888,10 @@ def planning_inputs(cell, osm_ground=None):
                 if (x0 + c[0], z0 + c[1]) not in unsupported]
     crowns = [c for c, _origin in retained]
     crown_origins = [origin for _c, origin in retained]
-    owned = neighbour_owned(cell, ignored_builds(cell))
+    states = neighbour_owned_states(cell, ignored_builds(cell))   # 3x3 cells: covers crown reach
+    owned = set(states)
+    terrain = cell_terrain(cell)
+    door_clear, doorsteps = door_clearance(states, terrain)
     from cell_registry import view_registry
     ground = view_registry().recorded(plan_name((tx, tz), 'ground'))
     ground_cols = {(x, z) for x, _y, z in ground} if ground is not None else None
@@ -891,8 +899,9 @@ def planning_inputs(cell, osm_ground=None):
                       crown_snaps, mapped, mapped_rejections, mapped_snaps,
                       set(getattr(osm_ground, 'road', ())),
                       set(getattr(osm_ground, 'water', ())) | set(getattr(osm_ground, 'water_line', ())),
-                      crown_origins=crown_origins, terrain=cell_terrain(cell), source_rejections=source_rejections,
-                      source_counts=source_counts, land_classes=land_classes, height_source=height_source)
+                      crown_origins=crown_origins, terrain=terrain, source_rejections=source_rejections,
+                      source_counts=source_counts, land_classes=land_classes, height_source=height_source,
+                      door_clear=door_clear, doorsteps=doorsteps)
 
 
 CROWN_MARGIN = 12      # columns past the cell edge warmed for crown overhang reads
@@ -994,6 +1003,8 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, inputs: TreeInput
         vox = voxels_for(x, z, gy, r) if species == 'oak' else voxels_for(x, z, gy, r, species=species)
         trunk = [p for p, b in vox.items() if 'log' in b]
         roots = {(p[0], p[2]) for p in trunk if p[1] == gy + 1} or {(x, z)}
+        if roots & inputs.doorsteps:
+            return {}, 'doorway'
         for q in sorted(roots):
             top = ground(*q)
             if not top:
@@ -1019,9 +1030,11 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, inputs: TreeInput
             return {}, 'feature above terrain'
         kept = {p: b for p, b in vox.items()
                 if may_plant(world.block(*p), b, masked.get(p)) and p not in owned and p not in placed
-                and (p[0], p[2]) not in railway}
+                and (p[0], p[2]) not in railway and p not in inputs.door_clear}
         if any(p not in kept or p not in cell_xz for p in trunk):
-            return {}, 'feature above terrain' if any(p in owned for p in trunk) else 'trunk blocked'
+            if any(p in owned for p in trunk):
+                return {}, 'feature above terrain'
+            return {}, 'doorway' if any(p in inputs.door_clear for p in trunk) else 'trunk blocked'
         if len(kept) < KEEP_FRACTION * len(vox):
             return {}, f'{len(vox) - len(kept)} of {len(vox)} voxels blocked'
         base_kind[(x, z)] = ('terrain' if terrain_y(inputs.terrain, x, z) is not None else 'live', gy)

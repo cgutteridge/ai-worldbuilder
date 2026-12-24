@@ -125,7 +125,7 @@ class TestCoverPixels(unittest.TestCase):
                 mock.patch.object(tl, 'aerial_crowns', return_value=None), \
                 mock.patch('tree_lines.standing_height', return_value=(np.zeros((132, 132)), 'first-return')), \
                 mock.patch.object(tl, 'cell_terrain', return_value=None), \
-                mock.patch.object(tl, 'neighbour_owned', return_value=set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', return_value={}), \
                 mock.patch.object(tl, 'ignored_builds', return_value=set()), \
                 mock.patch.object(tl, 'load_masked_positions', return_value={}), \
                 mock.patch('cell_registry.view_registry', return_value=types.SimpleNamespace(recorded=lambda n: None)):
@@ -206,7 +206,7 @@ class TestLidarFill(unittest.TestCase):
                 mock.patch('tree_lines.standing_height', side_effect=lambda c, margin=0:
                                   (None, 'none') if ndsm is None else (np.pad(ndsm, margin), 'first-return')), \
                 mock.patch.object(tl, 'cell_terrain', return_value=None), \
-                mock.patch.object(tl, 'neighbour_owned', return_value=set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', return_value={}), \
                 mock.patch.object(tl, 'ignored_builds', return_value=set()), \
                 mock.patch.object(tl, 'load_masked_positions', return_value={}), \
                 mock.patch('cell_registry.view_registry', return_value=types.SimpleNamespace(recorded=lambda n: None)):
@@ -348,7 +348,7 @@ class TestTreeSources(unittest.TestCase):
                 mock.patch.object(tl, 'extra_crowns', return_value=[]), \
                 mock.patch.object(tl, 'aerial_crowns', return_value=None), \
                 mock.patch.object(tl, 'cell_terrain', return_value=None), \
-                mock.patch.object(tl, 'neighbour_owned', return_value=set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', return_value={}), \
                 mock.patch.object(tl, 'ignored_builds', return_value=set()), \
                 mock.patch.object(tl, 'load_masked_positions', return_value={}), \
                 mock.patch('cell_registry.view_registry', return_value=types.SimpleNamespace(recorded=lambda n: None)), \
@@ -378,7 +378,7 @@ class TestTreeSources(unittest.TestCase):
                 mock.patch.object(tl, 'aerial_crowns', return_value=None), \
                 mock.patch('tree_lines.standing_height', side_effect=lambda c, margin=0: (None, 'none') if margin else (ndsm, 'first-return')), \
                 mock.patch.object(tl, 'cell_terrain', return_value=None), \
-                mock.patch.object(tl, 'neighbour_owned', return_value=set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', return_value={}), \
                 mock.patch.object(tl, 'ignored_builds', return_value=set()), \
                 mock.patch.object(tl, 'load_masked_positions', return_value={}), \
                 mock.patch('cell_registry.view_registry', return_value=types.SimpleNamespace(recorded=lambda n: None)):
@@ -401,7 +401,7 @@ class TestTreeSources(unittest.TestCase):
                 mock.patch.object(tl, 'aerial_crowns', return_value=([(x0 + 60, z0 + 60, x0 + 70, z0 + 70)], [(65, 65, 3.)])), \
                 mock.patch('tree_lines.standing_height', return_value=(ndsm, 'first-return')), \
                 mock.patch.object(tl, 'cell_terrain', return_value=None), \
-                mock.patch.object(tl, 'neighbour_owned', return_value=set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', return_value={}), \
                 mock.patch.object(tl, 'ignored_builds', return_value=set()), \
                 mock.patch.object(tl, 'load_masked_positions', return_value={}), \
                 mock.patch('cell_registry.view_registry', return_value=types.SimpleNamespace(recorded=lambda n: None)):
@@ -514,7 +514,7 @@ class TestLineSource(unittest.TestCase):
                 mock.patch.object(tl, 'aerial_crowns', return_value=None), \
                 mock.patch('tree_lines.standing_height', side_effect=standing), \
                 mock.patch.object(tl, 'cell_terrain', return_value=None), \
-                mock.patch.object(tl, 'neighbour_owned', return_value=set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', return_value={}), \
                 mock.patch.object(tl, 'ignored_builds', return_value=set()), \
                 mock.patch.object(tl, 'load_masked_positions', return_value={}), \
                 mock.patch('cell_registry.view_registry', return_value=types.SimpleNamespace(recorded=lambda n: None)):
@@ -550,7 +550,7 @@ class TestPlanCellKeepsRules(unittest.TestCase):
                 mock.patch.object(tl, 'cover_grid', lambda c, **_kw: cover(1.0, 1.0)), \
                 mock.patch('tree_lines.standing_height', lambda c, margin=0: (None, 'none')), \
                 mock.patch.object(tl, 'surface_y', surface), \
-                mock.patch.object(tl, 'neighbour_owned', lambda cell, exclude=(): set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', lambda cell, exclude=(): {}), \
                 mock.patch.object(tl, 'load_masked_positions', lambda: {}), \
                 mock.patch('ground_sources.OSMGround', _empty_osm_ground), \
                 mock.patch.dict(sys.modules, {'osm_footprints': osm}):
@@ -598,7 +598,7 @@ class TestOverhang(unittest.TestCase):
                 mock.patch.object(tl, 'find_crowns', lambda g: [crown]), \
                 mock.patch.object(tl, 'cover_grid', lambda c, **_kw: np.zeros((128, 128))), \
                 mock.patch.object(tl, 'surface_y', lambda w, x, z: (60, 'grass_block')), \
-                mock.patch.object(tl, 'neighbour_owned', lambda cell, exclude=(): set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', lambda cell, exclude=(): {}), \
                 mock.patch.object(tl, 'load_masked_positions', lambda: masked or {}), \
                 mock.patch('ground_sources.OSMGround', _empty_osm_ground), \
                 mock.patch.dict(sys.modules, {'osm_footprints': osm}):
@@ -682,7 +682,7 @@ class TestExtraCrowns(unittest.TestCase):
                     mock.patch.object(tl, 'canopy_grid', lambda c: np.zeros((128, 128))), \
                     mock.patch.object(tl, 'cover_grid', lambda c, **_kw: np.zeros((128, 128))), \
                     mock.patch.object(tl, 'surface_y', lambda w, x, z: (60, surface)), \
-                    mock.patch.object(tl, 'neighbour_owned', lambda cell, exclude=(): set()), \
+                    mock.patch.object(tl, 'neighbour_owned_states', lambda cell, exclude=(): {}), \
                     mock.patch.object(tl, 'load_masked_positions', lambda: {}), \
                     mock.patch('ground_sources.OSMGround', _empty_osm_ground), \
                     mock.patch.dict(sys.modules, {'osm_footprints': osm}):
@@ -720,7 +720,7 @@ class TestGoogleCrowns(unittest.TestCase):
                     mock.patch.object(tl, 'find_crowns', lambda g: list(detected)), \
                     mock.patch.object(tl, 'cover_grid', lambda c, **_kw: np.zeros((128, 128))), \
                     mock.patch.object(tl, 'surface_y', lambda w, x, z: (60, surface)), \
-                    mock.patch.object(tl, 'neighbour_owned', lambda cell, exclude=(): set()), \
+                    mock.patch.object(tl, 'neighbour_owned_states', lambda cell, exclude=(): {}), \
                     mock.patch.object(tl, 'load_masked_positions', lambda: {}), \
                     mock.patch('ground_sources.OSMGround', _empty_osm_ground), \
                     mock.patch('tree_lines.standing_height', lambda c, margin=0: (None, 'none')), \
@@ -890,7 +890,7 @@ class TestMappedTreeCrowns(unittest.TestCase):
         with mock.patch.object(tl, 'canopy_grid', lambda c: np.zeros((128, 128))), \
                 mock.patch.object(tl, 'cover_grid', lambda c, **_kw: np.zeros((128, 128))), \
                 mock.patch('tree_lines.standing_height', lambda c, margin=0: (np.pad(ndsm, margin), 'first-return')), \
-                mock.patch.object(tl, 'neighbour_owned', lambda cell, exclude=(): set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', lambda cell, exclude=(): {}), \
                 mock.patch.object(tl, 'ignored_builds', lambda cell: set()), \
                 mock.patch.object(tl, 'load_masked_positions', lambda: {}), \
                 mock.patch.dict(sys.modules, {'osm_footprints': osm}), \
@@ -919,7 +919,7 @@ class TestRetainedCrownOrigins(unittest.TestCase):
                 mock.patch.object(tl, 'extra_crowns', return_value=[]), \
                 mock.patch.object(tl, 'aerial_crowns', return_value=([(0, 0, 127, 127)], list(aerial))), \
                 mock.patch('tree_lines.standing_height', side_effect=lambda c, margin=0: (np.pad(ndsm, margin), 'first-return')), \
-                mock.patch.object(tl, 'neighbour_owned', return_value=set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', return_value={}), \
                 mock.patch.object(tl, 'ignored_builds', return_value=set()), \
                 mock.patch.object(tl, 'load_masked_positions', return_value={}), \
                 mock.patch.dict(sys.modules, {'osm_footprints': osm}), \
@@ -1207,7 +1207,7 @@ class TestTerrainGround(unittest.TestCase):
                 mock.patch.object(tl, 'cover_grid', lambda c, **_kw: np.zeros((128, 128))), \
                 mock.patch('tree_lines.standing_height', lambda c, margin=0: (None, 'none')), \
                 mock.patch.object(tl, 'cell_terrain', lambda c: hm) as ct, \
-                mock.patch.object(tl, 'neighbour_owned', lambda cell, exclude=(): set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', lambda cell, exclude=(): {}), \
                 mock.patch.object(tl, 'ignored_builds', lambda cell: set()), \
                 mock.patch.object(tl, 'load_masked_positions', lambda: {}), \
                 mock.patch.dict(sys.modules, {'osm_footprints': osm}), \
@@ -1332,7 +1332,7 @@ class TestSkipKindAndEvidence(unittest.TestCase):
                 mock.patch.object(tl, 'find_crowns', lambda g: [self.TREE, self.BUSH]), \
                 mock.patch.object(tl, 'cover_grid', lambda c, **_kw: np.zeros((128, 128))), \
                 mock.patch.object(tl, 'surface_y', lambda w, x, z: (60, 'grass_block')), \
-                mock.patch.object(tl, 'neighbour_owned', lambda cell, exclude=(): set()), \
+                mock.patch.object(tl, 'neighbour_owned_states', lambda cell, exclude=(): {}), \
                 mock.patch.object(tl, 'load_masked_positions', lambda: {}), \
                 mock.patch('land_use.tree_species_weights', lambda cls: dict(weights)), \
                 mock.patch('ground_sources.OSMGround', _empty_osm_ground), \
@@ -1637,6 +1637,110 @@ class TestSpeciesMix(unittest.TestCase):
                                                    {'natural': {'dark_oak': 1}}, **inputs)
                 self.assertEqual(placed, {})
                 self.assertEqual(report['skipped'][0][-1], reason)
+
+
+class TestDoorwayClearance(unittest.TestCase):
+    """Trees leave a landed door's headroom, its step flight and the column outside it alone."""
+
+    GROUND = 60
+    DOOR = (60, 61, 60)          # world column inside cell (0, 0)
+    STAIR = 'minecraft:stone_stairs[facing=east,half=bottom,shape=straight]'     # rises back to a west door
+
+    def door(self, x, y, z, facing='west'):
+        return {(x, y, z): f'minecraft:spruce_door[facing={facing},half=lower,open=false]',
+                (x, y + 1, z): f'minecraft:spruce_door[facing={facing},half=upper,open=false]'}
+
+    def stoop(self, door_y=64):
+        """A west door three up: smooth-stone sill, two stairs, ground at GROUND."""
+        x, _y, z = self.DOOR
+        return {**self.door(x, door_y, z), (x - 1, door_y - 1, z): 'minecraft:smooth_stone',
+                (x - 2, door_y - 1, z): self.STAIR, (x - 3, door_y - 2, z): self.STAIR}
+
+    def plan(self, states, voxels, crown=(10, 10, 3.), cell=(0, 0)):
+        from site_kit import Plan
+        import entrance_approach as ea
+        lidar = {'terrain': None}
+        with mock.patch('surface_probe.terrain_y', return_value=self.GROUND):
+            clear, doorsteps = ea.door_clearance(states, lidar)
+        inputs = tl.TreeInputs([crown], 0, set(), {(crown[0], crown[1])}, set(states), None, {}, set(),
+                               door_clear=clear, doorsteps=doorsteps)
+        ground = self.GROUND
+
+        class World:
+            def block(self, x, y, z):
+                if (x, y, z) in states:
+                    return states[x, y, z]
+                return 'minecraft:grass_block' if y <= ground else 'minecraft:air'
+        with mock.patch.object(tl, 'surface_y', return_value=(ground, 'grass_block')), \
+                mock.patch.object(tl, 'warm_surface_probe'), \
+                mock.patch('layer_common.railway_reserved_columns', return_value=set()), \
+                mock.patch.object(tl, 'voxels_for', side_effect=lambda x, z, gy, r, **_kw: voxels(x, z, gy)):
+            placed, report = tl.plan_cell(cell, Plan('doorway'), World(), inputs)
+        return placed, report
+
+    @staticmethod
+    def canopy(columns, ys):
+        """A trunk at the crown's column and leaves over ``columns`` at every y in ``ys``."""
+        def voxels(x, z, gy):
+            out = {(x, y, z): 'oak_log' for y in range(gy + 1, gy + 4)}
+            out.update({(a, y, b): 'oak_leaves' for a, b in columns for y in ys})
+            return out
+        return voxels
+
+    def test_leaves_stay_out_of_the_sill_and_tread_headroom_but_remain_above(self):
+        x, y, z = self.DOOR
+        columns = [(x - 1, z), (x - 2, z), (x - 3, z), (x - 4, z)]
+        ys = range(61, 72)
+        side = [(x - k, z + d) for k in range(1, 8) for d in (-2, -1, 1, 2)]    # keeps most of the crown
+        placed, report = self.plan(self.stoop(), self.canopy(columns + side, ys), crown=(x - 8, z, 3.))
+        self.assertEqual(len(report['trees']), 1)
+        # sill and first stair top out at 63, the second stair at 62; the ground at the foot is 60
+        for column, clear in ((x - 1, (64, 65)), (x - 2, (64, 65)), (x - 3, (63, 64)), (x - 4, (61, 62, 63))):
+            for level in clear:
+                self.assertNotIn((column, level, z), placed)
+            self.assertIn((column, clear[-1] + 1, z), placed)
+        self.assertIn((x - 1, 64, z + 1), placed)                                # beside the doorway stays
+
+    def test_a_door_without_steps_keeps_two_blocks_clear_on_both_sides(self):
+        x, y, z = self.DOOR
+        side = [(x + a, z + d) for a in range(-3, 4) for d in (-3, -2)]
+        placed, _report = self.plan(self.door(x, y, z, 'south'), self.canopy([(x, z - 1), (x, z + 1)] + side,
+                                                                           range(61, 65)), crown=(x + 4, z, 3.))
+        for column in (z - 1, z + 1):
+            self.assertEqual({level for a, level, b in placed if (a, b) == (x, column)}, {63, 64})
+
+    def test_no_trunk_directly_outside_a_door(self):
+        x, y, z = self.DOOR
+        for door_y in (y, y + 20):               # even far above the ground
+            placed, report = self.plan(self.door(x, door_y, z), self.canopy([], ()), crown=(x - 1, z, 3.))
+            self.assertEqual(placed, {})
+            self.assertEqual(report['skipped'][0][3], 'doorway')
+
+    def test_a_trunk_cannot_stand_on_the_way_down_the_steps(self):
+        x, _y, z = self.DOOR
+        placed, report = self.plan(self.stoop(), self.canopy([], ()), crown=(x - 4, z, 3.))
+        self.assertEqual(placed, {})
+        self.assertEqual(report['skipped'][0][3], 'doorway')
+
+    def test_planning_inputs_clears_a_neighbour_cell_door_within_crown_reach(self):
+        door = self.door(128, 61, 10)            # first column of cell (1, 0), facing into cell (0, 0)
+        osm = types.ModuleType('osm_footprints')
+        osm.OSMIndex = lambda: types.SimpleNamespace(cells=lambda: set(), areas=[])
+        with mock.patch.object(tl, 'canopy_grid', return_value=np.zeros((128, 128))), \
+                mock.patch.object(tl, 'cover_grid', return_value=np.zeros((128, 128))), \
+                mock.patch.object(tl, 'extra_crowns', return_value=[]), \
+                mock.patch.object(tl, 'aerial_crowns', return_value=None), \
+                mock.patch('tree_lines.standing_height', lambda c, margin=0: (None, 'none')), \
+                mock.patch.object(tl, 'neighbour_owned_states', return_value=door), \
+                mock.patch.object(tl, 'ignored_builds', return_value=set()), \
+                mock.patch.object(tl, 'load_masked_positions', return_value={}), \
+                mock.patch.dict(sys.modules, {'osm_footprints': osm}), \
+                mock.patch('cell_registry.view_registry',
+                           return_value=types.SimpleNamespace(recorded=lambda n: None)):
+            inputs = tl.planning_inputs((0, 0), osm_ground=_empty_osm_ground())
+        self.assertEqual(inputs.owned, set(door))
+        self.assertLessEqual({(127, 61, 10), (127, 62, 10)}, inputs.door_clear)
+        self.assertIn((127, 10), inputs.doorsteps)
 
 
 if __name__ == '__main__':

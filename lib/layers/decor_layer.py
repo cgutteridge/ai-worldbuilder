@@ -39,6 +39,8 @@ from typing import Any
 from layer_common import (AIRS, BLOCK_KIND, cell_contains, ignored_builds,  # noqa: E402
                           is_air, neighbour_owned, neighbour_owned_states, load_masked_positions, probe_y_range)
 from block_store import SCAN_VOLUME_CAP, block_id  # noqa: E402
+from cellmath import FACING  # noqa: E402
+from entrance_approach import step_flight  # noqa: E402
 from pass_mask import build_mask, clip_to_cell  # noqa: E402
 from place_config import plan_name  # noqa: E402
 from site_kit import Plan, World  # noqa: E402
@@ -692,54 +694,6 @@ def is_house_boundary(item: Mapping[str, Any]) -> bool:
     return (item.get('scope') or {}).get('layer') == 'property'
 
 
-FLIGHT_MAX = 16      # columns followed out from a door along its steps
-FACING_WAYS = {'north': (0, -1), 'south': (0, 1), 'west': (-1, 0), 'east': (1, 0)}
-
-
-def step_flight(states: Mapping[tuple[int, int, int], str], door: tuple[int, int, int], way: tuple[int, int],
-                lidar_hm=None) -> list[tuple[int, int]]:
-    """Columns of one straight flight of stair or slab steps from a door down to the ground, and its foot.
-
-    Each column outward must hold a feature block level with the last one or one lower, with two
-    clear blocks above it. Stairs must rise back towards the door. A flight that ends well above the
-    terrain, such as a balcony floor, gives nothing.
-
-    @param states: ``{(x, y, z): block state}`` of landed features
-    @param door: lower door half ``(x, y, z)``
-    @param way: ``(dx, dz)`` from the door to the side being followed
-    @param lidar_hm: lidar height map; without terrain at the last step the flight counts
-    @returns: ``[(x, z), ...]`` from the door's neighbour to the foot; empty without a flight
-    """
-    from surface_probe import terrain_y
-
-    x, y, z = door
-    dx, dz = way
-    level, columns, last, stepped = y - 1, [], None, False
-    uphill = next(name for name, way_of in FACING_WAYS.items() if way_of == (-dx, -dz))
-    for k in range(1, FLIGHT_MAX + 1):
-        q = (x + k * dx, z + k * dz)
-        columns.append(q)
-        clear = {by: is_air(states.get((q[0], by, q[1]), 'minecraft:air')) for by in range(level - 1, level + 3)}
-        top = next((by for by in (level, level - 1) if not clear[by]), None)
-        if top is None or not (clear[top + 1] and clear[top + 2]):
-            break
-        state = str(states[q[0], top, q[1]])
-        block = block_id(state, policy='read')
-        stair = block.endswith('_stairs')
-        if stair and ('half=top' in state or f'facing={uphill}' not in state):
-            break
-        step = stair or (block.endswith('_slab') and 'type=double' not in state)
-        stepped = stepped or step
-        if step or (stepped and top < level):
-            last = (k, top, q)
-        level = top
-    if last is None:
-        return []
-    k, top, q = last
-    terrain = terrain_y(lidar_hm, *q)
-    return columns[:k + 1] if terrain is None or top - terrain <= 2 else []
-
-
 def entrance_columns(states: Mapping[tuple[int, int, int], str], lidar_hm=None) -> set[tuple[int, int]]:
     """Columns a wall must leave open: doorways, their step flights and the foot of their steps.
 
@@ -760,7 +714,7 @@ def entrance_columns(states: Mapping[tuple[int, int, int], str], lidar_hm=None) 
     doors, steps, flights = {}, [], set()
     for (x, y, z), state in states.items():
         block = block_id(state, policy='read').removeprefix('minecraft:')
-        way = next((d for name, d in FACING_WAYS.items() if f'facing={name}' in str(state)), None)
+        way = next((d for name, d in FACING.items() if f'facing={name}' in str(state)), None)
         if way is None:
             continue
         if block.endswith('_door') and 'half=lower' in str(state):
