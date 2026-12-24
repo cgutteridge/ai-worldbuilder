@@ -13,7 +13,7 @@ import os
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -184,6 +184,61 @@ class ShipBranchMergeTest(unittest.TestCase):
         self.assertEqual(_git(self.root, 'rev-parse', 'HEAD'), main_before)
         self.assertIn(self.branch, self._branches())
         self.assertEqual(sb.current_branch(self.root), 'main')
+
+    def _conflict_on_main(self) -> None:
+        """Commit on main a different ``feature.txt`` from the task branch's."""
+        (self.root / 'feature.txt').write_text('main side\n', encoding='utf-8')
+        _git(self.root, 'add', 'feature.txt')
+        _git(self.root, 'commit', '-m', 'conflicting work on main')
+
+    def _merge_capturing_stderr(self) -> tuple[int, str]:
+        err = io.StringIO()
+        with redirect_stderr(err):
+            code = sb.merge_branch(
+                self.root, self.branch, run_tests=lambda _r: 0, push=False
+            )
+        return code, err.getvalue()
+
+    def test_conflicted_merge_is_aborted_and_main_left_clean(self) -> None:
+        self._conflict_on_main()
+        main_before = _git(self.root, 'rev-parse', 'main')
+
+        code, err = self._merge_capturing_stderr()
+
+        self.assertEqual(code, 1)
+        self.assertIn('Ran git merge --abort', err)
+        self.assertEqual(sb.current_branch(self.root), 'main')
+        self.assertEqual(_git(self.root, 'rev-parse', 'HEAD'), main_before)
+        self.assertEqual(sb._merge_head(self.root), '')
+        self.assertEqual(
+            _git(self.root, 'status', '--porcelain', '--untracked-files=no'), ''
+        )
+        self.assertEqual(
+            (self.root / 'feature.txt').read_text(encoding='utf-8'),
+            'main side\n',
+        )
+        self.assertIn(self.branch, self._branches())
+
+    def test_earlier_merge_is_never_aborted(self) -> None:
+        self._conflict_on_main()
+        _git(self.root, 'worktree', 'add',
+             str(Path(self._tmp.name) / 'wt-feature'), self.branch)
+        # Someone else's merge of the same branch, resolved but not committed.
+        with self.assertRaises(subprocess.CalledProcessError):
+            _git(self.root, 'merge', '--no-ff', self.branch)
+        (self.root / 'feature.txt').write_text('resolved\n', encoding='utf-8')
+        _git(self.root, 'add', 'feature.txt')
+        merge_head = sb._merge_head(self.root)
+
+        code, err = self._merge_capturing_stderr()
+
+        self.assertEqual(code, 1)
+        self.assertIn('already in progress', err)
+        self.assertEqual(sb._merge_head(self.root), merge_head)
+        self.assertEqual(
+            (self.root / 'feature.txt').read_text(encoding='utf-8'),
+            'resolved\n',
+        )
 
     def test_failing_main_after_merge_keeps_merge_skips_cleanup(self) -> None:
         wt = Path(self._tmp.name) / 'wt-feature'
