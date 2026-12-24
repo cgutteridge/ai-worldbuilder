@@ -15,7 +15,10 @@ frozen ``bakeoff/`` tests. When a mapped ``--only`` stem lives only under
 the full-suite flock, waiting up to a bounded timeout if busy.
 Under the lock it merges ``--no-ff``, runs the full suite
 on main with ``--parent-holds-lock``, then cleans up. After the lock releases,
-it pushes main to its upstream (or ``origin``). Main test failures leave the
+it pushes main to its upstream (or ``origin``). A ``--no-ff`` merge that fails
+part-way (a conflict, say) is aborted so main is not left half-merged. A merge
+already in progress is left alone: the run is refused before any checkout, which
+would silently drop it. Main test failures leave the
 merge (no auto-revert). Use ``--no-push`` to keep the merge local only.
 Sweep uses the same ``merge_branch`` policy.
 
@@ -394,6 +397,40 @@ def _merge_no_ff(repo_root: Path, branch: str) -> None:
     )
 
 
+def _merge_head(repo_root: Path) -> str:
+    """Commit being merged in ``repo_root``, or empty when no merge is open."""
+    result = git(
+        repo_root, 'rev-parse', '--quiet', '--verify', 'MERGE_HEAD', check=False
+    )
+    return result.stdout.strip() if result.returncode == 0 else ''
+
+
+def _abort_failed_merge(repo_root: Path, branch: str, main_branch: str) -> str:
+    """Abort the merge a failed :func:`_merge_no_ff` left open, if any.
+
+    Call only when no merge was open before that attempt. An open merge of some
+    other commit is not this run's and is left alone.
+
+    @param repo_root: checkout where the merge failed
+    @param branch: branch that was being merged
+    @param main_branch: destination branch
+    @returns: sentence describing the state left behind
+    """
+    head = _merge_head(repo_root)
+    if not head:
+        return f'No merge was left open on {main_branch!r}.'
+    if head != git_out(repo_root, 'rev-parse', f'refs/heads/{branch}^{{commit}}'):
+        return 'The open merge is not of this branch; left as-is.'
+    result = git(repo_root, 'merge', '--abort', check=False)
+    if result.returncode != 0:
+        err = (result.stderr or result.stdout or '').strip()
+        return (
+            f'git merge --abort also failed, so {main_branch!r} is still '
+            f'half-merged in {repo_root}: {err}'
+        )
+    return f'Ran git merge --abort; {main_branch!r} has no half-finished merge.'
+
+
 def _remove_worktree_if_present(repo_root: Path, branch: str) -> Path | None:
     """Remove a linked worktree that has ``branch`` checked out, if any.
 
@@ -539,8 +576,8 @@ def merge_branch(
 
     Tip tests prefer ``run_tests --only`` from the path map; see module
     docstring. After tip green, waits for the full-suite flock up to the
-    configured timeout. Under the lock: ``--no-ff`` merge, full suite on
-    main with parent-holds-lock, cleanup. After the lock releases, pushes
+    configured timeout. Under the lock: ``--no-ff`` merge (aborted if it
+    fails part-way), full suite on main with parent-holds-lock, cleanup. After the lock releases, pushes
     ``main_branch`` unless ``push`` is False. Main failures leave the merge.
 
     @param repo_root: primary checkout (must be able to check out ``main_branch``)
@@ -569,6 +606,14 @@ def merge_branch(
     if not branch_exists(root, main_branch):
         print(
             f'ship_branch: destination branch {main_branch!r} does not exist',
+            file=sys.stderr,
+        )
+        return 1
+    # A checkout drops a resolved, uncommitted merge without complaint.
+    if _merge_head(root):
+        print(
+            f'ship_branch: a merge is already in progress in {root}; left '
+            f'as-is. Merge of {branch!r} refused.',
             file=sys.stderr,
         )
         return 1
@@ -618,13 +663,29 @@ def merge_branch(
                 f'ship_branch: merging {branch!r} into {main_branch!r} '
                 '(--no-ff)…'
             )
+            # Only a merge this run starts may be aborted.
+            may_abort = False
             try:
                 if current_branch(root) != main_branch:
                     _checkout(root, main_branch)
+                earlier_merge = bool(_merge_head(root))
+                may_abort = not earlier_merge
                 _merge_no_ff(root, branch)
             except subprocess.CalledProcessError as exc:
                 err = (exc.stderr or exc.stdout or str(exc)).strip()
-                print(f'ship_branch: merge failed: {err}', file=sys.stderr)
+                if may_abort:
+                    state = _abort_failed_merge(root, branch, main_branch)
+                elif _merge_head(root):
+                    state = (
+                        f'A merge was already in progress in {root}; '
+                        'left as-is.'
+                    )
+                else:
+                    state = 'No merge was started.'
+                print(
+                    f'ship_branch: merge failed: {err}\nship_branch: {state}',
+                    file=sys.stderr,
+                )
                 return 1
 
             print(
