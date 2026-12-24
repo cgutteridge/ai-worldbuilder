@@ -191,11 +191,13 @@ class ShipBranchMergeTest(unittest.TestCase):
         _git(self.root, 'add', 'feature.txt')
         _git(self.root, 'commit', '-m', 'conflicting work on main')
 
-    def _merge_capturing_stderr(self) -> tuple[int, str]:
+    def _merge_capturing_stderr(
+        self, run_tests: sb.RunTestsFn = lambda _r: 0
+    ) -> tuple[int, str]:
         err = io.StringIO()
         with redirect_stderr(err):
             code = sb.merge_branch(
-                self.root, self.branch, run_tests=lambda _r: 0, push=False
+                self.root, self.branch, run_tests=run_tests, push=False
             )
         return code, err.getvalue()
 
@@ -219,26 +221,48 @@ class ShipBranchMergeTest(unittest.TestCase):
         )
         self.assertIn(self.branch, self._branches())
 
-    def test_earlier_merge_is_never_aborted(self) -> None:
-        self._conflict_on_main()
-        _git(self.root, 'worktree', 'add',
-             str(Path(self._tmp.name) / 'wt-feature'), self.branch)
-        # Someone else's merge of the same branch, resolved but not committed.
+    def _leave_resolved_merge(self) -> str:
+        """Merge the task branch by hand, resolve it and do not commit."""
         with self.assertRaises(subprocess.CalledProcessError):
             _git(self.root, 'merge', '--no-ff', self.branch)
         (self.root / 'feature.txt').write_text('resolved\n', encoding='utf-8')
         _git(self.root, 'add', 'feature.txt')
-        merge_head = sb._merge_head(self.root)
+        return sb._merge_head(self.root)
 
-        code, err = self._merge_capturing_stderr()
-
-        self.assertEqual(code, 1)
-        self.assertIn('already in progress', err)
+    def _assert_resolved_merge_kept(self, merge_head: str) -> None:
+        self.assertEqual(sb.current_branch(self.root), 'main')
         self.assertEqual(sb._merge_head(self.root), merge_head)
         self.assertEqual(
             (self.root / 'feature.txt').read_text(encoding='utf-8'),
             'resolved\n',
         )
+
+    def test_open_merge_refuses_before_tip_checkout(self) -> None:
+        self._conflict_on_main()
+        merge_head = self._leave_resolved_merge()
+
+        code, err = self._merge_capturing_stderr()
+
+        self.assertEqual(code, 1)
+        self.assertIn('already in progress', err)
+        self._assert_resolved_merge_kept(merge_head)
+
+    def test_merge_opened_during_tip_tests_is_never_aborted(self) -> None:
+        self._conflict_on_main()
+        _git(self.root, 'worktree', 'add',
+             str(Path(self._tmp.name) / 'wt-feature'), self.branch)
+        # Someone else's merge of the same branch, started while tests run.
+        opened: list[str] = []
+
+        def runner(_repo: Path) -> int:
+            opened.append(self._leave_resolved_merge())
+            return 0
+
+        code, err = self._merge_capturing_stderr(runner)
+
+        self.assertEqual(code, 1)
+        self.assertIn('already in progress', err)
+        self._assert_resolved_merge_kept(opened[0])
 
     def test_failing_main_after_merge_keeps_merge_skips_cleanup(self) -> None:
         wt = Path(self._tmp.name) / 'wt-feature'

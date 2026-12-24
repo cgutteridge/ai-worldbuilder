@@ -16,8 +16,9 @@ the full-suite flock, waiting up to a bounded timeout if busy.
 Under the lock it merges ``--no-ff``, runs the full suite
 on main with ``--parent-holds-lock``, then cleans up. After the lock releases,
 it pushes main to its upstream (or ``origin``). A ``--no-ff`` merge that fails
-part-way (a conflict, say) is aborted so main is not left half-merged; a merge
-already in progress before this run is left alone. Main test failures leave the
+part-way (a conflict, say) is aborted so main is not left half-merged. A merge
+already in progress is left alone: the run is refused before any checkout, which
+would silently drop it. Main test failures leave the
 merge (no auto-revert). Use ``--no-push`` to keep the merge local only.
 Sweep uses the same ``merge_branch`` policy.
 
@@ -605,6 +606,14 @@ def merge_branch(
     if not branch_exists(root, main_branch):
         print(
             f'ship_branch: destination branch {main_branch!r} does not exist',
+            file=sys.stderr,
+        )
+        return 1
+    # A checkout drops a resolved, uncommitted merge without complaint.
+    if _merge_head(root):
+        print(
+            f'ship_branch: a merge is already in progress in {root}; left '
+            f'as-is. Merge of {branch!r} refused.',
             file=sys.stderr,
         )
         return 1
