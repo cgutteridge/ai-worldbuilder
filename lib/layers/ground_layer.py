@@ -59,7 +59,7 @@ from pathlib import Path
 from block_store import block_id
 
 from ground_sources import (OSMGround, PRI, RegRGB, aerial_class, aerial_rgb,  # noqa: E402
-                            line_cells, hsv, majority, MARGIN)
+                            line_cells, hsv, majority, pale_warm_columns, MARGIN)
 import cellmath  # noqa: E402
 from bay_lines import mark_car_park_bays  # noqa: E402
 from cell_marker import is_marker_wool  # noqa: E402
@@ -386,7 +386,8 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
              guessed_out: set | None = None,
              unmapped_paving: dict | None = None,
              path_widen: dict | None = None,
-             hardstanding: dict | None = None) -> tuple[dict, Counter]:
+             hardstanding: dict | None = None,
+             pale_ground: set | None = None) -> tuple[dict, Counter]:
     """Surface kind per free column: vector map first, aerial where the map is silent, fill under shade.
 
     The aerial is read by :func:`ground_class` (bluish-green is shade, #728), and a path is carried
@@ -423,9 +424,14 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
     ``hardstanding`` (#727, ``land_use.hardstanding`` per column) is ``{column: kind}`` for columns of a class
     that sets ``surface.hardstanding`` (industrial and commercial ``paving``). There the lawn guesses
     give that kind instead: brick colour away from mapped ways (sun-warmed concrete), and unseen ground
-    away from mapped ways with no seen surface but paving or brick (or nothing seen at all). Seen lawn,
-    ground taking the nearest seen lawn, mapped grass and private frontage are as elsewhere. Unseen ground
-    whose only seen surface is a mapped path's own (#729) takes the hardstanding kind, path near or not."""
+    away from mapped ways with no seen surface but paving or brick (or nothing seen at all). Seen lawn (unless
+    pale warm, ``pale_ground`` below, #731), ground taking the nearest seen lawn, mapped grass and private
+    frontage are as elsewhere. Unseen ground
+    whose only seen surface is a mapped path's own (#729) takes the hardstanding kind, path near or not.
+    ``pale_ground`` (#731, :func:`pale_ground_columns`) are columns where a pale warm mosaic colour
+    (``ground_sources.pale_warm_columns``) is sun-lit hard standing: its lawn and its brick away from mapped
+    ways are paving. Mapped ground of any kind and private frontage are as elsewhere. Absent or empty changes
+    nothing."""
     free = set(live)
     path_kind = {q: vmap.kind[q] for q in vmap.feat if vmap.pri.get(q) == PRI['path'] and q in vmap.kind} \
         if path_widen else {}
@@ -440,6 +446,8 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
     yard = {q: k for q, k in (hardstanding or {}).items()  # where those two guesses give hardstanding instead (#727)
             if q not in private_frontage and vmap.kind.get(q) != 'grass'}
     yard_paved: set = set()
+    pale = {q for q in (pale_warm_columns(rgb) & set(pale_ground or ()))
+            if q not in private_frontage and q not in vmap.kind}
     site = getattr(vmap, 'untagged_construction', ())       # dirt by default only: aerial paving wins (#733)
     for q in free:
         a = aer.get(q)
@@ -453,13 +461,18 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
         elif ok and vmap.pri[q] >= 40 and not (q in site and a in ('light', 'dark')):   # a mapped surface
             kind[q] = ok
             how['vector map surface'] += 1
-        elif a == 'lawn':
+        elif a == 'lawn' and q not in pale:
             kind[q] = 'grass'
             how['aerial lawn'] += 1
-        elif a == 'brick':
-            if any(vmap.pri.get((q[0] + i, q[1] + j), 0) >= 40 for i in range(-4, 5) for j in range(-4, 5)):
+        elif a in ('lawn', 'brick'):
+            if a == 'brick' and any(vmap.pri.get((q[0] + i, q[1] + j), 0) >= 40
+                                    for i in range(-4, 5) for j in range(-4, 5)):
                 kind[q] = 'brick'
                 how['aerial brick'] += 1
+            elif q in pale:                               # sun-lit concrete or gravel reads lawn or brick (#731)
+                kind[q] = 'paving'
+                yard_paved.add(q)
+                how[f'pale warm {a} on unclassed or hardstanding ground -> paving'] += 1
             elif q in yard:
                 kind[q] = yard[q]
                 yard_paved.add(q)
@@ -939,6 +952,30 @@ def hardstanding_columns(cell: tuple[int, int], idx, classes: dict | None = None
     return _class_setting_columns(cell, idx, classes, land_use.hardstanding)
 
 
+def pale_ground_columns(cell: tuple[int, int], idx, classes: dict | None = None) -> set:
+    """Columns of the cell where a pale warm aerial colour is hard standing (#731).
+
+    Those with no land-use class (or ``unknown``) and those of a class that sets ``surface.hardstanding``.
+    Columns classed residential, park, rural or any other named class keep their lawn. A garden with no
+    ``landuse=residential`` polygon is unclassed, so it is included; only its front is protected, by
+    ``private_frontage`` in :func:`classify`.
+
+    @param cell: ``(tx, tz)``
+    @param idx: ``OSMIndex``
+    @param classes: ``coverage.area_classes`` result when the caller already has it
+    @returns: columns of ``bounds(cell, MARGIN)`` where the signal applies
+    """
+    import land_use
+
+    if classes is None:
+        from coverage import area_classes
+        classes = area_classes(idx, cellmath.bounds(cell, MARGIN))
+    applies = {c for c in land_use.CLASSES if c == 'unknown' or land_use.hardstanding(c)}
+    x0, z0, x1, z1 = cellmath.bounds(cell, MARGIN)
+    return {(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)
+            if (x, z) not in classes or classes[(x, z)][0] in applies}
+
+
 def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: Plan, world: World,
               evidence=None, *, owned_air: set = frozenset(), settled_fp: set = frozenset(),
               owned_states: dict | None = None, doorway_sills: Collection = frozenset(),
@@ -1006,14 +1043,15 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     pavement = set(ev['pavement']) if 'pavement' in ev else gs.pavement_columns(frontages)
     guessed = set()
     classes = None
-    if not {'unmapped_paving', 'path_widen', 'hardstanding'} <= ev.keys():
+    if not {'unmapped_paving', 'path_widen', 'hardstanding', 'pale_ground'} <= ev.keys():
         from coverage import area_classes
         classes = area_classes(idx, cellmath.bounds(cell, MARGIN))
     unmapped = ev['unmapped_paving'] if 'unmapped_paving' in ev else unmapped_paving_columns(cell, idx, classes)
     widen = ev['path_widen'] if 'path_widen' in ev else path_widen_columns(cell, idx, classes)
     yards = ev['hardstanding'] if 'hardstanding' in ev else hardstanding_columns(cell, idx, classes)
+    pale = ev['pale_ground'] if 'pale_ground' in ev else pale_ground_columns(cell, idx, classes)
     kind, how = classify(cell, live, vmap, rgb, fp, private, route, pavement, guessed_out=guessed,
-                         unmapped_paving=unmapped, path_widen=widen, hardstanding=yards)
+                         unmapped_paving=unmapped, path_widen=widen, hardstanding=yards, pale_ground=pale)
     how.update(split_forecourt(kind, forecourt - route, fp))
     how['seam stitched to finished neighbour'] = stitch_seams(cell, kind, world)
     bay_lines = mark_car_park_bays(kind, vmap)   # #449: paint only the streaks the aerial shows

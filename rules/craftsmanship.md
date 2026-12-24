@@ -182,8 +182,13 @@ rule-file copy.
     `config/land-use-classes.json`). Where the ground pass would only guess lawn (brick colour away
     from mapped ways, which is mostly sun-warmed concrete; unseen ground away from them), those two
     classes give paving, not brick. Lawn the aerial shows, ground taking the nearest seen lawn, mapped
-    grass, private frontage and unknown land use stay as elsewhere. The class only settles that guess:
-    it paints no polygon.
+    grass, private frontage and unknown land use stay as elsewhere, except for the pale warm rule below.
+    The class only settles that guess: it paints no polygon.
+  - Pale warm ground is hard standing (#731). Where the mosaic colour is pale warm (sun-lit concrete or
+    gravel; thresholds in `lib/sources/ground_sources.py`, never a registered aerial), aerial-seen lawn and
+    brick colour away from mapped ways are paving on industrial, commercial, `unknown` and unclassed land.
+    Mapped ground and private frontage are unchanged, as are residential and other named classes.
+    Unclassed includes gardens with no `landuse=residential` polygon; only their front is protected.
   - Surface car parks: `amenity=parking` polygons (not `parking=multi-storey`, `underground` or
     `rooftop`) paint tarmac at `PRI['parking']`. This is the one narrow exception to the rule that land
     use never paints surfaces (so it never paints under houses): no other land-use polygon paints ground.

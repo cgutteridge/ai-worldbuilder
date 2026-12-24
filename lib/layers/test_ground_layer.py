@@ -501,6 +501,57 @@ class TestGroundDecisions(unittest.TestCase):
             got = gl.hardstanding_columns((0, 0), object())
         self.assertEqual(got, {(0, 0): 'paving', (1, 0): 'paving'})
 
+    # sun-lit concrete (reads lawn, reads brick) against greener lawn, parched straw lawn and darker tan
+    PALE_LAWN, PALE_BRICK = (0.84, 0.78, 0.70), BRICK
+    GREEN, STRAW, DIM = (0.62, 0.66, 0.50), (0.66, 0.60, 0.50), (0.60, 0.55, 0.50)
+
+    def test_pale_warm_ground_is_paved_only_where_the_signal_applies(self):
+        """Hazy concrete on unclassed land is hard standing, not lawn or a shed-roof bed (#731)."""
+        for rgb, read in ((self.PALE_LAWN, 'lawn'), (self.PALE_BRICK, 'brick')):
+            cell, osm, live, aerial, _ = self._yard(rgb)
+            self.assertEqual(gl.ground_class(rgb), read)
+            guessed = set()
+            kind, how = gl.classify(cell, live, osm, aerial, pale_ground=set(live), guessed_out=guessed)
+            self.assertEqual(set(kind.values()), {'paving'})
+            self.assertEqual(how[f'pale warm {read} on unclassed or hardstanding ground -> paving'], len(live))
+            self.assertEqual(guessed, set())
+            for absent in (None, set()):                                      # a named land-use class keeps lawn
+                self.assertEqual(set(gl.classify(cell, live, osm, aerial, pale_ground=absent)[0].values()), {'grass'})
+
+    def test_greener_parched_or_darker_lawn_is_not_paved(self):
+        for rgb in (self.GREEN, self.STRAW, self.DIM):
+            cell, osm, live, aerial, _ = self._yard(rgb)
+            self.assertEqual(set(gl.classify(cell, live, osm, aerial, pale_ground=set(live))[0].values()), {'grass'})
+
+    def test_pale_warm_leaves_mapped_lawn_private_frontage_and_brick_beside_a_way(self):
+        cell, osm, live, aerial, _ = self._yard(self.PALE_LAWN)
+        kind, _ = gl.classify(cell, live, osm, aerial, private_frontage=set(live), pale_ground=set(live))
+        self.assertEqual(set(kind.values()), {'grass'})
+        osm.kind, osm.pri = {q: 'grass' for q in live}, {q: 10 for q in live}
+        self.assertEqual(set(gl.classify(cell, live, osm, aerial, pale_ground=set(live))[0].values()), {'grass'})
+        cell, osm, live, aerial, _ = self._yard(self.PALE_BRICK)
+        way = {(6144 + i, -5632) for i in range(12)}
+        osm.kind, osm.pri = {q: 'paving' for q in way}, {q: 60 for q in way}
+        kind, _ = gl.classify(cell, live, osm, aerial, pale_ground=set(live))
+        self.assertEqual(kind[(6148, -5630)], 'brick')
+
+    def test_pale_warm_needs_neighbours_and_ignores_registered_aerials(self):
+        import ground_sources as gs
+        block = {(x, z): self.GREEN for x in range(5) for z in range(5)}
+        self.assertEqual(gs.pale_warm_columns({**block, (2, 2): self.PALE_LAWN}), set())
+        pale = {q: self.PALE_LAWN for q in block}
+        self.assertIn((2, 2), gs.pale_warm_columns(pale))
+        self.assertEqual(gs.pale_warm_columns({q: gs.RegRGB(c) for q, c in pale.items()}), set())
+
+    def test_pale_ground_columns_are_unclassed_or_hardstanding_land(self):
+        names = ('industrial', 'commercial', 'unknown', 'residential', 'park', 'rural', 'natural', 'transport')
+        classes = {(i, 0): (cls, f'w{i}', 'use') for i, cls in enumerate(names)}
+        with mock.patch('coverage.area_classes', return_value=classes):
+            got = gl.pale_ground_columns((0, 0), object())
+        self.assertEqual({q for q in classes if q in got}, {(0, 0), (1, 0), (2, 0)})
+        self.assertIn((0, 1), got)                                             # no land-use class at all
+        self.assertEqual(gl.pale_ground_columns((0, 0), object(), classes), got)
+
     def test_public_pavement_strip_paves_guessed_lawn(self):
         cell = (48, -44)
         x0, z0 = 6144, -5632
@@ -1136,7 +1187,7 @@ class TestPlanting(unittest.TestCase):
         live = {q: (50, 'grass_block') for q in self.lawn}
         ev = {'vmap': vmap if vmap is not None else TestGroundDecisions.Osm(),
               'rgb': rgb if rgb is not None else {q: (.44, .39, .27) for q in self.lawn},
-              'private_frontage': self.lawn, 'unmapped_paving': {}, 'path_widen': {}, 'hardstanding': {},
+              'private_frontage': self.lawn, 'unmapped_paving': {}, 'path_widen': {}, 'hardstanding': {}, 'pale_ground': set(),
               'ground_texture': {}, 'frontages': frontages, 'plots': self.plots,
               'segments': self.segments,
               'lidar_maps': SimpleNamespace(get=lambda x, z, field='h': 50)}
@@ -1661,7 +1712,7 @@ class SyntheticGroundBox:
         cols = [(x, z) for x in range(x0 - 4, x1 + 5) for z in range(z0 - 4, z1 + 5)]
         return {'vmap': vmap, 'rgb': {q: (.64, .60, .54) for q in cols},
                 'private_frontage': set(), 'frontage_route': set(), 'forecourt': set(), 'pavement': set(),
-                'unmapped_paving': {}, 'path_widen': {}, 'hardstanding': {}, 'frontages': [],
+                'unmapped_paving': {}, 'path_widen': {}, 'hardstanding': {}, 'pale_ground': set(), 'frontages': [],
                 'plots': ({}, {}, {}, SimpleNamespace(cells=lambda: {})), 'segments': {},
                 'lidar_maps': SimpleNamespace(get=lambda x, z, field='h': self.lidar(x, z))}
 
@@ -1681,6 +1732,26 @@ class SyntheticGroundBox:
                                                            doorway_sills=doorway_sills)
         self.assertEqual(conflicts, [])
         return plan, stats, kind, skipped
+
+
+class TestPaleGroundPlan(SyntheticGroundBox, unittest.TestCase):
+    """#731: the planner itself finds where the pale warm signal applies."""
+
+    def test_plan_paves_pale_ground_off_a_named_class_only(self):
+        from types import SimpleNamespace
+        from site_kit import Plan
+        x0, z0, x1, z1 = self.BOX
+        evidence = self.ground_evidence(self.Osm())
+        del evidence['pale_ground']
+        evidence['rgb'] = {q: (0.84, 0.78, 0.70) for q in evidence['rgb']}
+        park = {(x, z): ('park', 'w1', 'use') for x in range(x0 - 4, x1 + 5) for z in range(z0 - 4, z1 + 5)}
+        for classes, want in (({}, 'paving'), (park, 'grass')):
+            with mock.patch('osm_footprints.OSMIndex', return_value=SimpleNamespace(cells=lambda: set())), \
+                    mock.patch('coverage.area_classes', return_value=classes), \
+                    mock.patch.object(gl.cellmath, 'bounds', side_effect=self.box), \
+                    mock.patch.object(gl, 'stitch_seams', return_value=0):
+                _, _, kind, _ = gl.plan_cell((0, 0), {}, set(), Plan('pale'), self.world(), evidence=evidence)
+            self.assertEqual(set(kind.values()), {want})
 
 
 class TestGroundOverStream(SyntheticGroundBox, unittest.TestCase):
@@ -2494,7 +2565,7 @@ class TestFloatingSurface(SyntheticGroundBox, unittest.TestCase):
         cols = [(a, b) for a in range(x0 - 4, x1 + 5) for b in range(z0 - 4, z1 + 5)]
         ev = {'vmap': self.Osm(), 'rgb': {q: (.64, .60, .54) for q in cols},
               'private_frontage': set(), 'frontage_route': set(), 'forecourt': set(), 'pavement': set(),
-              'unmapped_paving': {}, 'path_widen': {}, 'hardstanding': {}, 'frontages': [], 'plots': ({}, {}, {}, SimpleNamespace(cells=lambda: {})), 'segments': {},
+              'unmapped_paving': {}, 'path_widen': {}, 'hardstanding': {}, 'pale_ground': set(), 'frontages': [], 'plots': ({}, {}, {}, SimpleNamespace(cells=lambda: {})), 'segments': {},
               'lidar_maps': SimpleNamespace(get=lambda a, b, field='h': 49)}
         with mock.patch('osm_footprints.OSMIndex', return_value=SimpleNamespace(cells=lambda: set())), \
                 mock.patch.object(gl.cellmath, 'bounds', side_effect=lambda c, m=0: (x0 - m, z0 - m, x1 + m, z1 + m)), \

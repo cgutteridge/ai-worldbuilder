@@ -63,11 +63,20 @@ and the rest of this table) stay out of ground paint. A surface car park (not `p
 covered parking paints nothing. No other land-use polygon paints ground.
 
 Ground guesses: the ground layer reads the class only to settle what it guesses (`surface.*` in the table),
-never over a mapped way or aerial-seen lawn. `surface.unmapped_paving` (#316, park, rural, natural) and
+never over a mapped way, and over aerial-seen lawn only for the pale warm signal below (#731).
+`surface.unmapped_paving` (#316, park, rural, natural) and
 `surface.path_widen` (#325, park) reinterpret aerial paving. `surface.hardstanding` (#727, industrial and
 commercial: `paving`) replaces the two lawn guesses (brick colour away from mapped ways; unseen ground away
 from mapped ways) with paving, because warm hazy concrete reads as brick or shade there. Mapped grass,
-private frontage, ground taking the nearest seen lawn and unknown land use keep the lawn.
+private frontage, ground taking the nearest seen lawn and unknown land use keep the lawn, unless the pale
+warm signal is observed.
+
+Pale warm signal (#731): sun-lit concrete and gravel can also read as seen lawn. Where the mosaic colour is
+pale warm (`ground_sources.pale_warm_columns`; never a registered aerial), land with no class, `unknown`, or
+a class that sets `surface.hardstanding` is paving: aerial-seen lawn there, and brick colour away from mapped
+ways. Mapped ground and private frontage are unchanged, as are residential, park, rural and every other
+named class. "No class" includes residential gardens with no `landuse=residential` polygon; only their front
+is protected, by private frontage.
 
 One polygon with several keys: first match in the order `amenity`, `leisure`, `landuse`, `natural`, then
 the rest. A value not in the table is `unknown` and is counted in the classifier report so new rows are
