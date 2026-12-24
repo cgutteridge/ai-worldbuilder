@@ -284,7 +284,7 @@ def format_roles_block(roles: BuildRoles, element: str | None = None) -> str:
     lines.append(
         '- Scratch: other agents may share your scratchpad. Before writing a helper script '
         'or working file, make your own folder with `mktemp -d <scratchpad>/<task>-XXXXXX` '
-        '(system temp folder if the session has no scratchpad) and write only there. Never '
+        '(system temp folder if the session has no scratchpad) and keep those files there. Never '
         "run or edit another agent's files; read one only when the brief names it."
     )
     if element is None:
