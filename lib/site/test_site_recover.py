@@ -7,6 +7,7 @@ import time
 import unittest
 from unittest import mock
 
+import active_world
 import mask_undo
 import pass_mask as pm
 import restore_structure_backup as rsb
@@ -15,6 +16,8 @@ import site_lock
 import site_recover as sr
 from cell_journal import Build, Ticket
 from journal_testkit import AIR, FakePaced, LiveApplyCase, View
+from nbt_testkit import BYTE, T, write_structure
+from structure_nbt import structure_file_path
 
 CELL = (48, -44)
 X0, Z0 = 6150, -5600
@@ -229,6 +232,10 @@ class TestMasks(Base):
 class Aborted(Base):
     """A trees apply that died after (some of) its writes, plus a lock that has gone stale."""
 
+    def solid(self):
+        """Non-air blocks: a restore writes air explicitly where the fake map had no entry."""
+        return {p: s for p, s in self.blocks._blocks.items() if s != AIR}
+
     def abort(self, **kw):
         FakePaced.fills_done = 0
         for k, v in kw.items():
@@ -241,12 +248,36 @@ class Aborted(Base):
         return sr.recover(CELL, apply=kw.pop('apply', True), flush=lambda: None,
                           world_factory=lambda: View(self.blocks), **kw)
 
-    def loader(self, record=None):
-        def load(name, origin):
+    def restorer(self, record=None):
+        def restore(struct, positions):
             if record is not None:
-                record.append((name, origin))
-            return rsb.load_structure(name, origin, m=FakePaced())
-        return load
+                record.append((struct['name'], struct['from']))
+            return rsb.restore_positions(struct, positions, m=FakePaced())
+        return restore
+
+    def forget_backups(self, root, block_nbt=None):
+        """The game restarts: each template survives only as the file the save mod wrote under ``root``.
+
+        @param block_nbt: ``{absolute pos: {name: T}}`` block entity data to store in the files
+        """
+        for name, blocks in FakePaced.structures.items():
+            meta = next(e.meta['structure'] for e in self.entries()
+                        if e.meta.get('structure', {}).get('name') == name)
+            lo, hi = meta['from'], meta['to']
+            size = tuple(hi[i] - lo[i] + 1 for i in range(3))
+            box = [(x, y, z) for x in range(size[0]) for y in range(size[1]) for z in range(size[2])]
+            states = [blocks.get(tuple(lo[i] + p[i] for i in range(3)), AIR) for p in box]
+            palette = sorted(set(states))
+            path = structure_file_path(root, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_structure(path, size=size, palette=palette,
+                            blocks={p: palette.index(s) for p, s in zip(box, states)},
+                            block_nbt={tuple(p[i] - lo[i] for i in range(3)): v
+                                       for p, v in (block_nbt or {}).items()})
+        FakePaced.structures.clear()
+        p = mock.patch.object(active_world, 'save_path', lambda required=True: root)
+        p.start()
+        self.addCleanup(p.stop)
 
 
 class TestNothingLanded(Aborted):
@@ -275,16 +306,16 @@ class TestNothingLanded(Aborted):
     def test_nothing_landed_without_backup_asks_then_closes_on_confirmation(self):
         self.begun_without_backup()
         self.set_lock('alice', age_min=200)
-        dry = self.recover(apply=False, loader=lambda n, o: self.fail('must not load'))
+        dry = self.recover(apply=False, restorer=lambda s, p: self.fail('must not load'))
         self.assertEqual(dry['action'], 'would-nothing-landed')
         self.assertIn('OWNER_QUESTION', ' '.join(dry['detail']))
         self.assertIn('--confirm-nothing-landed', ' '.join(dry['detail']))
-        unconfirmed = self.recover(apply=True, loader=lambda n, o: self.fail('must not load'))
+        unconfirmed = self.recover(apply=True, restorer=lambda s, p: self.fail('must not load'))
         self.assertEqual(unconfirmed['action'], 'unsure')
         self.assertEqual(self.entry('ghost_48_m44_ground').status, 'begun')
         self.assertTrue(site_lock.LOCK.exists())
         before = dict(self.blocks._blocks)
-        res = self.recover(apply=True, confirm_nothing_landed=True, loader=lambda n, o: self.fail('must not load'))
+        res = self.recover(apply=True, confirm_nothing_landed=True, restorer=lambda s, p: self.fail('must not load'))
         self.assertEqual(res['action'], 'nothing-landed')
         e = self.entry('ghost_48_m44_ground')
         self.assertEqual(e.status, 'abandoned')
@@ -299,7 +330,7 @@ class TestNothingLanded(Aborted):
 
     def test_partly_landed_without_backup_stays_unsure_even_when_confirmed(self):
         self.begun_without_backup(landed=1)
-        res = self.recover(apply=True, confirm_nothing_landed=True, loader=lambda n, o: self.fail('must not load'))
+        res = self.recover(apply=True, confirm_nothing_landed=True, restorer=lambda s, p: self.fail('must not load'))
         self.assertEqual(res['action'], 'unsure')
         self.assertEqual(self.entry('ghost_48_m44_ground').status, 'begun')
 
@@ -334,26 +365,83 @@ class TestRecover(Aborted):
         self.assertFalse(site_lock.LOCK.exists())
 
     def test_world_differs_restores_recorded_structure_and_rolls_back(self):
-        before = dict(self.blocks._blocks)
+        before = self.solid()
         self.abort(fill_limit=1)                         # first box written, second never
-        self.assertNotEqual(dict(self.blocks._blocks), before)
+        self.assertNotEqual(self.solid(), before)
         name = self.entry().meta['structure']['name']
         self.set_lock('alice', age_min=200)
         loaded = []
-        res = self.recover(loader=self.loader(loaded))
+        res = self.recover(restorer=self.restorer(loaded))
         self.assertEqual(res['action'], 'rolled-back')
         self.assertEqual(loaded, [(name, [X0 - 1, 60, Z0 - 1])])
-        self.assertEqual(dict(self.blocks._blocks), before)
+        self.assertEqual(self.solid(), before)
         self.assertEqual(self.entry().status, 'abandoned')
         self.assertEqual(self.reg().owned(make_plan().cells), {})            # rolled back: owns nothing
         self.assertFalse(site_lock.LOCK.exists())
         self.assertEqual([r['plan'] for r in sr.status()['rolled_back']], ['p'])
 
+    def test_backup_the_game_forgot_is_restored_from_its_file(self):
+        before = self.solid()
+        self.abort(fill_limit=1)
+        self.forget_backups(self.t / 'save', block_nbt={(X0, 60, Z0): {'is_waxed': T(BYTE, 1)}})
+        self.set_lock('alice', age_min=200)
+        sent = []
+        real_call = FakePaced.call
+
+        def call(client, name, args):
+            sent.append((name, args.get('position'), args.get('nbt')))
+            return real_call(client, name, args)
+
+        with mock.patch.object(FakePaced, 'call', call):
+            res = sr.recover(CELL, apply=True, flush=lambda: None, world_factory=lambda: View(self.blocks))
+        self.assertEqual(res['action'], 'rolled-back', res['detail'])
+        self.assertEqual(self.solid(), before)
+        self.assertNotIn('structure_load_to_world', FakePaced.calls)
+        self.assertEqual([(p, n) for name, p, n in sent if name == 'block_entity_set_nbt'],
+                         [({'x': X0, 'y': 60, 'z': Z0}, '{"is_waxed":1b}')])
+
+    def test_restore_that_does_not_read_back_keeps_the_entry_in_flight(self):
+        self.abort(fill_limit=1)
+        self.set_lock('alice', age_min=200)
+        FakePaced.skip_fills = True                      # e.g. unloaded chunks: fills do nothing
+        res = self.recover()
+        self.assertEqual(res['action'], 'failed')
+        self.assertIn('did not read back', res['detail'][-1])
+        self.assertEqual(self.entry().status, 'begun')
+        self.assertEqual(site_lock.read()['owner'], 'alice')
+
+    def test_missing_backup_file_fails_and_writes_nothing(self):
+        self.abort(fill_limit=1)
+        self.forget_backups(self.t / 'save')
+        for f in (self.t / 'save').rglob('*.nbt'):
+            f.unlink()
+        self.set_lock('alice', age_min=200)
+        broken = dict(self.blocks._blocks)
+        res = self.recover()
+        self.assertEqual(res['action'], 'failed')
+        self.assertEqual(dict(self.blocks._blocks), broken)
+        self.assertEqual(self.entry().status, 'begun')
+
+    def test_wrong_open_world_is_refused_before_any_write(self):
+        self.abort(fill_limit=1)
+        self.set_lock('alice', age_min=200)
+        with mock.patch.object(site_kit, 'ensure_region_matches_open_world',
+                               side_effect=SystemExit('wrong world')):
+            res = self.recover(restorer=lambda s, p: self.fail('must not write'))
+        self.assertEqual(res['action'], 'failed')
+        self.assertEqual(self.entry().status, 'begun')
+
+    def test_restore_refuses_a_position_outside_the_backup(self):
+        self.run_apply(make_plan(), stage='trees', cell=CELL)
+        meta = self.entry().meta['structure']
+        with self.assertRaisesRegex(SystemExit, 'does not cover'):
+            rsb.restore_positions(meta, [(X0 + 500, 60, Z0)], m=FakePaced())
+
     def test_rolled_back_is_not_done_and_reappears(self):
         import cell_gaps as gaps
         self.abort(fill_limit=1)
         self.set_lock('alice', age_min=200)
-        self.recover(loader=self.loader())
+        self.recover(restorer=self.restorer())
         self.assertIn('trees', gaps.cell_gaps(CELL, features=False)['layers'])
         self.assertEqual(gaps.cell_gaps(CELL, features=False)['in_flight'], [])
 
@@ -365,7 +453,7 @@ class TestRecover(Aborted):
     def test_dry_run_changes_nothing(self):
         self.abort(fill_limit=1)
         self.set_lock('alice', age_min=200)
-        res = self.recover(apply=False, loader=lambda n, o: self.fail('must not load'))
+        res = self.recover(apply=False, restorer=lambda s, p: self.fail('must not load'))
         self.assertEqual(res['action'], 'would-rolled-back')
         self.assertEqual(self.entry().status, 'begun')
         self.assertTrue(site_lock.LOCK.exists())
@@ -375,7 +463,7 @@ class TestRecover(Aborted):
         for owner in ('alice', 'bob'):
             self.set_lock(owner, age_min=5)
             before = site_lock.LOCK.read_text()
-            res = self.recover(loader=lambda n, o: self.fail('must not load'))
+            res = self.recover(restorer=lambda s, p: self.fail('must not load'))
             self.assertEqual(res['action'], 'unsure')
             self.assertEqual(site_lock.LOCK.read_text(), before)
             self.assertEqual(self.entry().status, 'begun')
@@ -402,7 +490,7 @@ class TestRecover(Aborted):
         self.abort(fill_limit=1)
         self.set_lock('bob', age_min=300)
         before = site_lock.LOCK.read_text()
-        res = self.recover(loader=lambda n, o: self.fail('must not load'))
+        res = self.recover(restorer=lambda s, p: self.fail('must not load'))
         self.assertEqual(res['action'], 'unsure')
         self.assertEqual(site_lock.LOCK.read_text(), before)
 
@@ -412,15 +500,15 @@ class TestRecover(Aborted):
 
         def boom_os():
             raise OSError('no server')
-        res = sr.recover(CELL, apply=True, flush=boom_os, loader=lambda n, o: self.fail('must not load'))
+        res = sr.recover(CELL, apply=True, flush=boom_os, restorer=lambda s, p: self.fail('must not load'))
         self.assertEqual(res['action'], 'unsure')
         # unexpected errors stay loud (#55); only typed flush failures soft-fail
         with self.assertRaises(RuntimeError):
             sr.recover(CELL, apply=True, flush=lambda: (_ for _ in ()).throw(RuntimeError('bug')),
-                       loader=lambda n, o: self.fail('must not load'))
+                       restorer=lambda s, p: self.fail('must not load'))
         for blob in (self.t / 'registry' / 'blobs').glob('*.json*'):
             blob.unlink()
-        res = self.recover(loader=lambda n, o: self.fail('must not load'))
+        res = self.recover(restorer=lambda s, p: self.fail('must not load'))
         self.assertEqual(res['action'], 'unsure')
         self.assertEqual(self.entry().status, 'begun')
 
@@ -431,6 +519,29 @@ class TestRecover(Aborted):
         self.assertEqual(st['lock']['state'], 'stale')
         self.assertEqual([(f['cell'], f['stage'], f['plan']) for f in st['in_flight']], [(CELL, 'trees', 'p')])
         self.assertEqual(sr.main(['status']), 1)
+
+
+class TestRestoreCommand(Base):
+    """``restore_structure_backup.py <plan> --apply``."""
+
+    def restore(self):
+        with mock.patch.object(rsb, 'Paced', FakePaced), mock.patch.object(site_lock, 'check', lambda owner=None: None):
+            rsb.restore('p', apply=True)
+
+    def test_restores_what_every_apply_of_the_plan_wrote(self):
+        self.run_apply(make_plan())
+        wider = make_plan()
+        wider.set(X0 + 1, 61, Z0 + 1, 'minecraft:oak_log')
+        self.run_apply(wider)
+        self.restore()
+        self.assertEqual({p: self.blocks.read(p) for p in wider.cells},
+                         {p: 'minecraft:dirt' if p == (X0, 60, Z0) else AIR for p in wider.cells})
+
+    def test_refuses_to_report_a_restore_that_did_not_land(self):
+        self.run_apply(make_plan())
+        FakePaced.skip_fills = True
+        with self.assertRaisesRegex(SystemExit, 'did not read back'):
+            self.restore()
 
 
 class TestUndo(Aborted):
@@ -609,7 +720,7 @@ class TestUndo(Aborted):
             self.abort(fill_limit=1)                                     # trees re-applied, died mid-way
         self.set_lock('alice', age_min=200)
         loaded = []
-        res = self.recover(loader=self.loader(loaded))
+        res = self.recover(restorer=self.restorer(loaded))
         self.assertEqual(res['action'], 'rolled-back')
         self.assertEqual(loaded[0][0], 'worldbuilder:before_p')     # this apply first, then the pre-undo world
         self.assertTrue(loaded[1][0].startswith('worldbuilder:before_undo_tp'))
@@ -617,6 +728,37 @@ class TestUndo(Aborted):
         self.assertNotEqual(dict(self.blocks._blocks), bare)
         self.assertTrue(self.mpath.exists())                                                     # mask put back
         self.assertTrue(self.view().trees)                                                       # #53: undo void cleared
+
+    def undo_shrunk_trees_then_abort(self):
+        """Trees three high, re-applied one high under the same name, undone, then a re-apply dies."""
+        tall = site_kit.Plan('tp')
+        tall.fill((X0, 61, Z0), (X0, 63, Z0), 'minecraft:oak_leaves')
+        self.run_apply(tall, stage='trees', cell=CELL)
+        planted = set(tall.cells) | set(self.trees().cells)
+        self.assertEqual(self.live_undo(), 0)
+        with mock.patch.object(pm, 'write_mask'):
+            self.abort(fill_limit=1)
+        self.set_lock('alice', age_min=200)
+        return planted
+
+    def test_undo_backup_covers_every_build_the_undo_erases(self):
+        planted = self.undo_shrunk_trees_then_abort()
+        res = self.recover()
+        self.assertEqual(res['action'], 'rolled-back', res['detail'])
+        self.assertEqual({self.blocks.read(p) for p in planted}, {'minecraft:oak_leaves'})
+
+    def test_recovery_tolerates_an_older_undo_backup_that_is_too_small(self):
+        real = site_kit._structure_backup
+
+        def small(m, name, lo, hi, **kw):
+            return real(m, name, lo, (hi[0], 61, hi[2]) if 'undo' in name else hi, **kw)
+
+        with mock.patch.object(site_kit, '_structure_backup', small):
+            self.undo_shrunk_trees_then_abort()
+        res = self.recover()
+        self.assertEqual(res['action'], 'rolled-back', res['detail'])
+        self.assertIn('2 positions of the undo lie outside', '\n'.join(res['detail']))
+        self.assertEqual(self.blocks.read((X0, 61, Z0)), 'minecraft:oak_leaves')
 
     def test_undo_of_a_named_plan_erases_to_the_earlier_owner(self):
         self.run_apply(make_plan('house'))
