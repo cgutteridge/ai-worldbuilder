@@ -1609,6 +1609,8 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
             building_columns=set(fp),
             water=set(vmap.water) | set(vmap.water_line),
             rejected_items=rejected,
+            way=way,
+            owned_columns=owned_cols,
         )
     shift = decor.pop('outbuilding_shift', None) or {}
     unresolved = list(dplan.unresolved_items(decor))

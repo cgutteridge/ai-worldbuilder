@@ -584,11 +584,11 @@ def _rejection_columns(rejected) -> dict[tuple[int, int], set[str]]:
     return cols
 
 
-def _item_columns(item: Mapping) -> set[tuple[int, int]]:
+def item_columns(item: Mapping) -> set[tuple[int, int]]:
     """Columns inside a decor item: anchor, listed cells, and a furniture footprint.
 
     @param item: plan item or a thin furniture row (``x`` / ``z`` / ``kind``)
-    @returns: columns a veto may name
+    @returns: columns the item holds
     """
     cols: set[tuple[int, int]] = set()
     if item.get('cell') is not None:
@@ -630,6 +630,6 @@ def veto_reason(item: Mapping, rejected) -> str:
     if not veto:
         return ''
     hits: set[str] = set()
-    for column in _item_columns(item) & veto.keys():
+    for column in item_columns(item) & veto.keys():
         hits |= veto[column]
     return next((reason for reason in NOT_REAL_REASONS if reason in hits), '')

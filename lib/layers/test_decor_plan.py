@@ -1119,3 +1119,106 @@ class TestPanelVersusPicketKinds(unittest.TestCase):
         self.assertEqual(panel[:2], ('plank_fence', 'oak_planks'))
         self.assertEqual(picket[:2], ('spruce_fence', 'oak_fence'))
         self.assertEqual(dp.shelf_block(picket[1], 'north'), 'oak_fence')              # never a shelf
+
+
+class TestTracedFencePanels(unittest.TestCase):
+    """Designer-traced plank fences stand as joined shelf panels, not solid planks (#737)."""
+
+    # Two columns touching at a corner: the run faces east, the inner closer is (10, 11), the other (11, 10).
+    STEP = [(10, 10), (11, 11)]
+
+    @staticmethod
+    def _plan(cells, *, row=None, **kw):
+        args = {'map_barriers': {}, 'garden': [], 'rgb': {}, 'canopy': set(), 'footprint': set(), **kw}
+        return dp.build_decor_plan(
+            (0, 0), designer_items=[{'kind': 'plank_fence', 'source': 'designer',
+                                     'cells': [list(c) for c in cells], **(row or {})}], **args)
+
+    def _fence(self, cells, **kw):
+        [item] = [i for i in self._plan(cells, **kw)['items'] if i['id'].startswith('designer-plank_fence-')]
+        return item
+
+    def _added(self, **kw):
+        return {tuple(c) for c in self._fence(self.STEP, **kw)['cells']} - set(self.STEP)
+
+    def test_traced_runs_of_every_shape_have_joined_boards(self):
+        import garden_sources as gs
+
+        loop = {(x, z) for x in range(2, 9) for z in (2, 6)} | {(x, z) for x in (2, 8) for z in range(2, 7)}
+        shapes = {
+            'straight': [(x, 5) for x in range(2, 9)],
+            'north-south': [(5, z) for z in range(2, 9)],
+            'diagonal': [(x, x) for x in range(2, 9)],
+            'shallow diagonal': [(x, x // 2) for x in range(2, 14)],
+            'L': [(x, 2) for x in range(2, 11)] + [(2, z) for z in range(3, 7)],
+            'closed loop': sorted(loop),
+        }
+        for name, cells in shapes.items():
+            with self.subTest(name):
+                item = self._fence(cells)
+                columns = {f'{x},{z}' for x, z in item['cells']}
+                closers = {f'{x},{z}' for x, z in item['closers']}
+                self.assertLessEqual(set(cells), {tuple(c) for c in item['cells']})   # nothing moved
+                self.assertEqual(set(item['facing']), columns)
+                self.assertTrue(gs.boards_joined(item))
+                for key, basis in item['facing_basis'].items():
+                    if key in closers:
+                        self.assertIn('closing piece', basis)
+                    else:
+                        self.assertEqual(basis, dp.TRACED_RUN_BASIS)
+
+    def test_collinear_traces_take_the_same_side(self):
+        for cells, side in ((([(5, z) for z in range(2, 5)], [(5, z) for z in range(20, 24)]), 'east'),
+                            (([(x, 5) for x in range(2, 5)], [(x, 5) for x in range(20, 24)]), 'south')):
+            faces = {f for run in cells for f in self._fence(run)['facing'].values()}
+            self.assertEqual(faces, {side})
+
+    def test_placed_columns_are_shelves(self):
+        from decor_layer import place_barriers_from_plan
+
+        world = mock.Mock()
+        world.block = lambda x, y, z: 'minecraft:grass_block' if y <= 64 else 'minecraft:air'
+        items = self._plan([(x, x // 2) for x in range(2, 9)])['items']
+        with mock.patch('surface_probe.surface_y', return_value=(64, 'grass_block')), \
+                mock.patch('decor_layer.on_carriageway', return_value=False):
+            found, report, unplaced = place_barriers_from_plan(
+                (0, 0), items, world, way=set(), near1=set(), owned=set(), masked=set())
+        self.assertEqual(unplaced, [])
+        self.assertTrue(report)
+        self.assertTrue(all('_shelf[' in row['state'] for row in report))
+        self.assertTrue(all('_shelf[' in state for state in found.values()))
+
+    def test_a_lone_column_stays_a_solid_plank(self):
+        item = self._fence([(10, 10)])
+        self.assertNotIn('facing', item)
+        self.assertEqual(item['facing_basis'], {'10,10': 'solid plank'})
+
+    def test_an_added_closer_keeps_off_blocked_columns(self):
+        inner, other = (10, 11), (11, 10)
+        self.assertEqual(self._added(), {inner})
+        lamp = [(*inner, 'street_lamp')]
+        for name, kw in (
+                ('road or path', {'way': {inner}}),
+                ('water', {'water': {inner}}),
+                ('beside a building', {'footprint': {(9, 12)}}),
+                ('beside another build', {'owned_columns': {(9, 12)}}),
+                ('another barrier', {'map_barriers': {'wall': {inner}}}),
+                ('furniture', {'map_furniture': lamp}),
+                ('entrance opening', {'openings': {inner}})):
+            with self.subTest(name):
+                self.assertEqual(self._added(**kw), {other})
+        self.assertEqual(self._added(way={inner, other}), set())
+
+    def test_an_allowed_fence_may_close_beside_a_building_but_not_on_it(self):
+        allowed = {'allow_against_build': True}
+        self.assertEqual(self._added(row=allowed, footprint={(9, 12)}), {(10, 11)})
+        self.assertEqual(self._added(row=allowed, footprint={(10, 11)}), {(11, 10)})
+
+    def test_mapped_fences_and_other_designer_barriers_get_no_facing(self):
+        cells = [[x, 20] for x in range(2, 8)]
+        plan = dp.build_decor_plan(
+            (0, 0), map_barriers={'fence': {(x, 5) for x in range(2, 8)}}, garden=[], rgb={},
+            canopy=set(), footprint=set(),
+            designer_items=[{'kind': 'brick_wall', 'source': 'designer', 'cells': cells}])
+        self.assertEqual(len(plan['items']), 2)
+        self.assertTrue(all('facing' not in i and 'facing_basis' not in i for i in plan['items']))

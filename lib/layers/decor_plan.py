@@ -56,6 +56,36 @@ def shelf_block(plank: str, facing: str | None) -> str:
     return f"{name.removesuffix('_planks')}_shelf[facing={facing}]"
 
 
+TRACED_RUN_BASIS = 'traced run: fixed side, no plot evidence'
+# A traced fence has no plot, so ``panel_runs`` gets an owner id no column carries and a centre far to
+# the west: every column votes alike, and a run's side does not depend on where it lies.
+_NO_PLOT = -1
+_TRACED_RUN_CENTRE = (-10 ** 9, 0)
+
+
+def _panel_traced_fence(item: dict[str, Any], closed: set[tuple[int, int]]) -> None:
+    """Give a designer-traced plank fence item its per-column panel facing, in place.
+
+    Traced columns are not moved. ``panel_runs`` may add closer columns at diagonal steps; a
+    single-column item has no run to join and stays a solid plank.
+
+    @param item: ``plank_fence`` barrier item with ``cells``
+    @param closed: columns no added closer may stand on
+    """
+    import garden_sources as gs
+
+    cells = [(int(x), int(z)) for x, z in item['cells']]
+    if len(cells) < 2:
+        item['facing_basis'] = {f'{x},{z}': 'solid plank' for x, z in cells}
+        return
+    run = gs.panel_runs(cells, _NO_PLOT, 'front', {}, closed, _TRACED_RUN_CENTRE, fit=False)
+    item['cells'] = [list(q) for q in run['cells']]
+    item['closers'] = [list(q) for q in run['closers']]
+    item['facing'] = run['facing']
+    item['facing_basis'] = {key: run['basis'][key] if key in run['cross'] else TRACED_RUN_BASIS
+                            for key in run['facing']}
+
+
 MIN_BORDER_CELLS = 4
 MAX_FREE_HEDGE_WIDTH = 3
 HEDGE_RAISE = (1, 3)
@@ -569,6 +599,8 @@ def build_decor_plan(
     building_columns: set[tuple[int, int]] | None = None,
     water: set[tuple[int, int]] | None = None,
     rejected_items: Sequence = (),
+    way: set[tuple[int, int]] | None = None,
+    owned_columns: set[tuple[int, int]] | None = None,
     evidence_ids: Sequence[str] = (),
     root=None,
 ) -> dict[str, Any]:
@@ -599,6 +631,8 @@ def build_decor_plan(
     @param rejected_items: rejections (:func:`street_furniture.rejected_items`); a column inside
         a furniture or outbuilding item lists it unresolved (``owner:``, ``agent:`` or
         ``unknown: not real``, by who rejected it)
+    @param way: road, path, water and railway columns; a traced fence adds no closer on them
+    @param owned_columns: columns of other builds; treated as buildings for added fence closers
     @param evidence_ids: default evidence ids for aerial-derived rows
     @param root: world root for provenance evidence checks
     @returns: ``{'cell': [tx, tz], 'items': [...], 'reserved': {...}, 'frontages': [...],
@@ -615,6 +649,7 @@ def build_decor_plan(
     anchored: dict[tuple[int, int], dict[str, Any]] = {}   # the item holding each furniture anchor
     suppressed: list[dict[str, Any]] = []
     conflicts: list[dict[str, Any]] = []
+    traced_fences: set[str] = set()                       # designer-traced plank fence item ids
 
     vmap = None
     if map_barriers is None or garden is None:
@@ -737,6 +772,8 @@ def build_decor_plan(
                     note=str(raw.get('note') or ''),
                     item_id=_item_id(f'designer-{kind}', fresh[0][0], fresh[0][1]),
                 ))
+                if kind == 'plank_fence':
+                    traced_fences.add(items[-1]['id'])
             continue
         try:
             x, z = int(raw['x']), int(raw['z'])
@@ -879,6 +916,18 @@ def build_decor_plan(
                   | gs.reserved_openings(frontages or ()) | gs.reserved_route(frontages or ()))
     reserved = reserve_openings(items, keep_clear)
     _apply_rejections(reserved['items'], rejected_items)
+    # Panel facings last: an added closer must keep off every other item and every opening.
+    built = set(footprint) | set(building_columns or ()) | set(owned_columns or ())
+    beside_built = {(x + a, z + b) for x, z in built for a in (-1, 0, 1) for b in (-1, 0, 1)}
+    for item in reserved['items']:
+        if item.get('id') not in traced_fences or prov.is_unresolved(item.get(prov.PROVENANCE_KEY)):
+            continue
+        closed = keep_clear | set(way or ()) | set(water or ())
+        closed |= built if item.get('allow_against_build') else beside_built
+        for other in reserved['items']:
+            if other is not item and not prov.is_unresolved(other.get(prov.PROVENANCE_KEY)):
+                closed |= sf.item_columns(other)
+        _panel_traced_fence(item, closed)
     plan = {'cell': [int(cell[0]), int(cell[1])], 'items': reserved['items'],
             'reserved': {'openings': sorted([int(x), int(z)] for x, z in keep_clear),
                          'conflicts': reserved['conflicts']},
