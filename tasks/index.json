@@ -72,16 +72,7 @@
       "builderTask": false,
       "notes": "GOAL. Cut waiting on the full-suite flock. SEEN. 2026-12-23: the pre-commit hook runs the full suite on each task/* commit and ship_branch runs it again on main after merge; at least six builders hit the 1800 s lock timeout. SCOPE. Measure suite time first. On task/* branches the hook runs the changed-file subset (reuse ship_branch.plan_tip_tests); full suite stays after merge. TRADE-OFF for the owner: some breaks first show on main at merge. ACCEPTANCE. Timings; a failing post-merge run is handled, not left on main."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/696-hook-merge-main"},
-    {
-      "id": 699,
-      "title": "Unattended runs can call a model above the run's limit",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. A model ceiling holds without the agent remembering a flag. SEEN. 2026-12-23: scripts/typology_spec.py read with the configured designer (claude-opus-5-5-low) unless --no-read, about 0.51 USD outside a Sonnet-only approval; task 686 routes designers to it. SCOPE. Under UNATTENDED, default to no model reads unless asked explicitly; print the model before any call. ACCEPTANCE. Tests for both modes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/699-model-ceiling"},
+    
     
     
     

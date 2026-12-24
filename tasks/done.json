@@ -7148,5 +7148,16 @@
       "builderTask": false,
       "notes": "GOAL. scripts/ship_branch.py leaves main clean when the --no-ff merge fails. SEEN. 2026-12-23 task 681: merge_branch printed 'merge failed' and returned 1 with MERGE_HEAD left in the shared checkout while cell builds ran from it. SCOPE. git merge --abort on that failure path; say so in the message; never abort a merge this run did not start. ACCEPTANCE. Test with a real conflicting repo.\n\nClosed at 65ff836c57d6d0e93b582a593c636e8605f1d87e: A conflicted merge is aborted and reported, an open MERGE_HEAD is refused before any checkout (9ffdcab4, 69d125e0), independent review APPROVE. Residual: a merge opened in the root checkout during tip tests could still be dropped. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/697-merge-abort"}
+  ,
+    {
+      "id": 699,
+      "title": "Unattended runs can call a model above the run's limit",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A model ceiling holds without the agent remembering a flag. SEEN. 2026-12-23: scripts/typology_spec.py read with the configured designer (claude-opus-5-5-low) unless --no-read, about 0.51 USD outside a Sonnet-only approval; task 686 routes designers to it. SCOPE. Under UNATTENDED, default to no model reads unless asked explicitly; print the model before any call. ACCEPTANCE. Tests for both modes.\n\nClosed at d954a4de08983328efe833dd0aaf75e69b39309d: Under UNATTENDED, typology_spec skips model reads without --read, fascia_read and replan-write require an explicit choice, and each ask prints its model (fb9be268), independent review APPROVE. Cached answers are also skipped unattended; nothing checks --read against the run limit. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/699-model-ceiling"}
   ]
 }
