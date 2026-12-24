@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 720,
+  "nextTaskId": 721,
   "tasks": [
     {
       "id": 599,
@@ -56,6 +56,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Nonblocking review nits from #718 (street lamp height, merged e16e25ae). Tool only, `lib/sources/street_furniture.py` and `lib/layers/decor_layer.py`.\n\n1. No test covers `plan_cell` passing `road_lines` and `observed_lamp_heights` to `set_lamp_heights` (resolved rows and fallbacks).\n2. `observed_lamp_heights` skips only a literal `source: inference` or an `unresolved_reason`; a designer row the decor plan itself treats as inference can still set a mapped lamp's height.\n3. `OSMGround.road_lines` omits bridge, tunnel and `layer != 0` ways, so lamps beside an elevated main road get 6, not 8.\n4. `rules/handoff-layered-passes.md` says a lamp under a canopy is shortened, not dropped; under 3 blocks of clearance it is still refused.\n\nDone: each is fixed or recorded as intended.\n"
+    },
+    {
+      "id": 720,
+      "title": "Site pages rebuild now takes over 90 minutes",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "python3 scripts/site_pages.py --world southampton-build ran over 90 minutes of CPU on 2026-12-24 (started after the #714 and #715 merges, about 472 cell pages, other sessions writing at the same time); an earlier run the same day finished within about 10 minutes. Cause not investigated. Guess to check first: the slower search for old evidence stamps added by #714, run per cell by cell_gaps. Profile before changing anything."
     }
   
     
