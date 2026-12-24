@@ -7170,5 +7170,16 @@
       "builderTask": false,
       "notes": "GOAL. An edit to trees-aerial-crowns.json for one place does not force re-prepare of unaffected cells. SEEN. 2026-12-24, parallel builds on cells 55,-26 and 55,-29. ACCEPTANCE. Synthetic test: a zone edit outside a cell leaves its validation fresh; inside stales it.\n\nClosed at 9a4eb4c81cba4af2ef5133eb640a7afb1e309b6e: Each cell hashes only its own aerial crown entry plus entries reaching into it or unplaceable (2a5f3ce1), independent review APPROVE. Cells with that file read stale once after merge; trees-extra-crowns.json is still shared. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/709-crown-zone-staleness"}
+  ,
+    {
+      "id": 706,
+      "title": "typology_spec drafts detached houses as one terrace and a shop as a house",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Drafts keep detached houses separate and keep commercial buildings commercial. SEEN. 2026-12-24 trial on cell 55,-29 (task 686): 12 detached Hawkeswood Road houses roofed as one terrace; Company Shop drafted as a dormered house and had to be rewritten. ACCEPTANCE. Synthetic tests for both cases, generic over place.\n\nClosed at e28bde2bf2906e65cd31f7f4602a5f50d42c5c17: Independent review APPROVE at 3132526e. Terraces need 2 m shared wall (0.2 m gap, 0.25 m overlap tolerated); wider near-touching pairs up to about 0.5 m draft detached (documented limit). body.max_span_m defaults 16. Follow-up: roof_read front rule ignores the width cap.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/706-draft-terraces"}
   ]
 }

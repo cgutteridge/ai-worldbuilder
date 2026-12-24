@@ -88,16 +88,7 @@
       "notes": "GOAL. Undo restores every block a build changed, including ones it cleared (ADR 004 decision 4). SEEN. 2026-12-24, reproduced during the task 695 review: no plain 'air' build write is restored by undo, whether the old block had an earlier owner or only a recorded prior; 'cave_air' restores both. CAUSE. lib/journal/cell_journal.py ~1139 drops ownership for air and ~1850 restores only owned positions. AFFECTS feature_build, house_build, water_body, structure_feature, station_feature, stoop, roof_passage, feature_details. ACCEPTANCE. Tests for both cases; existing journals still read."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/704-undo-air-clears"},
     
-    {
-      "id": 706,
-      "title": "typology_spec drafts detached houses as one terrace and a shop as a house",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Drafts keep detached houses separate and keep commercial buildings commercial. SEEN. 2026-12-24 trial on cell 55,-29 (task 686): 12 detached Hawkeswood Road houses roofed as one terrace; Company Shop drafted as a dormered house and had to be rewritten. ACCEPTANCE. Synthetic tests for both cases, generic over place."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/706-draft-terraces"},
+    
     {
       "id": 707,
       "title": "house_build has no front gables or per-house walls",
