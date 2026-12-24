@@ -25,7 +25,7 @@ It does not authorize: pushing, committing hand-edits to hand-made cells, cleari
 1. `python3 scripts/which_world.py`, then confirm the world with `--world <name>`. Unknown or ambiguous: the only pre-start stop.
 2. `python3 scripts/ship_branch.py sweep`; note leftover branches in the parked list, do not merge code.
 3. Create the run record `worlds/<world>/site/burn/<UTC start>.md` with sections **Done**, **Parked**, **Skipped (stretch)**, **Needs owner eyes**, **Rebuild queue**. Every other lane writes there as it goes: the file is the memory, not chat. A continued run reuses the record named in its prompt. Head the record with: `After a context summary, re-read .agents/skills/burn/SKILL.md.`
-4. Record the stop condition if the owner gave one (time, rounds, item count). Otherwise run until a hard stop.
+4. Record the stop condition if the owner gave one (time, rounds, item count, usage limit). Otherwise run until a hard stop. With a usage limit, check usage on a clock, not only when agents report: each session of the run keeps a 30-40 minute background timer (one `sleep 2400` with `run_in_background`, not a wait loop). When it fires, read plan usage (`get_usage` where the host has it), report the 5-hour and weekly figures in the run record, and set the next timer. Once another interval could cross the limit, the owner's limit counts as reached (a [hard stop](#hard-stops)): dispatch nothing new and tell running agents to finish.
 
 ## The loop
 
