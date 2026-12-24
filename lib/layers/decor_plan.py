@@ -1095,7 +1095,7 @@ def resolved_barriers(
             if unplaced is not None:
                 unplaced.append(mark_unplaced(item, f'unknown barrier kind {kind!r}'))
             continue
-        block = item.get('block') or bv.DEFAULT_BLOCK[kind]
+        block = bv.placed_block(item.get('block') or bv.DEFAULT_BLOCK[kind])
         height = int(item.get('height') or bv.DEFAULT_HEIGHT[kind])
         for c in item.get('cells') or []:
             key = (int(c[0]), int(c[1]))
