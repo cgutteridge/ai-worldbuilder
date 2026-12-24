@@ -225,6 +225,26 @@ class TestPlaceFurniture(unittest.TestCase):
         for dy, block in sf.recipe('street_lamp'):
             self.assertEqual(found[(10, self.surface_y + dy, 20)], block)
 
+    def test_lamp_stands_at_its_row_height(self):
+        items = [{'x': 10, 'z': 20, 'kind': 'street_lamp', 'source': 'map', 'height': 8}]
+        found, report, _ = self._place(items)
+        self.assertEqual(len(found), 8)
+        self.assertEqual(found[(10, self.surface_y + 8, 20)], 'lantern')
+        self.assertEqual(report[0]['height'], 8)
+        self.assertNotIn('shortened_from', report[0])
+
+    def test_canopy_shortens_a_lamp_instead_of_dropping_it(self):
+        self.live[(10, self.surface_y + 5, 20)] = 'minecraft:oak_leaves'
+        self.live[(13, self.surface_y + 3, 20)] = 'minecraft:oak_leaves'
+        items = [{'x': x, 'z': 20, 'kind': 'street_lamp', 'source': 'map'} for x in (10, 13)]
+        found, report, unplaced = self._place(items, way=set(), near1=set())
+        self.assertEqual(found, {
+            **{(10, self.surface_y + dy, 20): 'oak_fence' for dy in (1, 2, 3)},
+            (10, self.surface_y + 4, 20): 'lantern'})
+        self.assertEqual([(r['height'], r['shortened_from']) for r in report], [(4, 6)])
+        self.assertEqual([(u['x'], u['provenance']['unresolved_reason']) for u in unplaced],
+                         [(13, 'blocked by live or owned block')])
+
     def test_owner_veto_builds_nothing_for_each_furniture_kind(self):
         kinds = list(sf.KINDS)
         anchors = [(20 + i * 4, 24) for i in range(len(kinds))]

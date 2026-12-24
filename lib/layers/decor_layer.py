@@ -466,6 +466,9 @@ def place_furniture(
     A rejected column inside the item (anchor or footprint) is unplaced with the reason naming who
     rejected it (:data:`street_furniture.NOT_REAL_REASONS`) and builds nothing.
 
+    A ``street_lamp`` stands at the row's ``height`` (:func:`street_furniture.set_lamp_heights`); a
+    block overhead shortens it (row ``shortened_from``), down to ``LAMP_MIN_HEIGHT``.
+
     Road-edge kinds (#334): ``traffic_signals`` and ``crossing`` come from OSM nodes on the carriageway, so
     each stands at the nearest column (within :data:`street_furniture.ROADSIDE_REACH` blocks) that passes
     every check above, reported with ``placed_at`` (``x``, ``z`` stay the mapped node) or refused with
@@ -499,9 +502,9 @@ def place_furniture(
         allow = bool(item.get('allow_against_build'))
         multi = kind in sf.FOOTPRINTS
         rotation = int(item.get('rotation') or 0) % 360 if multi else 0
-        rows = sf.footprint(kind, rotation)
+        rows = sf.footprint(kind, rotation, item.get('height'))
         columns = list(dict.fromkeys((x + dx, z + dz) for dx, dz, _dy, _block in rows))
-        result = {'voxels': None, 'tops': {}, 'columns': columns, 'reason': None,
+        result = {'voxels': None, 'tops': {}, 'columns': columns, 'reason': None, 'shortened_from': None,
                   'bad': None, 'ground_spread': None, 'ground_fill': None}
 
         def refuse(reason, bad=None):
@@ -547,6 +550,17 @@ def place_furniture(
             result['ground_spread'] = 0
             tops = support['tops']
             result['tops'] = tops
+        if kind == 'street_lamp':
+            # A canopy or other block overhead shortens the lamp; it does not drop a recorded one.
+            clear = 0
+            for _dx, _dz, dy, _block in rows:
+                pos = (x, tops[(x, z)] + dy, z)
+                if pos in owned or pos in found or pos in masked or not is_air(world.block(*pos)):
+                    break
+                clear = dy
+            if sf.LAMP_MIN_HEIGHT <= clear < len(rows):
+                rows = sf.footprint(kind, height=clear)
+                result['shortened_from'] = item.get('height') or sf.LAMP_HEIGHT
         for dx, dz, dy, block in rows:
             pos = (x + dx, tops[(x + dx, z + dz)] + dy, z + dz)
             voxels[pos] = block
@@ -600,6 +614,10 @@ def place_furniture(
         found.update(voxels)
         row = {'x': x, 'z': z, 'kind': kind, 'source': item.get('source', 'map'),
                'blocks': len(voxels), 'ground_spread': result['ground_spread']}
+        if kind == 'street_lamp':
+            row['height'] = max(y for _x, y, _z in voxels) - tops[at]
+            if result['shortened_from']:
+                row['shortened_from'] = result['shortened_from']
         if result['ground_fill']:
             row['ground_fill'] = result['ground_fill']
         if 'original_ground_spread' in result:
@@ -1699,10 +1717,11 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, *, masked: dict |
                     if block_id(world.block(*pos), policy='read') == f'minecraft:{mat}':
                         present[pos] = mat
 
+    road_lines, lamp_heights = getattr(vmap, 'road_lines', ()), sf.observed_lamp_heights(cell)
     furniture, furniture_report, furniture_unplaced = place_furniture(
-        cell, dplan.resolved_furniture(decor), world, way=furniture_way, near1=near1, owned=owned, masked=masked,
+        cell, sf.set_lamp_heights(dplan.resolved_furniture(decor), road_lines, lamp_heights), world, way=furniture_way, near1=near1, owned=owned, masked=masked,
         lidar_hm=lidar_hm, keep_clear=reserved_gap | doorsteps, barrier_voxels=found, rejected_items=rejected,
-        fallbacks=fallbacks,
+        fallbacks=sf.set_lamp_heights(fallbacks, road_lines, lamp_heights),
     )
     # Furniture wins over a barrier block at the same position (rare overlap).
     barrier_positions = len(found)

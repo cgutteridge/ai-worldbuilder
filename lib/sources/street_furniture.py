@@ -13,9 +13,11 @@ tests share one vocabulary for fetching points into ``reference/vector_map``.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+import cellmath  # noqa: E402
 from script_env import ROOT  # noqa: E402
 
 from barrier_vocab import BARRIER_KINDS  # noqa: E402
@@ -35,12 +37,31 @@ KINDS = (
     'traffic_island',
 )
 
+# Street lamp heights in blocks (about metres), lantern included: a fence column with a lantern on top
+# (#718). Residential columns are about 5 to 6 m and main-road ones about 8 m. A designer row or
+# observation may record a ``height``; :func:`set_lamp_heights` picks one per lamp. Under a canopy the
+# placer shortens a lamp, never below ``LAMP_MIN_HEIGHT``.
+LAMP_HEIGHT = 6
+MAIN_ROAD_LAMP_HEIGHT = 8
+LAMP_MIN_HEIGHT = 3
+LAMP_MAX_HEIGHT = 12
+MAIN_ROAD_CLASSES = frozenset(
+    name + suffix for name in ('motorway', 'trunk', 'primary', 'secondary') for suffix in ('', '_link'))
+LAMP_ROAD_REACH = 5     # blocks from a main carriageway's edge within which a lamp is that road's
+LAMP_MATCH_REACH = 1    # a recorded height applies to a lamp on its column or one of the eight around it
+
+
+def lamp_stack(height: int) -> list[tuple[int, str]]:
+    """Fence post with a lantern on top, ``height`` blocks in all."""
+    return [(dy, 'oak_fence') for dy in range(1, height)] + [(height, 'lantern')]
+
+
 # Block stacks relative to the live surface: (dy_above_surface, block).
 # dy=1 is the first air cell above the top solid.
 RECIPES: dict[str, list[tuple[int, str]]] = {
     'waste_basket': [(1, 'cauldron'), (2, 'iron_trapdoor')],
     'bicycle_parking': [(1, 'iron_bars')],
-    'street_lamp': [(1, 'oak_fence'), (2, 'oak_fence'), (3, 'lantern')],
+    'street_lamp': lamp_stack(LAMP_HEIGHT),
     'bollard': [(1, 'stone_brick_wall')],
     'sign': [(1, 'oak_sign')],
     # Road-edge kinds (#334). Signal pole and head; a Belisha-style beacon post for a crossing without
@@ -120,6 +141,8 @@ def install_furniture_layer_preset(
     @param layer_presets: mutable world (or test) ``LAYER_PRESETS`` mapping
     """
     layer_presets['furniture'] = list(EXTRACT_JOBS)
+
+INFERRED = 'inference'   # provenance source that is a guess, never an observation
 
 DESIGNER_SPEC = ROOT / 'reference' / 'decor-furniture.json'
 
@@ -211,7 +234,7 @@ def rotate_block_state(block: str, rotation: int) -> str:
     return f"{name}[{','.join(states)}]"
 
 
-def footprint(kind: str, rotation: int = 0) -> list[tuple[int, int, int, str]]:
+def footprint(kind: str, rotation: int = 0, height: int | None = None) -> list[tuple[int, int, int, str]]:
     """Rows ``(dx, dz, dy, block)`` of one furniture kind at ``rotation``, about its anchor column.
 
     A single-column kind is ``[(0, 0, dy, block), ...]`` whatever the rotation, so the placer has one
@@ -219,8 +242,11 @@ def footprint(kind: str, rotation: int = 0) -> list[tuple[int, int, int, str]]:
 
     @param kind: furniture kind id
     @param rotation: 0, 90, 180 or 270 degrees clockwise from above
+    @param height: street lamp height in blocks (default :data:`LAMP_HEIGHT`); other kinds ignore it
     @raises KeyError: unknown kind
     """
+    if kind == 'street_lamp' and height:
+        return [(0, 0, dy, block) for dy, block in lamp_stack(height)]
     if kind in FOOTPRINTS:
         return [(*rotate_offset(dx, dz, rotation), dy, rotate_block_state(block, rotation))
                 for dx, dz, dy, block in FOOTPRINTS[kind]]
@@ -388,6 +414,82 @@ def designer_observations(cell: tuple[int, int], path: Path | None = None) -> li
         elif entry.get('evidence'):
             obs['note'] = obs.get('note') or str(entry['evidence'])
         out.append(obs)
+    return out
+
+
+def parse_lamp_height(raw) -> int | None:
+    """A recorded lamp height in whole blocks, held to the buildable range; None when missing or not a number."""
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not 0 < value < math.inf:
+        return None
+    return min(LAMP_MAX_HEIGHT, max(LAMP_MIN_HEIGHT, round(value)))
+
+
+def observed_lamp_heights(cell: tuple[int, int], path: Path | None = None) -> dict[tuple[int, int], int]:
+    """Lamp heights a designer read from imagery, by column.
+
+    Reads ``height`` on ``street_lamp`` rows under ``items`` (``x``, ``z``) and ``observations``
+    (``cell``) of the designer file. An inferred or unresolved row records nothing.
+
+    @param cell: (tx, tz)
+    @param path: override spec path (tests)
+    @returns: ``{(x, z): height}``
+    """
+    entry = _load_designer_entry(cell, path)
+    out: dict[tuple[int, int], int] = {}
+    for raw in [*(entry.get('items') or []), *(entry.get('observations') or [])]:
+        if (not isinstance(raw, dict) or raw.get('kind') != 'street_lamp'
+                or raw.get('unresolved_reason') or raw.get('source') == INFERRED):
+            continue
+        column = _as_column(raw['cell'] if 'cell' in raw else (raw.get('x'), raw.get('z')))
+        height = parse_lamp_height(raw.get('height'))
+        if column is not None and height is not None:
+            out[column] = height
+    return out
+
+
+def on_main_road(x: int, z: int, road_lines: Sequence[Mapping]) -> bool:
+    """True when column ``(x, z)`` is within :data:`LAMP_ROAD_REACH` of a main carriageway's edge.
+
+    @param road_lines: ``{'highway', 'points', 'half'}`` per mapped carriageway (``OSMGround.road_lines``)
+    """
+    point = (x + 0.5, z + 0.5)
+    return any(
+        cellmath.segment_distance(point, a, b)[0] <= line['half'] + LAMP_ROAD_REACH
+        for line in road_lines if line.get('highway') in MAIN_ROAD_CLASSES
+        for a, b in zip(line['points'], line['points'][1:]))
+
+
+def set_lamp_heights(
+    items: Sequence[Mapping],
+    road_lines: Sequence[Mapping] = (),
+    observed: Mapping[tuple[int, int], int] | None = None,
+) -> list[dict]:
+    """Copies of furniture rows, each street lamp given its ``height``.
+
+    A recorded height (the lamp's own column first, then the nearest one) wins over the road class;
+    other lamps stand :data:`MAIN_ROAD_LAMP_HEIGHT` beside a main road and :data:`LAMP_HEIGHT` elsewhere.
+
+    @param items: ``{x, z, kind, ...}`` rows for the placer
+    @param road_lines: mapped carriageways (:func:`on_main_road`)
+    @param observed: :func:`observed_lamp_heights`
+    """
+    observed = observed or {}
+    out = []
+    for item in items:
+        row = dict(item)
+        if row.get('kind') == 'street_lamp':
+            x, z = int(row['x']), int(row['z'])
+            near = sorted(
+                ((a - x) ** 2 + (b - z) ** 2, (a, b)) for a, b in observed
+                if max(abs(a - x), abs(b - z)) <= LAMP_MATCH_REACH)
+            row['height'] = (observed[near[0][1]] if near
+                             else MAIN_ROAD_LAMP_HEIGHT if on_main_road(x, z, road_lines)
+                             else LAMP_HEIGHT)
+        out.append(row)
     return out
 
 

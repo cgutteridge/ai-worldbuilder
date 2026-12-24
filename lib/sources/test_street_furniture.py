@@ -56,6 +56,50 @@ class ClassifyAndRecipes(unittest.TestCase):
                     )
 
 
+class StreetLamps(unittest.TestCase):
+    """#718: a lamp is a post of realistic height; records and main roads vary it."""
+
+    def test_default_lamp_is_a_post_with_a_lantern_on_top(self):
+        self.assertEqual(sf.recipe('street_lamp'),
+                         [(dy, 'oak_fence') for dy in range(1, 6)] + [(6, 'lantern')])
+        self.assertEqual([row[2:] for row in sf.footprint('street_lamp', height=8)], sf.lamp_stack(8))
+        self.assertEqual(sf.footprint('bollard', height=8), [(0, 0, 1, 'stone_brick_wall')])
+
+    def heights(self, items, roads=(), observed=None):
+        return [row.get('height') for row in sf.set_lamp_heights(items, roads, observed)]
+
+    def test_main_road_lamps_are_taller_than_the_default(self):
+        lamp = [{'x': 7, 'z': 50, 'kind': 'street_lamp'}]
+        way = {'points': [(0.0, 0.0), (0.0, 100.0)], 'half': 3.0}
+        for highway, expected in (('primary', 8), ('secondary_link', 8), ('residential', 6), (None, 6)):
+            self.assertEqual(self.heights(lamp, [{**way, 'highway': highway}]), [expected], highway)
+        self.assertEqual(self.heights([{'x': 9, 'z': 50, 'kind': 'street_lamp'}],
+                                      [{**way, 'highway': 'primary'}]), [6])
+        self.assertEqual(self.heights(lamp), [6])
+
+    def test_recorded_height_wins_on_its_column_or_beside_it(self):
+        road = [{'highway': 'primary', 'points': [(0.0, 0.0), (0.0, 100.0)], 'half': 3.0}]
+        items = [{'x': 5, 'z': 50, 'kind': 'street_lamp'}, {'x': 40, 'z': 50, 'kind': 'street_lamp'},
+                 {'x': 5, 'z': 50, 'kind': 'bollard'}]
+        observed = {(6, 51): 4, (5, 50): 10}
+        self.assertEqual(self.heights(items, road, observed), [10, 6, None])
+        self.assertEqual(self.heights(items[:1], road, {(6, 51): 4}), [4])
+        self.assertNotIn('height', items[0])
+
+    def test_heights_read_from_designer_rows_and_observations(self):
+        spec = {'0,0': {
+            'items': [{'x': 1, 'z': 2, 'kind': 'street_lamp', 'height': 5},
+                      {'x': 3, 'z': 2, 'kind': 'street_lamp', 'height': 'tall'},
+                      {'x': 4, 'z': 2, 'kind': 'street_lamp', 'height': 9, 'source': 'inference'}],
+            'observations': [{'kind': 'street_lamp', 'cell': [8, 9], 'height': 40},
+                             {'kind': 'street_lamp', 'cell': [9, 9], 'height': 7, 'unresolved_reason': 'blurred'},
+                             {'kind': 'sign', 'cell': [10, 9], 'height': 7}]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'decor-furniture.json'
+            path.write_text(json.dumps(spec))
+            self.assertEqual(sf.observed_lamp_heights((0, 0), path), {(1, 2): 5, (8, 9): 12})
+
+
 class RoadEdgeKinds(unittest.TestCase):
     """#334: signals, crossings and mapped islands are single-column kinds with their own placement rules."""
 
