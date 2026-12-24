@@ -67,48 +67,74 @@ _TRACED_RUN_CENTRES = ((-10 ** 9, 0), (0, -10 ** 9), (10 ** 9, 0), (0, 10 ** 9))
 
 
 def _traced_run(cells: list[tuple[int, int]], closed: set[tuple[int, int]]) -> dict[str, Any]:
-    """``panel_runs`` for one connected traced piece, on the first side whose boards join.
+    """Panel run for one connected traced piece: one side when its boards join, else turned at corners.
 
     @param cells: 8-connected traced columns
     @param closed: columns no added closer may stand on
-    @returns: the first joined run, else the usual side's run
+    @returns: the first joined one-side run, else ``turned_run`` preferring each straight stretch's usual side
     """
     import garden_sources as gs
 
-    usual = None
+    def one_side(cols, centre):
+        return gs.panel_runs(cols, _NO_PLOT, 'front', {}, closed, centre, fit=False)
+
     for centre in _TRACED_RUN_CENTRES:
-        run = gs.panel_runs(cells, _NO_PLOT, 'front', {}, closed, centre, fit=False)
+        run = one_side(cells, centre)
         if gs.boards_joined(run):
             return run
-        usual = usual or run
-    return usual
+    path = gs.walk(cells)
+    ends = [path.index(q) for q in gs.simplify(path)]
+    prefer: dict[tuple[int, int], str] = {}
+    for i, j in zip(ends, ends[1:]):
+        stretch = one_side(path[i:j + 1], _TRACED_RUN_CENTRES[0])
+        for q in path[i:j + 1]:
+            key = f'{q[0]},{q[1]}'
+            if key not in stretch['cross']:
+                prefer.setdefault(q, stretch['facing'][key])
+    return gs.turned_run(cells, prefer, closed)
 
 
-def _panel_traced_fence(item: dict[str, Any], closed: set[tuple[int, int]]) -> None:
-    """Give a designer-traced plank fence item its per-column panel facing, in place.
+def _panel_traced_fences(items: list[dict[str, Any]], closed: set[tuple[int, int]],
+                         beside_built: set[tuple[int, int]]) -> None:
+    """Give designer-traced plank fence items their per-column panel facing, in place.
 
-    Traced columns are not moved. ``panel_runs`` may add closer columns at diagonal steps; a
-    single-column item has no run to join and stays a solid plank. Each connected piece picks its
-    side on its own (:func:`_traced_run`).
+    Traced columns are not moved. The columns of all the items are panelled together, so items that
+    touch join as one run; each connected piece picks its sides on its own (:func:`_traced_run`).
+    Closer columns may be added; an added closer goes to the item it touches. A column with no
+    other traced column beside it has no run to join and stays a solid plank.
 
-    @param item: ``plank_fence`` barrier item with ``cells``
+    @param items: ``plank_fence`` barrier items with ``cells``
     @param closed: columns no added closer may stand on
+    @param beside_built: columns on or next to a build; open only beside an ``allow_against_build`` item
     """
-    cells = [(int(x), int(z)) for x, z in item['cells']]
-    if len(cells) < 2:
-        item['facing_basis'] = {f'{x},{z}': 'solid plank' for x, z in cells}
-        return
-    taken, closers, facing, basis = set(cells), set(), {}, {}
-    for piece in sorted(map(sorted, cellmath.components(cells, cellmath.N8)), key=min):
+    owner = {(int(x), int(z)): n for n, item in enumerate(items) for x, z in item['cells']}
+    allowed = {(x + a, z + b) for (x, z), n in owner.items() if items[n].get('allow_against_build')
+               for a in (-1, 0, 1) for b in (-1, 0, 1)}
+    closed = closed | (beside_built - allowed)
+    taken = set(owner)
+    facing: dict[str, str] = {}
+    basis: dict[str, str] = {}
+    closers: set[tuple[int, int]] = set()
+    for piece in sorted(map(sorted, cellmath.components(owner, cellmath.N8)), key=min):
+        if len(piece) < 2:
+            basis[f'{piece[0][0]},{piece[0][1]}'] = 'solid plank'
+            continue
         run = _traced_run(piece, closed | (taken - set(piece)))
         taken.update(run['cells'])
         closers.update(run['closers'])
         facing.update(run['facing'])
         basis.update({key: run['basis'][key] if key in run['cross'] else TRACED_RUN_BASIS
                       for key in run['facing']})
-    item['cells'] = [list(q) for q in sorted(taken)]
-    item['closers'] = [list(q) for q in sorted(closers)]
-    item['facing'], item['facing_basis'] = facing, basis
+    for q in sorted(closers - set(owner)):
+        owner[q] = min(owner[n] for a, b in cellmath.N8 if (n := (q[0] + a, q[1] + b)) in owner)
+    for n, item in enumerate(items):
+        cells = sorted(q for q, m in owner.items() if m == n)
+        keys = [f'{x},{z}' for x, z in cells]
+        item['cells'] = [list(q) for q in cells]
+        item['facing_basis'] = {key: basis[key] for key in keys}
+        if any(key in facing for key in keys):
+            item['closers'] = [list(q) for q in cells if q in closers]
+            item['facing'] = {key: facing[key] for key in keys}
 
 
 MIN_BORDER_CELLS = 4
@@ -944,15 +970,16 @@ def build_decor_plan(
     # Panel facings last: an added closer must keep off every other item and every opening.
     built = set(footprint) | set(building_columns or ()) | set(owned_columns or ())
     beside_built = {(x + a, z + b) for x, z in built for a in (-1, 0, 1) for b in (-1, 0, 1)}
+    closed = keep_clear | set(way or ()) | set(water or ()) | built
+    traced = []
     for item in reserved['items']:
-        if item.get('id') not in traced_fences or prov.is_unresolved(item.get(prov.PROVENANCE_KEY)):
+        if prov.is_unresolved(item.get(prov.PROVENANCE_KEY)):
             continue
-        closed = keep_clear | set(way or ()) | set(water or ())
-        closed |= built if item.get('allow_against_build') else beside_built
-        for other in reserved['items']:
-            if other is not item and not prov.is_unresolved(other.get(prov.PROVENANCE_KEY)):
-                closed |= sf.item_columns(other)
-        _panel_traced_fence(item, closed)
+        if item.get('id') in traced_fences:
+            traced.append(item)
+        else:
+            closed |= sf.item_columns(item)
+    _panel_traced_fences(traced, closed, beside_built)
     plan = {'cell': [int(cell[0]), int(cell[1])], 'items': reserved['items'],
             'reserved': {'openings': sorted([int(x), int(z)] for x, z in keep_clear),
                          'conflicts': reserved['conflicts']},
