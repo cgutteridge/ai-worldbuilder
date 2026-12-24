@@ -37,7 +37,8 @@ image alike), so every attribute of every volume is checked against more than on
 Storeys use the terrace-body rules (:func:`terrace_body.storeys_from_eave`), read per volume in the plot
 frame, so a rotated footprint's low front no longer pulls the body eave down. The front feature rule is
 the terrace-body one: room in the roof (``attic_rise_m``) gives a dormer, else a bay on two storeys or
-more.
+more. A footprint wider than the recipe's ``max_span_m`` is not a house-like body, so it gets no front rule;
+an image front still counts.
 """
 from __future__ import annotations
 
@@ -864,7 +865,7 @@ def _type_class(type_name: str | None) -> str | None:
 
 def trust(vol: Volume, label: dict | None, *, defaults: dict, tag_levels: int | None = None,
           tag_shape: str | None = None, main: bool = False, front_label: str | None = None,
-          body: dict | None = None) -> dict:
+          body: dict | None = None, front_rule: bool = True) -> dict:
     """Per-attribute choice for one volume and each source's status against it.
 
     @param vol: a measured volume
@@ -875,6 +876,7 @@ def trust(vol: Volume, label: dict | None, *, defaults: dict, tag_levels: int | 
     @param main: True for the building's main volume (tallest inside the way)
     @param front_label: the model's front answer, used on the front volume
     @param body: the class's terrace-body recipe for the front rule (``attic_rise_m``), or None
+    @param front_rule: False leaves the dormer and bay rule silent (the unit is too wide to be a house body)
     @returns: ``{attribute: {value, rests_on, lidar, image, row, ..., why}}``
     """
     why = []
@@ -972,7 +974,7 @@ def trust(vol: Volume, label: dict | None, *, defaults: dict, tag_levels: int | 
     if front_label is not None:
         params = {**terrace_body.DEFAULTS, **(body or {})}
         rule = None
-        if eave is not None and top is not None and form in PITCHED:
+        if front_rule and eave is not None and top is not None and form in PITCHED:
             rule = 'dormer' if top - eave >= params['attic_rise_m'] else 'bay' if storeys >= 2 else 'none'
         image_fr = front_label if image_ok and front_label in FRONTS else None
         value, rests = next(((v, src) for v, src in ((image_fr, 'image'), (rule, 'rule')) if v is not None),
@@ -996,9 +998,12 @@ def trust(vol: Volume, label: dict | None, *, defaults: dict, tag_levels: int | 
 
 
 def read(ev: Evidence, answer: dict | None, *, defaults: dict, tags: dict | None = None,
-         body: dict | None = None) -> dict:
+         body: dict | None = None, cells: set | None = None) -> dict:
     """Segment, measure and check one building; the model's ``answer`` (parsed) may be None.
 
+    @param body: the class's terrace-body recipe, or None
+    @param cells: footprint columns; with a ``body`` recipe, one wider than its ``max_span_m`` gets no dormer
+        or bay rule
     @returns: ``{frame, volumes: [...], main, front_volume, roof_steps}`` (JSON-ready). Each volume's
         ``roof_region`` joins continuous roof measurements; ``roof_steps`` preserves blurred wall cuts.
     """
@@ -1012,6 +1017,8 @@ def read(ev: Evidence, answer: dict | None, *, defaults: dict, tags: dict | None
     except ValueError:
         pass
     shape = (tags or {}).get('roof:shape')
+    front_rule = not (body and cells and terrace_body.wider_than(
+        cells, {**terrace_body.DEFAULTS, **body}['max_span_m']))
     rows = []
     front_vol = None
     for vol in vols:
@@ -1021,7 +1028,8 @@ def read(ev: Evidence, answer: dict | None, *, defaults: dict, tags: dict | None
         if front_vol is None and not vol.beyond and record['form']['value'] in PITCHED:
             front_vol = vol.id
             record = trust(vol, label, defaults=defaults, tag_levels=levels, tag_shape=shape, main=vol is main,
-                           body=body, front_label=(answer or {}).get('front', 'unsure'))
+                           body=body, front_label=(answer or {}).get('front', 'unsure'),
+                           front_rule=front_rule)
         data = asdict(vol)
         data.pop('row')
         rows.append({**data, 'beyond': vol.beyond, 'row': vol.row, 'label': label, 'trust': record})
@@ -1365,7 +1373,7 @@ def main(argv=None) -> int:
                                                                         'measured': 'not measured'}
     answer = parse_answer(call['text'], vols, types) if call else None
     defaults, wall, body = _defaults(loaded['tags'])
-    result = read(ev, answer, defaults=defaults, tags=loaded['tags'], body=body)
+    result = read(ev, answer, defaults=defaults, tags=loaded['tags'], body=body, cells=loaded['cells'])
     result.update(way=str(args.way), decision=call, answer=answer, defaults=defaults)
     (out / f'{stem}.json').write_text(json.dumps(result, indent=2, default=float) + '\n')
     mass = roof_columns(loaded['cells'], ev.columns)

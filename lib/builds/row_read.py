@@ -119,7 +119,7 @@ def roof_step(ctx: Ctx, record: dict) -> None:
         except (RuntimeError, ValueError) as exc:
             record['unsure'].append(f'designer ask failed ({str(exc)[:120]}): lidar and class default only')
     defaults, _wall, body = RR._defaults(ctx.tags)
-    result = RR.read(ev, answer, defaults=defaults, tags=ctx.tags, body=body)
+    result = RR.read(ev, answer, defaults=defaults, tags=ctx.tags, body=body, cells=ctx.cells)
     if ctx.is_house and share >= MIN_IMAGE_SHARE:
         main = next(v for v in result['volumes'] if v['id'] == result['main'])
         from roof_material import roof_blocks
@@ -135,7 +135,7 @@ def roof_step(ctx: Ctx, record: dict) -> None:
                 call = ctx.ask('roof-family', png, retry,
                                validate=lambda c: RR.parse_answer(c['text'], vols, types))
                 answer = RR.parse_answer(call['text'], vols, types)
-                result = RR.read(ev, answer, defaults=defaults, tags=ctx.tags, body=body)
+                result = RR.read(ev, answer, defaults=defaults, tags=ctx.tags, body=body, cells=ctx.cells)
             except (RuntimeError, ValueError) as exc:
                 record['unsure'].append(f'house roof family retry failed ({str(exc)[:120]})')
     import feature_roof_zones as FZ

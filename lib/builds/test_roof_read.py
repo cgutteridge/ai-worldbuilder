@@ -498,6 +498,20 @@ class TrustTest(unittest.TestCase):
         self.assertEqual(self._vol(result, 2)['trust']['form']['tag'], 'agree')
         self.assertEqual(self._vol(result, 1)['trust']['form']['tag'], 'silent')
 
+    def test_a_unit_wider_than_the_body_span_gets_no_dormer_or_bay_rule(self):
+        body = {'attic_rise_m': 3.0, 'max_span_m': 16}
+        wide = {(x, z) for x in range(20) for z in range(20)}
+        no_front = answer(front='unsure')
+        for recipe, cells in ((body, CELLS), (body, None), (None, wide), ({**body, 'max_span_m': 24}, wide)):
+            front = self._vol(run(evidence(), no_front, body=recipe, cells=cells), 2)['trust']['front']
+            self.assertEqual((front['value'], front['rests_on']), ('bay', 'rule'))
+        for recipe in (body, {'attic_rise_m': 3.0}):          # an absent span means the default 16
+            trust = self._vol(run(evidence(), no_front, body=recipe, cells=wide), 2)['trust']
+            self.assertEqual((trust['front']['value'], trust['front']['rests_on'], trust['front']['rule']),
+                             ('none', 'class default', 'silent'))
+        seen = self._vol(run(evidence(), answer(front='dormer'), body=body, cells=wide), 2)['trust']['front']
+        self.assertEqual((seen['value'], seen['rests_on']), ('dormer', 'image'))
+
     def test_single_source_is_named(self):
         rear = self._vol(run(evidence(), None), 3)['trust']
         self.assertIn('height rests on lidar alone', rear['flags'])
