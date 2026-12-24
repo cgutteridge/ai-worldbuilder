@@ -609,6 +609,78 @@ class ReadScope(unittest.TestCase):
         self.assertEqual(len(report['reads']), 3)
         self.assertNotIn('read_scope', report)
 
+    def test_a_partial_request_names_its_spec_partial_and_a_full_one_does_not(self):
+        def spec_for(way_ids):
+            buildings, streets = self.load(self.houses(3), way_ids=way_ids)
+            report = T.generate(buildings, streets, self.reader(Runner(pitched_text()), self.TAGS))
+            return report['specs'][0]['spec']
+
+        full, one, two = spec_for(['1', '2', '3']), spec_for(['2']), spec_for(['1', '2'])
+        self.assertNotIn('partial', full['name'])
+        self.assertNotIn('Partial read', full['notes'])
+        self.assertEqual(one['name'], full['name'] + '_partial_w2')
+        self.assertEqual(two['name'], full['name'] + '_partial_w1_w2')
+        self.assertIn('Partial read: ways 1, 3 not requested', one['notes'])
+
+    def test_many_requested_ways_are_shortened_to_a_stable_distinct_name(self):
+        def name_for(way_ids):
+            buildings, streets = self.load(self.houses(6), way_ids=way_ids)
+            return T.generate(buildings, streets, self.reader(Runner(pitched_text()), self.TAGS))['specs'][0]['spec']['name']
+
+        first = name_for(['1', '2', '3', '4'])
+        self.assertEqual(first, name_for(['4', '3', '2', '1']))
+        self.assertNotEqual(first, name_for(['1', '2', '3', '5']))
+        self.assertRegex(first, r'_partial_w1_[0-9a-f]{8}$')
+
+    def test_a_partial_shop_row_does_not_take_the_combined_plan_name(self):
+        shops = [building(i + 1, rect(i * 8, 0, 8, 7), dict(RETAIL), lidar=4.0) for i in range(3)]
+        buildings, streets = self.load(shops, bbox=(0, 0, 7, 6))
+        report = T.generate(buildings, streets, self.reader(Runner(pitched_text()), RETAIL))
+        self.assertEqual(report['specs'][0]['spec']['name'], 'w1_partial_w1')
+
+    def test_neighbours_take_an_earlier_read_from_the_cache_at_no_cost(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            loads = []
+
+            def reader(runner):
+                def loader(way):
+                    loads.append(way)
+                    return loaded(TR.shop, self.TAGS)
+                return RW.make_reader(loader=loader, role_id=ROLE, runner=runner, cache_dir=Path(tmp))
+
+            buildings, streets = self.load(self.houses(3), way_ids=['1', '2', '3'])
+            full = T.generate(buildings, streets, reader(Runner(pitched_text())))['specs'][0]['spec']
+            buildings, streets = self.load(self.houses(3), way_ids=['2'])
+            runner = Runner(fail=True)
+            report = T.generate(buildings, streets, reader(runner))
+            spec = report['specs'][0]['spec']
+            self.assertEqual(runner.calls, 0)
+            self.assertEqual([record['way_id'] for record in report['reads']], ['2'])
+            self.assertEqual(spec['name'], full['name'])
+            self.assertEqual(spec['roofs'], full['roofs'])
+            self.assertEqual({row['roof_colour']['source'] for row in spec['evidence_reads'].values()}, {'image'})
+            self.assertIn('2 not requested, reused from an earlier read: ways 1, 3', report['read_scope'])
+            self.assertNotIn('defaults', report['read_scope'])
+
+    def test_a_neighbour_with_no_stored_read_is_not_loaded_and_changed_evidence_is_not_reused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            loads = []
+
+            def reader(height, runner):
+                def loader(way):
+                    loads.append(way)
+                    return loaded(height, self.TAGS)
+                return RW.make_reader(loader=loader, role_id=ROLE, runner=runner, cache_dir=Path(tmp))
+
+            buildings, streets = self.load(self.houses(3), way_ids=['1'])
+            T.generate(buildings, streets, reader(TR.shop, Runner(pitched_text())))
+            self.assertEqual(loads, ['1'])      # ways 2 and 3 have nothing cached: not even loaded
+            row = {'way_id': '1', 'wall': 'bricks'}
+            runner = Runner(fail=True)
+            self.assertIsNotNone(reader(TR.shop, runner).cached(row, streets))
+            self.assertIsNone(reader(flat_shop, runner).cached(row, streets))
+            self.assertEqual(runner.calls, 0)
+
     def test_a_built_plan_is_read_whole_because_its_spec_is_replaced(self):
         shops = [building(i + 1, rect(i * 8, 0, 8, 7), dict(RETAIL), lidar=4.0) for i in range(3)]
         buildings, streets = self.load(shops, bbox=(0, 0, 7, 6))
