@@ -124,6 +124,29 @@ class TestSiteStatus(unittest.TestCase):
         self.assertIn('47,-45', morning)
         self.assertIn('Fixture Hall', morning)
 
+    def test_a_pass_over_cells_loads_the_map_and_built_columns_once(self):
+        """#745: status and morning share the loads between cells, and print what per-cell loads printed."""
+        self.jw.seed((47, -45), ground=True)
+        self.jw.seed((48, -45), ground=True)
+
+        def progress(tx, tz, idx=None, covered=None):
+            osm = idx or index()
+            built = covered if covered is not None else columns()
+            return {'built_area': len(built) + tx, 'unbuilt_area': osm.area, 'unbuilt_names': []}
+
+        index = mock.Mock(side_effect=lambda: mock.Mock(area=7))
+        columns = mock.Mock(side_effect=lambda: {(0, 0)})
+        stages = ss.load_stages()
+        with mock.patch('osm_footprints.OSMIndex', index), mock.patch('cell_features.feature_columns', columns), \
+                mock.patch('cell_features.footprint_progress', progress):
+            for report in (lambda: ss.cmd_status(stages), lambda: ss.cmd_morning(stages, None)):
+                index.reset_mock()
+                columns.reset_mock()
+                shared = report()
+                self.assertEqual((index.call_count, columns.call_count), (1, 1))
+                for cell in stages:
+                    self.assertIn(ss.format_footprint(progress(*cell)), shared)
+
     def test_morning_lists_builds_of_eight_minutes_or_more(self):
         """#346: the morning report names long budgeted builds and skips the rest."""
         rows = [

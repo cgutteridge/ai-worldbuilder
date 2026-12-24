@@ -93,17 +93,26 @@ def plan_names(sts: dict) -> list[str]:
     return seen
 
 
-def find_media(cell, sts: dict, media_dir: Path | None = None, extra: dict | None = None) -> list[tuple[str, Path]]:
-    """[(group, path)] for existing images that belong to this cell. Nothing is created."""
+def list_media(media_dir: Path | None = None) -> list[Path]:
+    """Every existing image a cell page may link, oldest first. Lists and stats the folder once."""
     media_dir = media_dir or MEDIA
     if not media_dir.exists():
         return []
+    return [f for f in sorted(media_dir.iterdir(), key=lambda p: (p.stat().st_mtime, p.name))
+            if f.suffix.lower() in IMG and not f.name.startswith('cell_marker')]
+
+
+def find_media(cell, sts: dict, media_dir: Path | None = None, extra: dict | None = None,
+               images: list[Path] | None = None) -> list[tuple[str, Path]]:
+    """[(group, path)] for existing images that belong to this cell. Nothing is created.
+
+    @param images: :func:`list_media` result shared by a pass over many cells
+    """
+    images = list_media(media_dir) if images is None else images
     plans, toks = plan_names(sts), cell_tokens(cell)
     key = f'{cell[0]},{cell[1]}'
     out = []
-    for f in sorted(media_dir.iterdir(), key=lambda p: (p.stat().st_mtime, p.name)):
-        if f.suffix.lower() not in IMG or f.name.startswith('cell_marker'):
-            continue
+    for f in images:
         group = next((p for p in plans if f.name.startswith(p + '-')), None)
         if group is None and (any(t in f.name for t in toks) or key in (extra or {}).get(f.name, [])):
             group = 'Comparisons and extras'
@@ -123,13 +132,21 @@ def load_media_map() -> dict:
     return ss.read_json(MEDIA_MAP) or {}
 
 
-def issues_for(cell) -> list[tuple[str, str]]:
-    """[(issue id + title line, first 500 chars)] for ISSUES.txt entries that mention this cell."""
+def issue_blocks() -> list[str]:
+    """ISSUES.txt split at each entry ([] without the file)."""
     if not ISSUES.exists():
         return []
+    return re.split(r'(?m)^(?=I-\d+\s)', ISSUES.read_text())
+
+
+def issues_for(cell, blocks: list[str] | None = None) -> list[tuple[str, str]]:
+    """[(issue id + title line, first 500 chars)] for ISSUES.txt entries that mention this cell.
+
+    @param blocks: :func:`issue_blocks` result shared by a pass over many cells
+    """
     pat = re.compile(r'(?<![\d-])' + re.escape(f'{cell[0]},{cell[1]}') + r'(?!\d)')
     out = []
-    for block in re.split(r'(?m)^(?=I-\d+\s)', ISSUES.read_text()):
+    for block in issue_blocks() if blocks is None else blocks:
         m = re.match(r'(I-\d+)\s+(.*)', block)
         if m and pat.search(block):
             out.append((f'{m[1]}  {m[2][:110]}', block.strip()[:500]))
@@ -200,7 +217,7 @@ def page(title: str, body: str, depth_note: str = '') -> str:
             f'Nothing on this page was rendered for it.</p></main></body></html>')
 
 
-def cell_page(cell, sts, gaps, status, media, here, runlog, elements=()) -> str:
+def cell_page(cell, sts, gaps, status, media, here, runlog, elements=(), issues=None) -> str:
     out = PAGES
     rows = []
     for layer, keys in ss.LAYER_KEYS.items():
@@ -224,7 +241,7 @@ def cell_page(cell, sts, gaps, status, media, here, runlog, elements=()) -> str:
                        f'<figcaption><code>{e(f.name)}</code> · {datetime.fromtimestamp(f.stat().st_mtime):%d %b %H:%M}<br>{e(caption(f))}</figcaption></figure>'
                        for f in files)
         gallery += f'<h3>{e(g)}</h3><div class="gallery">{figs}</div>'
-    iss = ''.join(f'<details><summary>{e(t)}</summary><pre>{e(b)}</pre></details>' for t, b in issues_for(cell)) \
+    iss = ''.join(f'<details><summary>{e(t)}</summary><pre>{e(b)}</pre></details>' for t, b in issues_for(cell, issues)) \
         or '<p class="muted">No issue mentions this cell.</p>'
     log = ''.join(f'<pre>{e(b)}</pre>' for b in runlog) or '<p class="muted">No run-log entry yet.</p>'
     links = ' · '.join(f'<a href="{rel(p, out)}">{n}</a>' for n, p in [
@@ -351,15 +368,16 @@ def regenerate(no_gaps: bool = False, cached_gaps: bool = False) -> int:
         import cell_gaps
         checked = cell_gaps.gaps_by_cell(sorted(stages))
     infos, fresh = {}, {f'{c[0]},{c[1]}': g for c, g in checked.items()}
+    images, issues, logged = list_media(), issue_blocks(), ss.run_log_blocks()     # read once for all cells
     for cell, sts in sorted(stages.items()):
         gaps = (fresh or cache).get(f'{cell[0]},{cell[1]}')
-        media = find_media(cell, sts, extra=extra)
+        media = find_media(cell, sts, extra=extra, images=images)
         status = classify(cell, sts, gaps, here, lock_task)
         previews = [f for g, f in media if f.name.endswith('_ground-preview.png')] or [f for _g, f in media if f.name.endswith('-preview.png')]
         infos[cell] = {'sts': sts, 'gaps': gaps, 'status': status, 'thumb': previews[-1] if previews else None, 'media': media}
-        runlog = [b for b in ss.run_log_blocks() if re.search(rf'— cell {cell[0]},{cell[1]}\b', b.splitlines()[0])]
+        runlog = [b for b in logged if re.search(rf'— cell {cell[0]},{cell[1]}\b', b.splitlines()[0])]
         (PAGES / f'cell-{cell[0]}_{cell[1]}.html').write_text(
-            cell_page(cell, sts, gaps, status, media, here, runlog, dr.cell_elements(cell, decisions)))
+            cell_page(cell, sts, gaps, status, media, here, runlog, dr.cell_elements(cell, decisions), issues))
     if fresh:
         from atomic_json import write_json
         write_json(GAPS_CACHE, json.loads(json.dumps(fresh, default=list)))
