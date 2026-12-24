@@ -399,7 +399,8 @@ class ApplyTests(LiveApplyCase):
         rail_block = (130, 11, 50)          # the crossed route's own block, under the deck
         self.blocks.write_many({crown: 'minecraft:oak_leaves', inside: 'minecraft:oak_leaves',
                                 rail_block: 'minecraft:rail'})
-        before = {p: b for p, b in self.blocks.read_many(plan.cells).items() if p != inside}
+        before = self.blocks.read_many(plan.cells)
+        self.assertIn(inside, before)
         self.apply(spec)
         entry = self.entries(spec['name'])[-1]
         self.assertEqual((entry.status, entry.meta['kind'], entry.meta['builder_name']),
@@ -416,10 +417,10 @@ class ApplyTests(LiveApplyCase):
         self.assertEqual({tuple(p) for p in route} & set(plan.cells), set())
         with redirect_stdout(io.StringIO()):
             self.run_undo(spec['name'])
-        # every position the structure changed is back; the tree it cleared from its headroom is
-        # not restored (the trees pass regrows it), and nothing outside the footprint was touched
+        # every position the structure changed is back, the tree it cleared from its headroom
+        # included (#704), and nothing outside the footprint was touched
         self.assertEqual({p: self.blocks.read(p) for p in before}, before)
-        self.assertEqual(self.blocks.read(inside), 'minecraft:air')
+        self.assertEqual(self.blocks.read(inside), 'minecraft:oak_leaves')
         self.assertEqual(self.blocks.read(crown), 'minecraft:oak_leaves')
         self.assertEqual(self.blocks.read(rail_block), 'minecraft:rail')
         self.assertTrue(self.entries(spec['name'])[-1].undone)

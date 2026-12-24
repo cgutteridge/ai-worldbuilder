@@ -222,6 +222,7 @@ class Writes:
     @param entities: recorded summons to rewrite after the blocks
     @param ghost_filled: undo positions restored to ghost ground instead of the (air) prior
     @param kept: hand-changed positions an ``Undo(keep_changed=True)`` leaves out of ``cells``
+    @param unwound: undo positions restored past the block of a build undone since the prior snapshot
     """
 
     plan: str
@@ -234,6 +235,7 @@ class Writes:
     entities: tuple = ()
     ghost_filled: frozenset = frozenset()
     kept: frozenset = frozenset()
+    unwound: frozenset = frozenset()
 
 
 @dataclass(frozen=True, eq=False)
@@ -1803,21 +1805,98 @@ class CellRegistry:
                     out.append(e)
         return out
 
-    def _drop_changed(self, erase: dict[Pos, str], owners: Mapping[Pos, _Owner]) -> list[Pos]:
+    def _cleared_by(self, targets: Iterable[_Entry]) -> dict[Pos, str]:
+        """Positions whose latest live build write is a cancelling one (``CANCEL``) by a target (#704).
+
+        Such writes own nothing, so the ownership table cannot name them.
+
+        @param targets: build entries about to be undone
+        @returns: ``{pos: cancelling state written}``
+        """
+        size = self.cell_size if self.cell_size is not None else cellmath.cell_size()
+        tseqs = {e.seq for e in targets}
+        first = min(tseqs)
+        out: dict[Pos, str] = {}
+        for cell in {c for e in targets for c in e.cells}:
+            cleared: dict[Pos, str] = {}
+            for seq in self._by_cell.get(cell, ()):
+                e = self._entries[seq]
+                if seq < first or e.kind != 'build' or e.undone or e.status == 'begun':
+                    continue
+                puts, cancels = self._blob_slice(e.blob, cell, size)
+                for p in puts.keys() & cleared.keys():
+                    del cleared[p]
+                if seq not in tseqs:
+                    for p in cancels:
+                        cleared.pop(p, None)
+                elif cancels:
+                    blob = self._blob(e.blob)
+                    cleared.update((p, blob[p]) for p in cancels)
+            out.update(cleared)
+        return out
+
+    def _unwind_undone(self, restore: dict[Pos, str], taken: Mapping[Pos, int]) -> set[Pos]:
+        """Rewrite prior-snapshot restores that hold the block of a build undone since (#704).
+
+        That build's undo left the position alone because a later build had it, so the block
+        must not come back: its own prior is used instead, down the chain. A snapshot block it
+        did not put there (a hand change), or one of a build undone before the snapshot, stays.
+
+        @param restore: ``{pos: state}`` to write; edited in place for the positions in ``taken``
+        @param taken: ``{pos: seq of the build whose begin took the snapshot}``
+        @returns: positions changed
+        """
+        size = self.cell_size if self.cell_size is not None else cellmath.cell_size()
+        undone_at = {t: e.seq for e in self._entries.values()
+                     if e.kind == 'undo' and e.status == 'landed' and not e.undone for t in e.targets}
+        queue: dict[int, list[Pos]] = {}
+        for p, seq in taken.items():
+            queue.setdefault(seq, []).append(p)
+        changed: set[Pos] = set()
+        while queue:
+            at = max(queue)
+            by_cell: dict[Cell, set[Pos]] = {}
+            for p in queue.pop(at):
+                by_cell.setdefault((p[0] // size, p[2] // size), set()).add(p)
+            moved: dict[int, list[Pos]] = {}
+            for cell, wanted in by_cell.items():
+                # Builds standing when the snapshot was taken, oldest first.
+                live = [e for seq in self._by_cell.get(cell, ()) if seq < at
+                        and (e := self._entries[seq]).kind == 'build' and e.status in ('landed', 'mismatched')
+                        and (not e.undone or undone_at.get(seq, 0) > at)]
+                first = next((i for i, e in enumerate(live) if e.undone), None)
+                if first is None:
+                    continue
+                last: dict[Pos, tuple[_Entry, str]] = {}
+                for e in live[first:]:
+                    blob = self._blob(e.blob)
+                    last.update((p, (e, blob[p])) for p in wanted & blob.keys())
+                for p, (e, state) in last.items():
+                    if e.undone and same_state(state, restore[p], grass_may_decay=True):
+                        moved.setdefault(e.seq, []).append(p)
+            for seq, positions in moved.items():
+                prior = self._entries[seq].prior
+                cells = self._blob(prior) if prior is not None else {}
+                restore.update((p, cells.get(p, AIR)) for p in positions)
+                changed.update(positions)
+                queue.setdefault(seq, []).extend(positions)
+        return changed
+
+    def _drop_changed(self, erase: dict[Pos, str], wrote: Mapping[Pos, str]) -> list[Pos]:
         """Remove hand-changed positions from an undo's erase plan (#677).
 
         A position is hand-changed when its block is not air and no longer matches what the targeted
-        build owning it put there; a block that cannot be read is left alone too. Air positions stay
+        build put there; a block that cannot be read is left alone too. Air positions stay
         in the plan. The targets are still voided whole, so a kept block goes to the owner underneath,
         or to no owner.
 
         @param erase: ``{pos: state}`` the undo would write; edited in place
-        @param owners: current owners, covering every erase position
+        @param wrote: state the targeted build left, covering every erase position
         @returns: the removed positions, sorted
         """
         self.blocks.flush()
         actual = self.blocks.read_many(erase)
-        kept = sorted(p for p in erase if not same_state(owners[p].state, actual[p])
+        kept = sorted(p for p in erase if not same_state(wrote[p], actual[p])
                       and (actual[p] is None or block_id(actual[p]) not in AIR_IDS))
         for p in kept:
             del erase[p]
@@ -1845,17 +1924,21 @@ class CellRegistry:
                 earliest.setdefault(p, e)
         current = self._owners_in(positions)
         under = self._owners_in(positions, skip=tseqs)
+        # What the targets left in the world: blocks they still own, plus their air/light writes.
+        cleared = self._cleared_by(targets)
+        wrote = {p: o.state for p, o in current.items() if o.seq in tseqs}
+        wrote.update(cleared)
         erase: dict[Pos, str] = {}
         by_prior: dict[str, list[Pos]] = {}
-        for p, o in current.items():
-            if o.seq not in tseqs:
-                continue
+        taken: dict[Pos, int] = {}                       # restored from a snapshot: its build
+        for p in wrote:
             if p in under:
                 erase[p] = under[p].state
             else:
-                src = earliest.get(p, self._entries[o.seq])
+                src = earliest[p]
                 if src.prior is not None:
                     by_prior.setdefault(src.prior, []).append(p)
+                    taken[p] = src.seq
                 else:
                     erase[p] = AIR                      # legacy begin: no prior blob
         for prior, fallback in by_prior.items():
@@ -1864,7 +1947,12 @@ class CellRegistry:
             prior_cells = self._blob(prior)
             erase.update((p, prior_cells.get(p, AIR)) for p in fallback)
             del prior_cells
-        kept = self._drop_changed(erase, current) if u.keep_changed else []
+        unwound = self._unwind_undone(erase, taken)
+        # A clear whose restore is what it wrote (air over air) changed nothing.
+        for p, state in cleared.items():
+            if same_state(erase[p], state):
+                del erase[p]
+        kept = self._drop_changed(erase, wrote) if u.keep_changed else []
         # A feature built before its cell's ghost left those columns outside the ghost plan, so
         # nothing owns them and the prior is air: undo would dig a pit under the footprint.
         # Fall back to the ghost (lidar height) the cell is meant to have.
@@ -1895,7 +1983,8 @@ class CellRegistry:
         if kept:
             record.setdefault('meta', {})['kept'] = [list(p) for p in kept]
         writes = Writes(record['plan'], first.pass_, erase, 'undo', u,
-                        ghost_filled=frozenset(ghost_filled), kept=frozenset(kept))
+                        ghost_filled=frozenset(ghost_filled), kept=frozenset(kept),
+                        unwound=frozenset(unwound))
         return _Prepared(record, writes, bool(u.strict))
 
     def _begin(self, prep: _Prepared) -> Ticket:
