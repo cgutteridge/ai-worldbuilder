@@ -8,6 +8,10 @@ from site_kit import AIR_IDS
 from surface_probe import PLANTS
 
 
+STAIR_TREAD_MAX = 2
+"""Longest wall run that counts as one tread of a stair-stepped face: the pier rhythm of
+:meth:`FacadePlanning.facade_roles` leaves no window on a run this short."""
+
 
 @dataclass(frozen=True)
 class Window:

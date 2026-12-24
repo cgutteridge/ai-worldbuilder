@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 703,
+  "nextTaskId": 711,
   "tasks": [
     {
       "id": 599,
@@ -11,7 +11,7 @@
       "complexity": "l",
       "blockedBy": [],
       "builderTask": true,
-      "notes": "GOAL. Trial the structure pipeline on real evidence in the active world: interpret evidence, choose and assess recipes, build and judge one road bridge over a road or rail, one river bridge, one footbridge and one tunnel, and trial a bespoke design only where the evidence warrants it. This is draft follow-up D in docs/plans/bridges-and-tunnels.md (ADR 009 and its structure-complex amendment). It depends on #450 (evidence), #597 (recipe planner, lib/builds/structure_plan.py) and #598 (journalled feature, lib/builds/structure_feature.py, scripts/structure_build.py), all merged.\n\nBUILDER TASK. builderTask is true: a model interprets place evidence into specs, runs dry runs and applies, and judges the result in game. Before claiming, follow the builder-task dispatch gate in docs/agents/model-and-effort.md and use the configured build roles and efforts (scripts/build_roles.py, rules/build-roles.md). Record model, host and budget evidence in the run log.\n\nSTEPS.\n1. Choose and record the four proving structures from the structure evidence (#450 records), preferring structures whose evidence is measured. The footbridge recorded as way 28019377 (near MC 6872,-4194) has an unknown deck height, so it also exercises the labelled-inference and fallback rule. Candidate rail bridge spans near 7285,-4290 and 7415,-4107 to 7474,-4020 are candidates only, not permission to build them. Record the choice and the reason in the task log. Choosing is the model's call from the evidence; do not ask the owner to pick structures or parameters.\n2. Store evidence, specs and place artefacts in the active world repository (site/builds/structure_<tx>_<tz>_<n>.json), never in the tool repository.\n3. Group touching members into one complex (default) and split one out only if a real reason arises; exercise split_member once on a real complex if one exists, otherwise note it as untested in game.\n4. Dry-run each spec with scripts/structure_build.py (no --apply). Read the fallback and inference report, the protected clearance and the footprint. A rail-carrying structure needs both abutting line features landed first; if they are not, file that as a finding, not a workaround.\n5. Obtain the world-operation authorization the live-commands doc requires (docs/agents/world-and-live-commands.md), then apply under the site lock and read back. Ask the owner only for the go-ahead on live applies, undo and recover, and for the in-game verdict. Note the player position, yaw and pitch before any move so it can be restored.\n6. Assess in game with the owner, in words and landmarks (never coordinates to the owner): the route, approaches, clearance over what is crossed, cover over a tunnel, surroundings, and any fallback. Sample a rail structure (the join, the span, one or two representative tracks), do not ride every track.\n7. Run the later ground, trees and decor passes on a cell holding a landed structure and check that ground stays under a bridge and over a tunnel and that crowns outside the volume are kept. Re-run the trees pass to regrow trees cleared from the headroom.\n8. Undo one structure and confirm the world and the registry return to the prior state; reapply it.\n\nKNOWN LIMITS TO WATCH (from the #598 close note). Undo restores journal-owned blocks only; the split-out gate checks that a neighbour has landed, not its recorded join level; covered-cell markers, repeat apply and tunnel undo under a ground owner are not unit tested; the first-pass closed-ends fix is tested only through its helper. Any of these that bites in game becomes a snag with a process fix (fix the tool that made the spec; never hand-edit one structure's spec unless asked) and a tool task, not a one-off patch.\n\nCHECKS (acceptance).\n- The owner's verdict for each structure is recorded, with failures, snags and the place described in words and landmarks (coordinates may go in the task log, not to the owner).\n- Record whether the recipe or a bespoke design was used for each structure, and why.\n- A Cost table with actual models and efforts, tokens and the measurement method, elapsed time and the build result.\n- Prove no unintended change outside each footprint (before and after read-back of the footprint plus a one-block margin, and the registry).\n- Offline fixture success does not replace the in-game verdict.\n\nNON-GOALS. No change to the railway planner or evidence extractor beyond a minimal, documented need. Do not build the candidate rail spans without the owner's go-ahead. Do not rebuild neighbouring features by hand.\n\nSIZING. If four structures do not fit one run, finish the footbridge and the road bridge first and split the river bridge and the tunnel into a second task (state this in the close note).\n\n## State at 2026-12-21 (thread paused by the owner; trial log: worlds/southampton-build/site/task-599-structure-trial.md)\nAccepted by the owner in game: St Denys station and footbridge network (also after the step 8 undo and re-apply: nothing outside the footprint changed, 10,245 of 10,245 positions read back, registry back to built), Thomas Lewis Way road bridge, Northam Bridge over the River Itchen (viaduct), Southampton double-track rail tunnel (merged bore structure_45_m20_1). Cost table written in the log.\nTool fixes filed and closed from this trial: #622-#625, #627, #629-#636, #638-#649.\nOwner steers: culverts and waterway tunnels are never built; passages under buildings (tunnel=yes through a building) are building work; a tunnel must go under lidar ground.\nStill to do (the blockers #628, #642 and #627 are closed now, so all of these can start):\n- River footbridges 911600073 and 911600078 beside Northam Bridge: re-plan with the #642 ownership rule, then apply and get a verdict.\n- Rail-crossing road bridge (the one that was blocked on #628): plan, apply, verdict.\n- Ground, tree and decor passes on station cell 53,-33 (ground stays under bridges and over tunnels; re-run trees to regrow headroom trees).\n- Register the two Hampshire Hub aerial mosaics and the rail_599_tunnel extracts in reference/manifest.jsonl (#627 fixed the refusal).\n- Owner call on dismissing planned registry entries that have no spec: structure_44_m20_1 (bore A, undone), structure_44_m15_1 and structure_44_m15_2 (Maddison Street, the owner said forget it).\n- I-100 and I-103 verdicts wait until their elements are redesigned after the fixes.\nLive steps always need the owner's yes per action, the site lock must be free (the owner runs ghost batches), and features go first with ground last.\n"
+      "notes": "GOAL. Trial the structure pipeline on real evidence in the active world: interpret evidence, choose and assess recipes, build and judge one road bridge over a road or rail, one river bridge, one footbridge and one tunnel, and trial a bespoke design only where the evidence warrants it. This is draft follow-up D in docs/plans/bridges-and-tunnels.md (ADR 009 and its structure-complex amendment). It depends on #450 (evidence), #597 (recipe planner, lib/builds/structure_plan.py) and #598 (journalled feature, lib/builds/structure_feature.py, scripts/structure_build.py), all merged.\n\nBUILDER TASK. builderTask is true: a model interprets place evidence into specs, runs dry runs and applies, and judges the result in game. Before claiming, follow the builder-task dispatch gate in docs/agents/model-and-effort.md and use the configured build roles and efforts (scripts/build_roles.py, rules/build-roles.md). Record model, host and budget evidence in the run log.\n\nSTEPS.\n1. Choose and record the four proving structures from the structure evidence (#450 records), preferring structures whose evidence is measured. The footbridge recorded as way 28019377 (near MC 6872,-4194) has an unknown deck height, so it also exercises the labelled-inference and fallback rule. Candidate rail bridge spans near 7285,-4290 and 7415,-4107 to 7474,-4020 are candidates only, not permission to build them. Record the choice and the reason in the task log. Choosing is the model's call from the evidence; do not ask the owner to pick structures or parameters.\n2. Store evidence, specs and place artefacts in the active world repository (site/builds/structure_<tx>_<tz>_<n>.json), never in the tool repository.\n3. Group touching members into one complex (default) and split one out only if a real reason arises; exercise split_member once on a real complex if one exists, otherwise note it as untested in game.\n4. Dry-run each spec with scripts/structure_build.py (no --apply). Read the fallback and inference report, the protected clearance and the footprint. A rail-carrying structure needs both abutting line features landed first; if they are not, file that as a finding, not a workaround.\n5. Obtain the world-operation authorization the live-commands doc requires (docs/agents/world-and-live-commands.md), then apply under the site lock and read back. Ask the owner only for the go-ahead on live applies, undo and recover, and for the in-game verdict. Note the player position, yaw and pitch before any move so it can be restored.\n6. Assess in game with the owner, in words and landmarks (never coordinates to the owner): the route, approaches, clearance over what is crossed, cover over a tunnel, surroundings, and any fallback. Sample a rail structure (the join, the span, one or two representative tracks), do not ride every track.\n7. Run the later ground, trees and decor passes on a cell holding a landed structure and check that ground stays under a bridge and over a tunnel and that crowns outside the volume are kept. Re-run the trees pass to regrow trees cleared from the headroom.\n8. Undo one structure and confirm the world and the registry return to the prior state; reapply it.\n\nKNOWN LIMITS TO WATCH (from the #598 close note). Undo restores journal-owned blocks only; the split-out gate checks that a neighbour has landed, not its recorded join level; covered-cell markers, repeat apply and tunnel undo under a ground owner are not unit tested; the first-pass closed-ends fix is tested only through its helper. Any of these that bites in game becomes a snag with a process fix (fix the tool that made the spec; never hand-edit one structure's spec unless asked) and a tool task, not a one-off patch.\n\nCHECKS (acceptance).\n- The owner's verdict for each structure is recorded, with failures, snags and the place described in words and landmarks (coordinates may go in the task log, not to the owner).\n- Record whether the recipe or a bespoke design was used for each structure, and why.\n- A Cost table with actual models and efforts, tokens and the measurement method, elapsed time and the build result.\n- Prove no unintended change outside each footprint (before and after read-back of the footprint plus a one-block margin, and the registry).\n- Offline fixture success does not replace the in-game verdict.\n\nNON-GOALS. No change to the railway planner or evidence extractor beyond a minimal, documented need. Do not build the candidate rail spans without the owner's go-ahead. Do not rebuild neighbouring features by hand.\n\nSIZING. If four structures do not fit one run, finish the footbridge and the road bridge first and split the river bridge and the tunnel into a second task (state this in the close note).\n\n## State at 2026-12-21 (thread paused by the owner; trial log: worlds/southampton-build/site/task-599-structure-trial.md)\nAccepted by the owner in game: St Denys station and footbridge network (also after the step 8 undo and re-apply: nothing outside the footprint changed, 10,245 of 10,245 positions read back, registry back to built), Thomas Lewis Way road bridge, Northam Bridge over the River Itchen (viaduct), Southampton double-track rail tunnel (merged bore structure_45_m20_1). Cost table written in the log.\nTool fixes filed and closed from this trial: #622-#625, #627, #629-#636, #638-#649.\nOwner steers: culverts and waterway tunnels are never built; passages under buildings (tunnel=yes through a building) are building work; a tunnel must go under lidar ground.\nStill to do (the blockers #628, #642 and #627 are closed now, so all of these can start):\n- River footbridges 911600073 and 911600078 beside Northam Bridge: re-plan with the #642 ownership rule, then apply and get a verdict.\n- Rail-crossing road bridge (the one that was blocked on #628): plan, apply, verdict.\n- Ground, tree and decor passes on station cell 53,-33 (ground stays under bridges and over tunnels; re-run trees to regrow headroom trees).\n- Register the two Hampshire Hub aerial mosaics and the rail_599_tunnel extracts in reference/manifest.jsonl (#627 fixed the refusal).\n- Owner call on dismissing planned registry entries that have no spec: structure_44_m20_1 (bore A, undone), structure_44_m15_1 and structure_44_m15_2 (Maddison Street, the owner said forget it).\n- I-100 and I-103 verdicts wait until their elements are redesigned after the fixes.\nLive steps always need the owner's yes per action, the site lock must be free (the owner runs ghost batches), and features go first with ground last.\n\n\nReturned to todo: Design pass 2026-12-24 (dry runs only): a footbridge, road bridge, river bridge and tunnel were already built and accepted in game earlier, so the task may be ready to close (owner or a check of the split_member step). Detail: world site/task-599-structure-trial.md. No live applies before task 704.\n\n[tasks CLI] Status update recorded; subject to human review."
     },
     
     
@@ -30,54 +30,27 @@
     {
       "id": 686,
       "title": "Token cost: draft house and shop specs with the generator first (trial on one cell)",
-      "status": "doing",
+      "status": "todo",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
-      "notes": "GOAL. Designers correct a generated draft instead of writing a spec from nothing. scripts/typology_spec.py drafts house and shop specs, but the cell-orchestrator skill, redo skill, rules/house-builds.md and rules/build-roles.md never mention it.\nSCOPE. Give its full JSON dump a brief default. Route designers to it, hand-writing only needs-designer cases. Trial on one cell and compare tokens and the built result with the current way. Image reads stay.\nACCEPTANCE. Token figures recorded for both ways; owner judges the built result in game; routing kept only if quality holds.\nBUILDER FLAG. true: a model designs specs, runs dry runs and the result is judged in game. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nReturned to todo: Offline half merged (fe459be4, review APPROVE). Remaining: the trial on a real cell, which needs the owner's judgement in game.\n\n[tasks CLI] Status update recorded; subject to human review."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
+      "notes": "GOAL. Designers correct a generated draft instead of writing a spec from nothing. scripts/typology_spec.py drafts house and shop specs, but the cell-orchestrator skill, redo skill, rules/house-builds.md and rules/build-roles.md never mention it.\nSCOPE. Give its full JSON dump a brief default. Route designers to it, hand-writing only needs-designer cases. Trial on one cell and compare tokens and the built result with the current way. Image reads stay.\nACCEPTANCE. Token figures recorded for both ways; owner judges the built result in game; routing kept only if quality holds.\nBUILDER FLAG. true: a model designs specs, runs dry runs and the result is judged in game. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nReturned to todo: Offline half merged (fe459be4, review APPROVE). Remaining: the trial on a real cell, which needs the owner's judgement in game.\n\n[tasks CLI] Status update recorded; subject to human review.\n\nReturned to todo: Trial built on cell 55,-29 (13 houses, flats, two units; 0 mismatches, patrols 0; one agent used 249,520 tokens for features and ground). Draft quality: 3 specs edited, 1 rewritten, 2 hand-written. Still needed: owner verdict in game and a current-way token figure.\n\n[tasks CLI] Status update recorded; subject to human review."
+    },
     {
       "id": 687,
       "title": "Token cost: trial one model session for tree and decor passes",
-      "status": "doing",
+      "status": "todo",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": true,
-      "notes": "GOAL. Find whether trees and decor need a separate designer. .agents/skills/redo/SKILL.md says their redos need no designer/builder hand-off; the cell-orchestrator skill and rules/build-roles.md require both roles, on different models.\nOWNER DECISION. The two-model split was decided at the close of the model bake-off (config/build-roles.json). Show the comparison before changing it.\nSCOPE. Compare one-session and two-session runs on the same cell for tokens and result, keeping the trees crown review. Then make the skills, rules and config agree.\nACCEPTANCE. Figures for both, owner verdict in game, one consistent rule.\nBUILDER FLAG. true: a model reads evidence, applies and the result is judged. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
-    {
-      "id": 692,
-      "title": "Angled walls drop windows and can leave a building with no door",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. feature_build keeps windows and at least one door on walls that run at an angle to the grid. SEEN. Cell 50,-42, St Anns Court flats (2026-12-23): no door and many front windows dropped on angled walls; snag S-199 on I-109. SCOPE. Reproduce on synthetic footprints; fix in the generic planner, not one spec; report any opening still dropped. ACCEPTANCE. Tests on an angled footprint; dry run of the affected spec shows a door."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/692-angled-wall-windows"},
+      "notes": "GOAL. Find whether trees and decor need a separate designer. .agents/skills/redo/SKILL.md says their redos need no designer/builder hand-off; the cell-orchestrator skill and rules/build-roles.md require both roles, on different models.\nOWNER DECISION. The two-model split was decided at the close of the model bake-off (config/build-roles.json). Show the comparison before changing it.\nSCOPE. Compare one-session and two-session runs on the same cell for tokens and result, keeping the trees crown review. Then make the skills, rules and config agree.\nACCEPTANCE. Figures for both, owner verdict in game, one consistent rule.\nBUILDER FLAG. true: a model reads evidence, applies and the result is judged. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nReturned to todo: One-session arm done on 55,-29: trees and decor applied, 0 mismatches and patrols, 45 min, 230k agent tokens. Needs a two-session run (higher designer model, owner OK) and the owner's in-game verdict.\n\n[tasks CLI] Status update recorded; subject to human review."
+    },
     
-    {
-      "id": 694,
-      "title": "Registry readiness checks take 11-17 s per cell",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Make cell_registry.py verify, next and status --cell fast. SEEN. While building task 690 (2026-12-23): the time is readiness evidence geometry, mostly structure and station crossing detection, 11-17 s per cell check, unchanged by journal caching. SCOPE. Cache or speed that geometry with sound invalidation; identical results. ACCEPTANCE. Timings before and after; same readiness output."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/694-readiness-speed"},
-    {
-      "id": 695,
-      "title": "Mapped streams are not built, leaving dry channels",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "l",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Build water along mapped waterway lines. SEEN. Owner snag S-198 on I-108 (cell 52,-44): OSM way 160484800 waterway=stream has a 2.5 m lidar channel and no water; water bodies come only from water polygons (lib/journal/cell_features.py:18, task 163), and the ground layer skips the bank strip. SCOPE. A generic step for open waterway lines (not tunnel or culvert) that fills the lidar channel without flooding neighbours, journalled, with dry run; respects existing bridges. No live-world apply in the build task. ACCEPTANCE. Synthetic tests; dry run on the named stream; owner judges it in game."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/695-stream-water"},
+    
+    
+    
     {
       "id": 696,
       "title": "Commit hook refuses merging main into a task branch",
@@ -88,16 +61,7 @@
       "builderTask": false,
       "notes": "GOAL. ship-branch 'Main moved' (git merge main in the worktree) works when main's tracker files changed. SEEN. 2026-12-23 on tasks 681 and 685: scripts/pre_commit_checks.py refused tasks/*.json staged by the merge; a manual squash workaround for 685 nearly reverted 691. SCOPE. On task/* branches allow tracker paths whose staged content is identical to the merged-in main; still refuse real edits. ACCEPTANCE. Tests for both."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/696-hook-merge-main"},
-    {
-      "id": 697,
-      "title": "A conflicted ship_branch merge leaves main half-merged",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. scripts/ship_branch.py leaves main clean when the --no-ff merge fails. SEEN. 2026-12-23 task 681: merge_branch printed 'merge failed' and returned 1 with MERGE_HEAD left in the shared checkout while cell builds ran from it. SCOPE. git merge --abort on that failure path; say so in the message; never abort a merge this run did not start. ACCEPTANCE. Test with a real conflicting repo."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/697-merge-abort"},
+    
     {
       "id": 698,
       "title": "Full test suite on every task commit queues builders on one lock",
@@ -108,46 +72,54 @@
       "builderTask": false,
       "notes": "GOAL. Cut waiting on the full-suite flock. SEEN. 2026-12-23: the pre-commit hook runs the full suite on each task/* commit and ship_branch runs it again on main after merge; at least six builders hit the 1800 s lock timeout. SCOPE. Measure suite time first. On task/* branches the hook runs the changed-file subset (reuse ship_branch.plan_tip_tests); full suite stays after merge. TRADE-OFF for the owner: some breaks first show on main at merge. ACCEPTANCE. Timings; a failing post-merge run is handled, not left on main."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/696-hook-merge-main"},
+    
+    
+    
+    
+    
     {
-      "id": 699,
-      "title": "Unattended runs can call a model above the run's limit",
+      "id": 704,
+      "title": "Undo does not restore blocks a build cleared with plain air",
       "status": "doing",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Undo restores every block a build changed, including ones it cleared (ADR 004 decision 4). SEEN. 2026-12-24, reproduced during the task 695 review: no plain 'air' build write is restored by undo, whether the old block had an earlier owner or only a recorded prior; 'cave_air' restores both. CAUSE. lib/journal/cell_journal.py ~1139 drops ownership for air and ~1850 restores only owned positions. AFFECTS feature_build, house_build, water_body, structure_feature, station_feature, stoop, roof_passage, feature_details. ACCEPTANCE. Tests for both cases; existing journals still read."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/704-undo-air-clears"},
+    
+    {
+      "id": 706,
+      "title": "typology_spec drafts detached houses as one terrace and a shop as a house",
+      "status": "doing",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Drafts keep detached houses separate and keep commercial buildings commercial. SEEN. 2026-12-24 trial on cell 55,-29 (task 686): 12 detached Hawkeswood Road houses roofed as one terrace; Company Shop drafted as a dormered house and had to be rewritten. ACCEPTANCE. Synthetic tests for both cases, generic over place."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/706-draft-terraces"},
+    {
+      "id": 707,
+      "title": "house_build has no front gables or per-house walls",
+      "status": "doing",
+      "priority": "medium",
+      "complexity": "l",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A house spec can give front gables and different walls per house in one feature. SEEN. 2026-12-24 trial on cell 55,-29: roofs join, front gables missing, angled walls show solid glass. ACCEPTANCE. Tests; owner judges in game."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/707-house-gables"},
+    
+    
+    {
+      "id": 710,
+      "title": "Agent decor rejections print as 'owner: not real'",
+      "status": "todo",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "GOAL. A model ceiling holds without the agent remembering a flag. SEEN. 2026-12-23: scripts/typology_spec.py read with the configured designer (claude-opus-5-5-low) unless --no-read, about 0.51 USD outside a Sonnet-only approval; task 686 routes designers to it. SCOPE. Under UNATTENDED, default to no model reads unless asked explicitly; print the model before any call. ACCEPTANCE. Tests for both modes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/699-model-ceiling"},
-    {
-      "id": 700,
-      "title": "Suggested prepare command fails without the world lock",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. A printed clear: command runs as printed. SEEN. 2026-12-23: previews say 'cell_registry.py --world <world> prepare --cell X --apply'; run as printed it exits 2 'World lock not held' (four cells). SCOPE. prepare --apply takes and releases the lock itself when the caller holds none, as redo_layer does; keep behaviour under an existing SITE_OWNER. ACCEPTANCE. Tests for both."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/700-prepare-lock"},
-    {
-      "id": 701,
-      "title": "Guidance: no merge wrappers, and re-read burn after a context summary",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Two one-line guidance fixes. SEEN. 2026-12-23: hand-written queues around ship_branch merge were unneeded (merge waits on the flock) and one deadlocked on its own pgrep; after compaction the burn skill was not re-read, so three startable trial tasks were treated as needing the owner. SCOPE. ship-branch step 5: call merge once per branch, concurrent calls queue on the lock. burn setup: the run record says to re-read .agents/skills/burn/SKILL.md after a context summary; also say lane 3 'next' can offer built cells with stale evidence, so fresh building uses grow-candidates."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/701-guidance-lines"},
-    {
-      "id": 702,
-      "title": "Cell patrol has no one-line result",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. scripts/site_patrol.py ends with 'patrol cell X: N findings' and the report path. SEEN. 2026-12-23: progress lines every 1024 positions and no total line, so the count was read from report.json. SCOPE. Add the final line; thin the progress lines. ACCEPTANCE. Test on the output."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/702-patrol-total"}
+      "notes": "GOAL. A rejection made by an agent is never reported as an owner verdict. SEEN. 2026-12-24, cell 53,-26: eight lidar garages/sheds an agent rejected in decor-furniture.json print as 'owner: not real'. ACCEPTANCE. Rejections record who made them; output says so; existing entries without a source read as unknown. Test."
+    }
   
     
   

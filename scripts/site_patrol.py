@@ -31,6 +31,8 @@ from site_walk import solid  # noqa: E402
 
 _KINDS = ('floating', 'door_to_wall', 'post_on_half_block', 'broken_bed_or_door')
 _BATCH_SIZE = 1024
+# Minimum gap between progress lines while batches run.
+_PROGRESS_SECONDS = 30
 # All context consulted by cell_glitches, including a door's adjacent upper blocks.
 _CONTEXT = ((0, -1, 0), (0, 0, 0), (0, 1, 0)) + tuple(
     (dx, dy, dz) for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)) for dy in (0, 1)
@@ -97,10 +99,10 @@ def patrol_cell(cell, *, reg=None, world=None, progress=print):
     # Keep batches spatially close so their read boxes do not span the whole cell.
     positions = sorted(cells, key=lambda p: (p[0] >> 4, p[2] >> 4, p[1], p[0], p[2]))
     reads = 0
+    last_progress = time.monotonic()
     for start in range(0, total, _BATCH_SIZE):
         batch = positions[start:start + _BATCH_SIZE]
         end = start + len(batch)
-        emit(f'reading/checking {start + 1}-{end}/{total}')
         context = {(x + dx, y + dy, z + dz) for x, y, z in batch for dx, dy, dz in _CONTEXT}
         world.prefetch(context)
         reads += len(context)
@@ -112,7 +114,9 @@ def patrol_cell(cell, *, reg=None, world=None, progress=print):
                     found[row['kind']].append({k: row[k] for k in ('pos', 'block', 'owner', 'why') if k in row})
         finally:
             world.forget(context)
-        emit(f'checked {end}/{total}; {sum(len(rows) for rows in found.values())} findings')
+        if end < total and time.monotonic() - last_progress >= _PROGRESS_SECONDS:
+            emit(f'checked {end}/{total}; {sum(len(rows) for rows in found.values())} findings')
+            last_progress = time.monotonic()
     emit(f'complete: {total} positions checked; findings are nonblocking')
     return {'cell': list(cell), 'checked_positions': total, 'requested_context_positions': reads,
             'wall_seconds': round(time.monotonic() - started, 3), 'found': found, 'links': {}}
@@ -216,7 +220,11 @@ def _dispatch():
         for k, v in found.items():
             for f in v[:6]:
                 print(' ', k, f)
-        print('report:', out / 'report.json')
+        if args.cell is None:
+            print('report:', out / 'report.json')
+        else:
+            total = sum(len(rows) for rows in found.values())
+            print(f'patrol cell {cell[0]},{cell[1]}: {total} findings; report: {out / "report.json"}')
     elif args.command == 'views':
         from site_views import pop_downscale
         downscale = pop_downscale(rest)

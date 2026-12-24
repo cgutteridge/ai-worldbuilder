@@ -50,6 +50,11 @@ def feature_evidence_kind(reg, plan):
     return kind if any(f.id == plan for f in reg.cell(cell).features) else None
 
 
+def is_stream_water(build) -> bool:
+    """A mapped-waterway fill (``stream_water``): generated from the map line, never a cell-plan feature."""
+    return (build.meta or {}).get('kind') == 'stream_water' and build.plan.startswith('stream_')
+
+
 def needs_aerial(kind) -> bool:
     """Whether a feature kind (None: no feature scope) requires aerial coverage."""
     return 'aerial' in FEATURE_EVIDENCE.get(kind, ALL_EVIDENCE)
@@ -742,7 +747,7 @@ class ReadinessPolicy:
                         report['blockers'].append(f'parent feature {parent} must be built')
                     if parent not in build.modifies:
                         report['blockers'].append(f'parent feature {parent} must be listed in modifies')
-                elif (amendment or build.plan) not in features:
+                elif (amendment or build.plan) not in features and not is_stream_water(build):
                     report['blockers'].append(f'feature plan {build.plan} absent from cell plan')
             if report['blockers']:
                 raise Refused(f"needs-prep {report['cell']}: " + describe_blockers(report), report)
@@ -844,7 +849,7 @@ class ReadinessPolicy:
                         blockers.append(f'parent feature {parent} must be built')
                     if parent not in build.modifies:
                         blockers.append(f'parent feature {parent} must be listed in modifies')
-                elif (amendment or build.plan) not in features:
+                elif (amendment or build.plan) not in features and not is_stream_water(build):
                     blockers.append(f'feature plan {build.plan} absent from cell plan')
                     clear_with[blockers[-1]] = (
                         f'{CLI} propose-features --cell {cell[0]},{cell[1]} --record '

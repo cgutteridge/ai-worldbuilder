@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
@@ -72,6 +73,8 @@ def ask(image_path: Path, prompt: str, *, role_id: str, runner=None) -> dict:
     @raises RuntimeError: when the call fails or returns no result
     """
     model, effort = role_model(role_id)
+    print(f"model ask: {model}{f' (effort {effort})' if effort else ''} for {Path(image_path).name}",
+          file=sys.stderr, flush=True)
     stdout = (runner or _run)(command(model, effort), message(Path(image_path).read_bytes(), prompt))
     result = None
     for line in stdout.splitlines():

@@ -18,6 +18,8 @@ authoritative clip tree for footprints is always under this world's
 """
 from __future__ import annotations
 
+import copy
+import hashlib
 from pathlib import Path
 
 from script_env import ROOT  # noqa: E402
@@ -152,6 +154,41 @@ def vector_map_clip_root(world_root: Path | None = None) -> Path:
         f'{downloads_dir(root)}/, then extract clips into {preferred}/ '
         f'(same-world reference only — do not point osm_root= at another world).'
     )
+
+
+_CLIP_RESULTS: dict = {}
+
+
+def memo_over_clips(kind, sources, frame, build, select):
+    """Selected rows of ``build()``, computed once per process for unchanged inputs.
+
+    ``build`` must depend on nothing but the clip bytes, the frame offsets and the
+    cell size: never on the journal or on which cell is asked for. The key hashes
+    every clip on each call, so an edited, added or removed clip is seen. Nothing
+    is kept across processes, so changed code and projection data are always seen.
+
+    @param kind: hashable name of the computation, with any other constant inputs
+    @param sources: clip paths ``build`` reads
+    @param frame: world frame ``build`` converts coordinates with
+    @param build: zero-argument callable returning a list
+    @param select: predicate choosing the rows to return
+    @returns: a private copy of the selected rows
+    """
+    import cellmath
+
+    def inputs():
+        rows = tuple((str(p), hashlib.sha256(Path(p).read_bytes()).digest()) for p in sources)
+        return rows, frame.offset_e, frame.offset_n, cellmath.cell_size()
+
+    key = inputs()
+    held = _CLIP_RESULTS.get(kind)
+    if held is not None and held[0] == key:
+        result = held[1]
+    else:
+        result = build()
+        if inputs() == key:  # a clip rewritten while being read is not remembered
+            _CLIP_RESULTS[kind] = key, result
+    return copy.deepcopy([row for row in result if select(row)])
 
 
 def project_status(world_root: Path | None = None) -> dict:

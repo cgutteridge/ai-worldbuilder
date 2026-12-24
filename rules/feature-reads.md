@@ -61,6 +61,9 @@ copied from a neighbour or the district default where the read has an answer.
   never supplies it. A missing or unusable family triggers one additional cached designer ask; if still
   unresolved, the report says `roof family unresolved` and records the retained class/district default.
   Missing imagery makes no ask. `--no-read` skips house and shop reads.
+  Under `UNATTENDED` the reads (house, shop and street) are skipped unless `--read` is passed; pass it
+  only when the run's model limit covers the designer model the notice names. `--replan --write` there
+  needs `--read` or `--no-read`.
 - A box selection keeps the complete touching house row. `outside_selection` lists every house with
   columns beyond the box, its `outside_columns` and `total_columns`, and whether it is fully `outside`
   or `crosses edge`. The generator therefore reports houses drawn across cell edges rather than

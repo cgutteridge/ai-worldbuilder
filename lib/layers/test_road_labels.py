@@ -386,6 +386,35 @@ class TestJournalledLabels(unittest.TestCase):
         self.assertEqual([e.status for e in labels], ['abandoned', 'landed'])
         self.assertTrue(self.world.reg.cell((0, 0)).done)
 
+    def test_bare_empty_reply_applies_and_clears_the_interrupted_entry(self):
+        """The server lists no entities as ``[]``, with no count header."""
+        result = plan([way('1', 'Lane', [(0, 0), (40, 0)])])
+        with self.assertRaises(RuntimeError):
+            rl.apply_labels(_FakePaced(fail_on='entity_query'), result.labels, [(0, 0)],
+                            registry=self.world.reg)
+        self.assertTrue(self.world.reg.cell((0, 0)).in_flight)
+        paced = _FakePaced(listing='[]')
+        old_text = paced.text
+
+        def text(name, args):
+            answer = old_text(name, args)
+            if name == 'entity_summon':
+                paced.listing = _listing(('label-1', ('wb_label', 'wb_cell_0_0')))
+            return answer
+
+        paced.text = text
+        rl.apply_labels(paced, result.labels, [(0, 0)], registry=self.world.reg)
+        self.assertEqual([name for name, _args in paced.calls],
+                         ['entity_query'] * 3 + ['entity_summon', 'entity_query'])
+        labels = [e for e in self.world.reg.entries() if e.pass_ == 'labels']
+        self.assertEqual([e.status for e in labels], ['abandoned', 'landed'])
+        self.assertFalse(self.world.reg.cell((0, 0)).in_flight)
+        self.assertTrue(self.world.reg.cell((0, 0)).done)
+        empty = _FakePaced(listing='[]')
+        rl.undo_labels(empty, [(0, 0)], registry=self.world.reg)
+        self.assertEqual([name for name, _args in empty.calls], ['entity_query', 'entity_query'])
+        self.assertFalse(self.world.reg.cell((0, 0)).labels)
+
     def test_incomplete_entity_listing_cannot_record_a_zero_result(self):
         paced = _FakePaced(listing='[2]:\n- uuid: visible\n  tags[2]: wb_label, wb_cell_1_0')
         with self.assertRaisesRegex(RuntimeError, 'incomplete'):

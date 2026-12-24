@@ -84,8 +84,39 @@ def erode_mask(mask: np.ndarray, k: int = 3) -> np.ndarray:
     return _sw(a, (k, k)).min(axis=(2, 3)).astype(bool)
 
 
+FOOTPRINT_SQUARE_MAX_ANGLE = 15
+"""Degrees off the grid up to which a footprint is squared (the shop-row limit, rules/craftsmanship.md)."""
+
+
+def footprint_off_axis_deg(xs: np.ndarray, zs: np.ndarray) -> int:
+    """How far a footprint's walls are turned from the block grid.
+
+    The rotation whose bounding box is smallest; a principal-axis fit would give a square
+    building an arbitrary angle. Ties keep the angle nearest the grid.
+
+    @param xs: block x of footprint cells
+    @param zs: block z of footprint cells
+    @returns: whole degrees, 0 (along the grid) to 45
+    """
+    if len(xs) < 2:
+        return 0
+    x = xs.astype(float)
+    z = zs.astype(float)
+
+    def area(deg: int) -> float:
+        c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        return float((np.ptp(x * c + z * s) + 1) * (np.ptp(z * c - x * s) + 1))
+
+    best = min(range(90), key=lambda deg: (round(area(deg), 6), min(deg, 90 - deg)))
+    return min(best, 90 - best)
+
+
 def square_footprint(outline: np.ndarray) -> np.ndarray:
-    """Kill 1-block stairs: morphological close then open (no fixed halo).
+    """Kill 1-block stairs on a near-grid footprint: morphological close then open (no fixed halo).
+
+    A footprint turned more than ``FOOTPRINT_SQUARE_MAX_ANGLE`` from the grid is returned as
+    mapped: its 1-block stairs are the wall line, and removing them cuts 2x3 and 3x3
+    recesses where angled buildings meet.
 
     Works on a temporary False-padded copy so masses that touch the array
     rim are not eaten by constant-0 erode (and not grown into a halo).
@@ -93,6 +124,9 @@ def square_footprint(outline: np.ndarray) -> np.ndarray:
     @param outline: boolean vector-way footprint mask
     @returns: readable massing mask (same shape as ``outline``)
     """
+    zs, xs = np.nonzero(outline)
+    if footprint_off_axis_deg(xs, zs) > FOOTPRINT_SQUARE_MAX_ANGLE:
+        return outline.astype(bool)
     pad = 2
     m = np.pad(outline.astype(bool), pad, constant_values=False)
     readable = erode_mask(dilate_mask(m))

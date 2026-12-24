@@ -89,7 +89,8 @@ The `signs` spec key and the street-level fascia read. Topic file of [feature-bu
 `fascia_read.fascia_step` (`lib/builds/fascia_read.py`) is a **default** generation step through
 `row_read.default_reader(fascia=True)`. Direct callers of `read_building` still choose their steps.
 `typology_spec --no-street-read` skips street frames and their asks; `--no-read` skips all image reads.
-`--fascia-read` remains a compatibility flag for the default. Provider licence and shared download-size
+`--fascia-read` remains a compatibility flag for the default.
+Under `UNATTENDED`, `typology_spec` and `fascia_read` ask no model without `--read` ([feature reads](feature-reads.md)). Provider licence and shared download-size
 rules still apply (few requests, no loops). For each read shop the step finds street-level frames of
 the shop front, asks the designer **one** question on a sheet of up to
 three crops (cache key `fascia`), maps the answer to the nearest `config/sign-options.json` fascia colour

@@ -7038,5 +7038,137 @@
       "builderTask": false,
       "notes": "GOAL. Cut the time a multi-house apply holds the site lock, which stalls other builders. SEEN. 2026-12-23, 14 Welbeck Avenue houses (cell 50,-42, house_build) held it about 27 minutes, with 0 percent CPU and no log output for part of that. SCOPE. Profile from step logs and synthetic data; move work that needs no lock outside it; print progress. Keep journal, readback and ownership guarantees. No live-world calls. ACCEPTANCE. Before and after figures.\n\nClosed at 10150ae9f6a2ea36e425cef8ed1377f106b0434d: Slab placement during apply runs at 0.2 s per block with progress output (b7af47b7), independent review APPROVE. Cause was 965 slabs placed one at a time (1072 s of 1368 s). After figures are calculated, not timed live. Planning before journal begin stays under the lock because it reads the world the lock protects; block_fill_batch for bottom slabs is untested. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/693-apply-lock-time"}
+  ,
+    {
+      "id": 692,
+      "title": "Angled walls drop windows and can leave a building with no door",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. feature_build keeps windows and at least one door on walls that run at an angle to the grid. SEEN. Cell 50,-42, St Anns Court flats (2026-12-23): no door and many front windows dropped on angled walls; snag S-199 on I-109. SCOPE. Reproduce on synthetic footprints; fix in the generic planner, not one spec; report any opening still dropped. ACCEPTANCE. Tests on an angled footprint; dry run of the affected spec shows a door.\n\nClosed at 19c6ce73fe588712df46deb5666abd370a03f45e: Angled fronts with no directly backed cell now get a door, and the flat column of a two-column tread takes the window; straight-wall placement unchanged (5f05d27b, 6305bfac), independent review APPROVE after one fix round. St Anns Court W047 still has no door because its spec entrance is unresolved; affected-spec dry run not run live; two-way corner columns stay unglazed by rule. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/692-angled-wall-windows"}
+  ,
+    {
+      "id": 694,
+      "title": "Registry readiness checks take 11-17 s per cell",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Make cell_registry.py verify, next and status --cell fast. SEEN. While building task 690 (2026-12-23): the time is readiness evidence geometry, mostly structure and station crossing detection, 11-17 s per cell check, unchanged by journal caching. SCOPE. Cache or speed that geometry with sound invalidation; identical results. ACCEPTANCE. Timings before and after; same readiness output.\n\nClosed at e2c4a37288958be9105a7aa906324ce1f389f144: Readiness geometry reused in memory and batched (8135a560), independent review APPROVE, output identical to main. Full verify 2044 s to 362 s; check --cell 10.9 to 6.4 s; status --cell about 14.6 to 10.2 s (scratch copy of southampton-build). Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/694-readiness-speed"}
+  ,
+    {
+      "id": 700,
+      "title": "Suggested prepare command fails without the world lock",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A printed clear: command runs as printed. SEEN. 2026-12-23: previews say 'cell_registry.py --world <world> prepare --cell X --apply'; run as printed it exits 2 'World lock not held' (four cells). SCOPE. prepare --apply takes and releases the lock itself when the caller holds none, as redo_layer does; keep behaviour under an existing SITE_OWNER. ACCEPTANCE. Tests for both.\n\nClosed at b5c6a3f887a97bffb02399bb974cbc5fb7821650: prepare --apply takes and releases the lock when SITE_OWNER holds no fresh one; held locks reused, another owner's lock still refused (b59fc222), independent review APPROVE. clear-dirty and redo_layer may have the same failure. No live run. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/700-prepare-lock"}
+  ,
+    {
+      "id": 695,
+      "title": "Mapped streams are not built, leaving dry channels",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "l",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Build water along mapped waterway lines. SEEN. Owner snag S-198 on I-108 (cell 52,-44): OSM way 160484800 waterway=stream has a 2.5 m lidar channel and no water; water bodies come only from water polygons (lib/journal/cell_features.py:18, task 163), and the ground layer skips the bank strip. SCOPE. A generic step for open waterway lines (not tunnel or culvert) that fills the lidar channel without flooding neighbours, journalled, with dry run; respects existing bridges. No live-world apply in the build task. ACCEPTANCE. Synthetic tests; dry run on the named stream; owner judges it in game.\n\nClosed at c17ff5a4a1a1bd25037d07f5b87721a26b9d557e: New scripts/stream_water.py fills open mapped streams one block deep in the lidar channel, dry run by default (65bb840a, 81811ef3), high-effort independent review APPROVE after four blockers fixed. Never applied live; owner judges in game. Nits: pools needing another cell's weir are skipped until it is built; later plain-air writes over stream cave_air will clash. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/695-stream-water"}
+  ,
+    {
+      "id": 701,
+      "title": "Guidance: no merge wrappers, and re-read burn after a context summary",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Two one-line guidance fixes. SEEN. 2026-12-23: hand-written queues around ship_branch merge were unneeded (merge waits on the flock) and one deadlocked on its own pgrep; after compaction the burn skill was not re-read, so three startable trial tasks were treated as needing the owner. SCOPE. ship-branch step 5: call merge once per branch, concurrent calls queue on the lock. burn setup: the run record says to re-read .agents/skills/burn/SKILL.md after a context summary; also say lane 3 'next' can offer built cells with stale evidence, so fresh building uses grow-candidates.\n\nClosed at e893b72eadb3ee79358da609eb11fbd715490095: Added guidance: ship-branch merge is called directly once per branch, burn records say to re-read the skill after a context summary, burn lane 3 takes fresh cells from grow-candidates (bff04dc8, 7892cec0), independent review APPROVE. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/701-guidance-lines"}
+  ,
+    {
+      "id": 705,
+      "title": "road_labels apply fails when there are no existing labels",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. road_labels.py --apply works on a cell with no labels yet. SEEN. 2026-12-24, cell 55,-26: apply failed twice because an empty entity_query returns [] with no count header; journal entry labels_55_-26 left in flight, no labels summoned. ACCEPTANCE. Test with an empty reply; say how to clear the in-flight entry.\n\nClosed at c121cfdb15db4208dc1d35167f8a489117fbdbdb: A bare [] entity_query reply reads as no labels (b3a7f77f), independent review APPROVE; rerunning road_labels --apply clears an in-flight entry. Not checked against a live server. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/705-road-labels-empty"}
+  ,
+    {
+      "id": 702,
+      "title": "Cell patrol has no one-line result",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. scripts/site_patrol.py ends with 'patrol cell X: N findings' and the report path. SEEN. 2026-12-23: progress lines every 1024 positions and no total line, so the count was read from report.json. SCOPE. Add the final line; thin the progress lines. ACCEPTANCE. Test on the output.\n\nClosed at 52dfcc82c4af05b9b474045f0e9f1c5fc4097628: A patrol cell run ends with one line of findings and report path; batch progress prints at most every 30 s (f91dca05), independent review APPROVE. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/702-patrol-total"}
+  ,
+    {
+      "id": 703,
+      "title": "Keep the mapped outline of angled footprints (no stair smoothing)",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Problem: zoned shop fronts at roughly 35 degrees are built with 2x3 and 3x3 recesses on every storey although the map outlines are straight and rasterise to 1x1 / 1x2 steps (I-084, snags S-161 and S-175, failed review 2026-12-23).\n\nCause (diagnosed 2026-12-24): feature_roof_zones.square_footprint (morphological close then open, \"kill 1-block stairs\") runs on every zoned footprint and removes corner columns at the joins of angled buildings. Offline replay of the run: smoothing removes 2-3 columns from each of four shops (the rest of their loss is the lidar mass test); with it off the front steps 1-2 rows per column.\n\nDeliverable: a footprint whose axis is more than 15 degrees from the grid keeps its mapped columns (no smoothing); near-axis footprints are smoothed as before. Scope: lib/builds/feature_roof_zones.py and its tests; roof_read.roof_columns follows through the same helper. Synthetic fixtures: a rotated rectangle keeps every mapped column and a near-axis footprint with a one-block spur is still smoothed.\n\nNot in scope: the few 2x2 steps and one-column glass gaps at shop joins that remain with smoothing off; rebuilding any world element (owner decides; then review S-161 / S-175 in game).\n\n\nClosed at a940382441a3d9ed651d2220a657656be08dbb44: Footprints more than 15 degrees off the grid keep their mapped outline; near-grid footprints squared as before. Full suite and independent review passed. World rebuild of the angled Portswood run not yet done.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/703-angled-outline"}
+  ,
+    {
+      "id": 708,
+      "title": "Black aerial pixels count as uncovered",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Aerial coverage checks tell real black pixels from missing imagery. SEEN. 2026-12-24 trial on cell 55,-29. ACCEPTANCE. Synthetic tests for dark ground inside coverage and true gaps.\n\nClosed at 6894af3408beb15373775c805f5d53058f956a21: Exact black counts as missing only inside a solid 16x16 block (15514d68), independent review APPROVE. Trade-off: strips under 16 px now read as covered and such black wins over coarser imagery; threshold not checked on real imagery. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/708-black-pixels"}
+  ,
+    {
+      "id": 697,
+      "title": "A conflicted ship_branch merge leaves main half-merged",
+      "status": "done",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. scripts/ship_branch.py leaves main clean when the --no-ff merge fails. SEEN. 2026-12-23 task 681: merge_branch printed 'merge failed' and returned 1 with MERGE_HEAD left in the shared checkout while cell builds ran from it. SCOPE. git merge --abort on that failure path; say so in the message; never abort a merge this run did not start. ACCEPTANCE. Test with a real conflicting repo.\n\nClosed at 65ff836c57d6d0e93b582a593c636e8605f1d87e: A conflicted merge is aborted and reported, an open MERGE_HEAD is refused before any checkout (9ffdcab4, 69d125e0), independent review APPROVE. Residual: a merge opened in the root checkout during tip tests could still be dropped. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/697-merge-abort"}
+  ,
+    {
+      "id": 699,
+      "title": "Unattended runs can call a model above the run's limit",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A model ceiling holds without the agent remembering a flag. SEEN. 2026-12-23: scripts/typology_spec.py read with the configured designer (claude-opus-5-5-low) unless --no-read, about 0.51 USD outside a Sonnet-only approval; task 686 routes designers to it. SCOPE. Under UNATTENDED, default to no model reads unless asked explicitly; print the model before any call. ACCEPTANCE. Tests for both modes.\n\nClosed at d954a4de08983328efe833dd0aaf75e69b39309d: Under UNATTENDED, typology_spec skips model reads without --read, fascia_read and replan-write require an explicit choice, and each ask prints its model (fb9be268), independent review APPROVE. Cached answers are also skipped unattended; nothing checks --read against the run limit. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/699-model-ceiling"}
+  ,
+    {
+      "id": 709,
+      "title": "Editing shared aerial crown zones stales validation of unrelated cells",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. An edit to trees-aerial-crowns.json for one place does not force re-prepare of unaffected cells. SEEN. 2026-12-24, parallel builds on cells 55,-26 and 55,-29. ACCEPTANCE. Synthetic test: a zone edit outside a cell leaves its validation fresh; inside stales it.\n\nClosed at 9a4eb4c81cba4af2ef5133eb640a7afb1e309b6e: Each cell hashes only its own aerial crown entry plus entries reaching into it or unplaceable (2a5f3ce1), independent review APPROVE. Cells with that file read stale once after merge; trees-extra-crowns.json is still shared. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/709-crown-zone-staleness"}
   ]
 }

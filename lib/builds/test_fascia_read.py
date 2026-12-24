@@ -446,6 +446,30 @@ class GenerationPresence(unittest.TestCase):
         self.assert_omitted(report)
 
 
+class UnattendedCli(unittest.TestCase):
+    def run_cli(self, unattended, *args):
+        record = {'fields': {}, 'patch': {}, 'unsure': [], 'asks': []}
+        with mock.patch.dict('os.environ', {'UNATTENDED': unattended}), \
+                mock.patch('osm_footprints.OSMIndex'), \
+                mock.patch.object(T, 'load_buildings', return_value=([], [])), \
+                mock.patch.object(RW, 'read_building', return_value=record) as read, \
+                redirect_stdout(io.StringIO()), mock.patch('sys.stderr', new_callable=io.StringIO) as err:
+            try:
+                code = FR.main(['--way', '1', *args])
+            except SystemExit as exc:
+                code = exc.code
+        return code, read.call_count, err.getvalue()
+
+    def test_attended_reads_by_default(self):
+        self.assertEqual(self.run_cli('')[:2], (0, 1))
+
+    def test_unattended_refuses_without_read_and_names_the_model(self):
+        code, calls, err = self.run_cli('1')
+        self.assertEqual((code, calls), (2, 0))
+        self.assertIn('pass --read to ask claude-', err)
+        self.assertEqual(self.run_cli('1', '--read')[:2], (0, 1))
+
+
 class Frames(unittest.TestCase):
     TGT = {'x': 100.0, 'z': 100.0, 'fx': -1.0, 'fz': 0.0, 'half_width': 4.0, 'depth': 5.0}
 
