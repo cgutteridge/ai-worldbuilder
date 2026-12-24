@@ -281,6 +281,12 @@ def format_roles_block(roles: BuildRoles, element: str | None = None) -> str:
         '- Hand-off: non-house features → site/builds/<name>.json (feature_build); '
         'trees/decor → evidence table then layer script apply; ghosts are not AI work.'
     )
+    lines.append(
+        '- Scratch: other agents may share your scratchpad. Before writing a helper script '
+        'or working file, make your own folder with `mktemp -d <scratchpad>/<task>-XXXXXX` '
+        '(system temp folder if the session has no scratchpad) and keep those files there. Never '
+        "run or edit another agent's files; read one only when the brief names it."
+    )
     if element is None:
         lines.append(
             f'- Reading lists: rerun with --element {"|".join(ELEMENTS)}.'
