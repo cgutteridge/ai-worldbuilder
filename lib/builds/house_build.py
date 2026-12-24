@@ -100,30 +100,43 @@ WALL_BLOCKS = frozenset(
 TOP = 20
 STOREY = terrace_body.STOREY_H
 CHIMNEY_MODES = ('per_house', 'per_pair', 'party_walls', 'none')
+POCKET_MAX = 3   # largest cut-off interior pocket that is too small to put a door on
 from cellmath import DIRS, N4, N8, OPP, majority_cell  # noqa: E402
 
 
-def main_room(cells):
-    """The largest 4-connected part of ``cells``: an angled wall can cut off pockets a door must not open into.
-
-    @param cells: interior columns
-    @returns: set of columns (all of them when connected)
-    """
-    left, best = set(cells), set()
+def _joined(cells):
+    """The 4-connected parts of ``cells``, in a stable order."""
+    left, parts = set(cells), []
     while left:
-        room, todo = set(), [min(left)]
+        todo = [min(left)]
         left.discard(todo[0])
+        part = set()
         while todo:
             x, z = todo.pop()
-            room.add((x, z))
+            part.add((x, z))
             for dx, dz in N4:
                 n = (x + dx, z + dz)
                 if n in left:
                     left.discard(n)
                     todo.append(n)
-        if len(room) > len(best):
-            best = room
-    return best
+        parts.append(part)
+    return parts
+
+
+def without_pockets(cells):
+    """Interior columns less the tiny pockets an angled wall cuts off, which a door must not open into.
+
+    A pocket is a 4-connected part of at most ``POCKET_MAX`` columns beside a larger one. A
+    bigger part, such as a room behind a narrow neck, is kept, and so is every part when none
+    is larger.
+
+    @param cells: interior columns
+    @returns: set of columns
+    """
+    rooms = _joined(cells)
+    if any(len(room) > POCKET_MAX for room in rooms):
+        rooms = [room for room in rooms if len(room) > POCKET_MAX]
+    return set().union(*rooms)
 
 
 def footprint_party_walls(footprints):
@@ -784,7 +797,7 @@ class Build:
         fx, fz = DIRS[face]
         low = h.part['low'] if hasattr(h, 'part') else ()
         solid = h.cells.union(*(getattr(o, 'walls', ()) for o in self.houses))
-        room = main_room(h.inner)
+        room = without_pockets(h.inner)
         cand = [c for c in entrance_wall_candidates(h.walls, h.cells, room, face, self.exposed, solid)
                 if c not in placed and c not in low
                 and not (clear_of_foreign and (c[0] + fx, c[1] + fz) in self.foreign)]

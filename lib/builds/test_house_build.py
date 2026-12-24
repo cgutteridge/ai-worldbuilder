@@ -756,7 +756,7 @@ class AngledDoorTest(unittest.TestCase):
                     seen.add(n)
                     todo.append(n)
         self.assertTrue(open_(start))
-        self.assertGreater(len(seen & H.main_room(house.inner)), 10, 'door opens into a pocket')
+        self.assertGreater(len(seen & H.without_pockets(house.inner)), 10, 'door opens into a pocket')
 
     def test_diagonal_front_gets_a_framed_door_into_the_house_and_windows(self):
         from site_kit import door_frame_issues
@@ -798,10 +798,25 @@ class AngledDoorTest(unittest.TestCase):
         self.assertIsNone(getattr(b.houses[0], 'door', None))
         self.assertIn('0 WARNING: no door; no wall cell can take one', out)
 
-    def test_main_room_drops_pockets_cut_off_by_an_angled_wall(self):
+    def test_only_tiny_cut_off_pockets_are_dropped(self):
         room = {(x, z) for x in range(3) for z in range(3)}
-        self.assertEqual(H.main_room(room | {(3, 3)}), room)
-        self.assertEqual(H.main_room(set()), set())
+        pockets = {(3, 3), (7, 7), (7, 8), (9, 0), (9, 1), (9, 2)}
+        self.assertEqual(H.without_pockets(room | pockets), room)
+        small_room = {(x, z) for x in (12, 13) for z in (0, 1)}
+        self.assertEqual(H.without_pockets(room | small_room), room | small_room)
+        self.assertEqual(H.without_pockets({(0, 0), (1, 1)}), {(0, 0), (1, 1)})
+        self.assertEqual(H.without_pockets(set()), set())
+
+    def test_room_behind_a_narrow_neck_keeps_its_street_door(self):
+        def block(x0, z0, x1, z1):
+            return {(x, z) for x in range(x0, x1) for z in range(z0, z1)}
+        for front_block, door in ((block(0, 0, 6, 6), (3, 0)), (block(1, 2, 5, 6), (3, 2))):
+            with self.subTest(front_room=len(front_block)):
+                b, out = self.plan(front_block | block(2, 6, 4, 8) | block(0, 8, 9, 16))
+                self.assertEqual(b.houses[0].door[1], door[1])
+                self.assertIn(b.houses[0].door, {(2, door[1]), (3, door[1])})
+                self.assertNotIn('door on face', out)
+                self.assertNotIn('no door', out)
 
 
 class DoorUpperHalfTest(unittest.TestCase):
