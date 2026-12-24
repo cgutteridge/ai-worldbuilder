@@ -60,13 +60,13 @@
     {
       "id": 717,
       "title": "Designers sharing a scratch folder can overwrite each other's files",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen in a swarm run on cell 50,-43: parallel designers shared one session scratchpad, one ran another's mk.py and rewrote its build spec (w242322573.json). It came out intact by luck. Give each designer a private scratch subfolder in the dispatch brief (.agents/skills/cell-orchestrator/SKILL.md) or in the tooling."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-717"},
     {
       "id": 718,
       "title": "Street lamps stand at a realistic height",
