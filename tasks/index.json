@@ -126,16 +126,7 @@
       "builderTask": false,
       "notes": "GOAL. A house spec can give front gables and different walls per house in one feature. SEEN. 2026-12-24 trial on cell 55,-29: roofs join, front gables missing, angled walls show solid glass. ACCEPTANCE. Tests; owner judges in game."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/707-house-gables"},
-    {
-      "id": 708,
-      "title": "Black aerial pixels count as uncovered",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Aerial coverage checks tell real black pixels from missing imagery. SEEN. 2026-12-24 trial on cell 55,-29. ACCEPTANCE. Synthetic tests for dark ground inside coverage and true gaps."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/708-black-pixels"},
+    
     {
       "id": 709,
       "title": "Editing shared aerial crown zones stales validation of unrelated cells",
