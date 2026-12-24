@@ -302,7 +302,7 @@ def build(fresh: bool = False, out: Path | None = None, grid: bool = False) -> P
     gaps = None
     if fresh:
         import cell_gaps
-        gaps = {f'{c[0]},{c[1]}': cell_gaps.cell_gaps(c) for c in stages}
+        gaps = {f'{c[0]},{c[1]}': g for c, g in cell_gaps.gaps_by_cell(stages).items()}
     elif sp.GAPS_CACHE.exists():
         gaps = ss.read_json(sp.GAPS_CACHE) or None
     statuses = classify_cells(stages, gaps, here, lock_task)

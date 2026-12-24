@@ -10,7 +10,7 @@ element-<id>.html (every phase: references available, consulted, decision) and e
 links its elements; one evidence record can be linked from several cells. decision_record.py calls regenerate() on every write.
 
   .venv/bin/python scripts/site_pages.py            # registry cells (+ not-started ring cells on the index)
-  .venv/bin/python scripts/site_pages.py --no-gaps  # skip the slow authoritative cell_gaps check (about 20 s)
+  .venv/bin/python scripts/site_pages.py --no-gaps  # skip the slow authoritative cell_gaps check (a few minutes on a large world)
 
 Extra images that have no cell id in their name: add them to site/pages/media-map.json as
 {"file name in verification/site": ["tx,tz", ...]}.
@@ -346,13 +346,13 @@ def regenerate(no_gaps: bool = False, cached_gaps: bool = False) -> int:
     PAGES.mkdir(parents=True, exist_ok=True)
     cache = (ss.read_json(GAPS_CACHE) or {}) if cached_gaps else {}
     decisions, evidence = dr.load_decisions(), dr.load_evidence()
-    infos, fresh = {}, {}
+    checked = {}
+    if not no_gaps and not cached_gaps:
+        import cell_gaps
+        checked = cell_gaps.gaps_by_cell(sorted(stages))
+    infos, fresh = {}, {f'{c[0]},{c[1]}': g for c, g in checked.items()}
     for cell, sts in sorted(stages.items()):
-        gaps = cache.get(f'{cell[0]},{cell[1]}')
-        if not no_gaps and not cached_gaps:
-            import cell_gaps
-            gaps = cell_gaps.cell_gaps(cell)
-            fresh[f'{cell[0]},{cell[1]}'] = gaps
+        gaps = (fresh or cache).get(f'{cell[0]},{cell[1]}')
         media = find_media(cell, sts, extra=extra)
         status = classify(cell, sts, gaps, here, lock_task)
         previews = [f for g, f in media if f.name.endswith('_ground-preview.png')] or [f for _g, f in media if f.name.endswith('-preview.png')]

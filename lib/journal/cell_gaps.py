@@ -8,26 +8,60 @@ from __future__ import annotations
 TREES_OVER_ROOF = 'trees-over-roof'  # review-note ref: trees-over-roof:x0,z0,x1,z1
 
 
-def _view(cell):
-    """The cell's journal view (``CellRegistry.view``)."""
-    from cell_registry import view_registry
-    return view_registry().cell(tuple(cell))
+class SharedInputs:
+    """World-wide inputs of :func:`cell_gaps`, each loaded once on first use.
+
+    They do not depend on the cell, and loading them is nearly all the cost of one check: folding the
+    journal, reading the vector map, and decoding the plan of every feature build for the built columns.
+    Journal views follow the journal file; the map and the built columns stay as first loaded, so keep
+    one instance for one pass over the cells, not longer.
+    """
+
+    def __init__(self):
+        self._registry = self._index = self._covered = None
+
+    def view(self, cell):
+        """The cell's journal view (``CellRegistry.view``).
+
+        @param cell: (tx, tz)
+        @returns: CellView
+        """
+        if self._registry is None:
+            from cell_registry import view_registry
+            self._registry = view_registry()
+        return self._registry.cell(tuple(cell))
+
+    @property
+    def index(self):
+        """The vector-map ``OSMIndex``."""
+        if self._index is None:
+            from osm_footprints import OSMIndex
+            self._index = OSMIndex()
+        return self._index
+
+    @property
+    def covered(self):
+        """Columns touched by any feature build (``cell_features.feature_columns``)."""
+        if self._covered is None:
+            from cell_features import feature_columns
+            self._covered = feature_columns()
+        return self._covered
 
 
-def residual_features(cell, idx=None):
+def residual_features(cell, shared=None):
     """Mapped features no feature build covers.
 
     Empty-world DoD (ADR 003): vector-map footprints still missing a house/feature build.
 
     @param cell: (tx, tz)
-    @param idx: optional shared OSMIndex
+    @param shared: optional :class:`SharedInputs`
     @returns: [{'kind': 'building'|'houses', 'label', 'street', 'refs', 'bbox'}]
     """
     from cell_features import missing_features
-    from osm_footprints import OSMIndex
+    shared = shared or SharedInputs()
     tx, tz = cell
     try:
-        return missing_features(tx, tz, idx or OSMIndex())
+        return missing_features(tx, tz, shared.index, shared.covered)
     except (OSError, ValueError, KeyError, SystemExit):
         return []
 
@@ -49,16 +83,17 @@ def _inside(inner, outer):
     return inner[0] >= outer[0] and inner[1] >= outer[1] and inner[2] <= outer[2] and inner[3] <= outer[3]
 
 
-def resolved_trees_over_roof(cell):
+def resolved_trees_over_roof(cell, shared=None):
     """Trees-over-roof decisions journalled as review notes on the cell: [{'bbox': [...], 'reason': str}].
 
     Recorded with ``cell_registry.py note tx,tz --kind review --ref trees-over-roof:x0,z0,x1,z1 --body <reason>``.
 
     @param cell: (tx, tz)
+    @param shared: optional :class:`SharedInputs`
     @returns: list ([] if none)
     """
     out = []
-    for n in _view(cell).notes:
+    for n in (shared or SharedInputs()).view(cell).notes:
         if n.kind == 'review' and n.ref.startswith(TREES_OVER_ROOF + ':'):
             try:
                 bbox = [int(v) for v in n.ref.split(':', 1)[1].split(',')]
@@ -69,7 +104,7 @@ def resolved_trees_over_roof(cell):
     return out
 
 
-def trees_over_roof_open(cell, lumps=None):
+def trees_over_roof_open(cell, lumps=None, shared=None):
     """Lidar lumps with trees over the roof that no journal review note resolves (I-071).
 
     A lump is resolved when its bbox lies inside a recorded ``trees-over-roof:<bbox>`` review note (a tree-pass
@@ -77,14 +112,15 @@ def trees_over_roof_open(cell, lumps=None):
 
     @param cell: (tx, tz)
     @param lumps: optional lidar_lumps(cell) result
+    @param shared: optional :class:`SharedInputs`
     @returns: [lump] still open
     """
     lumps = lidar_lumps(cell) if lumps is None else lumps
-    done = [r['bbox'] for r in resolved_trees_over_roof(cell) if r.get('bbox')]
+    done = [r['bbox'] for r in resolved_trees_over_roof(cell, shared) if r.get('bbox')]
     return [lp for lp in lumps if lp.get('trees_over') and not any(_inside(lp['bbox'], d) for d in done)]
 
 
-def cell_gaps(cell, features=True):
+def cell_gaps(cell, features=True, shared=None):
     """What keeps a cell from being done (the cell journal is the source of truth — ADR 004).
 
     Layers, features and in-flight entries come from the cell's journal view. Optional slow
@@ -96,9 +132,11 @@ def cell_gaps(cell, features=True):
 
     @param cell: (tx, tz)
     @param features: also compute residual_features and footprint progress (slow)
+    @param shared: optional :class:`SharedInputs`; for several cells use :func:`gaps_by_cell`
     @returns: gaps dict
     """
-    v = _view(cell)
+    shared = shared or SharedInputs()
+    v = shared.view(cell)
     layers = []
     if v.ground != 'generated':
         layers.append('ground')
@@ -119,16 +157,16 @@ def cell_gaps(cell, features=True):
     if features:
         try:
             from cell_features import footprint_progress
-            footprint = footprint_progress(int(cell[0]), int(cell[1]))
+            footprint = footprint_progress(int(cell[0]), int(cell[1]), idx=shared.index, covered=shared.covered)
             residual = list(footprint.get('unbuilt') or [])
         except (OSError, ValueError, KeyError, RuntimeError, SystemExit):
-            residual = residual_features(cell)
+            residual = residual_features(cell, shared)
     return {
         'in_flight': in_flight,
         'layers': layers,
         'trees_stale': stale,
         'features': residual + feature_gaps,
-        'trees_over_roof': trees_over_roof_open(cell) if features else [],
+        'trees_over_roof': trees_over_roof_open(cell, shared=shared) if features else [],
         'hold': v.hold,
         'coverage_warnings': [n.ref for n in v.notes if n.kind == 'coverage'],
         'marker': v.marker,
@@ -136,3 +174,13 @@ def cell_gaps(cell, features=True):
         'footprint': footprint,
         'unbuilt_footprint': list(footprint.get('unbuilt_names') or []),
     }
+
+
+def gaps_by_cell(cells):
+    """:func:`cell_gaps` of several cells, loading the world-wide inputs once for all of them.
+
+    @param cells: iterable of (tx, tz)
+    @returns: {(tx, tz): gaps dict}
+    """
+    shared = SharedInputs()
+    return {tuple(cell): cell_gaps(cell, shared=shared) for cell in cells}
