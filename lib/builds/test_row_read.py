@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -555,6 +556,81 @@ class Generator(unittest.TestCase):
         report = T.generate(houses, STREET, reader)
         self.assertEqual(called, ['1', '2'])
         self.assertEqual(len(report['reads']), 2)
+
+
+def indexed(rows):
+    """A vector-map index double over synthetic footprints, street to the south."""
+    index = mock.Mock()
+    index.buildings = [(None, {'osm_way_id': row['way_id'], **row['tags']}) for row in rows]
+    index.cells.return_value = {cell: i for i, row in enumerate(rows) for cell in row['cells']}
+    index.streets = [('High Street', 'residential', [(-20, 30), (80, 30)])]
+    return index
+
+
+class ReadScope(unittest.TestCase):
+    """#722: touching buildings are kept for geometry; only requested ones are read."""
+
+    TAGS = {'building': 'house', 'building:levels': '2'}
+
+    def load(self, rows, **request):
+        return T.load_buildings(indexed(rows), lidar=lambda _c: 8.0, profile_at=lambda _c: None,
+                                rises=lambda _c: {}, **request)
+
+    def houses(self, count=12):
+        return [building(i + 1, rect(i * 5, 0, 5, 8), self.TAGS, profile=None) for i in range(count)]
+
+    def reader(self, runner, tags):
+        return RW.make_reader(loader=lambda _w: loaded(TR.shop, tags), role_id=ROLE, runner=runner)
+
+    def test_a_one_way_request_on_a_long_row_asks_only_for_that_way(self):
+        buildings, streets = self.load(self.houses(), way_ids=['6'])
+        runner = Runner(pitched_text())
+        report = T.generate(buildings, streets, self.reader(runner, self.TAGS))
+        spec = report['specs'][0]['spec']
+        self.assertEqual(len(spec['ways']), 12)          # the whole row still shapes the spec
+        self.assertEqual([record['way_id'] for record in report['reads']], ['6'])
+        self.assertEqual(runner.calls, 1)
+        brief = T.brief_report(report)
+        self.assertIn('1 building(s) read; 11 not requested', brief['read_scope'])
+        self.assertIn('1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12', brief['read_scope'])
+        for way, label in spec['ways'].items():
+            source = spec['evidence_reads'][label]['roof_colour']['source']
+            self.assertEqual(source, 'image' if way == '6' else 'class default')
+
+    def test_a_box_request_reads_only_the_buildings_in_the_box(self):
+        buildings, streets = self.load(self.houses(3), bbox=(0, 0, 4, 7))
+        report = T.generate(buildings, streets, self.reader(Runner(pitched_text()), self.TAGS))
+        self.assertEqual([record['way_id'] for record in report['reads']], ['1'])
+        self.assertIn('2 not requested', report['read_scope'])
+
+    def test_a_full_request_has_no_read_scope_line(self):
+        buildings, streets = self.load(self.houses(3), way_ids=['1', '2', '3'])
+        report = T.generate(buildings, streets, self.reader(Runner(pitched_text()), self.TAGS))
+        self.assertEqual(len(report['reads']), 3)
+        self.assertNotIn('read_scope', report)
+
+    def test_a_built_plan_is_read_whole_because_its_spec_is_replaced(self):
+        shops = [building(i + 1, rect(i * 8, 0, 8, 7), dict(RETAIL), lidar=4.0) for i in range(3)]
+        buildings, streets = self.load(shops, bbox=(0, 0, 7, 6))
+        report = T.generate(buildings, streets, self.reader(Runner(pitched_text()), RETAIL), {'2': 'w2'})
+        self.assertEqual(sorted(record['way_id'] for record in report['reads']), ['1', '2'])
+        self.assertIn('1 not requested', report['read_scope'])
+
+    def test_a_failed_house_ask_and_its_class_default_show_in_the_brief_report(self):
+        buildings, streets = self.load(self.houses(3), way_ids=['2'])
+        report = T.generate(buildings, streets, self.reader(Runner(fail=True), self.TAGS))
+        line = T.brief_report(report)['read_summary'][0]
+        self.assertIn('way 2:', line)
+        self.assertIn('designer ask failed', line)
+        self.assertIn('class or district default retained', line)
+
+    def test_a_failed_shop_ask_and_its_class_default_show_in_the_brief_report(self):
+        buildings, streets = self.load(
+            [building(1, rect(0, 0, 8, 7), dict(RETAIL), lidar=4.0)], way_ids=['1'])
+        report = T.generate(buildings, streets, self.reader(Runner(fail=True), RETAIL))
+        line = T.brief_report(report)['read_summary'][0]
+        self.assertIn('designer ask failed', line)
+        self.assertIn('class default', line)
 
 
 class HouseRoofs(unittest.TestCase):

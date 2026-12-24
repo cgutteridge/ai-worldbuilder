@@ -126,7 +126,8 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
     @param buildings: one mapping per footprint
     @param streets: polylines, each a sequence of (x, z) points
     @param reader: optional ``(building, streets) -> record`` (:mod:`row_read`), called once per house or building of a
-        feature-path (commercial) row. Its storeys, roof and other label keys go into the spec; where it is
+        feature-path (commercial) row, except a building marked ``requested: False`` (kept for geometry only; it takes
+        class or district defaults) that no built plan in ``plans`` covers. Its storeys, roof and other label keys go into the spec; where it is
         unsure or has no image the building keeps its own lidar and class values, never a neighbour's (#474).
         Houses take only roof kind and image-read colour, retaining house_build storeys and geometry (#566).
     @param plans: optional ``{way_id: plan name}`` of ways a built feature plan already covers (:mod:`plan_specs`).
@@ -134,7 +135,8 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
         so ``reapply_feature`` re-lays the complete plan. Houses are not split (#461, #555).
     @returns: ``specs`` (``builder`` plus ``spec``; ``plan`` when the spec is a built plan's), ``needs_designer``
         (``way_id`` plus ``reason``) and, when a reader ran, ``reads`` (one record per read building) and
-        ``read_summary`` (dry-run lines). ``outside_selection`` names houses outside or crossing a requested box.
+        ``read_summary`` (dry-run lines). ``read_scope`` says which emitted buildings were not requested and
+        so not read. ``outside_selection`` names houses outside or crossing a requested box.
     """
     buildings = list(buildings)
     prepared = []
@@ -211,6 +213,10 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
     specs = []
     reads = []
     house_looks = {}
+    for row in prepared:
+        # A built plan's recorded spec is replaced whole, so every way it covers is read (#461).
+        row['read_wanted'] = row.get('requested', True) or bool(
+            plans and row['way_id'] in plans and row.get('path') != 'house')
     for group in groups:
         reason, axis = _row_reason(group, streets)
         if reason:
@@ -219,6 +225,8 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
             continue
         if reader is not None and group[0]['path'] == 'house':
             for row in _order(group, axis):
+                if not row['read_wanted']:
+                    continue
                 record = reader(row, streets)
                 reads.append(record)
                 _apply_house_read(row, record, house_looks)
@@ -253,6 +261,12 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
         import row_read
         report['reads'] = reads
         report['read_summary'] = [row_read.summary_line(rec) for rec in reads] + [_read_total(reads)]
+    if reader is not None:
+        unread = {row['way_id'] for row in prepared if not row['read_wanted']}
+        kept = [way for item in report['specs'] for way in item['spec']['ways'] if way in unread]
+        if kept:
+            report['read_scope'] = (f'{len(reads)} building(s) read; {len(kept)} not requested, kept for geometry '
+                                    'with class or district defaults: ways ' + ', '.join(sorted(kept, key=_way_order)))
     from build_evidence import generated_summary
     report['evidence_summary'] = [line for item in report['specs']
                                   for line in generated_summary(item['spec'], item['builder'])]
@@ -264,6 +278,11 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
     if terrace_lines:
         report['terrace_summary'] = terrace_lines
     return report
+
+
+def _way_order(way_id: str) -> tuple[int, str]:
+    """Numeric map ids in number order."""
+    return len(way_id), way_id
 
 
 def _read_total(reads: list[dict]) -> str:
@@ -279,7 +298,8 @@ def load_buildings(index, *, way_ids=None, bbox=None, footprints=None, lidar=Non
     """Read the footprints a request needs, including a row that crosses the edge.
 
     Pass way ids and/or explicit footprint rings, or an inclusive block box. A selected footprint pulls
-    in touching houses so a terrace is not cut into a shorter row. Box requests mark each house with
+    in touching houses so a terrace is not cut into a shorter row; a footprint pulled in that way is marked
+    ``requested: False`` so :func:`generate` buys no image read for it. Box requests mark each house with
     columns outside the box; generate reports those ways as outside_selection. Explicit
     non-house way lists retain their exact membership. A missing way is returned with ``absent`` set, and
     :func:`generate` reports it as not in the vector map. Lidar and the district
@@ -315,7 +335,8 @@ def load_buildings(index, *, way_ids=None, bbox=None, footprints=None, lidar=Non
         lo_z, hi_z = min(z0, z1), max(z0, z1)
         selected = [row for row in records
                     if any(lo_x <= x <= hi_x and lo_z <= z <= hi_z for x, z in row['cells'])]
-    chosen = _touching(records, {row['way_id'] for row in selected})
+    requested = {row['way_id'] for row in selected}
+    chosen = _touching(records, requested)
     if way_ids is not None:
         # Explicit non-house plans name their complete membership. Pulling a
         # touching neighbour here would consume an existing or separately capped plan.
@@ -349,6 +370,8 @@ def load_buildings(index, *, way_ids=None, bbox=None, footprints=None, lidar=Non
         })
         if row.get('footprint'):
             buildings[-1]['footprint'] = row['footprint']
+        elif row['way_id'] not in requested:
+            buildings[-1]['requested'] = False
         if _outline(row):
             buildings[-1]['outline'] = _outline(row)
         if bbox is not None and row['tags'].get('building') in HOUSE_TAGS:
@@ -422,7 +445,7 @@ def brief_report(report: dict) -> dict:
         if parts:
             warnings.append(f"{where}: {'; '.join(parts)}")
     brief['warnings'] = warnings
-    for key in ('needs_designer', 'outside_selection', 'readiness_gaps', 'read_summary', 'terrace_summary',
+    for key in ('needs_designer', 'outside_selection', 'readiness_gaps', 'read_scope', 'read_summary', 'terrace_summary',
                 'plan_summary', 'plans_skipped', 'wrote'):
         if key in report:
             brief[key] = report[key]
@@ -530,7 +553,7 @@ def _prepare(raw: dict, way_id: str, streets=(), *, run_class=None) -> dict:
     """One footprint's decision, or the first reason it cannot be decided."""
     cells = _as_cells(raw.get('cells'))
     base = {'way_id': way_id, 'reason': None, 'box': None, 'cells': cells or set(), 'tags': {},
-            'outline': _outline(raw)}
+            'outline': _outline(raw), 'requested': raw.get('requested', True)}
     tags = dict(raw.get('tags') or {})
     box = _footprint(cells, tags.get('building') in HOUSE_TAGS) if cells else None
     base.update(box=box, tags=tags)
@@ -1128,6 +1151,8 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
     # and ridge the body evidence gave it, never a neighbour's.
     if reader is not None:
         for row in ordered:
+            if not row['read_wanted']:
+                continue
             record = reader(row, streets)
             reads.append(record)
             _apply_read(row, record)

@@ -35,8 +35,11 @@ way whose height rests on lidar).
 
 ## Row read: typology specs read each building on its own
 
-`python3 scripts/typology_spec.py --world <w> --ways ...` reads every building of a commercial (feature)
-row and each house roof by default. `lib/builds/row_read.py` loads that building's lidar and aerial, runs the
+`python3 scripts/typology_spec.py --world <w> --ways ...` reads each requested building of a commercial
+(feature) row and each requested house roof by default. A footprint pulled in only because it touches a
+requested one gets no image read and keeps class or district defaults; a box request reads the buildings
+with columns inside the box, and `--replan` reads every way the built plan covers. The brief report's
+`read_scope` line lists the ways left on defaults. `lib/builds/row_read.py` loads that building's lidar and aerial, runs the
 read step above with **one designer ask per building** (the `config/build-roles.json` designer, no
 hard-coded model) and writes its own storeys, roof kind (`pitched` or `flat`), roof material and, for a
 pitched roof, `zones[label]` (`surface: "fit"`, regions) and `volumes[label]` into the spec. Nothing is
