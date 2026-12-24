@@ -1874,6 +1874,38 @@ class TestWoodlandDecorPlanCell(unittest.TestCase):
         self.assertTrue(any('leaves' in b for b in off_placed.values()))
 
 
+class TestFenceCloserColumnsPlanCell(unittest.TestCase):
+    """plan_cell tells the plan which columns a traced fence must not close over (#737)."""
+
+    def test_plan_cell_passes_way_and_owned_columns(self):
+        import io
+        from contextlib import redirect_stdout
+
+        vmap = SimpleNamespace(**{k: set() for k in
+            ('road', 'feat', 'water', 'water_line', 'hedge', 'wall', 'fence', 'marks', 'open_paved')},
+            furniture=[], path_lines=[], road_lines=[])
+        vmap.road = {(3, 3)}
+        world = mock.Mock(spec=['block'])
+        world.block = lambda x, y, z: 'minecraft:air'
+        with mock.patch('ground_sources.OSMGround', return_value=vmap), \
+                mock.patch('osm_footprints.OSMIndex',
+                           return_value=mock.Mock(cells=lambda: {}, buildings={})), \
+                mock.patch.object(dl, 'neighbour_owned', return_value={(4, 65, 4)}), \
+                mock.patch.object(dl, 'load_masked_positions', return_value={}), \
+                mock.patch.object(dl.dplan, 'land_class_columns', return_value={}), \
+                mock.patch.object(dl.dplan, 'build_decor_plan', return_value={'items': []}) as planned, \
+                mock.patch.object(dl.ob, 'mapped_outbuilding_footprints', return_value=[]), \
+                mock.patch.object(dl.ob, 'lidar_rise', return_value=None), \
+                mock.patch.object(dl.sf, 'designer_items', return_value=[]), \
+                mock.patch.object(dl.sf, 'designer_observations', return_value=[]), \
+                mock.patch('lidar_heightmap.reference_world',
+                           return_value=mock.Mock(heightmap=lambda c: None)), \
+                redirect_stdout(io.StringIO()):
+            dl.plan_cell((0, 0), Plan('empty'), world)
+        self.assertIn((3, 3), planned.call_args.kwargs['way'])
+        self.assertEqual(planned.call_args.kwargs['owned_columns'], {(4, 4)})
+
+
 class TestLampHeightsPlanCell(unittest.TestCase):
     """plan_cell gives resolved and fallback lamps their road and recorded heights (#719)."""
 
