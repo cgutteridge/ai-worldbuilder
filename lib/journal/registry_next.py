@@ -389,7 +389,7 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
                     and not report.get('deferred')):
                 from cell_readiness import stream_text
                 stream_waiting[candidate] = [stream_text(step) for step in report['streams']]
-                continue                                 # only another cell's stream step can move it
+                continue                                 # only another cell's stream step or terrain can move it
         selected = candidate
         break
     if selected is None:

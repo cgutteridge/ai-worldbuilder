@@ -60,40 +60,57 @@ def stream_steps(reg, cell, ways):
 
     The step's record is its latest landed build, or the ``stream_pass`` note of a run that
     planned nothing. Either may list cells whose own stream step must build a weir first
-    (``waiting``): a later stream record there makes the step runnable again. Undoing a stream
-    build voids the records before the undo.
+    (``waiting``), where a later stream record makes the step runnable again, or cells whose
+    terrain was missing beside the water (``terrain``), where later landed ghost or real ground
+    does. A step is offered once per such change, never on its own. Undoing a stream build voids
+    the records before the undo.
 
     @param reg: cell journal
     @param cell: ``(tx, tz)``
     @param ways: map refs (``w<id>``) of the open waterways that reach the cell
-    @returns: ``[{'way', 'status': 'pending' | 'waiting', 'cells': [waited-on 'tx,tz', ...]}, ...]``
+    @returns: ``[{'way', 'status': 'pending' | 'waiting', 'cells': [stream cell 'tx,tz', ...],
+        'terrain': [terrain cell 'tx,tz', ...]}, ...]``
     """
     cell = tuple(cell)
     out = []
     for way in sorted(ways):
         record = _stream_record(reg, cell, way)
         if record is None:
-            out.append({'way': way, 'status': 'pending', 'cells': []})
+            out.append({'way': way, 'status': 'pending', 'cells': [], 'terrain': []})
             continue
-        seq, waiting = record
-        if waiting:
-            moved = any((later := _stream_record(reg, tuple(map(int, other.split(','))), way)) and later[0] > seq
-                        for other in waiting)
-            out.append({'way': way, 'status': 'pending' if moved else 'waiting', 'cells': list(waiting)})
+        seq, waiting, terrain = record
+        if waiting or terrain:
+            moved = (any((later := _stream_record(reg, _cell_of_text(other), way)) and later[0] > seq
+                         for other in waiting)
+                     or any(_terrain_landed(reg, _cell_of_text(other)) > seq for other in terrain))
+            out.append({'way': way, 'status': 'pending' if moved else 'waiting', 'cells': list(waiting),
+                        'terrain': list(terrain)})
     return out
 
 
+def _cell_of_text(text):
+    return tuple(map(int, text.split(',')))
+
+
+def _terrain_landed(reg, cell) -> int:
+    """Journal seq at which a cell's ghost or real ground last landed, 0 when it never did."""
+    return max((e.finish_seq for e in reg.entries(cells=[cell]) if e.kind == 'build' and e.cell == cell
+                and e.pass_ in ('ghost-ground', 'ground') and e.status == 'landed' and not e.undone), default=0)
+
+
 def _stream_record(reg, cell, way):
-    """``(seq, waited-on cells)`` of a way's current stream step record in a cell, or None."""
+    """``(seq, stream cells, terrain cells)`` waited on, of a way's current stream step record in a cell, or None."""
     builds, undone_at = {}, 0
     for e in reg.entries(cells=[cell]):
         if e.cell == cell and _stream_way(e) == way:
             builds[e.seq] = e
         elif e.kind == 'undo' and e.status == 'landed' and builds.keys() & set(e.targets):
             undone_at = e.seq
-    records = [(e.seq, tuple(e.meta.get('waiting', ()))) for e in builds.values()
+    def row(seq, body):
+        return seq, tuple(body.get('waiting', ())), tuple(body.get('terrain', ()))
+    records = [row(e.seq, e.meta) for e in builds.values()
                if not e.undone and e.status in ('landed', 'mismatched')]
-    records += [(n['seq'], tuple(json.loads(n['body']).get('waiting', ())))
+    records += [row(n['seq'], json.loads(n['body']))
                 for n in reg.notes(cell, kinds=('stream_pass',)) if n['ref'] == way]
     latest = max(records, default=None)
     return latest if latest and latest[0] > undone_at else None
@@ -112,7 +129,10 @@ def stream_text(step):
     @param step: a :func:`stream_steps` row
     """
     if step['status'] == 'waiting':
-        return f"stream {step['way']}: pools wait on the stream step of cell {', '.join(step['cells'])}"
+        waits = [f"{what} of cell {', '.join(cells)}" for what, cells in (
+            ('the stream step', step['cells']), ('the missing terrain', step['terrain'])) if cells]
+        rerun = ' (rerun the stream step if that terrain is already there)' if step['terrain'] else ''
+        return f"stream {step['way']}: pools wait on {' and '.join(waits)}{rerun}"
     return f"stream {step['way']}: water step pending"
 
 
@@ -154,6 +174,8 @@ def reapply_command(plan, layer, cell, *, registry):
     @returns: replayable feature command or evidence-led redo, redo_layer for ground/trees/decor,
       else undo and rebuild
     """
+    if layer == 'feature' and any(e.kind == 'build' and is_stream_water(e) for e in registry.entries(plan=plan)):
+        return f'python3 scripts/element_undo.py --world <world> {plan} --apply, then {stream_command(cell)}'
     if layer == 'feature':
         from feature_reapply import prepare
         try:

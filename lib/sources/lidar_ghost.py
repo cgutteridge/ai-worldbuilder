@@ -363,7 +363,7 @@ def status_rows(reg, cells, ring: int) -> list[dict[str, Any]]:
             'in_frontier': (c in frontier) if seeds else None,
             'real_work': c in seeds,
             'real_ground': v.ground == 'generated',
-            'feature_overlap': bool(v.features),
+            'feature_overlap': bool(v.features or v.streams),
             'needs_ghost_ground': want,
             'ghost_ground': 'applied' if v.ghost.ground else None,
             'ghosts_complete': bool(v.ghost.ground) or v.ground == 'generated',

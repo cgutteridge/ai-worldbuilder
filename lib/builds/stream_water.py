@@ -36,7 +36,8 @@ around new water) become grass at the same height, never where a pool of any cel
 One plan per way and cell (``stream_w<id>_<tx>_<tz>``), holding the pools with most of
 their columns in that cell, written whole. A pool held only by a weir another cell builds
 waits: the run records that cell, and once its stream step lands a later run adds the pool as
-``..._2``.
+``..._2``. So does a stretch meeting a neighbour cell with no terrain, lidar or loaded blocks
+yet, until ground lands there.
 
 The step is queued work (``cell_registry.py next``, task 726) for every cell an open waterway's
 channel can reach. ``--apply`` records it: the landed build, or a ``stream_pass`` note when
@@ -542,22 +543,22 @@ def open_waterways(cell: tuple[int, int], clips: Path | None = None) -> dict:
     return {ref: way for ref, way in waterways(cell, clips).items() if not open_way_reason(way[0])}
 
 
-def lidar_ground(columns) -> tuple[dict, list]:
+def lidar_ground(columns) -> tuple[dict, dict]:
     """Lidar ground Y (the height ghost terrain is built to) of each column.
 
-    @returns: ``({(x, z): y}, ["tx,tz: why", ...])`` for cells without cached heights
+    @returns: ``({(x, z): y}, {(tx, tz): why})``, the second for cells without cached heights
     """
     from lidar_provider import default_heights
     by_cell: dict = {}
     for q in columns:
         by_cell.setdefault(cellmath.cell_of(*q), []).append(q)
-    out, missing = {}, []
+    out, missing = {}, {}
     for cell, members in sorted(by_cell.items()):
         x0, z0, x1, z1 = cellmath.bounds(cell)
         try:
             ground = default_heights(x0, z0, x1, z1)['ground_y']
         except (LookupError, OSError) as exc:
-            missing.append(f'{cell[0]},{cell[1]}: {exc}')
+            missing[cell] = str(exc)
             continue
         for x, z in members:
             y = int(ground[x - x0][z - z0])
@@ -598,12 +599,56 @@ def map_columns(columns) -> set:
     return excluded
 
 
+def missing_terrain(cell, path, half: float, ground: dict, block, bare, *, faces=(), no_lidar=(),
+                    bankless=frozenset(), excluded=frozenset(), search=SEARCH) -> list:
+    """Cells whose missing terrain can keep a cell's stretch of stream dry.
+
+    A cell counts where the water ribbon or a skipped pool's open face meets it and it has no lidar
+    heights, unread blocks, or no ghost or real ground and nothing solid; or where the search for the
+    channel's banks ran into missing lidar. Such a stretch is not dry for good, so the step must stay
+    open.
+
+    @param path: traced points
+    @param half: half the water ribbon's width
+    @param bare: ``callable(cell) -> bool``, True when the cell has no ghost or real ground
+    @param faces: ``(x, y, z)`` open faces of the cell's skipped pools
+    @param no_lidar: cells without cached heights
+    @param bankless: path indexes that are not a channel
+    @param excluded: columns that never get water
+    @param search: the trace's search width
+    @returns: ``[(tx, tz), ...]``, sorted
+    """
+    cell, out = tuple(cell), set()
+    ribbon = corridor_columns(path, half)[0] if len(path) > 1 else {}
+    beside = {(x + dx, z + dz) for x, z in ribbon if (x, z) not in excluded and cellmath.cell_of(x, z) == cell
+              for dx, dz in cellmath.N4}
+    checks = [(x, ground.get((x, z)), z) for x, z in beside] + list(faces)
+    for x, y, z in checks:
+        other = cellmath.cell_of(x, z)
+        if other in out:
+            continue
+        if (x, z) not in ground:
+            if other in no_lidar:
+                out.add(other)
+            continue
+        state = block(x, y, z)
+        if state is None or (not holds(state) and bare(other)):
+            out.add(other)
+    reach = max(search, 6) + 1
+    for i in bankless:
+        x, z = _column(path[i])
+        if cellmath.cell_of(x, z) == cell:
+            out |= {c for c in no_lidar if (b := cellmath.bounds(c, reach))[0] <= x <= b[2] and b[1] <= z <= b[3]}
+    return sorted(out)
+
+
 class WayPlan(NamedTuple):
     """One way's step in one cell."""
 
     plan: object | None      # site_kit.Plan, or None: nothing to build
     consent: dict            # {(x, z): plans whose blocks it replaces}
     waiting: list            # 'tx,tz' of the cells whose stream step must land first
+    terrain: list            # 'tx,tz' of the cells whose terrain must land first
 
 
 def plan_name(ref: str, cell, reg) -> str | None:
@@ -672,6 +717,12 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
     for why, n in sorted(Counter(s.reason for s in skipped).items()):
         worst = max((s for s in skipped if s.reason == why), key=lambda s: s.columns)
         print(f'  dry: {n} x {why}; largest {worst.columns} columns, first open face at {worst.at}')
+    terrain = [f'{tx},{tz}' for tx, tz in missing_terrain(
+        cell, path, half, ground, world.block, lambda c: reg.cell(c).ground == 'none',
+        faces=[s.at for s in skipped if s.reason == 'water would spill'], no_lidar=missing, bankless=bankless,
+        excluded=excluded, search=search)]
+    if terrain:
+        print('  waiting: the stream meets missing terrain, lidar or unread blocks in cell ' + ', '.join(terrain))
     if waiting:
         print(f'  waiting: {sum(1 for s in skipped if s.waits_on)} pools need the stream step of cell '
               + ', '.join(waiting))
@@ -680,13 +731,13 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
     if elsewhere:
         print('  pools in other cells: '
               + ', '.join(f'{tx},{tz}: {n}' for (tx, tz), n in sorted(elsewhere.items())))
-    for line in missing:
-        print(f'  no lidar heights, left alone: cell {line}')
+    for (tx, tz), why in missing.items():
+        print(f'  no lidar heights, left alone: cell {tx},{tz}: {why}')
     reserved = set().union(*(p.water | p.weirs for p in pools))
     blocks = plan_blocks(here, pts, ground, world.block, cell=cell, taken=taken, reserved=reserved,
                          excluded=excluded)
     if not blocks:
-        return WayPlan(None, {}, waiting)
+        return WayPlan(None, {}, waiting, terrain)
     plan = Plan(name)
     for (x, y, z), state in sorted(blocks.items()):
         plan.set(x, y, z, state)
@@ -697,21 +748,24 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
     if consent:
         owners = sorted(set().union(*consent.values()))
         print(f'  replaces soil, air or plants of {", ".join(owners)} in {len(consent)} columns')
-    return WayPlan(plan, {q: frozenset(owners) for q, owners in consent.items()}, waiting)
+    return WayPlan(plan, {q: frozenset(owners) for q, owners in consent.items()}, waiting, terrain)
 
 
-def record_nothing_built(cell, ref: str, waiting: list) -> None:
+def record_nothing_built(cell, ref: str, waiting: list, terrain: list) -> None:
     """Journal that a way's step ran and had nothing to build in a cell (needs the site lock).
 
     @param waiting: ``tx,tz`` cells whose stream step must land first
+    @param terrain: ``tx,tz`` cells whose terrain must land first
     """
     from cell_journal import Note
     from cell_registry import open_registry
     from readiness_evidence import require_ready
     require_ready([cell], 'feature')
-    open_registry(ghosts=None).change(Note(tuple(cell), 'stream_pass', json.dumps({'waiting': waiting}), f'w{ref}'))
+    open_registry(ghosts=None).change(Note(tuple(cell), 'stream_pass',
+                                           json.dumps({'waiting': waiting, 'terrain': terrain}), f'w{ref}'))
     print(f'  recorded: nothing to build for way {ref} in cell {cell[0]},{cell[1]}'
-          + (f' until the stream step of {", ".join(waiting)} lands' if waiting else ''))
+          + (f' until the stream step of {", ".join(waiting)} lands' if waiting else '')
+          + (f' until ground lands in {", ".join(terrain)}' if terrain else ''))
 
 
 def parse_cell(text: str) -> tuple[int, int]:
@@ -756,12 +810,15 @@ def main(argv=None) -> int:
             continue
         if built.plan is None:
             if args.apply:
-                record_nothing_built(args.cell, ref, built.waiting)
+                record_nothing_built(args.cell, ref, built.waiting, built.terrain)
             continue
         print(f'  {built.plan.name}: {dict(Counter(built.plan.cells.values()))}')
         if not args.offline:
-            apply(built.plan, dry=not args.apply, cell=args.cell, modifies_by_column=built.consent,
-                  meta={'kind': KIND, 'way': f'w{ref}', 'waiting': built.waiting})
+            done = apply(built.plan, dry=not args.apply, cell=args.cell, modifies_by_column=built.consent,
+                         meta={'kind': KIND, 'way': f'w{ref}', 'waiting': built.waiting, 'terrain': built.terrain})
+            if args.apply and done['mismatches']:
+                print(f'  {built.plan.name}: {done["mismatches"]} mismatches; stopped')
+                return 1
     return 0
 
 

@@ -273,6 +273,30 @@ class TestSkipChangedUndo(ElementUndoCase):
         return cell_registry.open_registry(blocks=self.blocks)
 
 
+class TestStreamWaterIsAboveGhost(unittest.TestCase):
+    """#726: stream water is off the cell plan, but a whole-cell undo still removes it."""
+
+    def test_ground_with_stream_and_stream_only(self):
+        from cell_registry import cells_above_ghost, is_empty
+        from cell_journal import Undo
+        from journal_testkit import JournalWorld
+        for ground in (True, False):
+            with self.subTest(ground=ground), JournalWorld() as jw:
+                jw.seed(CELL, ghost_ground=True)
+                if ground:
+                    jw.seed(CELL, ground=True)
+                jw.build('stream_w1_48_m44', 'feature', {(X0 + 9, 60, Z0 + 9): 'minecraft:water'}, cell=CELL,
+                         meta={'kind': 'stream_water', 'way': 'w1'})
+                order = element_undo.passes_above_ghost(CELL, jw.reg)
+                self.assertEqual(set(order), {'feature', 'ground'} if ground else {'feature'})
+                self.assertFalse(is_empty(jw.reg.cell(CELL)))
+                self.assertEqual(cells_above_ghost(jw.reg)['totals']['features'], 1)
+                for pass_ in order:
+                    jw.reg.change(Undo((CELL, pass_)), jw.apply)
+                self.assertEqual(element_undo.passes_above_ghost(CELL, jw.reg), [])
+                self.assertEqual(cells_above_ghost(jw.reg)['totals']['cells'], 0)
+
+
 class TestPlanNameUndoArchivesMasks(ElementUndoCase):
     """#570: undoing a trees/decor plan by name must retire its mask, like the cell-path route."""
 

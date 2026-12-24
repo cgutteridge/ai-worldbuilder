@@ -156,7 +156,8 @@ def is_empty(v: CellView) -> bool:
     @returns: True when nothing is recorded for the cell
     """
     return (v.ground == 'none' and not v.trees and not v.decor and not v.labels and not v.marker and not v.hold
-            and not any(n.kind == 'coverage' for n in v.notes) and not v.features and not v.in_flight)
+            and not any(n.kind == 'coverage' for n in v.notes) and not v.features and not v.streams
+            and not v.in_flight)
 
 
 def feature_cells(reg: CellRegistry) -> dict[str, dict[str, Any]]:

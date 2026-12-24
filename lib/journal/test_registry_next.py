@@ -537,6 +537,27 @@ class StreamStepTest(QueueCase):
         self.nothing()
         self.assertIsNone(N.next_task(self.jw.reg, root=self.root))
 
+    def test_missing_neighbour_terrain_reopens_the_step_once_when_ground_lands(self):
+        self.finished()
+        note = json.dumps({'waiting': [], 'terrain': ['49,-44']})
+        for _ in range(2):          # a second run that still finds it missing is not offered again
+            self.jw.reg.change(Note(self.CELL, 'stream_pass', note, 'w1'))
+            self.assertFalse(self.policy.check(self.CELL)['complete'])
+            task = self.task()
+            self.assertEqual(task['kind'], 'blocked')
+            self.assertIn('pools wait on the missing terrain of cell 49,-44', N.format_next(task))
+        self.jw.seed(self.OTHER, ghost_ground=True)
+        self.assertEqual(self.task()['kind'], 'stream')
+        self.nothing()
+        self.assertEqual(self.task()['kind'], 'complete')
+
+    def test_a_mismatched_stream_is_undone_and_rerun_not_redone_as_a_feature(self):
+        from cell_readiness import reapply_command
+        name = self.land()
+        text = reapply_command(name, 'feature', self.CELL, registry=self.jw.reg)
+        self.assertIn(f'element_undo.py --world <world> {name} --apply, then ', text)
+        self.assertIn('stream_water.py --world <world> --cell 48,-44 --apply', text)
+
     def test_waiting_stream_does_not_hold_up_layers_and_blocked_says_why(self):
         self.jw.seed(self.CELL, ground=True)
         self.ready()

@@ -27,8 +27,8 @@ ground, finished cells included. It is a mechanical apply: no designer or builde
 run (the same `stream_water.py` command without `--apply`), then run the item's `command` with this
 run's owner; `site_apply.py run` claims and releases the lock. A run with nothing to build is
 recorded, so the step is gone from the following `next`. Treat a refusal as a build failure. A step
-waiting on another cell's weir is not offered until that cell's stream step lands; the cell stays
-not complete.
+waiting on another cell's weir, or on a neighbour's missing terrain, is not offered until that
+cell's stream step or ground lands; the cell stays not complete.
 
 Use the cell registry journal for progress; retired queue / aerial-review / focus files, coverage sign-offs and `site/ISSUES.txt` lines are not progress sources. A fresh session picks up progress by running `next`; run state travels by [Session hand-over](#session-hand-over). Mess in a cell → `python3 scripts/cell_registry.py --world <world> reconcile [--fix]`.
 
