@@ -146,10 +146,13 @@ LIDAR OBJECTS IN DECOR
     lidar shape or colour samples alone.
   - The owner can mark a decor item as not real in the cell's
     `reference/decor-furniture.json`. `rejected_items` is a list of
-    `{"cell": [x, z], "note": "..."}`. Each entry names one column inside the
-    false item (a shed, garage, table, bin, bench, or any later furniture or
-    outbuilding kind). The match is that column. The item is listed unresolved
-    with reason `owner: not real` and builds nothing.
+    `{"cell": [x, z], "by": "owner", "note": "..."}`. `by` records who made a
+    rejection: `owner`, or `agent` where an agent has already recorded one. Each
+    entry names one column inside the false item (a shed, garage, table, bin,
+    bench, or any later furniture or outbuilding kind). The match is that column.
+    The item is listed unresolved with reason `owner: not real` or
+    `agent: not real`, following `by`, and builds nothing. An entry without `by`
+    reads as `unknown: not real`.
   - One classified object places its kind's recipe at the observed column (the
     anchor) on the actual ground, subject to the usual paving, ownership, mask
     and clearance guards. A multi-block kind (`bench`, `picnic_table`, `picnic_table_round`;

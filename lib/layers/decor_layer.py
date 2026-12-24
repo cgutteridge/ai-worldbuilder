@@ -21,8 +21,9 @@ Garden outbuildings (sheds, garages) are decor plan items too (``outbuildings.py
 footprint, raw lidar blob or designer trace; each is placed whole or listed unplaced with a reason.
 A shed or garage stands on one level (#446): shift up to one block, or fill at most two blocks
 under a low column. Hedges, fences and walls still follow the slope.
-An owner veto (``rejected_items``: one column inside the item) lists that furniture or outbuilding
-item unresolved with reason ``owner: not real``; the placer builds nothing for it.
+A rejection (``rejected_items``: one column inside the item) lists that furniture or outbuilding
+item unresolved with reason ``owner: not real``, ``agent: not real`` or ``unknown: not real``
+(who rejected it); the placer builds nothing for it.
 
   python3 scripts/decor_layer.py --cell 48,-44            # dry run
   SITE_OWNER=<owner> python3 scripts/decor_layer.py --cell 48,-44 --apply
@@ -462,8 +463,8 @@ def place_furniture(
     owned or masked, not already taken by another furniture item (``overlaps another furniture
     item``) and, for a multi-block kind, not a planned barrier block (``overlaps a planned barrier``).
     Failed rows are returned as unplaced plan-shaped dicts, with ``blocked_column`` on a multi-block one.
-    An owner veto column inside the item (anchor or footprint) is unplaced with reason
-    ``owner: not real`` and builds nothing.
+    A rejected column inside the item (anchor or footprint) is unplaced with the reason naming who
+    rejected it (:data:`street_furniture.NOT_REAL_REASONS`) and builds nothing.
 
     Road-edge kinds (#334): ``traffic_signals`` and ``crossing`` come from OSM nodes on the carriageway, so
     each stands at the nearest column (within :data:`street_furniture.ROADSIDE_REACH` blocks) that passes
@@ -482,8 +483,8 @@ def place_furniture(
                      not on a roof over it; the live surface is used only where terrain is missing
     @param keep_clear: columns no furniture may use (entrance openings, door routes, clearance)
     @param barrier_voxels: blocks already planned by the barrier pass; a multi-block item refuses to replace them
-    @param rejected_items: owner vetoes (:func:`street_furniture.rejected_items`); a column inside
-        the item is unplaced with reason ``owner: not real`` and builds nothing
+    @param rejected_items: rejections (:func:`street_furniture.rejected_items`); a column inside
+        the item is unplaced with that rejection's reason and builds nothing
     @returns: (placements, report rows that were placed, unplaced rows with reasons)
     """
     from surface_probe import ground_at, ground_missing_reason, raised_over_terrain, terrain_y
@@ -525,8 +526,8 @@ def place_furniture(
         if kind not in sf.ON_ROAD_KINDS:
             checks.append((lambda q: column_ground_kind(world, *q, lidar_hm) in sf.ROAD_KINDS, 'on carriageway'))
         if 'winners' in item:      # a restored neighbour may not shift onto a vetoed column either
-            checks.append((lambda q: bool(sf.owner_veto_reason({'x': q[0], 'z': q[1]}, rejected_items)),
-                           sf.OWNER_NOT_REAL))
+            checks += [(lambda q, r=reason: sf.veto_reason({'x': q[0], 'z': q[1]}, rejected_items) == r,
+                        reason) for reason in sf.NOT_REAL_REASONS]
         for test, reason in checks:
             bad = next((q for q in columns if test(q)), None)
             if bad is not None:
@@ -621,8 +622,9 @@ def place_furniture(
         accepted.append((item, row, voxels))
 
     for item in items:
-        if sf.owner_veto_reason(item, rejected_items):
-            unplaced.append(dplan.mark_unplaced(item, sf.OWNER_NOT_REAL))
+        reason = sf.veto_reason(item, rejected_items)
+        if reason:
+            unplaced.append(dplan.mark_unplaced(item, reason))
             continue
         place(item)
     for item, _fill in sorted(deferred, key=lambda entry: (entry[1]['max_depth'], entry[1]['blocks_added'])):
@@ -654,10 +656,11 @@ def place_furniture(
     for item in fallbacks:
         if placed.intersection(item['winners']):
             continue
-        if any(sf.owner_veto_reason({'x': x, 'z': z}, rejected_items) for _, x, z in item['winners']):
-            continue                          # the owner rejected the object, not just one column
-        if sf.owner_veto_reason(item, rejected_items):
-            unplaced.append(dplan.mark_unplaced(item, sf.OWNER_NOT_REAL))
+        if any(sf.veto_reason({'x': x, 'z': z}, rejected_items) for _, x, z in item['winners']):
+            continue                          # the rejection is of the object, not just one column
+        reason = sf.veto_reason(item, rejected_items)
+        if reason:
+            unplaced.append(dplan.mark_unplaced(item, reason))
             continue
         waiting = len(deferred)
         place(item)
