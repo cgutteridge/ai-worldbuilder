@@ -123,6 +123,47 @@ class TestMcpWriterSlabs(unittest.TestCase):
                 McpWriter(m)(self._writes())
         restore.assert_called_once()
 
+    def test_slabs_are_paced_faster_with_progress_and_interval_restored(self):
+        import contextlib
+        import io
+        from unittest import mock
+        import mc_paced
+        from site_kit import McpWriter, SLAB_INTERVAL
+
+        clock = [0.0]
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+
+        client = mock.Mock()
+        client.remaining_seconds.return_value = None
+        client.call.return_value = {'content': [{'type': 'text', 'text': 'done'}]}
+        m = mc_paced.Paced(client=client)
+        writes = self._writes()
+        writes.cells = {(x, 60, 1): self.SLAB for x in range(120)}
+        out = io.StringIO()
+        with mock.patch('mc_paced.time.sleep', sleep), \
+                mock.patch('mc_paced.time.monotonic', lambda: clock[0]), \
+                mock.patch('site_kit._bring_player', return_value=None), \
+                mock.patch('mc_player.tell_player'), contextlib.redirect_stdout(out):
+            McpWriter(m)(writes)
+        names = [c.args[0] for c in client.call.call_args_list]
+        self.assertEqual(names.count('block_set_state'), 120)
+        self.assertLessEqual(max(sleeps[1:]), SLAB_INTERVAL + 1e-9)  # first sleep precedes the fill
+        self.assertEqual(m.interval, 1.1)
+        self.assertIn('slabs: 100/120 placed', out.getvalue())
+        self.assertIn('slabs: 120/120 placed', out.getvalue())
+
+        client.call.return_value = {'content': [{'type': 'text', 'text': 'Failed: nope'}]}
+        with mock.patch('mc_paced.time.sleep', sleep), \
+                mock.patch('site_kit._bring_player', return_value=None), \
+                mock.patch('mc_player.tell_player'), contextlib.redirect_stdout(out), \
+                self.assertRaises(RuntimeError):
+            McpWriter(m)(writes)
+        self.assertEqual(m.interval, 1.1)
+
 
 if __name__ == '__main__':
     unittest.main()

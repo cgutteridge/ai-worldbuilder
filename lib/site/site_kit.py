@@ -865,6 +865,45 @@ def _block_arg(state: str) -> dict:
 # Minecraft's block_fill_batch accepts at most this many box fills per call.
 FILL_BATCH = 8000
 
+# Seconds between the one-by-one bottom-half slab calls. The server allows each IP 600 calls a
+# minute with a 600-call burst (docs/archive/389-minecraft-rate-limit-waits.md); 0.2 s is half
+# that rate, leaving the rest for other clients. At the default 1.1 s a pitched-roof row of
+# 965 slabs took 18 of the 23 minutes its apply held the site lock (#693).
+SLAB_INTERVAL = 0.2
+SLAB_PROGRESS_EVERY = 100
+
+
+def _place_slabs(m, cells, slabs) -> None:
+    """Set each bottom-half slab with ``block_set_state``, paced at :data:`SLAB_INTERVAL`.
+
+    The client's own interval is restored afterwards, and progress is printed every
+    :data:`SLAB_PROGRESS_EVERY` slabs so a long run is not silent.
+
+    @param m: MCP client; an ``interval`` attribute, when present, is lowered for this loop
+    @param cells: planned ``{pos: state}``
+    @param slabs: positions to place, in order
+    @raises RuntimeError: a slab placement reports failure
+    """
+    if not slabs:
+        return
+    from mc_paced import xyz
+    total = len(slabs)
+    print(f'slabs: {total} to place one by one, about {total * SLAB_INTERVAL:.0f} s', flush=True)
+    normal = getattr(m, 'interval', None)
+    if isinstance(normal, (int, float)):
+        m.interval = min(normal, SLAB_INTERVAL)
+    start = time.monotonic()
+    try:
+        for n, pos in enumerate(slabs, 1):
+            res = m.call('block_set_state', {'dimension': D, 'position': xyz(pos),
+                                             'block': _block_arg(cells[pos])})
+            McpWriter._check_slab(pos, res)
+            if n % SLAB_PROGRESS_EVERY == 0 or n == total:
+                print(f'slabs: {n}/{total} placed in {time.monotonic() - start:.0f} s', flush=True)
+    finally:
+        if isinstance(normal, (int, float)):
+            m.interval = normal
+
 
 def cells_to_fill(cells, observed):
     """Positions the begin snapshot does not already accept as the plan.
@@ -976,12 +1015,8 @@ class McpWriter:
                     res = m.text('block_fill_batch', {'dimension': D, 'fills': [
                         {'from': list(a), 'to': list(b), 'block': s} for a, b, s in chunk]})
                     self.fill_results.append(res)
-                    print('fill:', res.replace('\n', '; ')[:300])
-                for pos in slabs:
-                    st = plan.cells[pos]
-                    res = m.call('block_set_state', {'dimension': D, 'position': xyz(pos),
-                                                     'block': _block_arg(st)})
-                    self._check_slab(pos, res)
+                    print(f'fill: {i + len(chunk)}/{len(boxes)} boxes;', res.replace('\n', '; ')[:300], flush=True)
+                _place_slabs(m, plan.cells, slabs)
                 for pos, lines, col, glow in signs:
                     nbt = ('{is_waxed:1b,front_text:{messages:[' + ','.join(json.dumps(t) for t in lines) +
                            f'],color:"{col}",has_glowing_text:{1 if glow else 0}b}},back_text:{{messages:[' +
@@ -1377,7 +1412,7 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
     if bottom_n:
         if getattr(plan, 'keep_bottom_half_slabs', False):
             print(f'{plan.name}: {bottom_n} bottom-half slabs kept (keep_bottom_half_slabs); '
-                  'placed one by one over MCP (about 1.1 s each)')
+                  f'placed one by one over MCP (about {SLAB_INTERVAL} s each)')
         else:
             rewritten = rewrite_bottom_half_slabs(plan)
             print(
