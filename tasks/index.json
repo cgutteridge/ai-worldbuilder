@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 718,
+  "nextTaskId": 719,
   "tasks": [
     {
       "id": 599,
@@ -66,6 +66,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen in a swarm run on cell 50,-43: parallel designers shared one session scratchpad, one ran another's mk.py and rewrote its build spec (w242322573.json). It came out intact by luck. Give each designer a private scratch subfolder in the dispatch brief (.agents/skills/cell-orchestrator/SKILL.md) or in the tooling."
+    },
+    {
+      "id": 718,
+      "title": "Street lamps stand at a realistic height",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Owner, judging a cell in game for #687: street lamps look like short bollards. Every mapped or observed `street_lamp` builds the same 3-block stack in `lib/sources/street_furniture.py`; street photos show residential columns about 5 to 6 m or more (1 block is about 1 m).\n\nChange: give the lamp a height (blocks including the lantern). Default 6; 8 beside a mapped motorway, trunk, primary or secondary road; a `height` on a designer row or observation wins. Under a canopy or other obstruction the lamp shortens (never below 3) instead of being dropped. Tool only, generic over place and provider; no live cell is redone without the owner's yes, and the in-game look is the owner's verdict.\n\nDone: tests cover the new shape, branch reviewed and merged (ADR 005), and the built cells still holding 3-block lamps are reported.\n"
     }
   
     
