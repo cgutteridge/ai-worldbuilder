@@ -7390,5 +7390,16 @@
       "builderTask": false,
       "notes": "GOAL. Generated house and shop specs need less rework. SCOPE. Faults reported by the designer in the task 686 trial (2026-12-24, one run, not yet reproduced; reproduce each with a synthetic fixture first): houses get no street-level read and two adjoining ones faced away from the road; no entrances drafted; a shopfront placed on flats; a block given 1 storey where photos show 2-3, and split into two volumes over a garden. ACCEPTANCE. Each reproduced fault fixed generically with a test, or recorded as not reproducible. Draft-first routing was dropped by the owner; this does not restore it.\n\nClosed at 48f85d68219f4fdabe8c03490fd835bba70ea17f: Street choice, plain entrance, shopfront, storey and leafy-volume faults fixed, each reproduced only on synthetic fixtures. 'Houses get no street-level read' not changed: existing design (#566), owner decision. Reviewed 9aa594f9: APPROVE.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-723"}
+  ,
+    {
+      "id": 730,
+      "title": "Rollback backups load after a game restart",
+      "status": "done",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Observed 2026-12-24 (southampton-build): site_recover recover could not roll back because the game answered Unknown structure for before_highfield_51_m43_decor. Cause (from the jars): the save mod writes templates to generated/<ns>/structures/, game 26.2 reads generated/<ns>/structure/, so a game load works only while the template is in memory. Fix: every recovery reads the .nbt from disk and writes the journalled positions (with block entity data) back, checks the readback before closing the entry, and refuses a wrong open world. Develop with fixtures; no live writes.\n\nClosed at 893febb59e504237e2880836ce9d7b558ebf2280: Recovery and restore_structure_backup read backups from disk and write the journalled positions back with block entity data, with readback and open-world check; undo backups cover every erased build. Fixture-tested; not yet run live.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-730"}
   ]
 }
