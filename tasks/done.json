@@ -7302,5 +7302,16 @@
       "builderTask": false,
       "notes": "From the #715 review. cell_gaps reports neither coverage warnings nor the marker, and done=False is falsy, so a cell held back only by a coverage warning can still show Completed/DONE (see lib/journal/cell_journal.py, near line 1608; verify first). Also reword 'cell_gaps is empty' in .agents/skills/cell-orchestrator/SKILL.md (end-of-builder check) and the index text in lib/site/site_pages.py: the dict is never literally empty.\n\nClosed at 65dfd9b2ddb8f244aedc23e1a538a5a4674320f1: cell_gaps now lists open coverage warnings and a raised marker, so pages and the status report no longer show such a cell as Completed/DONE. SKILL and index wording updated (nit in 707be460). Reviewed 88c8c03f: APPROVE. Not pushed. A gaps cache written before the change stays stale until the next full site_pages run.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"}
+  ,
+    {
+      "id": 717,
+      "title": "Designers sharing a scratch folder can overwrite each other's files",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen in a swarm run on cell 50,-43: parallel designers shared one session scratchpad, one ran another's mk.py and rewrote its build spec (w242322573.json). It came out intact by luck. Give each designer a private scratch subfolder in the dispatch brief (.agents/skills/cell-orchestrator/SKILL.md) or in the tooling.\n\nClosed at be90bc9b9c41ce7e26f591364e16c05226d7d9bf: The role brief from build_roles.py --block, pasted into every build agent prompt, now has each agent make its own scratch folder with mktemp -d and leave other agents' files alone. Reviewed at a865d411 (APPROVE); wording-only follow-up 920b0f2f not re-reviewed. Full tests passed on main at merge. Not pushed. Not yet observed in a swarm run.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-717"}
   ]
 }
