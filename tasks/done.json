@@ -7357,5 +7357,16 @@
       "builderTask": false,
       "notes": "Problem: a garden file may name a hedge block as plain `oak_leaves` (no block state). Decor writes it as given, so Minecraft decays it: in cell 51,-43 (journal 4750) 33 of 61 hedge leaf blocks had gone soon after the apply, the readback found mismatches and the entry stayed `begun`.\n\nSeen in the Merton Road and Sherborne Road garden files (7 entries). Woodland bushes and the default hedge block already use persistent=true.\n\nDone when: every leaf block a decor barrier places carries persistent=true whatever the garden file says (persistent=false included), other blocks are unchanged, and a test covers it. Fix in the tool, not by editing the garden files.\n\n\nClosed at 3d91b19b14088ead3fe2a43f1a3d02b6eeb4406f: Every leaf block a decor barrier places is now persistent, whatever the garden file names. Full suite and independent review passed. Cell 51,-43 rebuild still to run.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/732-hedge-leaves", "claimedChatId": "local_3d0649ab-d485-4e18-b5b6-a99333515287"}
+  ,
+    {
+      "id": 722,
+      "title": "typology_spec: pay for image reads only on the requested ways, and show failed reads",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Asking for one terrace way should not buy reads for its whole row. SCOPE. load_buildings pulls in touching houses (kept for geometry) and each gets paid image reads; limit reads to requested ways, or say up front how many will be read. Check that the brief report shows a failed read and its class-default fallback. ACCEPTANCE. Synthetic fixture: a one-way request on a long row asks only for that way; a failed ask is visible in the brief output. EVIDENCE (task 686 trial, 2026-12-24): 274,622 read tokens for 12 requested ways, of which 195,058 were for 37 other ways. The silent-fallback point is a designer report, not yet reproduced.\n\nClosed at 701c07548ae722ee9ed335d5e9f497b193c07287: Only requested buildings get image reads; brief report gains read_scope. Silent failed read not reproducible with synthetic fixtures (failed ask already shows with its fallback); tests added. Reviewed c3921f32: APPROVE.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-722"}
   ]
 }
