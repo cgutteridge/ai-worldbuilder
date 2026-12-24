@@ -12,6 +12,7 @@ import json
 import re
 from pathlib import Path
 
+import cell_keyed_evidence
 import cellmath
 from cell_readiness import ReadinessPolicy, content_id, describe_blockers
 
@@ -27,6 +28,9 @@ _CROWN_READS = 'trees-aerial-crowns.json'
 # cell_aerial_inputs and cell_manifest_inputs (task 713).
 _IMAGERY_DIRNAMES = frozenset({'aerial', 'photos'})
 _MANIFEST = 'manifest.jsonl'
+_AERIAL_ROWS = 'reference/aerial/'
+_AERIAL_PIXELS = 'reference/aerial pixels'
+_PHOTO_ROWS = 'reference/photos/'
 
 
 def _touches_cell(rings, cell):
@@ -137,6 +141,10 @@ class LocalEvidence:
         self._lidar_client = None
         self._aerial = None
         self._manifest = None
+        self._inputs = {}
+        self._history = {}
+        self._versions = {}
+        self._pixels = {}
 
     def file_id(self, path):
         """Hash each file once per snapshot; a new command/refresh always rehashes bytes."""
@@ -148,14 +156,14 @@ class LocalEvidence:
     def settings_revision(self):
         """Shared settings and reference evidence every cell's plans depend on.
 
-        Hashes ``config/`` plus shared ``reference/`` inputs (decor furniture, extra
-        tree crowns, buildings, portals, TPO, aerial sheets, …). Cell-scoped map clip
+        Hashes ``config/`` plus shared ``reference/`` inputs (buildings, portals, TPO, aerial sheets, …). Cell-scoped map clip
         trees (``reference/vector_map`` and legacy ``reference/osm``) are omitted
         here and audited per cell by :meth:`cell_map_inputs` so a neighbour prepare
         does not invalidate this cell (task 232). Aerial crown reads are likewise
         audited per cell, by :meth:`cell_crown_inputs` (task 709), and so are aerial
         imagery and the imagery log, by :meth:`cell_aerial_inputs` and
-        :meth:`cell_manifest_inputs` (task 713).
+        :meth:`cell_manifest_inputs` (task 713), and the other cell-keyed spec files by
+        :meth:`cell_entry_inputs` (task 714).
         """
         if self._settings is None:
             rows = []
@@ -171,7 +179,8 @@ class LocalEvidence:
                         continue
                     rel = path.relative_to(reference)
                     if rel.parts and (rel.parts[0] in _MAP_CLIP_DIRNAMES | _IMAGERY_DIRNAMES
-                                      or rel.as_posix() in (_CROWN_READS, _MANIFEST)):
+                                      or rel.as_posix() in (_CROWN_READS, _MANIFEST)
+                                      or f'reference/{rel.as_posix()}' in cell_keyed_evidence.OWN_ENTRY_FILES):
                         continue
                     rows.append((str(path.relative_to(self.root)), self.file_id(path)))
             self._settings = content_id(rows)
@@ -201,6 +210,7 @@ class LocalEvidence:
         self._lidar_client = None
         self._aerial = None
         self._manifest = None
+        self._inputs, self._history, self._versions, self._pixels = {}, {}, {}, {}
 
     def lidar_status(self, cell):
         """Required DTM/DSM sampling-edge tiles, with filenames/costs and content identities."""
@@ -254,21 +264,33 @@ class LocalEvidence:
         @param cell: ``(tx, tz)``
         @returns: no rows, or one ``(relative path, content id)`` row
         """
-        path = self.root / 'reference' / _CROWN_READS
-        if not path.is_file():
-            return []
-        name = str(path.relative_to(self.root))
-        try:
-            data = json.loads(path.read_text())
-        except ValueError:
-            data = None
-        if not isinstance(data, dict):
-            return [(name, self.file_id(path))]
+        return self._keyed_file_rows(f'reference/{_CROWN_READS}', cell)
+
+    def cell_entry_inputs(self, cell):
+        """Identity of this cell's own entries in the other cell-keyed spec files (task 714).
+
+        As for the crown reads, a key that is not a cell counts for every cell.
+
+        @param cell: ``(tx, tz)``
+        @returns: ``(relative path, content id)`` rows
+        """
+        return [row for name in cell_keyed_evidence.OWN_ENTRY_FILES
+                for row in self._keyed_file_rows(name, cell)]
+
+    def _keyed_file_rows(self, name, cell):
+        path = self.root / name
+        row = self._keyed_row(name, path.read_bytes(), cell) if path.is_file() else None
+        return [row] if row else []
+
+    def _keyed_row(self, name, raw, cell):
+        """The row one version of a cell-keyed file contributes to this cell, or None."""
         own = f'{cell[0]},{cell[1]}'
-        relevant = {key: entry for key, entry in data.items()
-                    if key == own or not re.fullmatch(r'-?\d+,-?\d+', key)
-                    or _crown_read_meets_cell(entry, cell)}
-        return [(name, content_id(relevant))] if relevant else []
+        reaches = name == f'reference/{_CROWN_READS}'
+
+        def keep(key, entry):
+            return (key == own or not re.fullmatch(r'-?\d+,-?\d+', key)
+                    or (reaches and _crown_read_meets_cell(entry, cell)))
+        return cell_keyed_evidence.relevant_row(name, raw, keep)
 
     def cell_aerial_inputs(self, cell):
         """Identity of the aerial imagery planners read for this cell (task 713).
@@ -312,9 +334,134 @@ class LocalEvidence:
                                   if line.strip()]
             except ValueError:
                 return [(name, self.file_id(path))]
+        return self._log_rows(name, self._manifest, cell)
+
+    def _log_rows(self, name, rows, cell):
         tile = cellmath.mc_tile_for_cell(*cell)
-        relevant = [row for row in self._manifest if _manifest_row_meets_cell(row, cell, tile)]
+        relevant = [row for row in rows if _manifest_row_meets_cell(row, cell, tile)]
         return [(name, content_id(relevant))] if relevant else []
+
+    def restate(self, cell, stamp):
+        """A recorded stamp in today's terms, when this cell reads the same content (task 714).
+
+        A stamp with per-file hashes matches when each input it hashed by an older rule
+        can be produced again and gives the cell what it reads now. A stamp without them
+        matches only when nothing it hashed under the previous rules has changed.
+
+        @param cell: ``(tx, tz)``
+        @param stamp: recorded ``revision_parts``
+        @returns: the stamp carrying today's evidence id and inputs when equivalent; otherwise
+          the stamp with the inputs that read no differently restated, for the cause
+        """
+        cell = tuple(cell)
+        revision = self.facts(cell)['revision']
+        current = self._inputs[cell]['rows']
+        now = {**stamp, 'evidence': revision, 'evidence_inputs': current}
+        if 'evidence_inputs' not in stamp:
+            return now if stamp.get('evidence') == self.whole_file_revision(cell) else stamp
+        old, new = dict(stamp['evidence_inputs']), dict(current)
+        self._restate_keyed(cell, old, new)
+        self._restate_log(cell, old, new)
+        self._restate_imagery(cell, old, new)
+        return now if old == new else {**stamp, 'evidence_inputs': sorted(old.items())}
+
+    def _restate_keyed(self, cell, old, new):
+        """Replace whole-file hashes of cell-keyed files with what the cell read of them."""
+        for name in (*cell_keyed_evidence.OWN_ENTRY_FILES, f'reference/{_CROWN_READS}'):
+            if name not in old or old[name] == new.get(name):
+                continue
+            key = (name, old[name])
+            if key not in self._versions:
+                if name not in self._history:
+                    self._history[name] = cell_keyed_evidence.committed_versions(self.root, name)
+                self._versions[key] = cell_keyed_evidence.find_version(
+                    self.root / name, old[name], self._history[name])
+            raw = self._versions[key]
+            if raw is None:
+                continue
+            row = self._keyed_row(name, raw, cell)
+            if row:
+                old[name] = row[1]
+            else:
+                del old[name]
+
+    def _restate_log(self, cell, old, new):
+        """Replace a whole imagery-log hash with the rows that concerned the cell then."""
+        name = f'reference/{_MANIFEST}'
+        if name not in old or old[name] == new.get(name):
+            return
+        lines = cell_keyed_evidence.log_as_of(self.root / name, old[name])
+        if lines is None:
+            return
+        try:
+            rows = [json.loads(line) for line in lines if line.strip()]
+        except ValueError:
+            return
+        del old[name]
+        old.update(self._log_rows(name, rows, cell))
+
+    def _restate_imagery(self, cell, old, new):
+        """Replace whole imagery files (stamps before task 713) with the pixels read then.
+
+        Proven only when every mosaic, registration and registered image recorded is still
+        there unchanged, so what the cell read can be worked out again.
+        """
+        aerial = {name: digest for name, digest in old.items() if name.startswith(_AERIAL_ROWS)}
+        photos = [name for name in old if name.startswith(_PHOTO_ROWS)]
+        if _AERIAL_PIXELS in old or not (aerial or photos):
+            return
+        for name, digest in aerial.items():
+            file = name.rsplit('/', 1)[-1]
+            registration = file.endswith('.registration.json')
+            if not (registration or file.startswith('mosaic-z')):
+                continue
+            path = self.root / name
+            if not path.is_file() or self.file_id(path) != digest:
+                return
+            if registration and not self._registered_image_unchanged(path, old):
+                return
+        digest = self._pixels_of(cell, frozenset(aerial))
+        for name in (*aerial, *photos):
+            if old[name] != new.get(name):
+                del old[name]
+        if digest:
+            old[_AERIAL_PIXELS] = digest
+
+    def _registered_image_unchanged(self, registration, old):
+        """Whether the image a recorded registration names is still the one the stamp hashed."""
+        from aerial_registered import load_registered
+        try:
+            image = load_registered(registration, self.root).image_path
+        except (OSError, KeyError, ValueError, TypeError):
+            return True                     # an unreadable registration was never used
+        name = str(image.relative_to(self.root)) if image.is_relative_to(self.root) else str(image)
+        return image.is_file() and old.get(name) == self.file_id(image)
+
+    def _pixels_of(self, cell, files):
+        """:func:`aerial_coverage.content_digest` over the mosaics among ``files``."""
+        if (cell, files) not in self._pixels:
+            from aerial_coverage import content_digest, rgb_cache
+            then = [mosaic for mosaic in self._aerial.sources
+                    if str(mosaic.path.relative_to(self.root)) in files]
+            with rgb_cache(cache=self._aerial.cache):
+                self._pixels[cell, files] = content_digest(cell, then)
+        return self._pixels[cell, files]
+
+    def whole_file_revision(self, cell):
+        """The evidence id the rules before task 714 give for the files as they are now.
+
+        @param cell: ``(tx, tz)``
+        @returns: content id
+        """
+        cell = tuple(cell)
+        self.facts(cell)
+        inputs = self._inputs[cell]
+        rows = self._settings_inputs + [
+            (name, self.file_id(self.root / name))
+            for name in cell_keyed_evidence.OWN_ENTRY_FILES if (self.root / name).is_file()]
+        rows.sort(key=lambda row: (not row[0].startswith('config/'), Path(row[0]).parts))
+        return content_id([content_id(rows), inputs['map'], inputs['lidar']]
+                          + ([inputs['cell']] if inputs['cell'] else []))
 
     def facts(self, cell):
         """Coverage and local cache availability for a named cell."""
@@ -336,12 +483,16 @@ class LocalEvidence:
                 self._aerial = AerialSnapshot(self.root)
             aerial_covered, aerial_uncovered = self._aerial.coverage_counts(cell)
             aerial_total = aerial_covered + aerial_uncovered
-            cell_ids = (self.cell_crown_inputs(cell) + self.cell_aerial_inputs(cell)
-                        + self.cell_manifest_inputs(cell))
+            entry_ids = self.cell_entry_inputs(cell)
+            previous_ids = (self.cell_crown_inputs(cell) + self.cell_aerial_inputs(cell)
+                            + self.cell_manifest_inputs(cell))
+            cell_ids = previous_ids + entry_ids
             revision = content_id([self.settings_revision(), map_ids, lidar_ids]
                                   + ([cell_ids] if cell_ids else []))
+            rows = sorted(set(self._settings_inputs + map_ids + lidar_ids + cell_ids))
+            self._inputs[cell] = {'rows': rows, 'map': map_ids, 'lidar': lidar_ids, 'cell': previous_ids}
             self._facts[cell] = {'revision': revision,
-                                 'input_identities': sorted(set(self._settings_inputs + map_ids + lidar_ids + cell_ids)),
+                                 'input_identities': rows,
                                  'source_revision': revision,
                                  'map_revision': content_id(map_ids),
                                  'clip_coverage': fraction,
