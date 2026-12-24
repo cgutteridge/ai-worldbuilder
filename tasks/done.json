@@ -7236,5 +7236,16 @@
       "builderTask": false,
       "notes": "GOAL. Cut waiting on the full-suite flock. SEEN. 2026-12-23: the pre-commit hook runs the full suite on each task/* commit and ship_branch runs it again on main after merge; at least six builders hit the 1800 s lock timeout. SCOPE. Measure suite time first. On task/* branches the hook runs the changed-file subset (reuse ship_branch.plan_tip_tests); full suite stays after merge. TRADE-OFF for the owner: some breaks first show on main at merge. ACCEPTANCE. Timings; a failing post-merge run is handled, not left on main.\n\nClosed at 06dbfd345000139180276383c990faa8c1fdbbb2: Done on task/696-hook-merge-main with 696; independent review APPROVE at 7d42e7cb.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/696-hook-merge-main"}
+  ,
+    {
+      "id": 712,
+      "title": "Roof read applies the body front rule without the width cap",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "From the #706 review. lib/builds/roof_read.py takes land_use.body_recipe for the class and can apply the dormer and bay front rule to units wider than body.max_span_m (default 16). Done: the cap applies there too, specs without large units unchanged, with a test.\n\nClosed at 7b11e5013ed765ea09fb45bfd081d506fbaa9d94: Independent review APPROVE at b28b3ae2. Body front rule is silent on units wider than body.max_span_m. Minor: a wide unit with no front in the image is flagged 'front unread: class default'.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/712-roof-width-cap"}
   ]
 }
