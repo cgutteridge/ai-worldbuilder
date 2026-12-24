@@ -17,19 +17,21 @@ Depth and level
   ground block. It never stands above the ground: a column one block above the surface is
   cut down to it, a higher one is bank. Columns that touch at one level form a pool. A
   lower column beside a pool, on the same channel, is raised to the surface by a stone weir.
+  A column whose cut would open the side or bed of other water stays solid. Each pool counts
+  only on the world and on its own cell's plan, so one cell can be applied alone.
   A pool is skipped whole, and reported, when a water face would meet anything that does not
   hold it, when a weir would be taller than ``MAX_WEIR``, or when it is under ``MIN_POOL``
   columns.
 
 Left alone: tunnel, culvert, covered and underground ways, ``bridge`` (aqueducts),
-``intermittent`` and ``seasonal`` ways; mapped roads and non-bridge paths, building
-footprints and water polygons; anything under a pier, trunk or other block standing in the
+``intermittent`` and ``seasonal`` ways; every mapped non-bridge highway, car park, paved
+or other non-grass area, building footprint and water polygon; anything under a pier, trunk or other block standing in the
 channel. Only ghost terrain and soil are replaced. Blocks other builds own are never
-written, except that the ground, trees and decor passes give up air and plants, and the
-ground pass its soil.
+written, except that the ground, trees and decor passes give up air and plants, the ground
+pass its soil, and another stream plan its bank grass.
 
 Lidar ghost surfaces on the bank strip the ground layer skips (around the mapped line, and
-around new water) become grass at the same height.
+around new water) become grass at the same height, never where a pool of any cell is planned.
 
 One plan per way and cell (``stream_w<id>_<tx>_<tz>``), holding the pools with most of
 their columns in that cell, written whole.
@@ -48,7 +50,7 @@ from collections import Counter
 from typing import NamedTuple
 
 import cellmath
-from ground_sources import line_cells, load_osm, waterway_is_underground
+from ground_sources import PATH_WIDTH, line_cells, load_osm, road_width, waterway_is_underground
 from layer_common import column_ring
 from surface_probe import PLANTS, short_id
 from water_body import clip_plan_id
@@ -65,11 +67,16 @@ MAX_WEIR = 2         # tallest stone step closing a pool against lower ground
 WEIR_REACH = 2       # how far beyond the water ribbon a weir may stand
 STRIP = 0.8          # line half-width the ground layer leaves unsurfaced (plus one ring)
 BED, WEIR, BANK = 'gravel', 'mossy_cobblestone', 'grass_block'
-SOIL = frozenset({'grass_block', 'dirt', 'coarse_dirt', 'rooted_dirt', 'podzol', 'moss_block', 'mud',
-                  'gravel', 'stone'})
-# What water washes away or flows into; anything else holds it.
-WASHED = ('_carpet', 'torch', 'rail', '_button', 'lever', 'redstone_wire', '_pressure_plate',
-          '_sapling')
+CLEAR = 'cave_air'   # the journal drops ownership on plain air, so undo could not restore what it cleared
+# Natural ground the channel may be set into. Gravel is not one: it may be an unmapped path.
+SOIL = frozenset({'grass_block', 'dirt', 'coarse_dirt', 'rooted_dirt', 'podzol', 'moss_block', 'mud', 'stone'})
+WASHED = ('_carpet', '_sapling')     # with air, snow and plants: what a stream may replace
+# Neither replaced nor trusted to hold water.
+UNSAFE = ('torch', 'rail', '_button', 'lever', 'redstone_wire', '_pressure_plate', 'door', '_sign', 'ladder')
+CROPS = frozenset({'wheat', 'carrots', 'potatoes', 'beetroots', 'melon_stem', 'pumpkin_stem',
+                   'attached_melon_stem', 'attached_pumpkin_stem', 'nether_wart', 'sugar_cane', 'cocoa',
+                   'torchflower_crop', 'pitcher_crop', 'lily_pad'})
+WET = frozenset({'water', 'bubble_column', 'seagrass', 'tall_seagrass', 'kelp', 'kelp_plant'})
 
 
 class Pool(NamedTuple):
@@ -95,7 +102,7 @@ def material(state: str | None) -> str:
 
 
 def washable(state: str | None) -> bool:
-    """True for air, plants and other blocks water replaces.
+    """True for air, plants and other blocks a stream may replace.
 
     @param state: block state, or None for an unread block (not washable)
     """
@@ -110,9 +117,15 @@ def holds(state: str | None) -> bool:
     """
     if state is None or washable(state):
         return False
-    if material(state) != 'water':
-        return True
+    name = material(state)
+    if name != 'water':
+        return name not in CROPS and not name.endswith(UNSAFE)
     return state.partition('[')[2] in ('', 'level=0]')
+
+
+def wet(state: str | None) -> bool:
+    """True for a block that carries water and would flow into air opened beside or below it."""
+    return material(state) in WET or 'waterlogged=true' in (state or '')
 
 
 def ghost_materials() -> frozenset:
@@ -290,6 +303,12 @@ def plan_pools(path, ground: dict, block, *, half: float, bankless=frozenset(), 
             out.append((x, y, z))
             y += 1
 
+    def opens_water(blocks, water=frozenset()):
+        """True when the clears in ``blocks`` could let in existing, planned or unread water."""
+        return any(state == CLEAR and any(p in water or block(*p) is None or wet(block(*p)) for p in (
+            *((x + dx, y, z + dz) for dx, dz in cellmath.N4), (x, y + 1, z)))
+            for (x, y, z), state in blocks.items())
+
     columns = {}  # q -> blocks of one wet column
     for q, level in levels.items():
         x, z = q
@@ -301,57 +320,64 @@ def plan_pools(path, ground: dict, block, *, half: float, bankless=frozenset(), 
         plants = plants_above(x, g + 1, z)
         if plants is None:
             continue
-        out = {(x, y, z): 'air' for y in range(level + 1, g + 1)}
-        out.update({p: 'air' for p in plants})
+        out = {(x, y, z): CLEAR for y in range(level + 1, g + 1)}
+        out.update({p: CLEAR for p in plants})
         out[(x, level, z)] = 'water'
         if replaceable(x, level - 1, z) and holds(block(x, level - 2, z)):
             out[(x, level - 1, z)] = BED
-        columns[q] = out
+        if not opens_water(out):
+            columns[q] = out
 
     pools, skips = [], []
-    planned: dict = {}   # accepted pools' blocks
+    planned: dict = {}   # cell -> blocks its accepted pools write together
+    water: set = set()   # every accepted water position
     relied: set = set()  # positions an accepted pool needs solid
     used: set = set()    # columns an accepted pool turned into water or weirs
     for level in sorted({levels[q] for q in columns}, reverse=True):
         # a cut must not open the side of higher water
         at_level = {q for q, out in columns.items() if levels[q] == level and q not in used
-                    and not any(s == 'air' and p in relied for p, s in out.items())}
+                    and not any(s == CLEAR and p in relied for p, s in out.items())
+                    and not opens_water(out, water)}
         for comp in sorted(cellmath.components(at_level, cellmath.N4), key=min):
             comp = comp - used
             if not comp:
                 continue
             weirs, blocks, walls, leak = set(), {}, set(), None
+            own = planned.get(cellmath.cells_by_column_count(comp)[0], {})  # written with this pool
             for x, z in sorted(comp):
                 blocks.update(columns[(x, z)])
                 walls.add((x, level - 1, z))
                 for dx, dz in cellmath.N4:
                     n = (x + dx, z + dz)
                     pos = (n[0], level, n[1])
-                    if leak or n in comp or planned.get(pos) not in (None, 'air') or pos in blocks:
+                    if leak or n in comp or own.get(pos) not in (None, CLEAR) or pos in blocks:
                         continue
-                    if pos not in planned and holds(block(*pos)):
+                    if pos not in own and holds(block(*pos)):
                         walls.add(pos)
                         continue
                     g = ground.get(n)
                     rows = [] if g is None else [y for y in range(g + 1, level + 1)
-                                                 if (n[0], y, n[1]) not in planned
+                                                 if (n[0], y, n[1]) not in own
                                                  and not holds(block(n[0], y, n[1]))]
                     plants = plants_above(n[0], level + 1, n[1]) if rows else None
-                    if (pos in planned or n not in banks or n in excluded or plants is None
+                    if (pos in own or n not in banks or n in excluded or plants is None
                             or not 0 < level - g <= MAX_WEIR or not holds(block(n[0], g, n[1]))
+                            or opens_water({p: CLEAR for p in plants}, water)
                             or any((n[0], y, n[1]) in taken or not washable(block(n[0], y, n[1]))
                                    for y in rows)):
                         leak = pos
                         continue
                     blocks.update({(n[0], y, n[1]): WEIR for y in rows})
-                    blocks.update({p: 'air' for p in plants})
+                    blocks.update({p: CLEAR for p in plants})
                     weirs.add(n)
             if leak or len(comp) < MIN_POOL:
                 skips.append(Skip('water would spill' if leak else 'pool too small', len(comp),
                                   leak or (min(comp)[0], level, min(comp)[1])))
                 continue
-            pools.append(Pool(level, frozenset(comp), frozenset(weirs), blocks))
-            planned.update(blocks)
+            pool = Pool(level, frozenset(comp), frozenset(weirs), blocks)
+            pools.append(pool)
+            planned.setdefault(pool_cell(pool), {}).update(blocks)
+            water.update(p for p, state in blocks.items() if state == 'water')
             relied.update(walls)
             used.update(comp | weirs)
     return pools, skips
@@ -370,7 +396,8 @@ def split_owned(owned: dict, pass_of) -> tuple[set, dict]:
         if plan not in passes:
             passes[plan] = pass_of(plan)
         if (passes[plan] in ('ground', 'trees', 'decor') and washable(state)) or (
-                passes[plan] == 'ground' and material(state) in SOIL):
+                passes[plan] == 'ground' and material(state) in SOIL) or (
+                plan.startswith(PLAN_PREFIX) and material(state) == BANK):
             yielding[pos] = plan
         else:
             taken.add(pos)
@@ -382,26 +409,29 @@ def pool_cell(pool: Pool) -> tuple[int, int]:
     return cellmath.cells_by_column_count(pool.water)[0]
 
 
-def plan_blocks(pools: list, pts, ground: dict, block, *, cell=None, taken=frozenset()) -> dict:
+def plan_blocks(pools: list, pts, ground: dict, block, *, cell=None, taken=frozenset(), reserved=frozenset(),
+                excluded=frozenset()) -> dict:
     """Blocks for the chosen pools, plus grass on the ghost bank strip.
 
     @param pts: the mapped line, whose bank strip the ground layer skips
     @param cell: the cell whose stretch of that strip is resurfaced (None: all of it)
+    @param reserved: water and weir columns of pools other cells build (no grass there)
+    @param excluded: mapped surfaces and footprints (no grass there)
     @returns: ``{(x, y, z): block}``
     """
     out: dict = {}
-    wet, used = set(), set()
+    wetted, used = set(), set()
     for pool in pools:
         out.update(pool.blocks)
-        wet |= pool.water
+        wetted |= pool.water
         used |= pool.water | pool.weirs
-    if not wet:
+    if not wetted:
         return out
     ghost = ghost_materials()
     strip = column_ring(line_cells(pts, STRIP))
     if cell is not None:
         strip = {q for q in strip if cellmath.cell_of(*q) == tuple(cell)}
-    for x, z in (strip | column_ring(wet)) - used:
+    for x, z in (strip | column_ring(wetted)) - used - set(reserved) - set(excluded):
         if (x, z) not in ground:
             continue
         y = ground[(x, z)]
@@ -449,17 +479,35 @@ def lidar_ground(columns) -> tuple[dict, list]:
     return out, missing
 
 
-def map_columns(columns) -> set:
-    """Mapped roads, paths, footprints and water polygons near ``columns``.
+def surface_columns(features, vmap) -> set:
+    """Columns of mapped surfaces water must not replace, in one cell's vector map.
 
-    Bridges are not roads here: water passes under a mapped bridge.
+    Every highway line that is not a bridge or tunnel (service roads, tracks and unpaved ones
+    included), every ground kind other than grass, paved areas, car parks and water polygons.
+
+    @param features: ``load_osm`` rows
+    @param vmap: the cell's ``OSMGround``
     """
+    out = set(vmap.water) | set(vmap.feat) | set(vmap.steps) | set(vmap.open_paved)
+    out |= {q for q, kind in vmap.kind.items() if kind != 'grass'}
+    for area in vmap.parking_areas:
+        out |= area
+    for tags, geom, pts in features:
+        highway = tags.get('highway')
+        if (geom != 'line' or not highway or tags.get('bridge') in ('yes', 'viaduct')
+                or tags.get('tunnel') == 'yes' or str(tags.get('layer', '')).startswith('-')):
+            continue
+        out |= set(line_cells(pts, (PATH_WIDTH.get(highway) or road_width(tags)) / 2))
+    return out
+
+
+def map_columns(columns) -> set:
+    """Mapped surfaces, footprints and water polygons near ``columns``."""
     from ground_sources import OSMGround
     from osm_footprints import OSMIndex
     excluded = set(OSMIndex().cells())
     for cell in sorted({cellmath.cell_of(*q) for q in columns}):
-        vmap = OSMGround(cell)
-        excluded |= set(vmap.road) | set(vmap.feat) | set(vmap.steps) | set(vmap.water)
+        excluded |= surface_columns(load_osm(cell), OSMGround(cell))
     return excluded
 
 
@@ -490,7 +538,8 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
     positions = {(x, y, z) for x, z in set(around) | column_ring(around) | strip if (x, z) in ground
                  for y in range(ground[(x, z)] - MAX_WEIR - 1, ground[(x, z)] + MAX_WEIR + 3)}
     taken, yielding = split_owned(reg.owned(positions, real_only=True),
-                                  lambda owner: next(e.pass_ for e in reversed(reg.entries(plan=owner)) if e.kind == 'build'))
+                                  lambda owner: next(e.pass_ for e in reversed(reg.entries(plan=owner))
+                                                     if e.kind == 'build'))
     world.prefetch(positions)
     pools, skips = plan_pools(path, ground, world.block, half=half, bankless=bankless,
                               excluded=excluded, taken=taken)
@@ -515,7 +564,9 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
               + ', '.join(f'{tx},{tz}: {n}' for (tx, tz), n in sorted(elsewhere.items())))
     for line in missing:
         print(f'  no lidar heights, left alone: cell {line}')
-    blocks = plan_blocks(here, pts, ground, world.block, cell=cell, taken=taken)
+    reserved = set().union(*(p.water | p.weirs for p in pools))
+    blocks = plan_blocks(here, pts, ground, world.block, cell=cell, taken=taken, reserved=reserved,
+                         excluded=excluded)
     if not blocks:
         return None
     plan = Plan(name)

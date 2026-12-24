@@ -7,7 +7,9 @@ from types import SimpleNamespace
 
 import stream_water as sw
 from cell_readiness import is_stream_water
-from site_kit import Plan
+from cell_journal import Build, Undo
+from journal_testkit import JournalWorld
+from site_kit import Plan, full
 
 GHOST = 'minecraft:light_gray_concrete'
 LINE = [(0.0, 0.5), (40.0, 0.5)]
@@ -103,7 +105,7 @@ class TestPools(Contained):
     def test_a_block_above_the_ground_is_cut_to_the_water_surface(self):
         world = World(lambda x, z: valley(x, z) + (x == 20 and z == 4))
         pools, _ = world.pools()
-        self.assertEqual('air', pools[0].blocks[(20, 61, 4)])
+        self.assertEqual(sw.CLEAR, pools[0].blocks[(20, 61, 4)])
         self.assertEqual('water', pools[0].blocks[(20, 60, 4)])
         self.assert_held(world, pools[0].blocks)
 
@@ -144,7 +146,7 @@ class TestPools(Contained):
         world = World()
         world.over[(20, 61, 4)] = 'minecraft:fern[]'
         pools, _ = world.pools()
-        self.assertEqual('air', pools[0].blocks[(20, 61, 4)])
+        self.assertEqual(sw.CLEAR, pools[0].blocks[(20, 61, 4)])
 
     def test_a_built_pool_is_not_planned_again(self):
         world = World()
@@ -152,7 +154,122 @@ class TestPools(Contained):
         self.assertEqual(([], []), world.pools())
 
 
+class TestOtherWater(Contained):
+    def test_a_cut_never_opens_existing_water(self):
+        # floor 59, one channel column a block higher (to be cut), higher water standing beside it
+        world = World(lambda x, z: valley(x, z) - 1 + ((x, z) == (20, 4)))
+        world.over[(20, 60, 3)] = 'minecraft:water[level=0]'
+        pools, _ = world.pools()
+        for pool in pools:
+            self.assertNotEqual(sw.CLEAR, pool.blocks.get((20, 60, 4)))
+        self.assertTrue(pools)
+
+    def test_a_waterlogged_neighbour_stops_a_cut_too(self):
+        world = World(lambda x, z: valley(x, z) + ((x, z) == (20, 4)))
+        world.over[(20, 62, 4)] = 'minecraft:oak_slab[waterlogged=true]'
+        pools, _ = world.pools()
+        self.assertNotIn((20, 61, 4), {p for pool in pools for p in pool.blocks})
+
+
+class TestCrossCell(Contained):
+    """The step at x = 0 is also the cell line, so the two pools build in different cells."""
+
+    LINE = [(float(x), 4.5) for x in range(-40, 41)]
+
+    def world(self):
+        world = World(lambda x, z: valley(x, z) - 2 * (x >= 0))
+        world.ground = {(x, z): valley(x, z) - 2 * (x >= 0) for x in range(-50, 50) for z in range(-24, 30)}
+        return world
+
+    def apply_cell(self, world, cell):
+        pools, _ = world.pools(self.LINE)
+        here = [p for p in pools if sw.pool_cell(p) == cell]
+        blocks = sw.plan_blocks(here, self.LINE, world.ground, world.block, cell=cell,
+                                reserved=set().union(*(p.water | p.weirs for p in pools)))
+        world.over.update({p: full(s) for p, s in blocks.items()})
+        return blocks
+
+    def test_each_cell_alone_is_held_and_leaves_the_other_cells_water_bare(self):
+        west, east = (-1, 0), (0, 0)
+        pools, _ = self.world().pools(self.LINE)
+        self.assertEqual({west, east}, {sw.pool_cell(p) for p in pools})
+        wanted = {p for pool in pools for p, s in pool.blocks.items() if s == 'water'}
+        for order in ((west, east), (east, west)):
+            world = self.world()
+            for cell in order:
+                blocks = self.apply_cell(world, cell)
+                for x, y, z in (p for p, s in world.over.items() if s == 'minecraft:water'):
+                    for p in ((x + 1, y, z), (x - 1, y, z), (x, y, z + 1), (x, y, z - 1), (x, y - 1, z)):
+                        self.assertTrue(sw.holds(world.block(*p)), (order, cell, p))
+                self.assertFalse([p for p in wanted - set(blocks)
+                                  if blocks.get(p) == sw.BANK], 'grass on the other cell water')
+            self.assertEqual(wanted, {p for p, s in world.over.items() if s == 'minecraft:water'}, order)
+
+
+class TestUndo(unittest.TestCase):
+    def test_undo_puts_ghost_ground_and_layer_plants_back(self):
+        world = World(lambda x, z: valley(x, z) + ((x, z) == (30, 4)))   # one column to cut
+        grass, fern = 'minecraft:grass_block', 'minecraft:fern'
+        channel = {(x, world.ground[(x, 4)], 4): grass for x in range(0, 40)}
+        with JournalWorld() as jw:
+            before = {(x, y, z): world.block(x, y, z) for x in range(-2, 43) for z in range(-1, 10)
+                      for y in range(56, 68)}
+            jw.blocks.write_many(before)
+            jw.build('ground_0_0', 'ground', channel)
+            jw.build('decor_0_0', 'decor', {(20, 61, 4): fern})
+            built = {p: jw.blocks.read(p) for p in before}
+            owned = jw.reg.owned(built, real_only=True)
+            taken, yielding = sw.split_owned(owned, {'ground_0_0': 'ground', 'decor_0_0': 'decor'}.__getitem__)
+            pools, _ = sw.plan_pools(PATH, world.ground, lambda x, y, z: jw.blocks.read((x, y, z)),
+                                     half=1.2, taken=taken)
+            blocks = {p: full(s) for p, s in pools[0].blocks.items()}
+            consent: dict = {}
+            for p in blocks.keys() & yielding.keys():
+                consent.setdefault((p[0], p[2]), set()).add(yielding[p])
+            jw.build('stream_w1_0_0', 'feature', blocks,
+                     modifies_by_column={q: frozenset(v) for q, v in consent.items()})
+            self.assertEqual('minecraft:water', jw.blocks.read((20, 60, 4)))
+            self.assertEqual(f'minecraft:{sw.CLEAR}', jw.blocks.read((30, 61, 4)))
+            jw.reg.change(Undo('stream_w1_0_0'), jw.apply)
+            after = {p: jw.blocks.read(p) for p in before}
+            self.assertEqual({}, {p: (built[p], after[p]) for p in before if after[p] != built[p]})
+
+
 class TestOwnersAndSurfaces(unittest.TestCase):
+    def test_doors_signs_ladders_crops_and_rails_neither_hold_nor_yield(self):
+        for name in ('oak_door[open=false]', 'oak_trapdoor', 'oak_wall_sign', 'ladder', 'wheat[age=3]',
+                     'lily_pad', 'rail', 'powered_rail', 'torch', 'wall_torch'):
+            state = f'minecraft:{name}'
+            self.assertFalse(sw.holds(state), name)
+            self.assertFalse(sw.washable(state), name)
+            for owner in ('ground', 'trees', 'decor'):
+                taken, _ = sw.split_owned({(0, 0, 0): ('p', state)}, lambda _: owner)
+                self.assertTrue(taken, (name, owner))
+
+    def test_stream_bank_grass_gives_way_to_a_later_stream_and_ground_gravel_does_not(self):
+        owned = {(0, 0, 0): ('stream_w1_0_0', 'minecraft:grass_block'),
+                 (1, 0, 0): ('stream_w1_0_0', 'minecraft:water'),
+                 (2, 0, 0): ('ground_0_0', 'minecraft:gravel')}
+        taken, yielding = sw.split_owned(owned, lambda p: 'ground' if p.startswith('ground') else 'feature')
+        self.assertEqual({(0, 0, 0): 'stream_w1_0_0'}, yielding)
+        self.assertEqual({(1, 0, 0), (2, 0, 0)}, taken)
+
+    def test_every_mapped_surface_is_excluded(self):
+        vmap = SimpleNamespace(water=set(), feat={}, steps={}, open_paved={(1, 1)},
+                               kind={(2, 2): 'gravel', (3, 3): 'grass'}, parking_areas=[{(4, 4)}])
+        rows = [({'highway': h}, 'line', [(0.0, z + .5), (9.0, z + .5)])
+                for h, z in (('service', 20), ('track', 30), ('primary_link', 40))]
+        rows.append(({'highway': 'track', 'bridge': 'yes'}, 'line', [(0.0, 50.5), (9.0, 50.5)]))
+        out = sw.surface_columns(rows, vmap)
+        self.assertTrue({(1, 1), (2, 2), (4, 4), (5, 20), (5, 30), (5, 40)} <= out)
+        self.assertFalse({(3, 3), (5, 50)} & out)
+
+    def test_no_grass_on_mapped_surfaces(self):
+        world = World()
+        pools, _ = world.pools()
+        blocks = sw.plan_blocks(pools, LINE, world.ground, world.block, excluded={(20, 0)})
+        self.assertNotIn((20, world.ground[(20, 0)], 0), blocks)
+
     def test_only_layer_air_plants_and_ground_soil_give_way(self):
         owned = {(0, 0, 0): ('g', 'minecraft:grass_block[snowy=false]'),
                  (1, 0, 0): ('g', 'minecraft:light_gray_concrete'),
@@ -194,6 +311,8 @@ class TestOwnersAndSurfaces(unittest.TestCase):
         plan.set(9, 62, 0, 'air')
         self.assertEqual(['minecraft:air', f'minecraft:{sw.WEIR}', 'minecraft:water'],
                          [state for _lo, _hi, state in plan.boxes()])
+        plan.set(0, 61, 0, 'lily_pad')
+        self.assertEqual('minecraft:lily_pad', plan.boxes()[-1][2])
 
     def test_readiness_needs_no_cell_plan_entry_for_a_stream_build_only(self):
         build = SimpleNamespace(plan='stream_w1_0_0', meta={'kind': sw.KIND})

@@ -74,6 +74,8 @@ if script_env.world_bound():
 ATTACH = ('door', 'sign', 'torch', 'lantern', 'pane', 'bars', 'bed', 'button', 'lever',
           'trapdoor', 'end_rod', 'chain', 'carpet', 'rail', 'ladder', 'vine', 'banner',
           'flower_pot', 'potted', 'candle', 'rod', 'campfire', 'scaffolding', 'sapling')
+# Placed after water: each pops off, or cannot be placed, before the water is there.
+NEEDS_WATER = frozenset(f'minecraft:{n}' for n in ('lily_pad', 'sugar_cane', 'seagrass', 'kelp', 'frogspawn'))
 
 
 def full(s):
@@ -324,8 +326,8 @@ class Plan:
         """Greedy merge of ``cells`` into axis-aligned boxes.
 
         Runs along x, then z, then y. Air is first, then solids bottom-up, then water
-        (so its bed and walls stand before it can flow), then attachables, so a clear
-        is never placed under a block still to be removed.
+        (so its bed and walls stand before it can flow), then attachables and blocks that
+        need water, so a clear is never placed under a block still to be removed.
 
         @param cells: ``{pos: state}`` to merge; default is every cell in the plan
         @returns: ``[(lo, hi, state)]``
@@ -373,7 +375,7 @@ class Plan:
                     continue
                 out.append(((x0, a, z0), (x1, p, z1), s)); a = p = y
             out.append(((x0, a, z0), (x1, p, z1), s))
-        attach = lambda s: any(k in bid(s) for k in ATTACH)
+        attach = lambda s: any(k in bid(s) for k in ATTACH) or bid(s) in NEEDS_WATER
         # clear (air) first, then solids bottom-up, then attachables: surfaces such as
         # dirt_path or crops are never placed under terrain that is still to be cleared
         out.sort(key=lambda b: (attach(b[2]), bid(b[2]) != 'minecraft:air', bid(b[2]) == 'minecraft:water',
