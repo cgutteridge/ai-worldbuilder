@@ -44,7 +44,10 @@ TRACKER_PATHS = frozenset({'tasks/index.json', 'tasks/done.json'})
 WAVE_LOCK_NAME = '.wave-lock'
 DEFAULT_TRACEBACK_LINES = 40
 # Tests that read the checked markdown itself; no module name maps to them.
-CHECKED_MARKDOWN_TESTS = ('test_build_roles', 'test_skill_stubs')
+CHECKED_MARKDOWN_TESTS = (
+    'test_build_roles', 'test_doc_paths_audit', 'test_skill_stubs',
+    'test_stale_terms_audit',
+)
 
 
 class WaveLockError(RuntimeError):

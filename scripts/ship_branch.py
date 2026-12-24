@@ -15,8 +15,8 @@ frozen ``bakeoff/`` tests. When a mapped ``--only`` stem lives only under
 the full-suite flock, waiting up to a bounded timeout if busy.
 Under the lock it merges ``--no-ff``, runs the full suite
 on main with ``--parent-holds-lock``, then cleans up. After the lock releases,
-it pushes main to its upstream (or ``origin``). Main test failures take the
-merge back off main (:func:`undo_failed_merge`) and keep the branch. Use
+it pushes main to its upstream (or ``origin``). Main test failures revert the
+merge (:func:`undo_failed_merge`) and keep the branch. Use
 ``--no-push`` to keep the merge local only.
 Sweep uses the same ``merge_branch`` policy.
 
@@ -426,44 +426,43 @@ def undo_failed_merge(
     branch: str,
     main_branch: str,
     base: str,
-    merged: str,
 ) -> str:
-    """Take this run's merge back off main after its tests failed.
+    """Revert this run's merge after the tests on main failed.
 
-    Resets when the merge is still the unpublished tip; otherwise reverts it,
-    keeping later commits.
+    Always a new revert commit, never a reset: other sessions share this
+    checkout, so their commits and staged work must survive. Git refuses the
+    revert over staged work, and the report then says the merge remains.
 
     @param repo_root: checkout that performed the merge
     @param branch: branch that was merged
     @param main_branch: integration branch
     @param base: main's commit before this run merged
-    @param merged: main's commit straight after the merge
     @returns: what happened, for the failure report
     """
-    parents = git_out(repo_root, 'rev-list', '--parents', '-n', '1', merged).split()[1:]
-    tip = git_out(repo_root, 'rev-parse', f'refs/heads/{branch}')
-    if merged == base or len(parents) != 2 or parents[1] != tip:
+    subject = f"Merge branch '{branch}'"
+    # Found by subject: main or the branch may have gained commits since.
+    log = git_out(repo_root, 'log', '--merges', '--first-parent',
+                  '--format=%H %s', f'{base}..refs/heads/{main_branch}')
+    merged = next((line.split(' ', 1)[0] for line in log.splitlines()
+                   if line.split(' ', 1)[1] == subject), None)
+    if merged is None:
         return f'This run made no merge commit; {main_branch!r} is unchanged.'
     still = f'Merge {merged[:8]} is STILL on {main_branch!r}'
     if current_branch(repo_root) != main_branch:
         return f'{still}: the checkout left {main_branch!r} during the tests. Undo it by hand.'
     try:
-        if (git_out(repo_root, 'rev-parse', 'HEAD') == merged
-                and not git_out(repo_root, 'branch', '-r', '--contains', merged)):
-            git(repo_root, 'reset', '--keep', parents[0])
-            return f'Merge undone: {main_branch!r} is back at {parents[0][:8]}.'
         git(repo_root, 'revert', '--no-edit', '-m', '1', merged)
     except subprocess.CalledProcessError as exc:
         pending = git(repo_root, 'rev-parse', '-q', '--verify', 'REVERT_HEAD', check=False)
         if pending.stdout.strip() == merged:
             git(repo_root, 'revert', '--abort', check=False)
         err = (exc.stderr or exc.stdout or str(exc)).strip()
-        return f'{still}; undoing it failed: {err}'
-    revert = git_out(repo_root, 'rev-parse', '--short', 'HEAD')
+        return f'{still}; reverting it failed: {err}'
+    revert = git_out(repo_root, 'log', '-1', '--format=%h',
+                     f'--grep=This reverts commit {merged}')
     return (
-        f'{main_branch!r} moved or was published during the tests, so the merge '
-        f'was reverted in {revert}. Before shipping again, run in the branch: '
-        f'git merge {main_branch} && git revert {revert}'
+        f'The merge was reverted in {revert}. Before shipping again, run in the '
+        f'branch: git merge {main_branch} && git revert {revert}'
     )
 
 
@@ -591,7 +590,7 @@ def merge_branch(
     docstring. After tip green, waits for the full-suite flock up to the
     configured timeout. Under the lock: ``--no-ff`` merge, full suite on
     main with parent-holds-lock, cleanup. After the lock releases, pushes
-    ``main_branch`` unless ``push`` is False. Main failures undo the merge.
+    ``main_branch`` unless ``push`` is False. Main failures revert the merge.
 
     @param repo_root: primary checkout (must be able to check out ``main_branch``)
     @param branch: local branch to merge
@@ -681,13 +680,12 @@ def merge_branch(
             print(
                 f'ship_branch: running tests on {main_branch!r} after merge…'
             )
-            merged = git_out(root, 'rev-parse', 'HEAD')
             if run_tests is not None:
                 main_code = run_tests(root)
             else:
                 main_code = run_unit_tests(root, parent_holds_lock=True)
             if main_code != 0:
-                outcome = undo_failed_merge(root, branch, main_branch, base, merged)
+                outcome = undo_failed_merge(root, branch, main_branch, base)
                 print(
                     f'ship_branch: tests failed on {main_branch!r} after merge. '
                     f'{outcome} Branch and worktree were kept.',

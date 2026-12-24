@@ -13,7 +13,7 @@ import os
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -185,7 +185,7 @@ class ShipBranchMergeTest(unittest.TestCase):
         self.assertIn(self.branch, self._branches())
         self.assertEqual(sb.current_branch(self.root), 'main')
 
-    def test_failing_main_after_merge_undoes_it_and_keeps_branch(self) -> None:
+    def test_failing_main_after_merge_reverts_it_and_keeps_branch(self) -> None:
         wt = Path(self._tmp.name) / 'wt-feature'
         _git(self.root, 'worktree', 'add', str(wt), self.branch)
         main_before = _git(self.root, 'rev-parse', 'main')
@@ -203,8 +203,8 @@ class ShipBranchMergeTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(calls, [self.branch, 'main'])
         self.assertEqual(sb.current_branch(self.root), 'main')
-        self.assertEqual(_git(self.root, 'rev-parse', 'main'), main_before)
-        self.assertFalse((self.root / 'feature.txt').exists())
+        self.assertEqual(_git(self.root, 'diff', main_before, 'main'), '')
+        self.assertTrue(self._head_subject().startswith('Revert'))
         # No cleanup.
         self.assertIn(self.branch, self._branches())
         self.assertTrue(wt.exists())
@@ -227,6 +227,41 @@ class ShipBranchMergeTest(unittest.TestCase):
         self.assertTrue((self.root / 'later.txt').exists())
         self.assertFalse((self.root / 'feature.txt').exists())
         self.assertIn(self.branch, self._branches())
+
+    def _fail_on_main(self, during_main_tests) -> str:
+        def runner(repo: Path) -> int:
+            if sb.current_branch(repo) == self.branch:
+                return 0
+            during_main_tests(repo)
+            return 1
+
+        err = io.StringIO()
+        with redirect_stderr(err):
+            code = sb.merge_branch(
+                self.root, self.branch, run_tests=runner, push=False
+            )
+        self.assertEqual(code, 1)
+        return err.getvalue()
+
+    def test_branch_commit_during_main_tests_still_reverts(self) -> None:
+        def commit_to_branch(repo: Path) -> None:
+            tip = _git(repo, 'commit-tree', '-p', self.branch, '-m', 'late',
+                       f'{self.branch}^{{tree}}')
+            _git(repo, 'update-ref', f'refs/heads/{self.branch}', tip)
+
+        report = self._fail_on_main(commit_to_branch)
+        self.assertIn('reverted', report)
+        self.assertFalse((self.root / 'feature.txt').exists())
+
+    def test_staged_work_of_another_session_survives(self) -> None:
+        def stage(repo: Path) -> None:
+            (repo / 'other.txt').write_text('staged\n', encoding='utf-8')
+            _git(repo, 'add', 'other.txt')
+
+        report = self._fail_on_main(stage)
+        self.assertIn('STILL on', report)
+        self.assertEqual(_git(self.root, 'diff', '--cached', '--name-only'),
+                         'other.txt')
 
     def test_failure_after_no_new_merge_leaves_main_alone(self) -> None:
         _git(self.root, 'merge', '--no-ff', '-m', 'earlier merge', self.branch)
