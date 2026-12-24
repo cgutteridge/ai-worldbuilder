@@ -45,12 +45,14 @@ import json
 import math
 import re
 import statistics
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
 import land_use
 import terrace_body
 from roof_material import load_catalogue, normalise_material, roof_blocks
+from run_mode import is_unattended
 
 # house_build walls run six blocks, two storeys of three. It cannot say otherwise.
 HOUSE_STOREYS = 2
@@ -443,9 +445,12 @@ def main(argv=None) -> int:
     parser.add_argument('--full', action='store_true',
                         help='print the whole report, with spec bodies, read records and evidence lines '
                              '(default: names, needs_designer and summary lines)')
-    parser.add_argument('--no-read', action='store_true',
-                        help='skip per-building house roof and shop reads (lidar, aerial and cached designer asks); '
-                             'use class and district defaults, omitting unsupported shop fascias')
+    reads = parser.add_mutually_exclusive_group()
+    reads.add_argument('--read', action='store_true',
+                       help='ask the designer model for the reads; needed under UNATTENDED, where the default is none')
+    reads.add_argument('--no-read', action='store_true',
+                       help='skip per-building house roof and shop reads (lidar, aerial and cached designer asks); '
+                            'use class and district defaults, omitting unsupported shop fascias')
     parser.add_argument('--read-cache', type=Path,
                         help='directory for cached read asks (default: the world instance/row-read-cache)')
     street_read = parser.add_mutually_exclusive_group()
@@ -473,6 +478,12 @@ def main(argv=None) -> int:
         footprints = {**(footprints or {}), **registered}
     if args.replan and footprints:
         parser.error('--replan requires map ways; explicit footprints keep their own plan')
+    read = args.read or not (args.no_read or is_unattended())
+    if not read and not args.no_read:
+        if args.replan and args.write:
+            parser.error('UNATTENDED: --replan --write replaces recorded specs; pass --read or --no-read')
+        from build_roles import resolve_roles
+        print(f'UNATTENDED: model reads skipped; pass --read to ask {resolve_roles().designer}', file=sys.stderr)
     built, way_plan = {}, None
     skipped = []
     if args.replan:
@@ -491,7 +502,7 @@ def main(argv=None) -> int:
         bbox=tuple(args.bbox) if args.bbox is not None else None,
     )
     reader = None
-    if not args.no_read:
+    if read:
         import row_read
         reader = row_read.default_reader((buildings, streets), cache_dir=args.read_cache,
                                         fascia=args.street_read)

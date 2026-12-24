@@ -30,6 +30,7 @@ import sys
 from pathlib import Path
 
 import street_frames as SF
+from run_mode import is_unattended
 from street_frames import KARTAVIEW_FOV, KARTAVIEW_RANGE_M, STANDOFF_M, COMPASS, bearing, crop_share, _wrap
 
 MAX_FRAMES = 3
@@ -453,7 +454,11 @@ def main(argv=None) -> int:
     parser.add_argument('--way', required=True, help='map way id of the shop')
     parser.add_argument('--spec', type=Path, help='spec file to take the label from (read only)')
     parser.add_argument('--read-cache', type=Path, help='cache dir (default: the world instance/row-read-cache)')
+    parser.add_argument('--read', action='store_true',
+                        help='allow the designer model ask under UNATTENDED, where the default is none')
     args = parser.parse_args(argv)
+    if is_unattended() and not args.read:
+        parser.error(f'UNATTENDED: no model reads by default; pass --read to ask {resolve_roles().designer}')
     buildings, streets = typology_spec.load_buildings(osm_footprints.OSMIndex(), way_ids=[args.way])
     cache = args.read_cache or Path(ROOT) / 'instance' / 'row-read-cache'
     record = row_read.read_building(args.way, '', loader=lambda way: RR.load(way, (buildings, streets)),

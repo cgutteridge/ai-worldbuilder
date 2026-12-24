@@ -63,7 +63,8 @@ python3 scripts/typology_spec.py --world <world> --ways <way ids> --write
   ([feature-reads.md](feature-reads.md)).
 - Keep the image reads (no `--no-read` or `--no-street-read`). Check the draft
   against the evidence, fix what is wrong and add what it lacks, including the
-  questions below.
+  questions below. Under `UNATTENDED` the reads need `--read`: pass it only when
+  the run's model limit covers the designer model named in the notice.
 - Hand-write a spec only for a building listed under `needs_designer`, or a
   feature that is not a house or shop.
 
