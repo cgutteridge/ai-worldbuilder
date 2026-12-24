@@ -468,6 +468,8 @@ def _query_cell(paced, cell: tuple[int, int]) -> list[str]:
         'selector': f'@e[tag={TAG}]',
         'limit': _QUERY_LIMIT,
     })
+    if listing.strip() == '[]':   # the server lists nothing without a count header
+        return []
     head = re.match(r'\s*\[(\d+)\]', listing)
     if head is None:
         raise RuntimeError('entity_query listing has no count header: format changed')
