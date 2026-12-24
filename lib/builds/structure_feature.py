@@ -49,8 +49,8 @@ over decks and approaches, cuttings, bores) is written as air, and the air over 
 write never owns a position in the journal, so every protected air position is also recorded in the
 entry's ``protected_air`` meta and added to the layers' owned view (:func:`protected_states`). Ground,
 trees and decor read the journal's owned positions, so ground stays below a bridge and above a tunnel
-and crowns outside the volume are kept. Undo restores the entry's own prior state; a tree cleared
-from the volume is regrown by re-running the trees pass (the neighbour follow-up mechanism).
+and crowns outside the volume are kept. Undo restores the entry's own prior state, a tree cleared
+from the volume included.
 Path bridges yield columns that collide with landed structure volume or a saved non-path sibling
 bridge's blocks and clearance. The inference report names the owner; separate bridge specs can then
 be applied in either order without replacing the road deck or its parapet.

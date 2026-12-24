@@ -622,6 +622,95 @@ class TestUndo(Base):
         fresh.change(Undo('house'), self.apply)
         self.assertEqual(self.blocks.read(P(0, 0)), AIR)
 
+    # --- #704: plain-air clears own nothing but are still changes to undo ---------------------
+    def test_undo_restores_earlier_owner_under_a_plain_air_clear(self):
+        self.build('base', 'feature', {P(0, 0): STONE})
+        self.build('house', 'feature', {P(0, 0): AIR, P(0, 0, 1): GLASS}, modifies=('base',))
+        self.reg.change(Undo('house'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), STONE)
+        self.assertEqual(self.blocks.read(P(0, 0, 1)), AIR)
+        self.assertEqual(self.reg.owned([P(0, 0)]), {P(0, 0): ('base', STONE)})
+        self.assertTrue(self.reg.reconcile([(0, 0)]).clean)
+
+    def test_undo_restores_prior_block_cleared_with_plain_air(self):
+        self.blocks.write(P(0, 0), DIRT)
+        self.blocks.flush()
+        self.build('house', 'feature', {P(0, 0): AIR, P(0, 0, 1): GLASS})
+        self.reg.change(Undo('house'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), DIRT)
+        self.assertEqual(self.blocks.read(P(0, 0, 1)), AIR)
+
+    def test_undo_of_a_clear_only_build_restores_both_kinds(self):
+        self.blocks.write(P(0, 0, 1), DIRT)
+        self.blocks.flush()
+        self.build('base', 'feature', {P(0, 0): STONE})
+        self.build('strip', 'other', {P(0, 0): AIR, P(0, 0, 1): AIR}, modifies=('base',))
+        self.reg.change(Undo('strip'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), STONE)
+        self.assertEqual(self.blocks.read(P(0, 0, 1)), DIRT)
+
+    def test_undo_skips_air_written_over_air(self):
+        self.build('house', 'feature', {P(0, 0): AIR, P(0, 0, 1): GLASS})
+        self.reg.change(Undo('house'), self.apply)
+        self.assertEqual(self.applied[-1].cells, {P(0, 0, 1): AIR})
+
+    def test_undo_leaves_a_later_clear_or_block_alone(self):
+        self.blocks.write_many({P(0, 0): DIRT, P(0, 0, 1): DIRT})
+        self.blocks.flush()
+        self.build('a', 'feature', {P(0, 0): AIR, P(0, 0, 1): AIR})
+        self.build('b', 'feature', {P(0, 0): AIR, P(0, 0, 1): GLASS})
+        self.reg.change(Undo('a'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), AIR)
+        self.assertEqual(self.blocks.read(P(0, 0, 1)), GLASS)
+
+    def test_undo_restores_a_clear_once_the_later_clear_is_undone(self):
+        self.blocks.write(P(0, 0), DIRT)
+        self.blocks.flush()
+        self.build('a', 'feature', {P(0, 0): AIR})
+        self.build('b', 'feature', {P(0, 0): STONE})
+        self.reg.change(Undo('b'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), AIR)              # a's clear stands again
+        self.reg.change(Undo('a'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), DIRT)
+
+    def test_undo_rebuild_that_cleared_an_earlier_block_restores_the_first_prior(self):
+        self.blocks.write(P(0, 0), DIRT)
+        self.blocks.flush()
+        self.build('g', 'ground', {P(0, 0): STONE}, cell=(0, 0))
+        self.build('g', 'ground', {P(0, 0): AIR}, cell=(0, 0), modifies=('g',))
+        self.reg.change(Undo(((0, 0), 'ground')), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), DIRT)
+
+    def test_undo_keep_changed_leaves_a_hand_block_in_a_cleared_position(self):
+        self.blocks.write_many({P(0, 0): DIRT, P(0, 0, 1): DIRT})
+        self.blocks.flush()
+        self.build('house', 'feature', {P(0, 0): AIR, P(0, 0, 1): AIR})
+        self.blocks.write(P(0, 0), GLASS)
+        self.blocks.flush()
+        self.reg.change(Undo('house', keep_changed=True), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), GLASS)
+        self.assertEqual(self.blocks.read(P(0, 0, 1)), DIRT)
+        self.assertEqual(self.applied[-1].kept, {P(0, 0)})
+
+    def test_undo_removes_a_light_block_the_build_placed(self):
+        # light cancels ownership like air, so it went unrestored the same way.
+        light = 'minecraft:light[level=15]'
+        self.build('house', 'feature', {P(0, 0): light})
+        self.reg.change(Undo('house'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), AIR)
+
+    def test_undo_without_prior_blob_restores_under_owner_of_a_clear(self):
+        self.build('base', 'feature', {P(0, 0): STONE})
+        self.build('house', 'feature', {P(0, 0): AIR, P(0, 0, 1): AIR}, modifies=('base',))
+        lines = self.lines()
+        for line in lines:
+            line.pop('prior', None)
+        path = self.root / 'registry' / 'journal.jsonl'
+        path.write_text(''.join(json.dumps(l, separators=(',', ':')) + '\n' for l in lines))
+        fresh = self.registry()
+        fresh.change(Undo('house'), self.apply)
+        self.assertEqual(self.applied[-1].cells, {P(0, 0): STONE})
+
     def test_cells_at_returns_entry_blob(self):
         self.build('house', 'feature', {P(0, 0): STONE})
         seq = self.reg.entries(plan='house')[0].seq
