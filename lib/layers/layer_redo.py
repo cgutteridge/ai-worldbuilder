@@ -418,7 +418,8 @@ def main(argv=None) -> int:
     ap.add_argument('--skip-changed', action='store_true',
                     help='undo trees/decor mask positions that still hold their masked block and leave the '
                          'drifted ones (e.g. grass turned to dirt under decor); the report lists them')
-    ap.add_argument('--owner', default=f'redo-layer-{os.getpid()}', help='lock owner for the live sequence')
+    ap.add_argument('--owner', default=f'redo-layer-{os.getpid()}',
+                    help='lock owner for the live sequence when SITE_OWNER is unset')
     ap.add_argument('--locked', action='store_true', help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     cell = parse_cell(args.cell)
@@ -426,13 +427,18 @@ def main(argv=None) -> int:
     if not layers or len(set(layers)) != len(layers) or set(layers) - set(LAYERS):
         ap.error('--layers needs unique names from ground,trees,decor')
     activate_world_from_args(args)
-    if args.apply and not args.locked and not os.environ.get('SITE_OWNER'):
+    if args.apply and not args.locked:
         import site_lock
-        return site_lock.run(args.owner, f'redo layers {args.cell}', [
-            sys.executable, str(TOOL_ROOT / 'scripts/redo_layer.py'), '--world', args.world,
-            '--cell', args.cell, '--layers', args.layers, '--apply', '--locked', '--owner', args.owner]
-            + (['--confirm-deferred'] if args.confirm_deferred else [])
-            + (['--skip-changed'] if args.skip_changed else []))
+        outer = os.environ.get('SITE_OWNER')
+        lk = site_lock.read() if outer else None
+        # A lock SITE_OWNER already holds is the caller's: check it below and leave it held.
+        if not (site_lock.fresh(lk) and lk['owner'] == outer):
+            owner = outer or args.owner
+            return site_lock.run(owner, f'redo layers {args.cell}', [
+                sys.executable, str(TOOL_ROOT / 'scripts/redo_layer.py'), '--world', args.world,
+                '--cell', args.cell, '--layers', args.layers, '--apply', '--locked', '--owner', owner]
+                + (['--confirm-deferred'] if args.confirm_deferred else [])
+                + (['--skip-changed'] if args.skip_changed else []))
     if args.apply:
         import site_lock
         site_lock.check()
