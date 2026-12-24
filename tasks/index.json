@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 721,
+  "nextTaskId": 722,
   "tasks": [
     {
       "id": 599,
@@ -66,6 +66,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "python3 scripts/site_pages.py --world southampton-build ran over 90 minutes of CPU on 2026-12-24 (started after the #714 and #715 merges, about 472 cell pages, other sessions writing at the same time); an earlier run the same day finished within about 10 minutes. Cause not investigated. Guess to check first: the slower search for old evidence stamps added by #714, run per cell by cell_gaps. Profile before changing anything."
+    },
+    {
+      "id": 721,
+      "title": "Street lamp posts are nether brick fence",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Owner, after seeing the 6-block lamps (#718) in game: the height is good, use nether brick fence for the post instead of oak fence. Change lamp_stack in lib/sources/street_furniture.py and its tests; then redo the trial cell 50,-43."
     }
   
     
