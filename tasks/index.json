@@ -47,16 +47,7 @@
       "builderTask": true,
       "notes": "GOAL. Find whether trees and decor need a separate designer. .agents/skills/redo/SKILL.md says their redos need no designer/builder hand-off; the cell-orchestrator skill and rules/build-roles.md require both roles, on different models.\nOWNER DECISION. The two-model split was decided at the close of the model bake-off (config/build-roles.json). Show the comparison before changing it.\nSCOPE. Compare one-session and two-session runs on the same cell for tokens and result, keeping the trees crown review. Then make the skills, rules and config agree.\nACCEPTANCE. Figures for both, owner verdict in game, one consistent rule.\nBUILDER FLAG. true: a model reads evidence, applies and the result is judged. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
-    {
-      "id": 692,
-      "title": "Angled walls drop windows and can leave a building with no door",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. feature_build keeps windows and at least one door on walls that run at an angle to the grid. SEEN. Cell 50,-42, St Anns Court flats (2026-12-23): no door and many front windows dropped on angled walls; snag S-199 on I-109. SCOPE. Reproduce on synthetic footprints; fix in the generic planner, not one spec; report any opening still dropped. ACCEPTANCE. Tests on an angled footprint; dry run of the affected spec shows a door."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/692-angled-wall-windows"},
+    
     
     {
       "id": 694,

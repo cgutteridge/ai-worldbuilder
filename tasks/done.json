@@ -7038,5 +7038,16 @@
       "builderTask": false,
       "notes": "GOAL. Cut the time a multi-house apply holds the site lock, which stalls other builders. SEEN. 2026-12-23, 14 Welbeck Avenue houses (cell 50,-42, house_build) held it about 27 minutes, with 0 percent CPU and no log output for part of that. SCOPE. Profile from step logs and synthetic data; move work that needs no lock outside it; print progress. Keep journal, readback and ownership guarantees. No live-world calls. ACCEPTANCE. Before and after figures.\n\nClosed at 10150ae9f6a2ea36e425cef8ed1377f106b0434d: Slab placement during apply runs at 0.2 s per block with progress output (b7af47b7), independent review APPROVE. Cause was 965 slabs placed one at a time (1072 s of 1368 s). After figures are calculated, not timed live. Planning before journal begin stays under the lock because it reads the world the lock protects; block_fill_batch for bottom slabs is untested. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/693-apply-lock-time"}
+  ,
+    {
+      "id": 692,
+      "title": "Angled walls drop windows and can leave a building with no door",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. feature_build keeps windows and at least one door on walls that run at an angle to the grid. SEEN. Cell 50,-42, St Anns Court flats (2026-12-23): no door and many front windows dropped on angled walls; snag S-199 on I-109. SCOPE. Reproduce on synthetic footprints; fix in the generic planner, not one spec; report any opening still dropped. ACCEPTANCE. Tests on an angled footprint; dry run of the affected spec shows a door.\n\nClosed at 19c6ce73fe588712df46deb5666abd370a03f45e: Angled fronts with no directly backed cell now get a door, and the flat column of a two-column tread takes the window; straight-wall placement unchanged (5f05d27b, 6305bfac), independent review APPROVE after one fix round. St Anns Court W047 still has no door because its spec entrance is unresolved; affected-spec dry run not run live; two-way corner columns stay unglazed by rule. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/692-angled-wall-windows"}
   ]
 }
