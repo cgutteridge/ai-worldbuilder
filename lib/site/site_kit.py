@@ -1206,10 +1206,18 @@ def guard_roof_jogs(plan):
     Shared by the live apply and the offline plan step so the refusal is identical.
 
     @param plan: Plan to check
-    @raises SystemExit: when ridges jog and ``plan.roof_jog_ok`` is not set
+    @raises SystemExit: when ridges jog and ``plan.roof_jog_ok`` is not set. A front gable's
+        ridge meeting the main roof is not a jog, so a gabled roof's columns in
+        ``plan.roof_under_gables`` (``{(x, z): (y, state)}``) are judged without its gables
     """
     import roof_lint
-    jogs = roof_lint.ridge_jogs(plan.cells)
+    cells = plan.cells
+    under = getattr(plan, 'roof_under_gables', None)
+    if under:
+        cells = {q: s for q, s in cells.items()
+                 if (q[0], q[2]) not in under or q[1] < under[q[0], q[2]][0]}
+        cells.update({(x, y, z): s for (x, z), (y, s) in under.items()})
+    jogs = roof_lint.ridge_jogs(cells)
     if jogs:
         OUT.mkdir(parents=True, exist_ok=True)
         (OUT / f'{plan.name}-roof-jogs.json').write_text(json.dumps(jogs, indent=1))

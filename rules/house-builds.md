@@ -80,6 +80,15 @@ docstring):
   and pitch (one ridge along that run). Start a new group where family or pitch
   changes, or where the floor step under a shared floor would bury more than
   one storey (3 blocks). Semi-detached and detached stay `mode: each`.
+- `walls` — optional `{label: "<full block>"}`: wall material per house (default bricks).
+  Attic backing and the gable triangle follow it; chimneys stay brick. A party wall takes
+  the block of the earlier-listed house.
+- `gables` — optional `{label: [{"at": "left"|"centre"|"right", "width": 3..15}]}` front
+  gables (defaults centre, 5), left and right as seen from the street, wall flush with the
+  front. They take the house's `roof_pitch`, never rise above the main ridge and need
+  `roof_pitch` above 0.5, `roof_fit` columns and no body dormers. A width over the house's
+  is narrowed. The ridge-jog guard judges the main roof under the gables; a later
+  `roof_lint` of the journal plan may still list the gable seams.
 - `modifies` — earlier builds this plan may overwrite (explicit list;
   `site_kit.apply` refuses cells owned by builds not listed here). House and feature
   planning preserve up to four differing block positions owned by other builds,
