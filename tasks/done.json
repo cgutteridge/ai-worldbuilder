@@ -7093,5 +7093,16 @@
       "builderTask": false,
       "notes": "GOAL. Two one-line guidance fixes. SEEN. 2026-12-23: hand-written queues around ship_branch merge were unneeded (merge waits on the flock) and one deadlocked on its own pgrep; after compaction the burn skill was not re-read, so three startable trial tasks were treated as needing the owner. SCOPE. ship-branch step 5: call merge once per branch, concurrent calls queue on the lock. burn setup: the run record says to re-read .agents/skills/burn/SKILL.md after a context summary; also say lane 3 'next' can offer built cells with stale evidence, so fresh building uses grow-candidates.\n\nClosed at e893b72eadb3ee79358da609eb11fbd715490095: Added guidance: ship-branch merge is called directly once per branch, burn records say to re-read the skill after a context summary, burn lane 3 takes fresh cells from grow-candidates (bff04dc8, 7892cec0), independent review APPROVE. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/701-guidance-lines"}
+  ,
+    {
+      "id": 705,
+      "title": "road_labels apply fails when there are no existing labels",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. road_labels.py --apply works on a cell with no labels yet. SEEN. 2026-12-24, cell 55,-26: apply failed twice because an empty entity_query returns [] with no count header; journal entry labels_55_-26 left in flight, no labels summoned. ACCEPTANCE. Test with an empty reply; say how to clear the in-flight entry.\n\nClosed at c121cfdb15db4208dc1d35167f8a489117fbdbdb: A bare [] entity_query reply reads as no labels (b3a7f77f), independent review APPROVE; rerunning road_labels --apply clears an in-flight entry. Not checked against a live server. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/705-road-labels-empty"}
   ]
 }
