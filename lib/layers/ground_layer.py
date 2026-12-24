@@ -192,21 +192,32 @@ def buried_under(q, top, floors, heights) -> bool:
     return surface > floors[q]
 
 
-def past_road(best: str, voters, kinds: dict, road) -> str:
-    """The kind a guessed column takes from ``voters``, never tarmac inferred from a public road alone.
+WIDTH_BOUND = ('tarmac', 'gravel', 'dirt')     # a mapped path's surface of these kinds stays in its width (#729)
+
+
+def past_road(best: str, voters, kinds: dict, road, paths=frozenset()) -> str:
+    """The kind a guessed column takes from ``voters``, never a surface inferred from a mapped way alone.
 
     A carriageway is as wide as the map draws it (#679): what spreads from its edge into shade or a
-    speck is the pavement beside it. Tarmac that another mapped surface (drive, car park) also
-    supplies is kept.
+    speck is the pavement beside it. A mapped path's tarmac, gravel or dirt is bounded the same way
+    (#729), but what is beside a path is lawn or bed, never paving. A surface that other ground
+    (drive, car park, area) also supplies is kept.
 
     @param best: the kind most voters hold
     @param voters: columns that voted
     @param kinds: ``{column: kind}`` the voters were read from
     @param road: mapped public carriageway columns (``vmap.road``)
-    @returns: ``best``, or ``paving`` when it is tarmac and every tarmac voter is on a public road
+    @param paths: columns holding a mapped path's surface (the path and its observed widening)
+    @returns: ``best``; ``paving`` when it is tarmac supplied only by ways, some a public road;
+        ``grass`` when it is a :data:`WIDTH_BOUND` kind supplied only by paths
     """
-    if best == 'tarmac' and all(p in road for p in voters if kinds[p] == 'tarmac'):
-        return 'paving'
+    if best in WIDTH_BOUND:
+        supply = [p for p in voters if kinds[p] == best]
+        if all(p in road or p in paths for p in supply):
+            if best == 'tarmac' and any(p in road for p in supply):
+                return 'paving'
+            if all(p in paths for p in supply):
+                return 'grass'
     return best
 
 
@@ -215,8 +226,11 @@ BRIDGE_REACH = 30       # longest shaded stretch a path is carried across, in bl
 BRIDGE_ANGLE = 0.82     # cos of the largest bend allowed between a path's two ends (~35°)
 
 
-def _path_ends(shade: set, kind: dict, road=frozenset()) -> list:
-    """Where a seen path meets a shaded patch: (kind, entry point, unit direction into the shade, width, is road).
+def _path_ends(shade: set, kind: dict, bound=frozenset()) -> list:
+    """Where a seen path meets a shaded patch: (kind, entry point, unit direction into the shade, width, is bound).
+
+    An end is bound when its surface is a :data:`WIDTH_BOUND` kind held mostly by ``bound`` columns
+    (mapped roads and paths), so it is not carried on.
 
     The direction is the principal axis of the path's visible cells near the entry, signed to point
     at the shade; the width is their spread across that axis.
@@ -246,20 +260,22 @@ def _path_ends(shade: set, kind: dict, road=frozenset()) -> list:
         if d[0] * sx + d[1] * sz < 0:
             d = (-d[0], -d[1])
         perp = [(q[0] - cx) * -d[1] + (q[1] - cz) * d[0] for q in near]
-        tarmac = [q for q in grp if kind[q] == 'tarmac']
-        on_road = k == 'tarmac' and 2 * sum(q in road for q in tarmac) > len(tarmac)
-        ends.append((k, (cx, cz), d, max(1.0, min(6.0, max(perp) - min(perp) + 1)), on_road))
+        own = [q for q in grp if kind[q] == k]
+        held = k in WIDTH_BOUND and 2 * sum(q in bound for q in own) > len(own)
+        ends.append((k, (cx, cz), d, max(1.0, min(6.0, max(perp) - min(perp) + 1)), held))
     return ends
 
 
-def bridge_paths(kind: dict, shade: set, road=frozenset()) -> dict:
+def bridge_paths(kind: dict, shade: set, road=frozenset(), paths=frozenset()) -> dict:
     """Carry paths across shade: pair two path ends that face each other and fill the gap.
 
     Two ends pair when they are the same kind (or both hard), within reach, and the line between
     them stays within ~35° of both ends' direction, so a wide lawn between two unrelated
-    paths is not bridged. Returns {column: kind} for the shaded columns the paths cross.
+    paths is not bridged. A mapped road's tarmac (#679) and a mapped path's tarmac, gravel or dirt
+    (``paths``, #729) are never carried past their mapped width. Returns {column: kind} for the
+    shaded columns the paths cross.
     """
-    ends = _path_ends(shade, kind, road)
+    ends = _path_ends(shade, kind, set(road) | set(paths))
     out: dict = {}
     used: set = set()
     pairs = []
@@ -284,8 +300,8 @@ def bridge_paths(kind: dict, shade: set, road=frozenset()) -> dict:
         half = (wa + wb) / 4
         for q, (dist, along) in line_cells([pa, pb], half).items():
             if q in shade:
-                k, on_road = (ka, ra) if along <= math.dist(pa, pb) / 2 else (kb, rb)
-                if not on_road:                      # a road never carries past its mapped width (#679)
+                k, held = (ka, ra) if along <= math.dist(pa, pb) / 2 else (kb, rb)
+                if not held:                         # a mapped way never carries past its width (#679, #729)
                     out[q] = k
     return out
 
@@ -293,12 +309,15 @@ def bridge_paths(kind: dict, shade: set, road=frozenset()) -> dict:
 MIN_PATCH = {'grass': 12, 'paving': 8, 'brick': 8, 'gravel': 8, 'dirt': 8, 'tarmac': 12}
 
 
-def denoise(kind: dict, locked: set, how: Counter, road=frozenset()) -> dict:
+def denoise(kind: dict, locked: set, how: Counter, road=frozenset(), paths=frozenset(),
+            on_path=frozenset()) -> dict:
     """Noise reduction: a small isolated patch of one kind takes the kind that surrounds it.
 
     Patches are 4-connected runs of one kind. One smaller than MIN_PATCH, that is not mapped tarmac
     (roads and car parks are real however small), is re-labelled to the most common kind on its
-    border, but not to tarmac on the word of a public road alone (:func:`past_road`). Thin features
+    border, but not to tarmac on the word of a public road alone, nor to a mapped path's surface
+    (``paths``, #729) outside the columns the map draws the path on (``on_path``), see
+    :func:`past_road`. Thin features
     survive because they are long: a 2-wide path is 8 columns after 4 blocks. Runs three times so a
     patch exposed by the first pass can still go.
     """
@@ -316,10 +335,11 @@ def denoise(kind: dict, locked: set, how: Counter, road=frozenset()) -> dict:
                 if border:
                     top = border.most_common(1)[0][0]
                     new = past_road(top, around, out, road)
-                    if new == k != top:                  # already the pavement beside the road
+                    off = past_road(top, around, out, road, paths) if top != k else new
+                    to = {q: new if q in on_path else off for q in comp}
+                    if top != k and all(v == k for v in to.values()):   # already what lies beside the way
                         continue
-                    for q in comp:
-                        out[q] = new
+                    out.update(to)
                     changed += len(comp)
         how['noise removed'] += changed
         if not changed:
@@ -371,18 +391,23 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
     orange, shaded and tinted-grey columns are sun-bleached tarmac, parked cars and tree shade, not open ground.
     Only a sharp registered aerial (``RegRGB``) that reads lawn there makes grass, as in a mapped plaza; a mapped
     aisle (``PRI['service']``) through it always stays tarmac. Bay lines (#336) rely on the kept tarmac.
+    A mapped path's tarmac, gravel or dirt (its observed ``path_widen`` columns included) is never
+    guessed past that: shade fill there gives lawn, shade bridging and denoising do not carry it (#729).
     ``path_widen`` (#325, ``land_use.path_widen`` per column) is ``{column: reach}`` for columns of a class
     that sets ``surface.path_widen`` (park 3). Aerial paving within ``reach`` blocks of a mapped path
     (not on it) is that path drawn wider than the map says, so it takes the nearest path's own surface
     kind, before ``unmapped_paving`` is applied. Absent or empty changes nothing.
     ``hardstanding`` (#727, ``land_use.hardstanding`` per column) is ``{column: kind}`` for columns of a class
-    that sets ``surface.hardstanding`` (industrial and commercial ``paving``). There the two lawn guesses
+    that sets ``surface.hardstanding`` (industrial and commercial ``paving``). There the lawn guesses
     give that kind instead: brick colour away from mapped ways (sun-warmed concrete), and unseen ground
     away from mapped ways with no seen surface but paving or brick (or nothing seen at all). Seen lawn,
-    ground taking the nearest seen lawn, mapped grass and private frontage are as elsewhere."""
+    ground taking the nearest seen lawn, mapped grass and private frontage are as elsewhere. Unseen ground
+    whose only seen surface is a mapped path's own (#729) takes the hardstanding kind, path near or not."""
     free = set(live)
     path_kind = {q: vmap.kind[q] for q in vmap.feat if vmap.pri.get(q) == PRI['path'] and q in vmap.kind} \
         if path_widen else {}
+    on_path = {q for q, p in vmap.pri.items() if p == PRI['path']}
+    paths = set(on_path)                                  # plus observed widening: where a path surface is seen (#729)
     x0, z0, x1, z1 = cellmath.bounds(cell, MARGIN)
     aer = {q: aerial_class(c) for q, c in rgb.items() if x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
     raw = aer
@@ -422,6 +447,7 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
         elif a in ('light', 'dark') and path_widen and q in path_widen and (
                 near := nearest_path_kind(q, path_widen[q], path_kind)):
             kind[q] = near
+            paths.add(q)
             how['aerial paving beside a mapped path -> the path surface'] += 1
         elif a in ('light', 'dark') and unmapped_paving and q in unmapped_paving:
             if vmap.pri.get(q) == PRI['wood']:
@@ -459,7 +485,7 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
                     how['mapped path colour voted along its length'] += 1
     gap = free - set(kind)
     seen_kind = {q: k for q, k in kind.items() if q not in shaded}
-    for q, k in bridge_paths(seen_kind, gap, vmap.road).items():
+    for q, k in bridge_paths(seen_kind, gap, vmap.road, paths).items():
         kind[q] = k
         how['path carried across shade'] += 1
     seen = {q: k for q, k in kind.items()}
@@ -469,15 +495,18 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
             how['vector map grass (under shade)'] += 1
             continue
         best = None
+        path_only = False
         for r in range(1, FILL_REACH + 1):
             ring = [(q[0] + a, q[1] + b) for a in range(-r, r + 1) for b in range(-r, r + 1)
                     if max(abs(a), abs(b)) == r and (q[0] + a, q[1] + b) in seen]
             if ring:
-                best = past_road(Counter(seen[p] for p in ring).most_common(1)[0][0], ring, seen, vmap.road)
+                top = Counter(seen[p] for p in ring).most_common(1)[0][0]
+                best = past_road(top, ring, seen, vmap.road, paths)
+                path_only = best == 'grass' and top != 'grass'
                 break
         near_path = any(vmap.pri.get((q[0] + a, q[1] + b), 0) >= 40 for a in range(-3, 4) for b in range(-3, 4))
         away = best in ('paving', 'brick') and not near_path
-        if q in yard and (away or best is None):
+        if q in yard and (away or best is None or path_only):
             best = yard[q]
             yard_paved.add(q)
             how['unseen ground on hardstanding -> paving'] += 1
@@ -515,7 +544,8 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
     lawn_by_barrier = {q for q in kind if kind[q] == 'grass' and any(
         (q[0] + a, q[1] + b) in barrier for a in (-1, 0, 1) for b in (-1, 0, 1))}
     kind = denoise(kind, {q for q in kind if vmap.pri.get(q, 0) >= 40 and vmap.kind.get(q) == 'tarmac'}
-                   | lawn_by_barrier | route_paved, how, vmap.road)   # a one-wide entrance path is not noise          # a hedge needs its strip of lawn: not noise
+                   | lawn_by_barrier | route_paved, how, vmap.road, paths, on_path)
+    # locked above: a one-wide entrance path is not noise, and a hedge needs its strip of lawn
     # road furniture: dashed centre line, kerb along the public-road edge (dropped at crossings)
     out = dict(kind)
     for q in free:
