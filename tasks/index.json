@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 732,
+  "nextTaskId": 733,
   "tasks": [
     {
       "id": 599,
@@ -171,6 +171,16 @@
       ],
       "builderTask": false,
       "notes": "GOAL. Spike: keep warm hazy hardstanding on unclassed land from becoming lawn. Covers I-118 (S-200, boatyard, cell 55,-26).\nCAUSE. On the aerial the concrete reads as brick; brick away from mapped ways becomes lawn (lib/layers/ground_layer.py about :401-408) and so does unseen paving (:466). Offline counts for 55,-26: 1,076 of 1,733 grass columns are brick-to-lawn. The industrial polygon does not reach the point x7080,z-3245, which has no land-use class (943 of 1,734 dry-kinds grass columns are unclassed), so a land-use rule cannot help there.\nSCOPE. Find a generic signal (colour, texture, other map tags, other evidence) that separates this hardstanding from garden lawn. Do not change aerial_class (other layers use it); unknown land use keeps today's behaviour unless the signal is observed. Record findings in the task notes: either a tested rule or why none is safe. Run ground_layer.py tasks one at a time (also #728, #729). Files: lib/layers/ground_layer.py, lib/sources/ground_sources.py, tests.\nACCEPTANCE. Findings recorded. If a rule lands: synthetic tests; python3 scripts/ground_layer.py --world southampton-build --cell 55,-26 --skip-preview: grass in box x7068..7092, z-3257..-3233 of the kinds PNG falls from about 210 of 625 to under 60 (suggested threshold); --cell 50,-43 grass on the kinds: line changes by at most 5% from a run made before the change.\n S-200 (if a rule lands, after a separately authorised ground redo): the concrete boatyard by the river is not patched with grass.\nNOT VERIFIED. In game; imagery date.\n"
+    },
+    {
+      "id": 732,
+      "title": "Decor: keep hedge leaves named in garden files from decaying",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Problem: a garden file may name a hedge block as plain `oak_leaves` (no block state). Decor writes it as given, so Minecraft decays it: in cell 51,-43 (journal 4750) 33 of 61 hedge leaf blocks had gone soon after the apply, the readback found mismatches and the entry stayed `begun`.\n\nSeen in the Merton Road and Sherborne Road garden files (7 entries). Woodland bushes and the default hedge block already use persistent=true.\n\nDone when: every leaf block a decor barrier places carries persistent=true whatever the garden file says (persistent=false included), other blocks are unchanged, and a test covers it. Fix in the tool, not by editing the garden files.\n"
     }
   
     
