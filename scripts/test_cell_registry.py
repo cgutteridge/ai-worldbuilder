@@ -6,7 +6,10 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import tempfile
 import unittest
+from pathlib import Path
 
 import cell_registry as R
 from unittest import mock
@@ -263,6 +266,74 @@ class RegistryCliTest(unittest.TestCase):
 CELL = (48, -44)
 X0, Z0 = 6150, -5600
 STONE, LOG = 'minecraft:stone', 'minecraft:oak_log'
+
+
+class PrepareLockTest(unittest.TestCase):
+    """``prepare --apply`` runs as printed whether or not the caller holds the lock (task 700)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.lock = Path(tmp.name).resolve() / 'LOCK.json'
+        self.claimed_by: list[str] = []
+        self.prepared_by: list[str] = []
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop('SITE_OWNER', None)
+        os.environ.pop('SITE_LOCK_FILE', None)
+        for patch in (mock.patch.object(site_lock, 'LOCK', self.lock),
+                      mock.patch.object(site_lock, 'run', self.locked_run),
+                      mock.patch('readiness_evidence.policy_for'),
+                      mock.patch('cell_preparation.prepare_cell', self.prepare_cell),
+                      mock.patch('cell_readiness.format_readiness', return_value='ready')):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def locked_run(self, owner, task, cmd):
+        """``site_lock.run`` with the child command run in this process."""
+        site_lock.claim(owner, task)
+        self.claimed_by.append(owner)
+        try:
+            with mock.patch.dict(os.environ, {'SITE_OWNER': owner}):
+                return run(*cmd[cmd.index('--world') + 2:])[0]
+        finally:
+            site_lock.release(owner)
+
+    def prepare_cell(self, *_args, **_kwargs):
+        site_lock.check()
+        self.prepared_by.append(os.environ['SITE_OWNER'])
+        return {'ready': True}
+
+    def prepare(self) -> int:
+        return run('prepare', '--cell', '48,-44', '--apply')[0]
+
+    def test_without_an_owner_takes_and_releases_the_lock(self):
+        self.assertEqual(self.prepare(), 0)
+        self.assertEqual(self.prepared_by, self.claimed_by)
+        self.assertEqual(len(self.claimed_by), 1)
+        self.assertFalse(self.lock.exists())
+
+    def test_owner_named_without_a_lock_takes_and_releases_it(self):
+        os.environ['SITE_OWNER'] = 'alice'
+        self.assertEqual(self.prepare(), 0)
+        self.assertEqual(self.prepared_by, self.claimed_by)
+        self.assertEqual(len(self.claimed_by), 1)
+        self.assertFalse(self.lock.exists())
+
+    def test_owner_holding_the_lock_keeps_it(self):
+        os.environ['SITE_OWNER'] = 'alice'
+        site_lock.claim('alice', 'long build')
+        self.assertEqual(self.prepare(), 0)
+        self.assertEqual((self.claimed_by, self.prepared_by), ([], ['alice']))
+        self.assertEqual(site_lock.read()['task'], 'long build')
+
+    def test_another_owners_fresh_lock_is_not_taken(self):
+        os.environ['SITE_OWNER'] = 'alice'
+        site_lock.claim('bob', 'his build')
+        self.assertEqual(self.prepare(), 2)
+        self.assertEqual(self.prepared_by, [])
+        self.assertEqual(site_lock.read()['owner'], 'bob')
 
 
 class ReconcileCliTest(LiveApplyCase):
