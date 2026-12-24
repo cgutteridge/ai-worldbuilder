@@ -7456,5 +7456,16 @@
       "builderTask": false,
       "notes": "Nonblocking review nits from #718 (street lamp height, merged e16e25ae). Tool only, `lib/sources/street_furniture.py` and `lib/layers/decor_layer.py`.\n\n1. No test covers `plan_cell` passing `road_lines` and `observed_lamp_heights` to `set_lamp_heights` (resolved rows and fallbacks).\n2. `observed_lamp_heights` skips only a literal `source: inference` or an `unresolved_reason`; a designer row the decor plan itself treats as inference can still set a mapped lamp's height.\n3. `OSMGround.road_lines` omits bridge, tunnel and `layer != 0` ways, so lamps beside an elevated main road get 6, not 8.\n4. `rules/handoff-layered-passes.md` says a lamp under a canopy is shortened, not dropped; under 3 blocks of clearance it is still refused.\n\nDone: each is fixed or recorded as intended.\n\n\nClosed at bfc9ce832dd4522159e0e026ac599437812f773d: All four items resolved: test added, inferred rows record no lamp height, raised and bridge ways count for height, short lamp under a canopy recorded as intended. Reviewed 18d26281: APPROVE.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-719"}
+  ,
+    {
+      "id": 729,
+      "title": "A path surface does not spread into unseen ground",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A path's surface does not spread into unseen ground. Covers I-117 (S-210).\nCAUSE. Woodland not mapped as wood reads as shade; the shade fill copies the nearest seen column within 12, here the asphalt footway (lib/layers/ground_layer.py about :452-465). The mapped-way-within-3 limit (:466) covers paving and brick but not tarmac. Footway half-width is 1; the S-210 box has 446 tarmac columns, 36 mapped.\nSCOPE. A guessed column outside a mapped path's width never takes that path's surface (tarmac, gravel, dirt), across shade fill, bridge_paths and denoise. Extend the #679 past_road pattern; the replacement must not be paving (or a paving halo appears). Keep observed #325 widening and road and car-park behaviour. Files: lib/layers/ground_layer.py and its test. Same file as the other two ground tasks: run one at a time.\nACCEPTANCE. Synthetic tests. python3 scripts/ground_layer.py --world southampton-build --cell 50,-40 --skip-preview: tarmac in the box x6468..6495, z-5092..-5060 of the kinds PNG is at most 40 columns.\n S-210 (after a separately authorised ground redo): only the footpath is tarmac; the woodland beside it is not.\nNOT VERIFIED. In game.\n\n\nClosed at 61bbafd03c003418057a05fc694bdfffbe1339df: A mapped path's tarmac, gravel or dirt is no longer guessed past its own columns. Offline check of 50,-40: tarmac in the acceptance box 446 to 32 (limit 40). On hardstanding classes the replacement is yard paving, not lawn. Reviewed dd537be7: APPROVE. S-210 not checked in game.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-729"}
   ]
 }
