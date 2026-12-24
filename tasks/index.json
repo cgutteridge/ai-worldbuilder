@@ -71,22 +71,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Cut waiting on the full-suite flock. SEEN. 2026-12-23: the pre-commit hook runs the full suite on each task/* commit and ship_branch runs it again on main after merge; at least six builders hit the 1800 s lock timeout. SCOPE. Measure suite time first. On task/* branches the hook runs the changed-file subset (reuse ship_branch.plan_tip_tests); full suite stays after merge. TRADE-OFF for the owner: some breaks first show on main at merge. ACCEPTANCE. Timings; a failing post-merge run is handled, not left on main."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/696-hook-merge-main"},
-    
-    
-    
-    
-    
-    {
-      "id": 704,
-      "title": "Undo does not restore blocks a build cleared with plain air",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "GOAL. Undo restores every block a build changed, including ones it cleared (ADR 004 decision 4). SEEN. 2026-12-24, reproduced during the task 695 review: no plain 'air' build write is restored by undo, whether the old block had an earlier owner or only a recorded prior; 'cave_air' restores both. CAUSE. lib/journal/cell_journal.py ~1139 drops ownership for air and ~1850 restores only owned positions. AFFECTS feature_build, house_build, water_body, structure_feature, station_feature, stoop, roof_passage, feature_details. ACCEPTANCE. Tests for both cases; existing journals still read."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/704-undo-air-clears"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/696-hook-merge-main"}
   
     
   
