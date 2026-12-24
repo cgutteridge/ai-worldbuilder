@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 713,
+  "nextTaskId": 714,
   "tasks": [
     {
       "id": 599,
@@ -56,7 +56,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "From the #704 review. Undo now restores positions a build cleared, but feature undo has no --skip-changed, so a block placed by hand in cleared space with a non-air prior is overwritten. Done: feature undo detects cleared positions that no longer read as the written air, keeps them by default with a printed count or offers --skip-changed like cell undo, with a synthetic test. No live world."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/711-undo-hand-blocks"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/711-undo-hand-blocks"},
+    {
+      "id": 713,
+      "title": "An imagery fetch stales trees, decor and labels in every cell",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen overnight 2026-12-24 while two cell builds ran: fetching new aerial tiles for one cell made trees, decor and labels stale in other, unrelated cells, causing repeated redos and refusals that left layers undone for a time. #709 fixed per-cell crown hashing; another staleness input still covers the whole world. Done: readiness and staleness for a cell depend only on the imagery covering that cell (and any margin it really reads), with a synthetic test; recorded evidence hashes do not all go stale once from the change, or the one-off cost is stated."
+    }
   
     
   
