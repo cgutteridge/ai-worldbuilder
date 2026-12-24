@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 704,
+  "nextTaskId": 705,
   "tasks": [
     {
       "id": 599,
@@ -139,7 +139,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Problem: zoned shop fronts at roughly 35 degrees are built with 2x3 and 3x3 recesses on every storey although the map outlines are straight and rasterise to 1x1 / 1x2 steps (I-084, snags S-161 and S-175, failed review 2026-12-23).\n\nCause (diagnosed 2026-12-24): feature_roof_zones.square_footprint (morphological close then open, \"kill 1-block stairs\") runs on every zoned footprint and removes corner columns at the joins of angled buildings. Offline replay of the run: smoothing removes 2-3 columns from each of four shops (the rest of their loss is the lidar mass test); with it off the front steps 1-2 rows per column.\n\nDeliverable: a footprint whose axis is more than 15 degrees from the grid keeps its mapped columns (no smoothing); near-axis footprints are smoothed as before. Scope: lib/builds/feature_roof_zones.py and its tests; roof_read.roof_columns follows through the same helper. Synthetic fixtures: a rotated rectangle keeps every mapped column and a near-axis footprint with a one-block spur is still smoothed.\n\nNot in scope: the few 2x2 steps and one-column glass gaps at shop joins that remain with smoothing off; rebuilding any world element (owner decides; then review S-161 / S-175 in game).\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/703-angled-outline"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/703-angled-outline"},
+    {
+      "id": 704,
+      "title": "Undo does not restore blocks a build cleared with plain air",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Undo restores every block a build changed, including ones it cleared (ADR 004 decision 4). SEEN. 2026-12-24, reproduced during the task 695 review: no plain 'air' build write is restored by undo, whether the old block had an earlier owner or only a recorded prior; 'cave_air' restores both. CAUSE. lib/journal/cell_journal.py ~1139 drops ownership for air and ~1850 restores only owned positions. AFFECTS feature_build, house_build, water_body, structure_feature, station_feature, stoop, roof_passage, feature_details. ACCEPTANCE. Tests for both cases; existing journals still read."
+    }
   
     
   
