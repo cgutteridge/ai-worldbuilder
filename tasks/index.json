@@ -172,7 +172,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Problem: a garden file may name a hedge block as plain `oak_leaves` (no block state). Decor writes it as given, so Minecraft decays it: in cell 51,-43 (journal 4750) 33 of 61 hedge leaf blocks had gone soon after the apply, the readback found mismatches and the entry stayed `begun`.\n\nSeen in the Merton Road and Sherborne Road garden files (7 entries). Woodland bushes and the default hedge block already use persistent=true.\n\nDone when: every leaf block a decor barrier places carries persistent=true whatever the garden file says (persistent=false included), other blocks are unchanged, and a test covers it. Fix in the tool, not by editing the garden files.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-732"},
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/732-hedge-leaves", "claimedChatId": "local_3d0649ab-d485-4e18-b5b6-a99333515287"},
     {
       "id": 733,
       "title": "Untagged construction land shows the hard standing seen on the aerial",
