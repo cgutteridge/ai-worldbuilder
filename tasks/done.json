@@ -7258,5 +7258,16 @@
       "builderTask": false,
       "notes": "From the #704 review. Undo now restores positions a build cleared, but feature undo has no --skip-changed, so a block placed by hand in cleared space with a non-air prior is overwritten. Done: feature undo detects cleared positions that no longer read as the written air, keeps them by default with a printed count or offers --skip-changed like cell undo, with a synthetic test. No live world.\n\nClosed at b84af60278b5464ba22bc2341998a94875bdb728: Independent review APPROVE at 9756cc99 after two blockers were fixed. Feature undo keeps hand-placed blocks in cleared space; element_undo --restore-cleared forces the full restore, only on the undo itself. Fluids, snow, fire and gravity blocks are restored over. Not covered: ice from frozen inflow is kept; ground undo can still overwrite a kept block; not tried live.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/711-undo-hand-blocks"}
+  ,
+    {
+      "id": 713,
+      "title": "An imagery fetch stales trees, decor and labels in every cell",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen overnight 2026-12-24 while two cell builds ran: fetching new aerial tiles for one cell made trees, decor and labels stale in other, unrelated cells, causing repeated redos and refusals that left layers undone for a time. #709 fixed per-cell crown hashing; another staleness input still covers the whole world. Done: readiness and staleness for a cell depend only on the imagery covering that cell (and any margin it really reads), with a synthetic test; recorded evidence hashes do not all go stale once from the change, or the one-off cost is stated.\n\nClosed at 1ab7a628d359948a81eb8ac856a052db8d3a9f6d: Independent review APPROVE at e9879910. Imagery evidence is hashed per cell plus a 40-block margin; every evidence hash changes once. Minor left: mosaic mask files not hashed (none exist); mosaics sampled at one pixel per column; manifest rows without a position still count everywhere.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/713-imagery-staleness"}
   ]
 }
