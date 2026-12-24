@@ -1722,7 +1722,8 @@ def undo(target, *, strict=True, meta=None, keep_changed=False):
     @param target: plan name or ``(cell, pass_)``
     @param strict: a readback mismatch raises and leaves the entry 'begun'
     @param meta: extra meta journalled with the entry
-    @param keep_changed: leave hand-changed blocks in the world (``cell_journal.Undo``)
+    @param keep_changed: leave hand-changed blocks in the world (``cell_journal.Undo``); a feature
+        undo leaves those in space the build cleared even without it
     @returns: Receipt
     @raises SystemExit: refused, nothing to undo, readback mismatch, or before_<plan> drift
     """

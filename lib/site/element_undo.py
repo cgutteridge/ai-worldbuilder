@@ -8,6 +8,7 @@ left (#134). Dry run by default; ``--apply`` needs ``SITE_OWNER`` and a claimed
 lock (prefer ``scripts/site_lock.py run``). Trees and decor keep the mask
 integrity path (``mask_undo``); feature and ground go straight to ``site_kit.undo``.
 A trees/decor plan undone by name also archives its now-stale mask (#570).
+A feature undo leaves a block placed by hand in space the build cleared, and prints the count (#711).
 
   python3 scripts/element_undo.py --world <name> house
   python3 scripts/element_undo.py --world <name> --cell 48,-44 --pass ground

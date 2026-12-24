@@ -7,6 +7,8 @@ Seam: ``element_undo.run`` over MemoryBlocks via ``journal_testkit.LiveApplyCase
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import time
 import unittest
@@ -541,6 +543,24 @@ class TestUndoMatchesBeforeStructure(ElementUndoCase):
         self.assertEqual(self.blocks.read((X0, 60, Z0)), 'minecraft:stone')
         self.assertEqual(self.blocks.read((X0 + 1, 60, Z0)), 'minecraft:dirt')
         self.assertEqual(self.blocks.read((X0, 61, Z0)), AIR)
+
+    def test_undo_keeps_a_hand_block_in_cleared_space_and_prints_the_count(self):
+        self.blocks.write((X0 + 1, 60, Z0), 'minecraft:dirt')
+        self.blocks.flush()
+        plan = site_kit.Plan('house')
+        plan.set(X0, 60, Z0, 'minecraft:air')
+        plan.set(X0 + 1, 60, Z0, 'minecraft:air')
+        self.run_apply(plan)
+        self.blocks.write((X0, 60, Z0), 'minecraft:glass')
+        self.blocks.flush()
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.run_live(plan='house', live=True), 0)
+
+        self.assertIn('left 1 hand-changed block(s) in place', out.getvalue())
+        self.assertEqual(self.blocks.read((X0, 60, Z0)), 'minecraft:glass')
+        self.assertEqual(self.blocks.read((X0 + 1, 60, Z0)), 'minecraft:dirt')
 
     def test_undo_in_build_order_passes_the_before_check(self):
         base = site_kit.Plan('base')
