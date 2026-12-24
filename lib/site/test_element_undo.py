@@ -542,6 +542,22 @@ class TestUndoMatchesBeforeStructure(ElementUndoCase):
         self.assertEqual(self.blocks.read((X0 + 1, 60, Z0)), 'minecraft:dirt')
         self.assertEqual(self.blocks.read((X0, 61, Z0)), AIR)
 
+    def test_undo_in_build_order_passes_the_before_check(self):
+        base = site_kit.Plan('base')
+        base.set(X0, 60, Z0, 'minecraft:stone')
+        base.set(X0 + 1, 60, Z0, 'minecraft:stone')
+        self.run_apply(base)
+        plan = site_kit.Plan('house')
+        plan.set(X0, 60, Z0, 'minecraft:air')
+        plan.set(X0 + 1, 60, Z0, 'minecraft:bricks')
+        self.run_apply(plan, modifies=['base'])
+
+        self.assertEqual(self.run_live(plan='base', live=True), 0)
+        self.assertEqual(self.run_live(plan='house', live=True), 0)
+
+        self.assertEqual(self.blocks.read((X0, 60, Z0)), 'minecraft:dirt')    # setUp dirt, under base
+        self.assertEqual(self.blocks.read((X0 + 1, 60, Z0)), AIR)
+
     def test_undo_fails_closed_when_erase_differs_from_before(self):
         plan = site_kit.Plan('house')
         plan.set(X0, 60, Z0, 'minecraft:bricks')

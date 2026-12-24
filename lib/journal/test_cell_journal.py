@@ -711,6 +711,64 @@ class TestUndo(Base):
         fresh.change(Undo('house'), self.apply)
         self.assertEqual(self.applied[-1].cells, {P(0, 0): STONE})
 
+    # --- #704: a prior snapshot may hold the block of a build that has been undone since ---------
+    def _house_over_trees(self):
+        leaf = 'minecraft:oak_leaves[persistent=true]'
+        self.build('g', 'ground', {P(0, 0, 0, 63): STONE}, cell=(0, 0))
+        self.build('t', 'trees', {P(0, 0): leaf, P(0, 0, 1): leaf}, cell=(0, 0))
+        self.build('house', 'feature', {P(0, 0): AIR, P(0, 0, 1): STONE, P(0, 0, 2): STONE}, modifies=('t',))
+
+    def test_undo_does_not_bring_back_trees_undone_before_the_feature(self):
+        self._house_over_trees()
+        self.reg.change(Undo(((0, 0), 'trees'), keep_changed=True), self.apply)
+        self.reg.change(Undo('house'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), AIR)              # cleared by the house
+        self.assertEqual(self.blocks.read(P(0, 0, 1)), AIR)           # overwritten by the house
+
+    def test_undo_does_not_bring_back_trees_redone_before_the_feature_undo(self):
+        self._house_over_trees()
+        self.reg.change(Undo('t'), self.apply)
+        self.build('t', 'trees', {P(0, 0, 3): 'minecraft:oak_log'}, cell=(0, 0))
+        self.reg.change(Undo('house'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), AIR)
+        self.assertEqual(self.blocks.read(P(0, 0, 1)), AIR)
+
+    def test_undo_in_build_order_does_not_bring_back_the_first_build(self):
+        self.build('a', 'feature', {P(0, 0): STONE, P(0, 0, 1): STONE})
+        self.build('b', 'feature', {P(0, 0): AIR, P(0, 0, 1): GLASS}, modifies=('a',))
+        self.reg.change(Undo('a'), self.apply)
+        self.reg.change(Undo('b'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), AIR)
+        self.assertEqual(self.blocks.read(P(0, 0, 1)), AIR)
+
+    def test_undo_in_build_order_follows_the_chain_to_the_first_prior(self):
+        self.blocks.write(P(0, 0), DIRT)
+        self.blocks.flush()
+        self.build('a', 'feature', {P(0, 0): STONE})
+        self.build('b', 'feature', {P(0, 0): GLASS}, modifies=('a',))
+        self.build('c', 'feature', {P(0, 0): AIR}, modifies=('a', 'b'))
+        for name in ('a', 'b', 'c'):
+            self.reg.change(Undo(name), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), DIRT)
+
+    def test_undo_keeps_a_prior_block_the_undone_build_did_not_put_there(self):
+        self.build('a', 'feature', {P(0, 0): STONE})
+        self.blocks.write(P(0, 0), GLASS)                             # by hand, after a
+        self.blocks.flush()
+        self.build('b', 'feature', {P(0, 0): AIR}, modifies=('a',))
+        self.reg.change(Undo('a'), self.apply)
+        self.reg.change(Undo('b'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), GLASS)
+
+    def test_undo_keeps_a_prior_block_of_a_build_undone_before_the_snapshot(self):
+        self.build('a', 'feature', {P(0, 0): STONE})
+        self.reg.change(Undo('a'), self.apply)
+        self.blocks.write(P(0, 0), STONE)                             # by hand, same block
+        self.blocks.flush()
+        self.build('b', 'feature', {P(0, 0): AIR})
+        self.reg.change(Undo('b'), self.apply)
+        self.assertEqual(self.blocks.read(P(0, 0)), STONE)
+
     def test_cells_at_returns_entry_blob(self):
         self.build('house', 'feature', {P(0, 0): STONE})
         seq = self.reg.entries(plan='house')[0].seq

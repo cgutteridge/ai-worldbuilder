@@ -1624,7 +1624,8 @@ def load_before_structure_blocks(structure_meta, m=None, save_root=None):
     return absolute_blocks(rel, origin)
 
 
-def verify_erase_matches_before(footprints, erase, m, *, save_root=None, ghost_filled=frozenset()):
+def verify_erase_matches_before(footprints, erase, m, *, save_root=None, ghost_filled=frozenset(),
+                                unwound=frozenset()):
     """Fail closed when the undo erase plan disagrees with before_<plan> (#123).
 
     Compared against the journalled erase values *before* any block write, so a
@@ -1637,6 +1638,8 @@ def verify_erase_matches_before(footprints, erase, m, *, save_root=None, ghost_f
     @param save_root: optional save directory override
     @param ghost_filled: erase positions journal undo deliberately restored to ghost ground
         (``before_<plan>`` has air there); exempt from the comparison
+    @param unwound: erase positions journal undo restored past a build since undone, whose block
+        ``before_<plan>`` still holds (#704); exempt likewise
     @raises SystemExit: any footprint position in ``erase`` differs from the structure
     """
     for plan_name, structure_meta, positions in footprints:
@@ -1646,7 +1649,7 @@ def verify_erase_matches_before(footprints, erase, m, *, save_root=None, ghost_f
         # Air in before_<plan> where undo wrote ghost ground is deliberate (feature built before
         # its ghost); the guard is for any other disagreement, e.g. ground the erase would lose.
         expected = {p: expected_all.get(p, 'minecraft:air') for p in positions
-                    if p in erase and p not in ghost_filled}
+                    if p in erase and p not in ghost_filled and p not in unwound}
         if not expected:
             continue
         rep = diff_against_before(expected, erase)
@@ -1747,7 +1750,8 @@ def undo(target, *, strict=True, meta=None, keep_changed=False):
         raise _journal_refusal(f'undo {label}', exc) from exc
     try:
         verify_erase_matches_before(footprints, ticket.writes.cells, m,
-                                    ghost_filled=ticket.writes.ghost_filled)
+                                    ghost_filled=ticket.writes.ghost_filled,
+                                    unwound=ticket.writes.unwound)
     except SystemExit:
         ticket.abandon(reason='erase plan differs from before_<plan> structure (#123)')
         raise

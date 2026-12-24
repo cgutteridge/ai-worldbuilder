@@ -222,6 +222,7 @@ class Writes:
     @param entities: recorded summons to rewrite after the blocks
     @param ghost_filled: undo positions restored to ghost ground instead of the (air) prior
     @param kept: hand-changed positions an ``Undo(keep_changed=True)`` leaves out of ``cells``
+    @param unwound: undo positions restored past the block of a build undone since the prior snapshot
     """
 
     plan: str
@@ -234,6 +235,7 @@ class Writes:
     entities: tuple = ()
     ghost_filled: frozenset = frozenset()
     kept: frozenset = frozenset()
+    unwound: frozenset = frozenset()
 
 
 @dataclass(frozen=True, eq=False)
@@ -1833,6 +1835,53 @@ class CellRegistry:
             out.update(cleared)
         return out
 
+    def _unwind_undone(self, restore: dict[Pos, str], taken: Mapping[Pos, int]) -> set[Pos]:
+        """Rewrite prior-snapshot restores that hold the block of a build undone since (#704).
+
+        That build's undo left the position alone because a later build had it, so the block
+        must not come back: its own prior is used instead, down the chain. A snapshot block it
+        did not put there (a hand change), or one of a build undone before the snapshot, stays.
+
+        @param restore: ``{pos: state}`` to write; edited in place for the positions in ``taken``
+        @param taken: ``{pos: seq of the build whose begin took the snapshot}``
+        @returns: positions changed
+        """
+        size = self.cell_size if self.cell_size is not None else cellmath.cell_size()
+        undone_at = {t: e.seq for e in self._entries.values()
+                     if e.kind == 'undo' and e.status == 'landed' and not e.undone for t in e.targets}
+        queue: dict[int, list[Pos]] = {}
+        for p, seq in taken.items():
+            queue.setdefault(seq, []).append(p)
+        changed: set[Pos] = set()
+        while queue:
+            at = max(queue)
+            by_cell: dict[Cell, set[Pos]] = {}
+            for p in queue.pop(at):
+                by_cell.setdefault((p[0] // size, p[2] // size), set()).add(p)
+            moved: dict[int, list[Pos]] = {}
+            for cell, wanted in by_cell.items():
+                # Builds standing when the snapshot was taken, oldest first.
+                live = [e for seq in self._by_cell.get(cell, ()) if seq < at
+                        and (e := self._entries[seq]).kind == 'build' and e.status in ('landed', 'mismatched')
+                        and (not e.undone or undone_at.get(seq, 0) > at)]
+                first = next((i for i, e in enumerate(live) if e.undone), None)
+                if first is None:
+                    continue
+                last: dict[Pos, tuple[_Entry, str]] = {}
+                for e in live[first:]:
+                    blob = self._blob(e.blob)
+                    last.update((p, (e, blob[p])) for p in wanted & blob.keys())
+                for p, (e, state) in last.items():
+                    if e.undone and same_state(state, restore[p], grass_may_decay=True):
+                        moved.setdefault(e.seq, []).append(p)
+            for seq, positions in moved.items():
+                prior = self._entries[seq].prior
+                cells = self._blob(prior) if prior is not None else {}
+                restore.update((p, cells.get(p, AIR)) for p in positions)
+                changed.update(positions)
+                queue.setdefault(seq, []).extend(positions)
+        return changed
+
     def _drop_changed(self, erase: dict[Pos, str], wrote: Mapping[Pos, str]) -> list[Pos]:
         """Remove hand-changed positions from an undo's erase plan (#677).
 
@@ -1881,6 +1930,7 @@ class CellRegistry:
         wrote.update(cleared)
         erase: dict[Pos, str] = {}
         by_prior: dict[str, list[Pos]] = {}
+        taken: dict[Pos, int] = {}                       # restored from a snapshot: its build
         for p in wrote:
             if p in under:
                 erase[p] = under[p].state
@@ -1888,6 +1938,7 @@ class CellRegistry:
                 src = earliest[p]
                 if src.prior is not None:
                     by_prior.setdefault(src.prior, []).append(p)
+                    taken[p] = src.seq
                 else:
                     erase[p] = AIR                      # legacy begin: no prior blob
         for prior, fallback in by_prior.items():
@@ -1896,6 +1947,7 @@ class CellRegistry:
             prior_cells = self._blob(prior)
             erase.update((p, prior_cells.get(p, AIR)) for p in fallback)
             del prior_cells
+        unwound = self._unwind_undone(erase, taken)
         # A clear whose restore is what it wrote (air over air) changed nothing.
         for p, state in cleared.items():
             if same_state(erase[p], state):
@@ -1931,7 +1983,8 @@ class CellRegistry:
         if kept:
             record.setdefault('meta', {})['kept'] = [list(p) for p in kept]
         writes = Writes(record['plan'], first.pass_, erase, 'undo', u,
-                        ghost_filled=frozenset(ghost_filled), kept=frozenset(kept))
+                        ghost_filled=frozenset(ghost_filled), kept=frozenset(kept),
+                        unwound=frozenset(unwound))
         return _Prepared(record, writes, bool(u.strict))
 
     def _begin(self, prep: _Prepared) -> Ticket:
