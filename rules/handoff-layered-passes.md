@@ -144,15 +144,15 @@ LIDAR OBJECTS IN DECOR
     permanent furniture. Unknown kinds never authorize a build. Keep uncertain
     observations unresolved with unresolved_reason; do not guess a label from
     lidar shape or colour samples alone.
-  - The owner or an agent can mark a decor item as not real in the cell's
+  - The owner can mark a decor item as not real in the cell's
     `reference/decor-furniture.json`. `rejected_items` is a list of
-    `{"cell": [x, z], "by": "owner"|"agent", "note": "..."}`. `by` records who
-    made the judgement: `owner` only for the owner's own verdict, `agent` for an
-    agent's read. Each entry names one column inside the
-    false item (a shed, garage, table, bin, bench, or any later furniture or
-    outbuilding kind). The match is that column. The item is listed unresolved
-    with reason `owner: not real` or `agent: not real` and builds nothing. An
-    entry without `by` reads as `unknown: not real`.
+    `{"cell": [x, z], "by": "owner", "note": "..."}`. `by` records who made a
+    rejection: `owner`, or `agent` where an agent has already recorded one. Each
+    entry names one column inside the false item (a shed, garage, table, bin,
+    bench, or any later furniture or outbuilding kind). The match is that column.
+    The item is listed unresolved with reason `owner: not real` or
+    `agent: not real`, following `by`, and builds nothing. An entry without `by`
+    reads as `unknown: not real`.
   - One classified object places its kind's recipe at the observed column (the
     anchor) on the actual ground, subject to the usual paving, ownership, mask
     and clearance guards. A multi-block kind (`bench`, `picnic_table`, `picnic_table_round`;

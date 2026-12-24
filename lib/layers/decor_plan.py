@@ -609,7 +609,8 @@ def build_decor_plan(
         clear of them); ``footprint`` when omitted
     @param water: mapped water columns; no lidar outbuilding candidate is proposed on them (#324)
     @param rejected_items: rejections (:func:`street_furniture.rejected_items`); a column inside
-        a furniture or outbuilding item lists it unresolved (``owner: not real``)
+        a furniture or outbuilding item lists it unresolved (``owner:``, ``agent:`` or
+        ``unknown: not real``, by who rejected it)
     @param evidence_ids: default evidence ids for aerial-derived rows
     @param root: world root for provenance evidence checks
     @returns: ``{'cell': [tx, tz], 'items': [...], 'reserved': {...}, 'frontages': [...],
