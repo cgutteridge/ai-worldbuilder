@@ -70,13 +70,13 @@
     {
       "id": 721,
       "title": "Street lamp posts are nether brick fence",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner, after seeing the 6-block lamps (#718) in game: the height is good, use nether brick fence for the post instead of oak fence. Change lamp_stack in lib/sources/street_furniture.py and its tests; then redo the trial cell 50,-43."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-721", "claimedChatId": "zen-newton-11adf9"}
   
     
   
