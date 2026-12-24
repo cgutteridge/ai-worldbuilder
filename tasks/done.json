@@ -7280,5 +7280,16 @@
       "builderTask": false,
       "notes": "GOAL. A built cell's layers go stale only when evidence that cell uses changes. SEEN. world southampton-build, cell 50,-43: check --operation labels reported trees and decor \"evidence changed after build: changed reference/decor-furniture.json; changed reference/trees-aerial-crowns.json\" after other sessions added entries for other cells. Crown reads were made per cell by #709; decor-furniture.json, trees-extra-crowns.json and supplement-roads.json (all keyed \"tx,tz\") are still hashed whole, and stamps recorded before #709 stay invalid. Imagery and the download log are #713, not this task. ACCEPTANCE. Test: another cell's entry leaves this cell current, this cell's own entry change stales it; recorded stamps whose own-cell evidence is unchanged do not force a rebuild; no apply or undo in any world.\n\n\nClosed at 1dea7a6e53d3fefd449f20da81d770eda74f4497: Cell-keyed spec files count only the cell's entry; recorded stamps with per-file hashes are restated against #713 and #714 rules. Stamps without per-file hashes stay stale once any hashed input changed. Independent review APPROVE after two rounds of fixes. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/vigilant-cartwright-671b5f"}
+  ,
+    {
+      "id": 715,
+      "title": "Site pages: finished cells never show as Completed",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "cell_gaps returns a 'done' flag that site_pages.classify, site_pages.gap_text and site_status.gap_summary treat as remaining work, so a finished cell reads 'Built, items remaining' / 'done'. Exclude it as a status flag; test with a gaps dict that carries done=True.\n\nClosed at d4bda327cee7b4ba230344fdf85f67fd5c0eca88: cell_gaps 'done' flag no longer counted as remaining work in site_pages.classify, gap_text and site_status.gap_summary; regression test; independent review approved 36c89c7e; merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/site-pages-done"}
   ]
 }
