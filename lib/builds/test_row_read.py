@@ -446,7 +446,8 @@ class Generator(unittest.TestCase):
         evidence = {'1': loaded(TR.shop), '2': loaded(TR.shop)}
         reader = RW.make_reader(loader=lambda way: evidence[way], role_id=ROLE, runner=Runner(pitched_text()))
         index = mock.Mock()
-        with mock.patch('osm_footprints.OSMIndex', return_value=index), \
+        with mock.patch.dict('os.environ', {'UNATTENDED': ''}), \
+                mock.patch('osm_footprints.OSMIndex', return_value=index), \
                 mock.patch.object(T, 'load_buildings', return_value=(self.row(), STREET)), \
                 mock.patch.object(RW, 'default_reader', return_value=reader) as default:
             out = io.StringIO()
@@ -461,6 +462,36 @@ class Generator(unittest.TestCase):
                 T.main(['--ways', '1', '2', '--no-read'])
             self.assertEqual(default.call_count, 2)
             self.assertNotIn('read_summary', skipped.getvalue())
+
+    def test_unattended_reads_only_when_asked_and_names_the_model_first(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from unittest import mock
+        from build_roles import resolve_roles
+        order = []
+        runner = Runner(pitched_text())
+
+        def run(cmd, stdin):
+            order.append(err.getvalue())
+            return runner(cmd, stdin)
+
+        reader = RW.make_reader(loader=lambda _w: loaded(TR.shop), role_id=ROLE, runner=run)
+        with mock.patch.dict('os.environ', {'UNATTENDED': '1'}), \
+                mock.patch('osm_footprints.OSMIndex'), \
+                mock.patch.object(T, 'load_buildings', return_value=(self.row(), STREET)), \
+                mock.patch.object(RW, 'default_reader', return_value=reader) as default:
+            with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(T.main(['--ways', '1', '2']), 0)
+            default.assert_not_called()
+            self.assertNotIn('read_summary', out.getvalue())
+            self.assertIn(f'pass --read to ask {resolve_roles().designer}', err.getvalue())
+            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                T.main(['--ways', '1', '2', '--replan', '--write'])
+            with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(T.main(['--ways', '1', '2', '--read']), 0)
+            self.assertIn('read_summary', out.getvalue())
+        self.assertTrue(order)
+        self.assertIn('model ask: claude-opus-5-5 (effort low)', order[0])
 
     def test_a_shop_row_on_the_terrace_body_path_is_read_per_building_instead(self):
         import test_terrace_body as TB
