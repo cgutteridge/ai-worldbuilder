@@ -7115,5 +7115,16 @@
       "builderTask": false,
       "notes": "GOAL. scripts/site_patrol.py ends with 'patrol cell X: N findings' and the report path. SEEN. 2026-12-23: progress lines every 1024 positions and no total line, so the count was read from report.json. SCOPE. Add the final line; thin the progress lines. ACCEPTANCE. Test on the output.\n\nClosed at 52dfcc82c4af05b9b474045f0e9f1c5fc4097628: A patrol cell run ends with one line of findings and report path; batch progress prints at most every 30 s (f91dca05), independent review APPROVE. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/702-patrol-total"}
+  ,
+    {
+      "id": 703,
+      "title": "Keep the mapped outline of angled footprints (no stair smoothing)",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Problem: zoned shop fronts at roughly 35 degrees are built with 2x3 and 3x3 recesses on every storey although the map outlines are straight and rasterise to 1x1 / 1x2 steps (I-084, snags S-161 and S-175, failed review 2026-12-23).\n\nCause (diagnosed 2026-12-24): feature_roof_zones.square_footprint (morphological close then open, \"kill 1-block stairs\") runs on every zoned footprint and removes corner columns at the joins of angled buildings. Offline replay of the run: smoothing removes 2-3 columns from each of four shops (the rest of their loss is the lidar mass test); with it off the front steps 1-2 rows per column.\n\nDeliverable: a footprint whose axis is more than 15 degrees from the grid keeps its mapped columns (no smoothing); near-axis footprints are smoothed as before. Scope: lib/builds/feature_roof_zones.py and its tests; roof_read.roof_columns follows through the same helper. Synthetic fixtures: a rotated rectangle keeps every mapped column and a near-axis footprint with a one-block spur is still smoothed.\n\nNot in scope: the few 2x2 steps and one-column glass gaps at shop joins that remain with smoothing off; rebuilding any world element (owner decides; then review S-161 / S-175 in game).\n\n\nClosed at a940382441a3d9ed651d2220a657656be08dbb44: Footprints more than 15 degrees off the grid keep their mapped outline; near-grid footprints squared as before. Full suite and independent review passed. World rebuild of the angled Portswood run not yet done.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/703-angled-outline"}
   ]
 }
