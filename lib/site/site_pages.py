@@ -146,8 +146,8 @@ def classify(cell, sts, gaps: dict | None, here, lock_task: str) -> str:
     if cell == here or in_flight or f'{cell[0]},{cell[1]}' in (lock_task or ''):
         return 'In progress'
     if gaps is not None:
-        # Ignore footprint: always a non-empty dict; unbuilt_footprint is the gate (#142).
-        if ss.layers_applied(sts) and not any(v for k, v in gaps.items() if v and k != 'footprint'):
+        # footprint is always a non-empty dict; unbuilt_footprint is the gate (#142).
+        if ss.layers_applied(sts) and not any(v for k, v in gaps.items() if k not in ss.NOT_GAPS):
             return 'Completed'
         return 'Built, items remaining' if ss.layers_applied(sts) else 'Layers incomplete'
     return 'Built, items remaining' if ss.layers_applied(sts) else 'Layers incomplete'
@@ -169,7 +169,7 @@ def gap_text(g: dict | None) -> str:
     has_fp = bool(fp and (fp.get('built_area') or fp.get('unbuilt_area') or fp.get('unbuilt_names')))
     parts = []
     for k, v in g.items():
-        if not v or k == 'footprint':
+        if not v or k in ss.NOT_GAPS:
             continue
         if k == 'unbuilt_footprint':
             if has_fp:

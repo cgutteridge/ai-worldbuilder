@@ -1,7 +1,10 @@
 """site_pages: media matching only links existing files; status classification; issue lookup (temp files only)."""
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import site_pages as sp
 
@@ -46,6 +49,19 @@ class TestSitePages(unittest.TestCase):
         self.assertEqual(sp.classify((49, -45), done, gaps, None, ''), 'Completed')
         self.assertIn('400', sp.gap_text(gaps))
         self.assertIn('0 unbuilt', sp.gap_text(gaps))
+
+    def test_done_flag_is_not_remaining_work(self):
+        """#715: cell_gaps reports done=True on a finished cell; it is a status, not a gap."""
+        done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor', 'labels')}
+        gaps = {
+            'in_flight': [], 'layers': [], 'trees_stale': False, 'features': [],
+            'done': True, 'unbuilt_footprint': [],
+            'footprint': {'built_area': 400, 'unbuilt_area': 0, 'unbuilt': [], 'unbuilt_names': []},
+        }
+        self.assertEqual(sp.classify((49, -45), done, gaps, None, ''), 'Completed')
+        self.assertNotIn('done', sp.gap_text(gaps))
+        with mock.patch.dict(sys.modules, {'cell_gaps': types.SimpleNamespace(cell_gaps=lambda _: gaps)}):
+            self.assertNotIn('done', sp.ss.gap_summary((49, -45)))
 
     def test_classify_refuses_completed_when_unbuilt_footprint(self):
         """#142: empty layers/features still cannot read Completed while unbuilt footprint remains."""
