@@ -1281,6 +1281,15 @@ class TestTracedFencePanels(unittest.TestCase):
                 (0, 0), items, world, way=set(), near1={(10, 11)}, owned=set(), masked=set())
         self.assertIn((10, 11), {(row['x'], row['z']) for row in report})
 
+    def test_a_closer_never_goes_to_a_separate_item_beside_it(self):
+        lone, step = [(-1, 2)], [(0, 0), (1, 1)]
+        rows = [{'kind': 'plank_fence', 'source': 'designer', 'cells': [list(q) for q in c]} for c in (lone, step)]
+        items = dp.build_decor_plan((0, 0), map_barriers={}, garden=[], rgb={}, canopy=set(), footprint=set(),
+                                    designer_items=rows)['items']
+        [first, second] = [i for i in items if i['id'].startswith('designer-')]
+        self.assertEqual((first['cells'], first['facing_basis']), ([[-1, 2]], {'-1,2': 'solid plank'}))
+        self.assertEqual(second['closers'], [[0, 1]])
+
     def test_placed_columns_are_shelves(self):
         from decor_layer import place_barriers_from_plan
 
