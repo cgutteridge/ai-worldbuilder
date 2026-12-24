@@ -59,13 +59,13 @@
     {
       "id": 735,
       "title": "Find why an 11-house apply landed with 7316 readback mismatches",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "southampton-build cell 50,-39, houses apply between 12:00Z and 12:14Z on 2026-12-24: the first apply read back 7316 mismatches and left the entry begun; site_recover rolled it back and the re-apply landed with 0. Another chat was building neighbouring 50,-40 under the same lock. See the run record site/burn/20261223T144613Z.md and the world journal. Related: 730 (rollback after restart). Done: cause named from the journal or server logs, and either fixed with a test or reported as not a tool fault. No live-world apply without the owner."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-735"},
     
     {
       "id": 737,
