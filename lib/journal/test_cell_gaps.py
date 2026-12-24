@@ -87,9 +87,24 @@ class CellGapsTest(unittest.TestCase):
             self.assertEqual(gaps.cell_gaps(CELL)['features'], [row])
         missing.assert_called_once()
 
+    def test_open_coverage_warning_and_marker_are_listed_until_cleared(self):
+        self.seed()
+        self.world.reg.change(Note(CELL, 'coverage', 'evidence stops at the edge', 'aerial-edge'))
+        self.world.reg.change(Note(CELL, 'marker', 'up'))
+        result = gaps.cell_gaps(CELL, features=False)
+        self.assertEqual(result['coverage_warnings'], ['aerial-edge'])
+        self.assertTrue(result['marker'])
+        self.assertFalse(result['done'])
+        self.world.reg.change(Note(CELL, 'coverage-dismiss', 'checked on site', 'aerial-edge'))
+        self.world.reg.change(Note(CELL, 'marker', 'none'))
+        result = gaps.cell_gaps(CELL, features=False)
+        self.assertEqual(result['coverage_warnings'], [])
+        self.assertFalse(result['marker'])
+
     def test_feature_status_and_hold_survive_the_completion_report(self):
         view = SimpleNamespace(
             ground='generated', trees=True, decor=True, labels=True, in_flight=[], notes=[], done=False,
+            marker=False,
             hold='review needed', features=[SimpleNamespace(id='railway_1_1', status='proposed'),
                                           SimpleNamespace(id='house', status='built')],
         )

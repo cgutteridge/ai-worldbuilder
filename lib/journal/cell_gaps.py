@@ -90,6 +90,7 @@ def cell_gaps(cell, features=True):
     Layers, features and in-flight entries come from the cell's journal view. Optional slow
     checks still report residual vector-map buildings and lidar trees-over-roof. In-flight
     entries (``begun``, an aborted apply) are listed so site_recover can finish them.
+    Open coverage warnings and a raised marker are listed too: both keep ``done`` false.
     When ``features`` is true, also records built vs unbuilt footprint area (#142); a
     non-empty ``unbuilt_footprint`` means the cell must not show as Completed.
 
@@ -129,6 +130,8 @@ def cell_gaps(cell, features=True):
         'features': residual + feature_gaps,
         'trees_over_roof': trees_over_roof_open(cell) if features else [],
         'hold': v.hold,
+        'coverage_warnings': [n.ref for n in v.notes if n.kind == 'coverage'],
+        'marker': v.marker,
         'done': v.done,
         'footprint': footprint,
         'unbuilt_footprint': list(footprint.get('unbuilt_names') or []),

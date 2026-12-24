@@ -63,6 +63,17 @@ class TestSitePages(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'cell_gaps': types.SimpleNamespace(cell_gaps=lambda _: gaps)}):
             self.assertNotIn('done', sp.ss.gap_summary((49, -45)))
 
+    def test_coverage_warning_or_marker_keeps_a_built_cell_from_completed(self):
+        """#716: either one makes cell_gaps report done=False, so it must show as remaining work."""
+        done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor', 'labels')}
+        for extra, shown in (({'coverage_warnings': ['aerial-edge']}, 'coverage warnings 1'),
+                             ({'marker': True}, 'marker')):
+            gaps = {'in_flight': [], 'layers': [], 'done': False, **extra}
+            self.assertEqual(sp.classify((49, -45), done, gaps, None, ''), 'Built, items remaining')
+            self.assertEqual(sp.gap_text(gaps).replace('_', ' '), shown)
+            with mock.patch.dict(sys.modules, {'cell_gaps': types.SimpleNamespace(cell_gaps=lambda _: gaps)}):
+                self.assertEqual(sp.ss.gap_summary((49, -45)).replace('_', ' '), shown)
+
     def test_classify_refuses_completed_when_unbuilt_footprint(self):
         """#142: empty layers/features still cannot read Completed while unbuilt footprint remains."""
         done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor', 'labels')}

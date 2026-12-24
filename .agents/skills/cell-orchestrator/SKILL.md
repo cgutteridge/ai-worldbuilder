@@ -228,7 +228,8 @@ ground stale (task 285) until the ground is redone.
    if model rows are absent, report verification as unavailable. This is a post-return check,
    not an up-front model gate; the existing end hook records the rows.
    After the builder returns, verify the lock is released, `cell_gaps.cell_gaps` for that cell
-   is empty, and registry status moved. Do not read the agent's transcript.
+   lists no remaining work (ignore `done` and `footprint`; `marker` stays true until the marker
+   moves), and registry status moved. Do not read the agent's transcript.
 5. Report to the user in a few lines. Then stop at the stop point.
 
 Snags go to issues via the `snag` skill (`scripts/issues.py add`); they never block a cell. A rebuild does not close an issue: the owner confirms it in review.

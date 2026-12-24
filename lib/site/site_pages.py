@@ -326,10 +326,10 @@ def index_page(infos: dict, not_started: list, here, lock: str) -> str:
     body = (f'<h1>Cells: completed and in progress</h1>'
             f'<p class="muted">{counts}{f" · not started: {len(not_started)}" if not_started else ""}<br>Marker (where work is): '
             f'{f"{here[0]},{here[1]}" if here else "none"} · Lock: {e(lock)}</p>'
-            f'<p class="muted"><strong>Completed</strong> means <code>cell_gaps.cell_gaps</code> is empty (including no unbuilt '
+            f'<p class="muted"><strong>Completed</strong> means <code>cell_gaps.cell_gaps</code> lists no remaining work (including no unbuilt '
             f'vector-map footprint). <strong>In progress</strong> means the marker is on it, '
             f'a stage is in flight, or the lock names it. <strong>Built, items remaining</strong> means ground, trees, decor and labels are applied but cell_gaps still lists work '
-            f'(houses, unbuilt footprint, lumps, stale trees). Thumbnails are the cell\'s existing ground preview.</p>{secs}')
+            f'(houses, unbuilt footprint, lumps, stale trees, coverage warnings). Thumbnails are the cell\'s existing ground preview.</p>{secs}')
     return page('Cells overview', body)
 
 
