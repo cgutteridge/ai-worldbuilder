@@ -7559,5 +7559,71 @@
       "builderTask": false,
       "notes": "southampton-build cell 50,-39, houses apply between 12:00Z and 12:14Z on 2026-12-24: the first apply read back 7316 mismatches and left the entry begun; site_recover rolled it back and the re-apply landed with 0. Another chat was building neighbouring 50,-40 under the same lock. See the run record site/burn/20261223T144613Z.md and the world journal. Related: 730 (rollback after restart). Done: cause named from the journal or server logs, and either fixed with a test or reported as not a tool fault. No live-world apply without the owner.\n\nClosed at 5ef54c9f5eb56a21a1154ac5da709ed68dd28456: Cause: another session moved the player away during the apply, the chunks unloaded and fills reported success while writing nothing (from logs, journal and transcripts). The writer now brings the player back and repeats the write, stopping after four attempts per step. Not run live. Reviewed 50f6b0ac: APPROVE.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-735"}
+  ,
+    {
+      "id": 740,
+      "title": "Traced fence runs still gap at sharp bends and between touching traces",
+      "status": "done",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up to #737. Each connected piece of a traced run gets one facing, so some hairpins and turned U shapes still gap (example columns (0,0),(3,6),(-1,8),(-3,4),(2,1)), and separate traced items that touch are panelled one at a time (2 of 6 touching pairs unjoined in one world). Split runs at corners and join touching items, with synthetic tests.\n\nClosed at 66ae52c88bc3521542648bf50b2cfdb1fe43bb56: Traced fence runs turn at corners and join touching traces; three review rounds. Very tangled runs of about 250 columns take up to 28 s and may stay unjoined.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-740", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
+  ,
+    {
+      "id": 741,
+      "title": "Apply writer: cap player pull-backs per apply and keep a failed result file",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up to #735 (review nits). The four-attempt limit is per write step, so a long slab run could pull a flying player back many times; clear the verified chunk list whenever a repeat is needed; sign, block-data and slab errors on unloaded chunks skip the repeat; a move during entity summons goes unreported; a re-apply overwrites the failed apply's result file. Separately, whether player movers should wait while another owner is writing needs an owner decision.\n\nClosed at 5aac569fce18e325294c96417dec869ca1c77204: Pull-backs capped at 6 per journal entry, repeats re-check chunks and cover sign, data and slab errors, failed result files kept. Not run live. Nit: recovery can summon entities a second time after a partial summon failure.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-741", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
+  ,
+    {
+      "id": 742,
+      "title": "Door step placed by a road can leave too little headroom on the stair",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up noted when #725 landed: check head room above the added door step or stair and keep the doorway walkable, with a synthetic test.\n\nClosed at 2d7a246fc2e37e5c9e61d36e12a69c85ce7cff95: Ground no longer paves low door-step treads or step_out lowered approaches. A ground re-apply of 48,-44 would clear 11 blocks; not run.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-742", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
+  ,
+    {
+      "id": 743,
+      "title": "Partial building request: spec naming and unread neighbours take default colours",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups noted when #722 landed: the spec of a partial building request is named as if it covered the whole feature, and buildings not requested are not read, so anything that looks at neighbours sees default colours.\n\nClosed at 73262787fe7ed7527dffb3b4d7f5a9d26676cf11: Partial building specs get a partial name and unrequested buildings reuse cached reads.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-743", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
+  ,
+    {
+      "id": 744,
+      "title": "Roads tagged as link roads are not classed",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up noted when #719 landed: highway=*_link ways get no road class. Class them as their parent road, with a synthetic test.\n\nClosed at e96f310a2a8d622a37fdeb24db52bee567855a68: highway *_link ways take the parent road class. About 511 m of link roads in southampton-build change on a redo.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-744", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
+  ,
+    {
+      "id": 745,
+      "title": "site_status reloads per cell and CellRegistry.touched is costly",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up noted when #720 landed: site page generation still reloads inputs per cell in site_status, and CellRegistry.touched is expensive across many cells. Profile and share the loads.\n\nClosed at 06d7a326753f9f9dca8be1b4e34915979b374d09: site_status, site_pages and touched share loads; output unchanged on a copy of the registry.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-745", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
   ]
 }
