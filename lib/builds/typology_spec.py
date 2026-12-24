@@ -42,6 +42,7 @@ This module writes spec JSON only. It never places blocks.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import itertools
 import json
 import math
@@ -128,8 +129,10 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
     @param buildings: one mapping per footprint
     @param streets: polylines, each a sequence of (x, z) points
     @param reader: optional ``(building, streets) -> record`` (:mod:`row_read`), called once per house or building of a
-        feature-path (commercial) row, except a building marked ``requested: False`` (kept for geometry only; it takes
-        class or district defaults) that no built plan in ``plans`` covers. Its storeys, roof and other label keys go into the spec; where it is
+        feature-path (commercial) row, except a building marked ``requested: False`` (kept for geometry only) that no
+        built plan in ``plans`` covers. Such a building takes ``reader.cached(building, streets)``, an earlier run's
+        read at no cost, when the reader has one, and class or district defaults otherwise; a spec holding one on
+        defaults is named ``<name>_partial_<requested ways>`` and says so in its notes (#743). Its storeys, roof and other label keys go into the spec; where it is
         unsure or has no image the building keeps its own lidar and class values, never a neighbour's (#474).
         Houses take only roof kind and image-read colour, retaining house_build storeys and geometry (#566).
     @param plans: optional ``{way_id: plan name}`` of ways a built feature plan already covers (:mod:`plan_specs`).
@@ -137,8 +140,8 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
         so ``reapply_feature`` re-lays the complete plan. Houses are not split (#461, #555).
     @returns: ``specs`` (``builder`` plus ``spec``; ``plan`` when the spec is a built plan's), ``needs_designer``
         (``way_id`` plus ``reason``) and, when a reader ran, ``reads`` (one record per read building) and
-        ``read_summary`` (dry-run lines). ``read_scope`` says which emitted buildings were not requested and
-        so not read. ``outside_selection`` names houses outside or crossing a requested box.
+        ``read_summary`` (dry-run lines). ``read_scope`` says which emitted buildings were not requested, and
+        which of those reused an earlier read or stayed on defaults. ``outside_selection`` names houses outside or crossing a requested box.
     """
     buildings = list(buildings)
     prepared = []
@@ -227,11 +230,9 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
             continue
         if reader is not None and group[0]['path'] == 'house':
             for row in _order(group, axis):
-                if not row['read_wanted']:
-                    continue
-                record = reader(row, streets)
-                reads.append(record)
-                _apply_house_read(row, record, house_looks)
+                record = _read_row(row, streets, reader, reads)
+                if record is not None:
+                    _apply_house_read(row, record, house_looks)
         specs.extend(_emit(group, axis, streets, reader, reads, plans))
     needs = [{'way_id': row['way_id'], 'reason': row['reason']}
              for row in prepared if row.get('reason')]
@@ -264,11 +265,18 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
         report['reads'] = reads
         report['read_summary'] = [row_read.summary_line(rec) for rec in reads] + [_read_total(reads)]
     if reader is not None:
-        unread = {row['way_id'] for row in prepared if not row['read_wanted']}
-        kept = [way for item in report['specs'] for way in item['spec']['ways'] if way in unread]
-        if kept:
-            report['read_scope'] = (f'{len(reads)} building(s) read; {len(kept)} not requested, kept for geometry '
-                                    'with class or district defaults: ways ' + ', '.join(sorted(kept, key=_way_order)))
+        emitted = [way for item in report['specs'] for way in item['spec']['ways']]
+        parts = []
+        for mark, phrase in (('reused', 'reused from an earlier read'),
+                             ('on_default', 'kept for geometry with class or district defaults')):
+            marked = {row['way_id'] for row in prepared if row.get(mark)}
+            ways = sorted((way for way in emitted if way in marked), key=_way_order)
+            if ways:
+                parts.append(f"{len(ways)} not requested, {phrase}: ways {', '.join(ways)}")
+                if mark == 'on_default':
+                    parts.append('the spec is named partial: request every way of the row for a complete spec')
+        if parts:
+            report['read_scope'] = '; '.join([f'{len(reads)} building(s) read', *parts])
     from build_evidence import generated_summary
     report['evidence_summary'] = [line for item in report['specs']
                                   for line in generated_summary(item['spec'], item['builder'])]
@@ -285,6 +293,31 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
 def _way_order(way_id: str) -> tuple[int, str]:
     """Numeric map ids in number order."""
     return len(way_id), way_id
+
+
+def _read_row(row: dict, streets, reader, reads: list[dict]) -> dict | None:
+    """This building's read record: bought when requested, else an earlier run's, else None (on defaults)."""
+    if row['read_wanted']:
+        record = reader(row, streets)
+        reads.append(record)
+        return record
+    cached = getattr(reader, 'cached', None)
+    record = cached(row, streets) if cached else None
+    row['reused' if record is not None else 'on_default'] = True
+    return record
+
+
+def _partial(name: str, note: str, rows: list[dict]) -> tuple[str, str]:
+    """A spec with buildings on defaults is not the whole feature's read: its name and note say so (#743)."""
+    left = sorted((row['way_id'] for row in rows if row.get('on_default')), key=_way_order)
+    if not left:
+        return name, note
+    asked = [f'w{way}' if way.isdigit() else _slug(way)
+             for way in sorted((row['way_id'] for row in rows if row['read_wanted']), key=_way_order)]
+    if len(asked) > 3:
+        asked = [asked[0], hashlib.sha256(' '.join(asked).encode()).hexdigest()[:8]]
+    return ('_'.join([name, 'partial', *asked]),
+            f"{note} Partial read: ways {', '.join(left)} not requested, on class or district defaults.")
 
 
 def _read_total(reads: list[dict]) -> str:
@@ -1132,6 +1165,7 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
     note = _note(ordered, phrase)
     if ordered[0]['path'] == 'house':
         note = _read_note(ordered, phrase)
+        name, note = _partial(name, note, ordered)
         pitch = PITCHED_RISE if ordered[0]['form'] in PITCHED_FORMS else FLAT_RISE
         if kind == 'terrace':
             spec, summary = _terrace_spec(
@@ -1153,12 +1187,10 @@ def _emit(group: list[dict], axis: str | None, streets, reader=None, reads=None,
     # and ridge the body evidence gave it, never a neighbour's.
     if reader is not None:
         for row in ordered:
-            if not row['read_wanted']:
-                continue
-            record = reader(row, streets)
-            reads.append(record)
-            _apply_read(row, record)
-        note = _read_note(ordered, phrase)
+            record = _read_row(row, streets, reader, reads)
+            if record is not None:
+                _apply_read(row, record)
+        name, note = _partial(name, _read_note(ordered, phrase), ordered)
     spec = {
         'name': name,
         'notes': note,
@@ -1236,8 +1268,7 @@ def _split_plans(spec: dict, ordered: list[dict], plans: dict, phrase: str) -> l
                                      for i, row in enumerate(rows)})})
     rest = [row for row in ordered if row not in covered]
     if rest:
-        name = _spec_name(_kind(rest)[0], rest, feature=True)
-        note = _read_note(rest, phrase)
+        name, note = _partial(_spec_name(_kind(rest)[0], rest, feature=True), _read_note(rest, phrase), rest)
         out.append({'builder': 'feature_build',
                     'spec': _subset(spec, name, note, {row['label']: row['label'] for row in rest})})
     return out
