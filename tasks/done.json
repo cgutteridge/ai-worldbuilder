@@ -7027,5 +7027,16 @@
       "builderTask": false,
       "notes": "GOAL. Replace hand-written inline scripts and engine-source reading. Build sessions ran 2,559 inline scripts (1,184 touching site specs) and read 2.95 MB of tool source.\nSCOPE. First sample those commands to find the common questions and edits. Then add brief show and set commands for site specs (validated on write) and a compact spec reference for house, feature and facade builders (--help or a schema command). Generic over place. Name them where designers and builders will look.\nACCEPTANCE. Synthetic tests; the most common sampled queries each have a one-line command; default output is brief.\nBUILDER FLAG. false: tool code on synthetic fixtures.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nClosed at df97d42697f0d682c29688449487923c6ce8aad3: site_spec.py views and edits build specs without reading whole files; edits confined to plain files under the world's site/builds. Independent review APPROVE after one fix round (14600670), squashed onto main with a trivial conflict resolution in build_roles.py. No live-world use. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/685-spec-commands"}
+  ,
+    {
+      "id": 693,
+      "title": "A house apply holds the site lock for about 27 minutes",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Cut the time a multi-house apply holds the site lock, which stalls other builders. SEEN. 2026-12-23, 14 Welbeck Avenue houses (cell 50,-42, house_build) held it about 27 minutes, with 0 percent CPU and no log output for part of that. SCOPE. Profile from step logs and synthetic data; move work that needs no lock outside it; print progress. Keep journal, readback and ownership guarantees. No live-world calls. ACCEPTANCE. Before and after figures.\n\nClosed at 10150ae9f6a2ea36e425cef8ed1377f106b0434d: Slab placement during apply runs at 0.2 s per block with progress output (b7af47b7), independent review APPROVE. Cause was 965 slabs placed one at a time (1072 s of 1368 s). After figures are calculated, not timed live. Planning before journal begin stays under the lock because it reads the world the lock protects; block_fill_batch for bottom slabs is untested. Merged locally, not pushed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/693-apply-lock-time"}
   ]
 }
