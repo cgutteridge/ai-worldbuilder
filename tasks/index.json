@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 706,
+  "nextTaskId": 710,
   "tasks": [
     {
       "id": 599,
@@ -30,13 +30,13 @@
     {
       "id": 686,
       "title": "Token cost: draft house and shop specs with the generator first (trial on one cell)",
-      "status": "doing",
+      "status": "todo",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": true,
-      "notes": "GOAL. Designers correct a generated draft instead of writing a spec from nothing. scripts/typology_spec.py drafts house and shop specs, but the cell-orchestrator skill, redo skill, rules/house-builds.md and rules/build-roles.md never mention it.\nSCOPE. Give its full JSON dump a brief default. Route designers to it, hand-writing only needs-designer cases. Trial on one cell and compare tokens and the built result with the current way. Image reads stay.\nACCEPTANCE. Token figures recorded for both ways; owner judges the built result in game; routing kept only if quality holds.\nBUILDER FLAG. true: a model designs specs, runs dry runs and the result is judged in game. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nReturned to todo: Offline half merged (fe459be4, review APPROVE). Remaining: the trial on a real cell, which needs the owner's judgement in game.\n\n[tasks CLI] Status update recorded; subject to human review."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder"},
+      "notes": "GOAL. Designers correct a generated draft instead of writing a spec from nothing. scripts/typology_spec.py drafts house and shop specs, but the cell-orchestrator skill, redo skill, rules/house-builds.md and rules/build-roles.md never mention it.\nSCOPE. Give its full JSON dump a brief default. Route designers to it, hand-writing only needs-designer cases. Trial on one cell and compare tokens and the built result with the current way. Image reads stay.\nACCEPTANCE. Token figures recorded for both ways; owner judges the built result in game; routing kept only if quality holds.\nBUILDER FLAG. true: a model designs specs, runs dry runs and the result is judged in game. Follow the dispatch gate.\nEVIDENCE: docs/plans/token-review-2026-12-23.md.\n\nReturned to todo: Offline half merged (fe459be4, review APPROVE). Remaining: the trial on a real cell, which needs the owner's judgement in game.\n\n[tasks CLI] Status update recorded; subject to human review.\n\nReturned to todo: Trial built on cell 55,-29 (13 houses, flats, two units; 0 mismatches, patrols 0; one agent used 249,520 tokens for features and ground). Draft quality: 3 specs edited, 1 rewritten, 2 hand-written. Still needed: owner verdict in game and a current-way token figure.\n\n[tasks CLI] Status update recorded; subject to human review."
+    },
     {
       "id": 687,
       "title": "Token cost: trial one model session for tree and decor passes",
@@ -150,6 +150,46 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. road_labels.py --apply works on a cell with no labels yet. SEEN. 2026-12-24, cell 55,-26: apply failed twice because an empty entity_query returns [] with no count header; journal entry labels_55_-26 left in flight, no labels summoned. ACCEPTANCE. Test with an empty reply; say how to clear the in-flight entry."
+    },
+    {
+      "id": 706,
+      "title": "typology_spec drafts detached houses as one terrace and a shop as a house",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Drafts keep detached houses separate and keep commercial buildings commercial. SEEN. 2026-12-24 trial on cell 55,-29 (task 686): 12 detached Hawkeswood Road houses roofed as one terrace; Company Shop drafted as a dormered house and had to be rewritten. ACCEPTANCE. Synthetic tests for both cases, generic over place."
+    },
+    {
+      "id": 707,
+      "title": "house_build has no front gables or per-house walls",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "l",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A house spec can give front gables and different walls per house in one feature. SEEN. 2026-12-24 trial on cell 55,-29: roofs join, front gables missing, angled walls show solid glass. ACCEPTANCE. Tests; owner judges in game."
+    },
+    {
+      "id": 708,
+      "title": "Black aerial pixels count as uncovered",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Aerial coverage checks tell real black pixels from missing imagery. SEEN. 2026-12-24 trial on cell 55,-29. ACCEPTANCE. Synthetic tests for dark ground inside coverage and true gaps."
+    },
+    {
+      "id": 709,
+      "title": "Editing shared aerial crown zones stales validation of unrelated cells",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. An edit to trees-aerial-crowns.json for one place does not force re-prepare of unaffected cells. SEEN. 2026-12-24, parallel builds on cells 55,-26 and 55,-29. ACCEPTANCE. Synthetic test: a zone edit outside a cell leaves its validation fresh; inside stales it."
     }
   
     
