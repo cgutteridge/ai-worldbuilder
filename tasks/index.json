@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 737,
+  "nextTaskId": 738,
   "tasks": [
     {
       "id": 599,
@@ -113,7 +113,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "2026-12-24: the owner set a stop at 80% of the 5-hour window. Usage was only read when an agent reported, so a long stretch of running agents used the whole window. Done: the burn skill says that with a usage limit the orchestrator sets a background timer (about 30-40 minutes) that reads usage, reads weekly usage too and reports it, and tells running agents to finish near the limit."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-736"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-736"},
+    {
+      "id": 737,
+      "title": "Fences traced from the aerial stand as thin panels, not solid planks",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Fences traced from the aerial stand as thin panels, not solid planks: wooden fence runs traced by the designer are built as thin shelf panels, like plot-boundary fences (#272). Covers I-119 (S-211). Owner: \"uses wood plants when the thinner fence panels would be nicer\".\n\nCAUSE. lib/layers/decor_plan.py (about :722-741) turns a designer barrier row with cells into a plan item with no `facing`. Only the plot-boundary path in lib/sources/garden_sources.py (outward_facings / panel_runs) sets facing. shelf_block (lib/layers/decor_plan.py:54-55) returns the full plank cube when facing is missing. The cell 50,-40 decor report has 166 aerial plank_fence columns placed as solid oak_planks and 6 photo-read or street columns as thin shelves. Verified from the code, the cell report and the S-211 picture. Not verified: how the panels look in game.\n\nSCOPE. Give each designer-traced plank_fence item `facing` and `facing_basis` per column by calling panel_runs (lib/sources/garden_sources.py) with fit=False and no plot owner; no second implementation. Each run takes the helper's fixed side (no new plot or garden lookup); only step and corner closers differ. Label the basis 'traced run: fixed side, no plot evidence', not the helper's 'public'. Traced cells are not moved. Any added closer must avoid roads, paths, buildings, other items and entrance openings. A single-column item stays a solid plank, labelled 'solid plank'. Mapped (vector_map) and plot-boundary items are unchanged. Generic, no place names in code. Files: lib/layers/decor_plan.py and its test; change garden_sources.py or decor_layer.py only if a test shows the need.\n\nACCEPTANCE. Synthetic tests: straight, diagonal, L-shaped and closed-loop runs have shelf boards joined (boards_joined); a lone column stays solid; an added closer is not placed on a blocked column; existing plot-boundary tests pass unchanged. python3 scripts/decor_layer.py --world southampton-build --cell 50,-40 (dry run) reports no decor undo conflicts, and in verification/site/highfield_50_m40_decor-dry-report.json every designer-plank_fence-* row in stats.barrier_report, except single-column items, has a `_shelf[` state.\nS-211 (after a separately authorised decor redo of 50,-40): the wooden fence strips read as continuous thin panels, not rows of crates, with no holes at the steps.\n"
+    }
   
     
   
