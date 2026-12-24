@@ -424,8 +424,9 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
     ``hardstanding`` (#727, ``land_use.hardstanding`` per column) is ``{column: kind}`` for columns of a class
     that sets ``surface.hardstanding`` (industrial and commercial ``paving``). There the lawn guesses
     give that kind instead: brick colour away from mapped ways (sun-warmed concrete), and unseen ground
-    away from mapped ways with no seen surface but paving or brick (or nothing seen at all). Seen lawn,
-    ground taking the nearest seen lawn, mapped grass and private frontage are as elsewhere. Unseen ground
+    away from mapped ways with no seen surface but paving or brick (or nothing seen at all). Seen lawn (unless
+    pale warm, ``pale_ground`` below, #731), ground taking the nearest seen lawn, mapped grass and private
+    frontage are as elsewhere. Unseen ground
     whose only seen surface is a mapped path's own (#729) takes the hardstanding kind, path near or not.
     ``pale_ground`` (#731, :func:`pale_ground_columns`) are columns where a pale warm mosaic colour
     (``ground_sources.pale_warm_columns``) is sun-lit hard standing: its lawn and its brick away from mapped
@@ -955,7 +956,9 @@ def pale_ground_columns(cell: tuple[int, int], idx, classes: dict | None = None)
     """Columns of the cell where a pale warm aerial colour is hard standing (#731).
 
     Those with no land-use class (or ``unknown``) and those of a class that sets ``surface.hardstanding``.
-    Residential, park, rural and every other named class keeps its lawn.
+    Columns classed residential, park, rural or any other named class keep their lawn. A garden with no
+    ``landuse=residential`` polygon is unclassed, so it is included; only its front is protected, by
+    ``private_frontage`` in :func:`classify`.
 
     @param cell: ``(tx, tz)``
     @param idx: ``OSMIndex``

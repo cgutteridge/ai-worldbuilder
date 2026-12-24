@@ -378,8 +378,10 @@ def path_widen(cls: str) -> int | None:
 def hardstanding(cls: str) -> str | None:
     """Surface kind that open ground takes in this class where lawn would only be guessed (``surface.hardstanding``, #727).
 
-    Industrial and commercial set ``paving``: warm, hazy concrete reads as brick or shade there. Aerial-seen
-    lawn is not affected. None (every other class, and unknown) keeps the lawn guess.
+    Industrial and commercial set ``paving``: warm, hazy concrete reads as brick or shade there. None (every
+    other class, and unknown) keeps the lawn guess. A class that sets it also lets a pale warm mosaic colour
+    override aerial-seen lawn (#731, ``ground_layer.pale_ground_columns``), as unclassed and unknown land do;
+    otherwise aerial-seen lawn is not affected.
 
     @param cls: class id; unknown ids use the ``unknown`` row
     @returns: ``'paving'`` or None
