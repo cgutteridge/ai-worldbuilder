@@ -829,7 +829,7 @@ class TestOwnerRejection(unittest.TestCase):
         self.assertEqual((len(report), unplaced), (1, []))
 
         # (32, 31) sits in the blob. The plan id is the lowest column, (30, 30).
-        veto = [{'cell': [32, 31], 'note': 'misread, not in the real world'}]
+        veto = [{'cell': [32, 31], 'by': 'owner', 'note': 'misread, not in the real world'}]
         plan = blob_plan(cells | other, rejected=veto)
         items = only(plan)
         self.assertEqual(len(items), 2)
@@ -855,7 +855,7 @@ class TestOwnerRejection(unittest.TestCase):
         self.assertFalse(prov.is_unresolved(built['provenance']))
         self.assertTrue(place(only(clear))[0])
 
-        plan = blob_plan(cells, rejected=[{'cell': [43, 42], 'note': 'not a garage'}])
+        plan = blob_plan(cells, rejected=[{'cell': [43, 42], 'by': 'owner', 'note': 'not a garage'}])
         (item,) = only(plan)
         self.assertEqual(item['type'], 'garage')
         self.assertNotEqual(item['id'], 'outbuilding-lidar-43-42')
@@ -866,7 +866,7 @@ class TestOwnerRejection(unittest.TestCase):
     def test_owner_reason_wins_when_the_blob_would_already_be_unresolved(self):
         cells = rect(30, 30, 3, 3)
         plan = blob_plan(cells, rgb={q: GREEN for q in cells},
-                         rejected=[{'cell': [31, 31], 'note': 'not real'}])
+                         rejected=[{'cell': [31, 31], 'by': 'owner', 'note': 'not real'}])
         (item,) = only(plan)
         self.assertEqual(item['provenance']['unresolved_reason'], sf.OWNER_NOT_REAL)
 
@@ -882,7 +882,7 @@ class TestOwnerRejection(unittest.TestCase):
 
         plan = plan_for(
             footprints=footprints, designer=designer,
-            rejected=[{'cell': [11, 10], 'note': 'shed'}, {'cell': [52, 52], 'note': 'garage'}])
+            rejected=[{'cell': [11, 10], 'by': 'owner'}, {'cell': [52, 52], 'by': 'owner'}])
         items = only(plan)
         self.assertEqual({i['type'] for i in items}, {'shed', 'garage'})
         for item in items:
@@ -902,7 +902,7 @@ class TestOwnerRejection(unittest.TestCase):
         rejected = []
         for x, z, kind in furniture:
             column = [x + 1, z] if kind in sf.FOOTPRINTS else [x, z]
-            rejected.append({'cell': column, 'note': kind})
+            rejected.append({'cell': column, 'by': 'owner', 'note': kind})
         plan = plan_for(map_furniture=furniture, rejected=rejected)
         by_kind = {i['kind']: i for i in plan['items'] if i.get('role') == 'furniture'}
         self.assertEqual(set(by_kind), set(sf.KINDS))
@@ -933,6 +933,6 @@ class TestOwnerRejection(unittest.TestCase):
             'provenance': {'source': 'photo_read', 'confidence': 'medium',
                            'evidence_ids': [], 'unresolved_reason': ''},
         }
-        dp._apply_owner_rejections([item], [{'cell': [1, 2], 'note': 'not a bin'}])
+        dp._apply_rejections([item], [{'cell': [1, 2], 'by': 'owner', 'note': 'not a bin'}])
         self.assertEqual(item['provenance']['unresolved_reason'], sf.OWNER_NOT_REAL)
         self.assertEqual(item['id'], 'lidar-object-1-2')

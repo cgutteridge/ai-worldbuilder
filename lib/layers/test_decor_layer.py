@@ -265,7 +265,7 @@ class TestPlaceFurniture(unittest.TestCase):
         rejected = []
         for (x, z), kind in zip(anchors, kinds):
             column = [x + 1, z] if kind in sf.FOOTPRINTS else [x, z]
-            rejected.append({'cell': column, 'note': kind})
+            rejected.append({'cell': column, 'by': 'owner', 'note': kind})
         found, report, unplaced = place(items, rejected)
         self.assertEqual(found, {})
         self.assertEqual(report, [])

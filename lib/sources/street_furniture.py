@@ -393,21 +393,29 @@ def designer_observations(cell: tuple[int, int], path: Path | None = None) -> li
 
 # One list for every furniture and outbuilding kind (#443, I-062). A column inside the
 # false item, never a plan id: the id follows the blob's lowest column and can move.
+# Who rejected the item is the row's ``by``; a row without one is ``unknown`` (#710).
 OWNER_NOT_REAL = 'owner: not real'
+AGENT_NOT_REAL = 'agent: not real'
+UNKNOWN_NOT_REAL = 'unknown: not real'
+# Precedence when several rows name one item: the first of these wins.
+NOT_REAL_REASONS = (OWNER_NOT_REAL, AGENT_NOT_REAL, UNKNOWN_NOT_REAL)
+_REASON_BY = {'owner': OWNER_NOT_REAL, 'agent': AGENT_NOT_REAL}
 
 
 def rejected_items(cell: tuple[int, int], path: Path | None = None) -> list[dict]:
-    """Owner vetoes for one cell: each names a column inside a false decor item.
+    """Rejections for one cell: each names a column inside a false decor item.
 
     File shape under the cell key, beside ``items`` and ``observations``:
-    ``"rejected_items": [{"cell": [x, z], "note": "..."}]``. One list covers every
+    ``"rejected_items": [{"cell": [x, z], "by": "owner"|"agent", "note": "..."}]``.
+    ``by`` says who made the judgement; any other or missing value is left off and the
+    rejection reads as unknown. The note is never parsed for it. One list covers every
     furniture and outbuilding kind (shed, garage, table, bin, bench, and any later
     kind). Missing file, cell or list → empty list. A row without a usable column
     is skipped.
 
     @param cell: (tx, tz)
     @param path: override spec path (tests)
-    @returns: ``[{'cell': [x, z], 'note'?}]``
+    @returns: ``[{'cell': [x, z], 'by'?, 'note'?}]``
     """
     entry = _load_designer_entry(cell, path)
     out: list[dict] = []
@@ -419,6 +427,8 @@ def rejected_items(cell: tuple[int, int], path: Path | None = None) -> list[dict
         except (TypeError, ValueError, IndexError):
             continue
         row = {'cell': column}
+        if raw.get('by') in _REASON_BY:
+            row['by'] = raw['by']
         if raw.get('note'):
             row['note'] = str(raw['note'])
         out.append(row)
@@ -432,13 +442,14 @@ def _as_column(pair) -> tuple[int, int] | None:
         return None
 
 
-def _rejection_columns(rejected) -> set[tuple[int, int]]:
-    cols: set[tuple[int, int]] = set()
+def _rejection_columns(rejected) -> dict[tuple[int, int], set[str]]:
+    """Reasons recorded against each rejected column; a bare pair is ``unknown``."""
+    cols: dict[tuple[int, int], set[str]] = {}
     for raw in rejected or ():
-        pair = raw.get('cell') if isinstance(raw, Mapping) else raw
-        column = _as_column(pair)
+        row = raw if isinstance(raw, Mapping) else {'cell': raw}
+        column = _as_column(row.get('cell'))
         if column is not None:
-            cols.add(column)
+            cols.setdefault(column, set()).add(_REASON_BY.get(row.get('by'), UNKNOWN_NOT_REAL))
     return cols
 
 
@@ -474,17 +485,20 @@ def _item_columns(item: Mapping) -> set[tuple[int, int]]:
     return cols
 
 
-def owner_veto_reason(item: Mapping, rejected) -> str:
-    """``owner: not real`` when ``rejected`` names a column inside ``item``, else ``''``.
+def veto_reason(item: Mapping, rejected) -> str:
+    """Why ``rejected`` stops ``item`` (who called it not real), else ``''``.
 
     ``rejected`` is the list from :func:`rejected_items`, or bare ``(x, z)`` pairs.
     The match uses the item's columns. The plan id is never consulted.
 
     @param item: decor plan item, or a dict carrying ``cell``, ``cells`` or ``x`` and ``z``
-    @param rejected: owner veto entries; empty means no veto
-    @returns: :data:`OWNER_NOT_REAL` or ``''``
+    @param rejected: rejection entries; empty means no veto
+    @returns: one of :data:`NOT_REAL_REASONS` or ``''``
     """
     veto = _rejection_columns(rejected)
-    if not veto or not (_item_columns(item) & veto):
+    if not veto:
         return ''
-    return OWNER_NOT_REAL
+    hits: set[str] = set()
+    for column in _item_columns(item) & veto.keys():
+        hits |= veto[column]
+    return next((reason for reason in NOT_REAL_REASONS if reason in hits), '')

@@ -301,6 +301,22 @@ class DesignerSpec(unittest.TestCase):
             {'cell': [1, 2]},
         ])
 
+    def test_rejection_reason_names_who_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'decor-furniture.json'
+            path.write_text(json.dumps({'0,0': {'rejected_items': [
+                {'cell': [1, 1], 'by': 'owner'},
+                {'cell': [2, 2], 'by': 'agent', 'note': 'parked cars'},
+                {'cell': [3, 3], 'note': 'owner: an old note is not a recorded source'},
+                {'cell': [4, 4], 'by': 'someone'},
+            ]}}))
+            rows = sf.rejected_items((0, 0), path)
+        reasons = [sf.veto_reason({'cells': [[n, n]]}, rows) for n in range(1, 6)]
+        self.assertEqual(reasons, [
+            'owner: not real', 'agent: not real', 'unknown: not real', 'unknown: not real', ''])
+        self.assertEqual(sf.veto_reason({'cells': [[3, 3], [2, 2]]}, rows), 'agent: not real')
+        self.assertEqual(sf.veto_reason({'cells': [[3, 3], [2, 2], [1, 1]]}, rows), 'owner: not real')
+
 
 
 if __name__ == '__main__':

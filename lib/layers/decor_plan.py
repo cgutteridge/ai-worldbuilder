@@ -15,8 +15,9 @@ Sources (cheapest first; later still listed when they add something new):
   * aerial dark-green thin strips standing free of buildings (lidar-confirmed when given)
   * designer ``reference/decor-furniture.json`` (and optional observations)
   * photo observations that name a kind but no coordinate → unresolved
-  * owner ``rejected_items`` in that file: a column inside a false furniture or
-    outbuilding item lists it unresolved (``owner: not real``) and it is not built
+  * ``rejected_items`` in that file: a column inside a false furniture or
+    outbuilding item lists it unresolved (``owner:``, ``agent:`` or ``unknown: not real``,
+    by who rejected it) and it is not built
 """
 from __future__ import annotations
 
@@ -532,14 +533,14 @@ def _lidar_hints(items, hm, components) -> None:
                 item['lidar_height'] = _group_height(hm, group)
 
 
-def _apply_owner_rejections(items: Sequence[dict[str, Any]], rejected) -> None:
-    """Mark furniture and outbuildings that contain an owner veto column.
+def _apply_rejections(items: Sequence[dict[str, Any]], rejected) -> None:
+    """Mark furniture and outbuildings that contain a rejected column.
 
     Barriers are left alone. The reason replaces any earlier unresolved reason:
-    the owner has said the item is not real.
+    someone has judged the item not real.
 
     @param items: decor plan items, mutated in place
-    @param rejected: owner veto entries (:func:`street_furniture.rejected_items`)
+    @param rejected: rejection entries (:func:`street_furniture.rejected_items`)
     """
     import street_furniture as sf
 
@@ -548,7 +549,7 @@ def _apply_owner_rejections(items: Sequence[dict[str, Any]], rejected) -> None:
     for item in items:
         if item.get('role') not in ('furniture', ob.KIND):
             continue
-        reason = sf.owner_veto_reason(item, rejected)
+        reason = sf.veto_reason(item, rejected)
         if not reason:
             continue
         provenance = item.get(prov.PROVENANCE_KEY)
@@ -607,7 +608,7 @@ def build_decor_plan(
     @param building_columns: every building column near the cell (outbuilding blobs keep one column
         clear of them); ``footprint`` when omitted
     @param water: mapped water columns; no lidar outbuilding candidate is proposed on them (#324)
-    @param rejected_items: owner vetoes (:func:`street_furniture.rejected_items`); a column inside
+    @param rejected_items: rejections (:func:`street_furniture.rejected_items`); a column inside
         a furniture or outbuilding item lists it unresolved (``owner: not real``)
     @param evidence_ids: default evidence ids for aerial-derived rows
     @param root: world root for provenance evidence checks
@@ -888,7 +889,7 @@ def build_decor_plan(
     keep_clear = (set(openings or ()) | set(route)
                   | gs.reserved_openings(frontages or ()) | gs.reserved_route(frontages or ()))
     reserved = reserve_openings(items, keep_clear)
-    _apply_owner_rejections(reserved['items'], rejected_items)
+    _apply_rejections(reserved['items'], rejected_items)
     plan = {'cell': [int(cell[0]), int(cell[1])], 'items': reserved['items'],
             'reserved': {'openings': sorted([int(x), int(z)] for x, z in keep_clear),
                          'conflicts': reserved['conflicts']},
@@ -984,9 +985,9 @@ def _outbuilding_items(
 
     Mapped water columns never take a lidar blob (#324): the placer refuses them, so a blob
     there (a boat or pontoon on a river) would only show as an unresolved item.
-    ``rejected`` is the owner's veto list: a column inside an item lists that item unresolved.
+    ``rejected`` is the rejection list: a column inside an item lists that item unresolved.
 
-    @param rejected: owner veto entries (:func:`street_furniture.rejected_items`)
+    @param rejected: rejection entries (:func:`street_furniture.rejected_items`)
     @returns: ``(items, door targets)``; the targets are the house and route columns a
         shifted footprint uses to recompute its door
     """
@@ -1149,7 +1150,7 @@ def fallback_furniture(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Suppressed neighbour observations, to place only if none of their mapped winners places.
 
     Same-anchor and unobserved suppressions are never fallbacks. Nor is one with an
-    owner-vetoed winner: the veto rejects the physical object, so its other observations stay
+    rejected winner: the rejection covers the physical object, so its other observations stay
     suppressed.
 
     @param plan: decor plan
@@ -1158,7 +1159,7 @@ def fallback_furniture(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
     import street_furniture as sf
 
     vetoed = {i.get('id') for i in unresolved_items(plan)
-              if i[prov.PROVENANCE_KEY]['unresolved_reason'] == sf.OWNER_NOT_REAL}
+              if i[prov.PROVENANCE_KEY]['unresolved_reason'] in sf.NOT_REAL_REASONS}
     out: list[dict[str, Any]] = []
     for record in plan.get('suppressed_observations') or []:
         if (not record.get('distance') or record.get('source') not in OBSERVED_SOURCES
