@@ -80,13 +80,13 @@
     {
       "id": 729,
       "title": "A path surface does not spread into unseen ground",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. A path's surface does not spread into unseen ground. Covers I-117 (S-210).\nCAUSE. Woodland not mapped as wood reads as shade; the shade fill copies the nearest seen column within 12, here the asphalt footway (lib/layers/ground_layer.py about :452-465). The mapped-way-within-3 limit (:466) covers paving and brick but not tarmac. Footway half-width is 1; the S-210 box has 446 tarmac columns, 36 mapped.\nSCOPE. A guessed column outside a mapped path's width never takes that path's surface (tarmac, gravel, dirt), across shade fill, bridge_paths and denoise. Extend the #679 past_road pattern; the replacement must not be paving (or a paving halo appears). Keep observed #325 widening and road and car-park behaviour. Files: lib/layers/ground_layer.py and its test. Same file as the other two ground tasks: run one at a time.\nACCEPTANCE. Synthetic tests. python3 scripts/ground_layer.py --world southampton-build --cell 50,-40 --skip-preview: tarmac in the box x6468..6495, z-5092..-5060 of the kinds PNG is at most 40 columns.\n S-210 (after a separately authorised ground redo): only the footpath is tarmac; the woodland beside it is not.\nNOT VERIFIED. In game.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-729"},
     
     {
       "id": 731,
