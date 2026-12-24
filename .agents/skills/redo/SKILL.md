@@ -220,8 +220,9 @@ Same model for both → one session (evidence table, then apply). Different
 models → designer session first (table + hand-off, no apply), then builder
 session (apply only). Feature hand-off is `site/builds/<name>.json` via
 `feature_build` when the build fits that path. Ghosts are not part of redo AI
-roles. Trees, decor and ground plans are script-generated; their redos do not
-require a designer/builder hand-off.
+roles. Trees and decor redos are one session with no designer/builder hand-off
+(`one_session_elements` in `config/build-roles.json`); ground plans are
+script-generated.
 
 ## Guards
 

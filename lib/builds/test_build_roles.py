@@ -90,6 +90,42 @@ class TestResolveRoles(unittest.TestCase):
             self.assertEqual(roles.builder, 'sonnet-high')
             self.assertTrue(roles.split_sessions)
 
+    def test_one_session_elements_default_designer_to_builder(self):
+        cfg = {
+            'tool': 'claude-code', 'designer': 'opus-low', 'builder': 'sonnet-medium',
+            'one_session_elements': ['trees', 'decor'],
+        }
+        for element in ('trees', 'decor'):
+            roles = BR.resolve_roles(element=element, config=cfg)
+            self.assertEqual(roles.designer, 'sonnet-medium', msg=element)
+            self.assertFalse(roles.split_sessions, msg=element)
+        for element in (None, 'house', 'feature', 'ground'):
+            self.assertEqual(
+                BR.resolve_roles(element=element, config=cfg).designer, 'opus-low', msg=element,
+            )
+        self.assertEqual(
+            BR.resolve_roles(element='trees', designer='opus-low', config=cfg).designer,
+            'opus-low',
+        )
+        self.assertEqual(
+            BR.resolve_roles(element='trees', builder='other', config=cfg).designer, 'other',
+        )
+
+    def test_live_config_is_one_session_for_trees_and_decor_only(self):
+        cfg = BR.load_build_roles()
+        for element in BR.ELEMENTS:
+            roles = BR.resolve_roles(element=element, config=cfg)
+            self.assertEqual(roles.same_model, element in ('trees', 'decor'), msg=element)
+
+    def test_unknown_one_session_element_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'roles.json'
+            path.write_text(json.dumps({
+                'tool': 't', 'designer': 'd', 'builder': 'b', 'one_session_elements': ['tree'],
+            }), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                BR.load_build_roles(path)
+
     def test_format_line_and_block(self):
         roles = BR.BuildRoles(
             tool='claude-code',

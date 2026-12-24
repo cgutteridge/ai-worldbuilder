@@ -6,7 +6,8 @@ builds. Defaults live in ``config/build-roles.json``; callers may override
 per task or sitting. Lidar ghosts are mechanical and do not use this module.
 
 Same designer and builder id → one session (both roles still declared).
-Different ids → designer writes the hand-off only; builder is sole apply owner.
+Elements listed in the config's ``one_session_elements`` default the designer to
+the builder. Different ids → designer writes the hand-off only; builder is sole apply owner.
 """
 
 from __future__ import annotations
@@ -194,6 +195,9 @@ def load_build_roles(path: Path | None = None) -> dict[str, Any]:
         val = data.get(key)
         if not isinstance(val, str) or not val.strip():
             raise ValueError(f'build-roles config missing non-empty {key!r}')
+    single = data.get('one_session_elements', [])
+    if not isinstance(single, list) or any(e not in ELEMENTS for e in single):
+        raise ValueError(f'build-roles one_session_elements must be a list from {ELEMENTS}')
     return data
 
 
@@ -202,6 +206,7 @@ def resolve_roles(
     designer: str | None = None,
     builder: str | None = None,
     tool: str | None = None,
+    element: str | None = None,
     config: dict[str, Any] | None = None,
     config_path: Path | None = None,
 ) -> BuildRoles:
@@ -210,11 +215,14 @@ def resolve_roles(
     When ``tool`` matches the config tool (or tool is omitted), missing
     designer/builder fall back to the config. When ``tool`` differs from the
     config tool and designer is omitted, designer defaults to the builder so
-    both roles stay named without pulling another host's model ids.
+    both roles stay named without pulling another host's model ids. An
+    ``element`` in the config's ``one_session_elements`` also defaults the
+    designer to the builder; an explicit designer still wins.
 
     @param designer: optional designer override
     @param builder: optional builder override
     @param tool: optional tool override
+    @param element: optional one of ``ELEMENTS``; selects per-element session rules
     @param config: optional pre-loaded config (skips disk)
     @param config_path: optional config path when ``config`` is None
     @returns: resolved roles
@@ -231,7 +239,7 @@ def resolve_roles(
         designer_out = designer.strip()
         if not designer_out:
             raise ValueError('designer model id must be non-empty when passed')
-    elif tool_out == cfg_tool:
+    elif tool_out == cfg_tool and element not in cfg.get('one_session_elements', ()):
         designer_out = str(cfg['designer']).strip()
     else:
         designer_out = builder_out
@@ -317,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
     p_show.add_argument(
         '--element',
         choices=ELEMENTS,
-        help='with --block, append the reading list for each role',
+        help='with --block, resolve roles for this element and append its reading lists',
     )
 
     p_res = sub.add_parser('resolve', help='resolve roles with optional overrides')
@@ -327,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     p_res.add_argument(
         '--element',
         choices=ELEMENTS,
-        help='with --block, append the reading list for each role',
+        help='with --block, resolve roles for this element and append its reading lists',
     )
     out = p_res.add_mutually_exclusive_group()
     out.add_argument(
@@ -345,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.element and not args.block:
         ap.error('--element needs --block')
     if args.cmd == 'show':
-        roles = resolve_roles(config_path=args.config)
+        roles = resolve_roles(element=args.element, config_path=args.config)
         print(format_roles_block(roles, args.element) if args.block else format_roles_line(roles))
         return 0
     if args.cmd == 'resolve':
@@ -353,6 +361,7 @@ def main(argv: list[str] | None = None) -> int:
             designer=args.designer,
             builder=args.builder,
             tool=args.tool,
+            element=args.element,
             config_path=args.config,
         )
         if args.json:
