@@ -35,7 +35,7 @@ OPTIONAL_COLUMNS = ('surface', 'street_face', 'trees', 'ground_texture', 'woodla
                     'palette', 'roofs', 'storeys', 'terrace_roofs', 'facade', 'sign')
 # Building appearance under a district profile (ADR 006, read by typology_spec). Absent means no default.
 TYPOLOGY_ROOFS = ('flat', 'gable', 'hip', 'mansard', 'shed')
-SURFACE_KEYS = ('unmapped_paving', 'path_widen')
+SURFACE_KEYS = ('unmapped_paving', 'path_widen', 'hardstanding')
 # Standing height, in metres, for the lidar source and the lines source (#317, #368).
 # The gate and the hedge/belt reader share this one value.
 MIN_STANDING_M = 2.0
@@ -59,6 +59,7 @@ WOODLAND_DECOR_SHARE_KEYS = (
 )
 WOODLAND_DECOR_KEYS = WOODLAND_DECOR_SHARE_KEYS + ('scrub',)
 UNMAPPED_PAVING_KINDS = ('dirt', 'grass')     # ground_layer surface kinds; null keeps aerial paving
+HARDSTANDING_KINDS = ('paving',)              # ground_layer surface kinds; null keeps the lawn guess (#727)
 MAX_PATH_WIDEN = 6                            # blocks; surface.path_widen is null or 1..this (#325)
 MAX_GROUND_TEXTURE_FLOWER_SHARE = 0.05        # meadow flowers stay sparse (#319 prototype 1.5%)
 MAX_WOOD_FLOOR_EDGE = 8                       # ground_texture.wood.edge, in columns (#348)
@@ -119,6 +120,9 @@ def validate_table(doc: dict) -> dict:
             paving = surface.get('unmapped_paving')
             if paving is not None and paving not in UNMAPPED_PAVING_KINDS:
                 raise TableError(f'{cid}: surface.unmapped_paving {paving!r} not null or in {UNMAPPED_PAVING_KINDS}')
+            yard = surface.get('hardstanding')
+            if yard is not None and yard not in HARDSTANDING_KINDS:
+                raise TableError(f'{cid}: surface.hardstanding {yard!r} not null or in {HARDSTANDING_KINDS}')
             widen = surface.get('path_widen')
             if widen is not None and (isinstance(widen, bool) or not isinstance(widen, int)
                                       or not 1 <= widen <= MAX_PATH_WIDEN):
@@ -369,6 +373,18 @@ def path_widen(cls: str) -> int | None:
     @returns: reach in whole blocks, or None
     """
     return (defaults(cls).get('surface') or {}).get('path_widen')
+
+
+def hardstanding(cls: str) -> str | None:
+    """Surface kind that open ground takes in this class where lawn would only be guessed (``surface.hardstanding``, #727).
+
+    Industrial and commercial set ``paving``: warm, hazy concrete reads as brick or shade there. Aerial-seen
+    lawn is not affected. None (every other class, and unknown) keeps the lawn guess.
+
+    @param cls: class id; unknown ids use the ``unknown`` row
+    @returns: ``'paving'`` or None
+    """
+    return (defaults(cls).get('surface') or {}).get('hardstanding')
 
 
 def tree_cover(cls: str) -> str | None:
