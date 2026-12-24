@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 727,
+  "nextTaskId": 730,
   "tasks": [
     {
       "id": 599,
@@ -126,6 +126,38 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. Cell queue offers the stream water step. Covers I-108 (S-198).\nCAUSE. #695 added scripts/stream_water.py (dry run by default), never applied live; neither lib/journal/registry_next.py nor the build skills run it, so mapped streams stay dry. Offline dry run for cell 52,-44: 5 pools, 304 water columns, 6 weirs.\nSCOPE. next/status list a stream step after ground for cells with open waterway lines, including already-built cells; a pending stream makes a finished cell not done. An empty run journals nothing, so \"nothing to plan\" needs a recorded pass (as labels do) and next stays cheap. A pool skipped while waiting on another cell's weir does not count as done. The orchestrator skill runs it as a mechanical apply under the site lock. A later ground redo over a stream must not clash or destroy it (the 52,-44 plan replaces ground/decor in 234 columns; #695 noted a cave_air clash): add a test. Files: lib/journal/registry_next.py, lib/journal/cell_journal.py, lib/journal/cell_readiness.py, scripts/cell_registry.py, lib/builds/stream_water.py, scripts/README.md, .agents/skills/cell-orchestrator/SKILL.md, colocated tests.\nACCEPTANCE. Synthetic tests; python3 scripts/cell_registry.py --world southampton-build status --cell 52,-44 shows the stream step pending. No live apply in this task.\n S-198 (separately authorised): after python3 scripts/stream_water.py --world southampton-build --cell 52,-44 --apply, water is seen along the channel from the footbridge.\nNOT VERIFIED. Live water flow and look in game.\n"
+    },
+    {
+      "id": 727,
+      "title": "Industrial and commercial ground is paved unless lawn is seen",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. Industrial and commercial ground is paved unless lawn is seen. Covers I-110, S-204.\nCAUSE. Warm hazy hardstanding reads as \"brick\" or \"shade\". Brick away from mapped ways becomes lawn (lib/layers/ground_layer.py about :401-408) and so does unseen paving (:466); neither checks land use. Cell 54,-25 has the industrial class; an offline probe cut grass in the S-204 point window from 426 to 121.\nSCOPE. On mapped industrial or commercial land use, those two fallbacks give paving (not brick); aerial-seen lawn is unchanged and unknown land use keeps today's behaviour. ADR 006 (about :59-63) and rules/craftsmanship.md say other land-use classes stay unread by ground paint: add a surface.* key in config/land-use-classes.json (as #316 did), validate it in lib/sources/land_use.py, and amend both documents. Generic, no place names in code. Files: lib/layers/ground_layer.py, lib/sources/land_use.py, config/land-use-classes.json, rules/craftsmanship.md, docs/adr/006, tests.\nACCEPTANCE. Synthetic tests. python3 scripts/ground_layer.py --world southampton-build --cell 54,-25 --skip-preview (no block writes; saves the world and writes dry report and kinds files): total grass on the printed kinds: line falls from about 4,000 to under 2,000, and the kinds PNG shows paving in the yard at x6982,z-3125.\n S-204 (after a separately authorised ground redo): the concrete yard behind the Northam Road terrace is paved, not grass.\nNOT VERIFIED. In game; dark warm columns there may be something else; probe numbers are approximate. S-200 is separate (its spot has no land-use class).\n"
+    },
+    {
+      "id": 728,
+      "title": "Shaded greenery is not read as paving",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [
+        727
+      ],
+      "builderTask": false,
+      "notes": "GOAL. Shaded greenery is not read as paving. Covers I-111 (S-201).\nCAUSE. Bluish-green shaded vegetation is neither lawn (hue 31-110) nor shade (saturation >=0.22), so it becomes paving (lib/sources/ground_sources.py about :635-641); bridge_paths then carries those false patches on (lib/layers/ground_layer.py about :449). Offline probe of the S-201 box: paving 1,659; bridging mapped ways only 866; plus the green rule 358. Both parts are needed.\nSCOPE. In ground classify only (mosaic only): a light or dark column with hue 100-200 is shade, with no saturation floor; path bridging extends only from mapped ways (vmap.pri >= 40). Do not change aerial_class: decor hedges, garden_sources, outbuildings and footprint overlap use it. Files: lib/layers/ground_layer.py, tests.\nACCEPTANCE. Synthetic tests. python3 scripts/ground_layer.py --world southampton-build --cell 50,-43 --skip-preview: paving in the box x6475..6525, z-5460..-5400 of the kinds PNG is under 450 columns. Control cell 54,-25: its paving falls by no more than 5% (probe: 6,659 to 6,461).\n S-201 (after a separately authorised ground redo): no long light-grey paving patches across the back gardens.\nNOT VERIFIED. In game; imagery dates. Blocked by the industrial-ground task (same file and cell).\n"
+    },
+    {
+      "id": 729,
+      "title": "A path surface does not spread into unseen ground",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A path's surface does not spread into unseen ground. Covers I-117 (S-210).\nCAUSE. Woodland not mapped as wood reads as shade; the shade fill copies the nearest seen column within 12, here the asphalt footway (lib/layers/ground_layer.py about :452-465). The mapped-way-within-3 limit (:466) covers paving and brick but not tarmac. Footway half-width is 1; the S-210 box has 446 tarmac columns, 36 mapped.\nSCOPE. A guessed column outside a mapped path's width never takes that path's surface (tarmac, gravel, dirt), across shade fill, bridge_paths and denoise. Extend the #679 past_road pattern; the replacement must not be paving (or a paving halo appears). Keep observed #325 widening and road and car-park behaviour. Files: lib/layers/ground_layer.py and its test. Same file as the other two ground tasks: run one at a time.\nACCEPTANCE. Synthetic tests. python3 scripts/ground_layer.py --world southampton-build --cell 50,-40 --skip-preview: tarmac in the box x6468..6495, z-5092..-5060 of the kinds PNG is at most 40 columns.\n S-210 (after a separately authorised ground redo): only the footpath is tarmac; the woodland beside it is not.\nNOT VERIFIED. In game.\n"
     }
   
     
