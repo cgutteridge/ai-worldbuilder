@@ -64,7 +64,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 
 import cellmath
-from ground_sources import PATH_WIDTH, ROAD_CLASSES, SURFACE_KIND, road_width
+from ground_sources import PATH_WIDTH, ROAD_CLASSES, SURFACE_KIND, road_class, road_width
 from railway_evidence import PLANNER_BOX, Line
 
 RAIL_MIN_STEP_RUN = 100
@@ -383,7 +383,7 @@ def crossing_is_feature(road: Mapping, crossing=None) -> bool:
         flags = (tags.get('crossing:barrier'), tags.get('crossing:light'), tags.get('crossing:bell'))
     else:
         flags = (crossing.barrier, crossing.light, crossing.bell)
-    return highway in ROAD_CLASSES or any(_equipped(flag) for flag in flags)
+    return road_class(highway) in ROAD_CLASSES or any(_equipped(flag) for flag in flags)
 
 
 def _crossing_indices(path, poly, along, half):

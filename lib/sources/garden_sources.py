@@ -746,7 +746,7 @@ def tree_canopy_columns(cell: tuple[int, int], maps=None) -> set[tuple[int, int]
 
 def plots_for(box: tuple[int, int, int, int], margin: int = 60):
     """Plots touching ``box``: ({cell: plot id}, {plot id: info}, set of street columns)."""
-    from ground_sources import ROAD_CLASSES, line_cells, road_width
+    from ground_sources import ROAD_CLASSES, line_cells, road_class, road_width
     from osm_footprints import OSMIndex, _addr, grow_plots
 
     from coverage import area_classes, building_land_use
@@ -761,7 +761,7 @@ def plots_for(box: tuple[int, int, int, int], margin: int = 60):
     pavement = max(land_use.pavement_width(c) for c in land_use.CLASSES)
     street: dict = {}
     for (name, hw, pts), props in zip(idx.streets, idx.street_props):
-        if hw in ROAD_CLASSES and any(x0 - margin <= x <= x1 + margin and z0 - margin <= z <= z1 + margin
+        if road_class(hw) in ROAD_CLASSES and any(x0 - margin <= x <= x1 + margin and z0 - margin <= z <= z1 + margin
                                       for x, z in pts):
             for q in line_cells(pts, road_width(props) / 2 + pavement):
                 street[q] = True

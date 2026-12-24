@@ -33,6 +33,13 @@ class FrontColumnsTest(unittest.TestCase):
         self.assertEqual(set(FP.front_columns(self.cells, [street()], occupied=neighbour)),
                          {(x, 20) for x in range(15, 25)})
 
+    def test_a_link_road_fronts_a_building_like_its_parent_road(self):
+        for highway in ('primary_link', 'tertiary_link'):
+            with self.subTest(highway=highway):
+                self.assertEqual(FP.front_columns(self.cells, [street(highway=highway)]),
+                                 FP.front_columns(self.cells, [street(highway='primary')]))
+        self.assertEqual(FP.front_columns(self.cells, [street(highway='motorway_link')]), {})
+
     def test_alleys_and_missing_streets_do_not_invent_fronts(self):
         for streets in ([], [street(service='alley')], [street(service='parking_aisle')],
                         [street(service='driveway')], [street(highway='path')]):
