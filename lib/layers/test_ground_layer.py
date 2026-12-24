@@ -130,6 +130,42 @@ class TestGroundDecisions(unittest.TestCase):
         self.assertEqual(kind[(x0 + 1, z0)], 'grass')
         self.assertEqual(kind[(x0 + 2, z0 + 2)], 'grass')                      # shade takes the lawn around it
 
+    def test_bluish_green_mosaic_colour_is_shade_not_paving(self):
+        """#728: shaded greenery takes the ground seen around it, however weakly it is coloured."""
+        import ground_sources as gs
+        cell, x0, z0 = (48, -44), 6144, -5632
+        live = {(x0 + i, z0 + j): (50, 'stone') for i in range(12) for j in range(12)}
+        greenery = {(x0 + i, z0 + j) for i in range(3, 9) for j in range(3, 9)}
+        lawn = (0.64, 0.60, 0.54)
+
+        def classify(colour):
+            rgb = {(x0 + i, z0 + j): lawn for i in range(-4, 16) for j in range(-4, 16)}
+            rgb.update({q: colour for q in greenery})
+            kind, _ = gl.classify(cell, live, self.Osm(), rgb)
+            return kind[(x0 + 5, z0 + 5)]
+        for colour in ((0.44, 0.50, 0.48), (0.52, 0.58, 0.57), (0.50, 0.51, 0.51)):     # dark, light, near neutral
+            self.assertIn(gs.aerial_class(colour), ('light', 'dark'))                  # other layers: unchanged
+            self.assertEqual(classify(colour), 'grass', colour)
+            self.assertEqual(classify(gs.RegRGB(colour)), 'paving', colour)            # registered aerial: as before
+        self.assertEqual(classify((0.44, 0.46, 0.50)), 'paving')                       # blue-grey, hue 220
+
+    def test_only_a_mapped_way_is_carried_across_shade(self):
+        """#728: facing ends of aerial-only paving are not bridged; the same ends on a mapped way are."""
+        cell, x0, z0 = (48, -44), 6144, -5632
+        live = {(x0 + i, z0 + j): (50, 'stone') for i in range(25) for j in range(15)}
+        ends = {(x0 + i, z0 + j) for i in list(range(-4, 8)) + list(range(17, 29)) for j in (6, 7, 8)}
+        rgb = {(x0 + i, z0 + j): (0.64, 0.60, 0.54) for i in range(-4, 29) for j in range(-4, 19)}
+        rgb.update({(x0 + i, z0 + j): (0.44, 0.39, 0.27) for i in range(8, 17) for j in range(-4, 19)})
+        rgb.update({q: (0.85, 0.85, 0.85) for q in ends})
+        kind, how = gl.classify(cell, live, self.Osm(), rgb)
+        self.assertEqual(kind[(x0 + 4, z0 + 7)], 'paving')                             # the seen paving stays
+        self.assertEqual(kind[(x0 + 12, z0 + 7)], 'grass')
+        self.assertEqual(how['path carried across shade'], 0)
+        way = self.Osm({q: 'paving' for q in ends}, {q: 60 for q in ends})
+        kind, how = gl.classify(cell, live, way, rgb)
+        self.assertEqual(kind[(x0 + 12, z0 + 7)], 'paving')
+        self.assertGreater(how['path carried across shade'], 0)
+
     def test_shade_beside_a_road_does_not_widen_the_carriageway(self):
         """#679: guessed columns off the mapped width take pavement, then lawn, never the road's tarmac."""
         cell = (48, -44)
@@ -419,10 +455,11 @@ class TestGroundDecisions(unittest.TestCase):
         x0, z0 = 6144, -5632
         shaded = {(x0 + i, z0 + j) for i in range(4, 8) for j in range(4, 8)}
         aerial.update({q: self.SHADE for q in shaded})
-        yard = {q: 'paving' for q in shaded}                     # only the shaded columns are on the class
-        kind, how = gl.classify(cell, live, osm, aerial, hardstanding=yard)
-        self.assertEqual({kind[q] for q in shaded}, {'paving'})
-        self.assertEqual({kind[q] for q in live if q not in shaded}, {'grass'})
+        block = {(x0 + i, z0 + j) for i in range(2, 10) for j in range(2, 10)}   # brick colour two deep around it
+        kind, how = gl.classify(cell, live, osm, aerial, hardstanding={q: 'paving' for q in block})
+        self.assertEqual({kind[q] for q in block}, {'paving'})
+        self.assertEqual({kind[q] for q in live if q not in block}, {'grass'})
+        self.assertGreater(how['unseen ground on hardstanding -> paving'], 0)
 
     def test_hardstanding_leaves_seen_and_mapped_lawn_and_private_frontage(self):
         cell, osm, live, aerial, yard = self._yard(self.LAWN)

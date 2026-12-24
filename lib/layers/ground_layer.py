@@ -224,6 +224,7 @@ def past_road(best: str, voters, kinds: dict, road, paths=frozenset()) -> str:
 PATH_KINDS = ('paving', 'brick', 'gravel', 'dirt', 'tarmac')
 BRIDGE_REACH = 30       # longest shaded stretch a path is carried across, in blocks
 BRIDGE_ANGLE = 0.82     # cos of the largest bend allowed between a path's two ends (~35°)
+SHADE_HUE = (100.0, 200.0)   # bluish-green: greenery in shade on the z19 mosaic, at any saturation (#728)
 
 
 def _path_ends(shade: set, kind: dict, bound=frozenset()) -> list:
@@ -348,6 +349,23 @@ def denoise(kind: dict, locked: set, how: Counter, road=frozenset(), paths=froze
 
 
 # --- 2. what is on the ground ------------------------------------------------------------
+def ground_class(rgb) -> str:
+    """:func:`ground_sources.aerial_class` as the ground reads it: bluish-green is shade, not paving (#728).
+
+    Shaded vegetation on the mosaic is too blue for lawn and too weakly coloured for the shade
+    rule, so a light or dark mosaic colour with a hue in :data:`SHADE_HUE` hides the ground.
+    Registered aerials (``RegRGB``) keep their own classes. ``aerial_class`` itself is unchanged:
+    hedges, gardens, outbuildings and footprint overlap read it.
+
+    @param rgb: 0..1 RGB triple of one column
+    @returns: shade | lawn | brick | light | dark
+    """
+    a = aerial_class(rgb)
+    if a in ('light', 'dark') and not isinstance(rgb, RegRGB) and SHADE_HUE[0] <= hsv(rgb)[0] <= SHADE_HUE[1]:
+        return 'shade'
+    return a
+
+
 def nearest_path_kind(q: tuple[int, int], reach: int, path_kind: dict) -> str | None:
     """Surface kind of the mapped path column nearest to ``q`` within ``reach`` blocks (#325), else None.
 
@@ -371,6 +389,8 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
              hardstanding: dict | None = None) -> tuple[dict, Counter]:
     """Surface kind per free column: vector map first, aerial where the map is silent, fill under shade.
 
+    The aerial is read by :func:`ground_class` (bluish-green is shade, #728), and a path is carried
+    across shade only from mapped way columns (``vmap.pri`` of 40 or more).
     ``private_frontage`` (shared residential frontage from ``garden_sources``, #240) are columns of an
     identified house's own front garden: guessed lawn there stays lawn rather than becoming the
     shopfront-forecourt paving, so private frontage reads apart from public pavement.
@@ -412,7 +432,7 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
     on_path = {q for q, p in vmap.pri.items() if p == PRI['path']}
     paths = set(on_path)                                  # plus observed widening: where a path surface is seen (#729)
     x0, z0, x1, z1 = cellmath.bounds(cell, MARGIN)
-    aer = {q: aerial_class(c) for q, c in rgb.items() if x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
+    aer = {q: ground_class(c) for q, c in rgb.items() if x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
     raw = aer
     aer = majority(aer, set(aer))
     kind, how = {}, Counter()
@@ -488,7 +508,8 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
                 if q in shaded or aer.get(q) not in ('brick', 'light'):
                     how['mapped path colour voted along its length'] += 1
     gap = free - set(kind)
-    seen_kind = {q: k for q, k in kind.items() if q not in shaded}
+    # only a mapped way is carried on: paving guessed from the aerial is often a false patch (#728)
+    seen_kind = {q: k for q, k in kind.items() if q not in shaded and vmap.pri.get(q, 0) >= 40}
     for q, k in bridge_paths(seen_kind, gap, vmap.road, paths).items():
         kind[q] = k
         how['path carried across shade'] += 1
