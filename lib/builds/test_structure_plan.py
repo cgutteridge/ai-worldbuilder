@@ -1757,6 +1757,30 @@ class PathLandingTests(unittest.TestCase):
                     self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(ys, ys[1:])), ys)
                 self.assertFalse(any('JOIN AUDIT' in line for line in m['inferences']))
 
+    def test_ground_one_block_up_past_the_landing_gets_a_last_stair_not_a_step(self):
+        def rising(x, z):
+            return 15 if max(20 - x, x - 40) in (8, 9) else self.ground(x, z)
+
+        m = self.member(terrain=rising)
+        self.assertEqual(m['status'], 'planned', m['failures'])
+        for which, j in enumerate(m['joins']):
+            end, out = (20, -1) if which == 0 else (40, 1)
+            self.assertEqual((j['approach'], j['meets']), (8, [end + out * 8, 50]))
+            self.assertEqual((j['landing']['surface'], j['landing']['step'], j['landing']['dip']), (15, 0, 0))
+            facing = 'west' if which == 0 else 'east'
+            self.assertIn([end + out * 8, 15, 50, f"{m['params']['step_block']}[facing={facing},half=bottom]"],
+                          m['blocks'])
+        self.assertFalse(any('JOIN AUDIT' in line for line in m['inferences']))
+
+    def test_a_one_column_bump_past_the_landing_is_still_reported(self):
+        def bumped(x, z):
+            return 15 if max(20 - x, x - 40) == 8 else self.ground(x, z)
+
+        m = self.member(terrain=bumped)
+        self.assertEqual(m['status'], 'planned', m['failures'])
+        for j in m['joins']:
+            self.assertEqual((j['approach'], j['landing']['surface'], j['landing']['step']), (7, 14, -1))
+
     def test_stair_approaches_have_half_block_traversal_steps_and_a_full_landing(self):
         for top in (10, 20):
             with self.subTest(top=top):
