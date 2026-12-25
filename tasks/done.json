@@ -7647,5 +7647,38 @@
       "builderTask": false,
       "notes": "Limits noted when #726 landed: there is no way to decline a mapped stream in a cell; gaps that only lidar would fill do not reopen the step; a map read error is reported as no gaps (open_streams returns []).\n\nClosed at 568f2d9a53980b341a97aacb40c055e3e09c8b6f: Streams can be declined and restored per cell, lidar gaps reopen the step, map read errors are reported. Declining leaves the ghost bank strip unsurfaced.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-739", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
+  ,
+    {
+      "id": 746,
+      "title": "Site recovery can summon entities a second time after a partial summon failure",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Review nit on #741. site_recover's applied path re-runs the writer with all journalled entities, so after a 'k of N sent' failure with matching blocks all N are summoned again. Skip entities already present, with a synthetic test, and narrow the 'entity summons are never repeated' sentence in rules/process.md to within one apply. Also in site_kit.apply, leave journal_status out of the summary printed before ticket.finish (it reads as begun on an apply that then lands).\n\nClosed at 4f701bacfe7328ba6c1536c1b1a58d40dc1aefcd: Recovery summons only missing entities; hanging types matched by block. Not run live. reconcile --fix may also re-summon entities (not verified, no current generator plans entities).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-746", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
+  ,
+    {
+      "id": 747,
+      "title": "Doorway approaches: clear headroom over the ledge stair and keep trees and decor out of the lowered columns",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups from #742. stoop.step_out places a ledge stair without clearing the two blocks above it; door_clearance (used by trees and decor) does not include the lowered sill-height columns. Synthetic tests.\n\nClosed at faa9a6ed483b92b23549cf3ddd27482a14748c98: Head room cleared over ledge stairs; trees and decor keep lowered approaches clear.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-747", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
+  ,
+    {
+      "id": 748,
+      "title": "Misleading refusal and step messages for partial specs and declined streams",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups from #743 and #739. Applying a partial-named spec is refused with 'prepare first', but preparing never creates that plan: say to request the whole row. A stream step held back by a declined cell with nothing to build prints 'until the stream step of X lands': say restore-stream reopens it. A reused neighbour from an old read cache without a fascia-frames file loses its shop front while reported as reused: say so in the printed report.\n\nClosed at 4605de973b2791b654a7018f29e8ec8cae4cd917: Partial-spec, declined-stream and lost shop front messages corrected; printed restore-stream commands include --world.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-748", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
   ]
 }
