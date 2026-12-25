@@ -98,6 +98,8 @@ class LayerReapply:
         import cellmath
         plan, ground = _plan_rebuild(command, registry, sorted({e.plan for e in live}))
         touched = {cellmath.cell_of(x, z) for x, _y, z in plan.cells}
+        # The journal records the home cell too, written or not (task 752), so its ground goes stale.
+        touched.add(registry.feature_home(feature, plan.cells))
         builds = [e for e in registry.entries(plan=feature) if e.kind == 'build' and e.pass_ == 'feature']
         for entry in builds:
             if not entry.undone or entry == builds[-1]:
@@ -157,6 +159,7 @@ class LayerReapply:
         """
         from readiness_evidence import policy_for
         policy = policy_for(self.registry)
+        self._check_only_layer_plans(args)
         if self.feature_live:
             self.registry.preview_undo(self.feature)
         for cell, layer in self.undos:
@@ -168,8 +171,28 @@ class LayerReapply:
         self.approved = deferred
         return deferred
 
+    def _check_only_layer_plans(self, args) -> None:
+        """A (cell, pass) undo removes every plan in the pass, but only the layer's own is re-laid."""
+        from cell_journal import Refused
+        from place_config import plan_name
+        lines = []
+        for cell, layer in self.applies:
+            own = plan_name(cell, layer)
+            for name in self.plans[cell, layer]:
+                if name != own:
+                    command = shlex.join(['python3', 'scripts/element_undo.py', '--world', args.world,
+                                          name, '--apply'])
+                    lines.append(f'{_label(cell)} {layer} also holds plan {name}; the layer undo would remove '
+                                 f'it and re-laying {own} would not restore it '
+                                 f'[clear: if it should go, {command}]')
+        if lines:
+            raise Refused('\n'.join(lines))
+
     def _check_home(self, policy) -> None:
-        """The apply-only feature gates: home cell plan, parent feature and evidence gaps."""
+        """The apply-only feature gates: home cell plan, parent feature and evidence gaps.
+
+        ``survey_feature`` picks the home cell as apply does (``CellRegistry.feature_home``).
+        """
         from cell_journal import Build, Refused
         from readiness_evidence import survey_feature_dry
         build = Build(self.feature, 'feature', self.plan.cells, payload=self.plan)
@@ -177,6 +200,13 @@ class LayerReapply:
         own = {gap['text'] for gap in getattr(self.plan, 'evidence_gaps', None) or ()}
         gaps = [g for g in survey['gaps'] if g['text'] in own
                 or 'absent from cell plan' in g['text'] or 'parent feature' in g['text']]
+        home = self.registry.feature_home(self.feature, self.plan.cells)
+        # A dismissed plan stays listed only while its build stands, so apply would refuse after the undo.
+        if self.feature in self.registry.plan_dismissed_ids(home):
+            gaps.append({'text': f'{_label(home)}: feature plan {self.feature} is dismissed from the cell plan '
+                                 'and would be absent from it after the undo',
+                         'clear': f'cell_registry.py --world <world> note {_label(home)} --kind plan_feature '
+                                  f'--ref {self.feature}, if it is wanted'})
         if gaps:
             raise Refused('; '.join(g['text'] + (f" [clear: {g['clear']}]" if g.get('clear') else '')
                                     for g in gaps))

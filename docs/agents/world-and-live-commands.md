@@ -37,8 +37,9 @@ For a recorded `house_build`, `feature_build` or `structure_build` builder,
 footprints. Do not undo or redo those layers by hand around it. The order is: undo decor,
 trees, ground; undo the feature; rebuild it; refresh stale cell validation; apply ground,
 trees, decor. A neighbouring cell's trees or decor that hold blocks the new plan would change
-are redone too. Every gate (layer and feature readiness, mask drift, undo readiness, deferred
-groups) runs before the first undo. The default run prints the numbered sequence and
+are redone too. A pass that also holds a plan other than the layer's own (a hand or trial
+build) refuses, since its undo would remove that plan and no re-lay restores it. Every gate
+(layer and feature readiness, mask drift, undo readiness, deferred groups) runs before the first undo. The default run prints the numbered sequence and
 undoes and journals nothing. Each re-lay must land a new entry with zero mismatches.
 
 If other planned features still await building in a cell whose ground is redone, the run emits

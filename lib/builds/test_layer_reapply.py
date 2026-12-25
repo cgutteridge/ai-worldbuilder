@@ -30,13 +30,16 @@ class LayerReapplyTests(unittest.TestCase):
     def run_rebuild(self, *, builder='structure_build', changed=True, pending=False, authorized=False,
                     fail=None, live=True, blocked=False, dependent=False, prior_override=False,
                     already_undone=False, upper=False, drift=False, deferred=False, confirmed=False,
-                    overhang=False, stale_validation=False):
+                    overhang=False, stale_validation=False, unplanned=False, holder=None, extra_plan=False,
+                    dismissed=False):
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         jw = stack.enter_context(JournalWorld())
-        for cell in CELLS + (((0, 1),) if overhang else ()):
+        # ``holder`` is a cell whose plan holds the feature although it writes no column there.
+        cells_used = CELLS + (((0, 1),) if overhang or holder else ())
+        for cell in cells_used:
             jw.seed(cell, ghost_ground=True)
-        for cell in CELLS:
+        for cell in () if unplanned else ((holder,) if holder else CELLS):
             jw.reg.change(Note(cell, 'plan_feature', 'synthetic feature', FEATURE))
         jw.blocks.write(OLD, 'minecraft:black_concrete')
         command = ['python3', str(Path(feature_reapply.TOOL_ROOT) / f'scripts/{builder}.py'),
@@ -49,15 +52,21 @@ class LayerReapplyTests(unittest.TestCase):
                      meta={'requires_features': [FEATURE]})
         ground = {(0, 0): {(2, 10, 1): SURFACES[0, 0][2, 10, 1]}, (1, 0): SURFACES[1, 0]}
         for cell in CELLS:
-            jw.build(f'ground_{cell[0]}', 'ground', ground[cell], cell=cell)
+            jw.build(plan_name(cell, 'ground'), 'ground', ground[cell], cell=cell)
+        if holder:
+            jw.build(plan_name(holder, 'ground'), 'ground', {(5, 10, 200): 'minecraft:grass_block'},
+                     cell=holder)
         if upper:
-            jw.build('trees_0', 'trees', TREE, cell=(0, 0))
-            jw.build('decor_0', 'decor', DECOR, cell=(0, 0))
+            jw.build(plan_name((0, 0), 'trees'), 'trees', TREE, cell=(0, 0))
+            jw.build(plan_name((0, 0), 'decor'), 'decor', DECOR, cell=(0, 0))
+        if extra_plan:
+            jw.build('trial_roughgrass', 'decor', {(6, 11, 6): 'minecraft:short_grass'}, cell=(0, 0))
         # A neighbour's canopy hanging into the new footprint; its own cell is not touched.
         hanging = (5, 16, 127)
         if overhang:
-            jw.build('ground_far', 'ground', {(5, 10, 200): 'minecraft:grass_block'}, cell=(0, 1))
-            jw.build('trees_far', 'trees', {hanging: 'minecraft:oak_leaves'}, cell=(0, 1))
+            jw.build(plan_name((0, 1), 'ground'), 'ground', {(5, 10, 200): 'minecraft:grass_block'},
+                     cell=(0, 1))
+            jw.build(plan_name((0, 1), 'trees'), 'trees', {hanging: 'minecraft:oak_leaves'}, cell=(0, 1))
         if pending:
             jw.reg.change(Note((1, 0), 'plan_feature', 'waiting for the other feature', 'annex'))
         if prior_override:
@@ -71,8 +80,13 @@ class LayerReapplyTests(unittest.TestCase):
             candidates=lambda reg, cell: [],
             deferred=lambda cell: list(groups) if deferred and cell == (1, 0) else [])
         policy = ReadinessPolicy(jw.reg, evidence)
-        for cell in CELLS + (((0, 1),) if overhang else ()):
+        for cell in cells_used:
             policy.validate(cell)
+        for cell in CELLS if dismissed else ():
+            jw.reg.change(Note(cell, 'plan_feature-dismiss', 'synthetic reason', FEATURE))
+        if dismissed:
+            for cell in cells_used:
+                policy.validate(cell)
         if blocked:
             jw.reg.change(Note((1, 0), 'hold', 'owner hold'))
         jw.reg.build_policy = policy.enforce
@@ -81,6 +95,9 @@ class LayerReapplyTests(unittest.TestCase):
             target[NEW] = 'minecraft:stone_bricks'
         if overhang:
             target[hanging] = 'minecraft:stone'
+        if unplanned:
+            # Most columns now lie in (1, 0), which no note and no earlier build gives the feature.
+            target[132, 12, 1] = 'minecraft:stone'
         plan = Plan(FEATURE)
         plan.cells = target
         calls, scripts = [], []
@@ -144,8 +161,9 @@ class LayerReapplyTests(unittest.TestCase):
                     cells = {'ground': {p: s for p, s in SURFACES.get(cell, {}).items() if p not in target},
                              'trees': TREE, 'decor': DECOR}[layer]
                     if cell == (0, 1):
-                        cells = {(5, 16, 140): 'minecraft:oak_leaves'}
-                    build_with_consent(env, plan_name(cell, layer), f'{layer}_{cell[0]}', layer, cells,
+                        cells = {'ground': {(5, 10, 200): 'minecraft:grass_block'},
+                                 'trees': {(5, 16, 140): 'minecraft:oak_leaves'}}[layer]
+                    build_with_consent(env, plan_name(cell, layer), plan_name(cell, layer), layer, cells,
                                        cell=cell)
             else:
                 raise AssertionError(cmd)
@@ -220,7 +238,9 @@ class LayerReapplyTests(unittest.TestCase):
             with self.subTest(builder=builder):
                 result = self.run_rebuild(builder=builder)
                 envs = {apply: env for script, apply, env in result.scripts if script == builder}
-                self.assertEqual(json.loads(envs[False][PREVIEW_UNDONE_ENV]), ['ground_0', 'ground_1'])
+                grounds = sorted(e.plan for e in result.jw.reg.entries() if e.pass_ == 'ground' and not e.undone
+                                 and e.kind == 'build')
+                self.assertEqual(json.loads(envs[False][PREVIEW_UNDONE_ENV]), grounds)
                 self.assertNotIn(PREVIEW_UNDONE_ENV, envs[True])
                 self.assertNotIn(PREVIEW_UNDONE_ENV, os.environ)
 
@@ -295,7 +315,8 @@ class LayerReapplyTests(unittest.TestCase):
         override = result.jw.reg.ground_order_override((1, 0))
         self.assertEqual(override[0], frozenset({'annex'}))
         feature = result.jw.reg.entries(plan=FEATURE)[-1]
-        ground = result.jw.reg.entries(plan='ground_1')[-1]
+        ground = result.jw.reg.entries(cells=[(1, 0)])[-1]
+        self.assertEqual(ground.pass_, 'ground')
         self.assertLess(feature.seq, override[2])
         self.assertLess(override[2], ground.seq)
         self.assertIn('owner approved ground after this rebuild', override[1])
@@ -319,10 +340,31 @@ class LayerReapplyTests(unittest.TestCase):
                 self.assert_untouched(result)
                 self.assertIn(reason, result.error)
 
-    def test_home_cell_without_the_plan_stops_before_any_undo(self):
-        with mock.patch('cellmath.majority_cell', return_value=(3, 3)):
-            result = self.run_rebuild(builder='house_build')
+    def test_unplanned_feature_stops_before_any_undo(self):
+        for live in (True, False):
+            with self.subTest(live=live):
+                result = self.run_rebuild(builder='house_build', unplanned=True, live=live)
+                self.assert_untouched(result)
+                self.assertIn(f'feature plan {FEATURE} absent from cell plan', result.error)
+                self.assertIn('layer sequence preflight', result.error)
+
+    def test_dismissed_plan_stops_before_the_undo_that_would_drop_it(self):
+        result = self.run_rebuild(builder='house_build', dismissed=True)
         self.assert_untouched(result)
+        self.assertIn('is dismissed from the cell plan', result.error)
+
+    def test_home_cell_with_no_written_column_has_its_layers_redone_too(self):
+        result = self.run_rebuild(builder='house_build', holder=(0, 1))
+        self.assertEqual(result.code, 0, result.error)
+        self.assertIn('undo ground 0,1', result.calls)
+        self.assertIn('apply ground 0,1', result.calls)
+        self.assertIsNone(stale_ground(result.jw.reg, (0, 1)))
+
+    def test_another_plan_in_an_undone_pass_stops_before_any_undo(self):
+        result = self.run_rebuild(upper=True, extra_plan=True)
+        self.assert_untouched(result)
+        self.assertIn('0,0 decor also holds plan trial_roughgrass', result.error)
+        self.assertIn('element_undo.py --world unit-test trial_roughgrass --apply', result.error)
 
     def test_reapply_after_a_clean_feature_undo_still_refreshes_ground(self):
         result = self.run_rebuild(already_undone=True)
