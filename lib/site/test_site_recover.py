@@ -544,8 +544,9 @@ class TestRecoveryEntities(Aborted):
                 if len(self.summoned) == self.summon_limit:
                     raise RuntimeError('summon failed')
                 p = args['position']
+                kind = args['entity_type']
                 self.summoned.append((p['x'], p['y'], p['z']))
-                self.live.append((args['entity_type'], self.summoned[-1]))
+                self.live.append((kind, self.snapped(kind, self.summoned[-1])))
                 return 'summoned'
             if name == 'entity_query':
                 if self.query_reply is not None:
@@ -565,10 +566,20 @@ class TestRecoveryEntities(Aborted):
                 for n, (x, y, z) in enumerate(positions)]
         return f'[{len(rows)}]:\n' + '\n'.join(rows) if rows else '[]'
 
-    def abort_after(self, sent):
+    @staticmethod
+    def snapped(kind, pos):
+        """Where the game puts an entity summoned at block corner ``pos`` (hanging types face north)."""
+        x, y, z = pos
+        if kind == 'minecraft:item_frame':
+            return x + 0.5, y + 0.5, z + 0.96875
+        if kind == 'minecraft:painting':                 # 1 wide, 2 high
+            return x + 0.5, y + 1.0, z + 0.96875
+        return pos
+
+    def abort_after(self, sent, kind='minecraft:armor_stand', positions=None):
         plan = make_plan()
-        for pos in (self.A, self.B, self.C):
-            plan.entity('minecraft:armor_stand', pos)
+        for pos in positions or (self.A, self.B, self.C):
+            plan.entity(kind, pos)
         self.summon_limit = sent
         with self.assertRaises(RuntimeError):
             self.run_apply(plan, cell=CELL)
@@ -593,12 +604,40 @@ class TestRecoveryEntities(Aborted):
         self.assertEqual(self.recover()['action'], 'applied')
         self.assertEqual(self.summoned, [self.A, self.C])
 
-    def test_an_unreadable_listing_summons_nothing_and_keeps_the_entry(self):
+    def test_adjacent_frames_in_descending_order_send_only_the_missing_one(self):
+        row = [(X0 + i, 62, Z0) for i in (2, 1, 0)]
+        self.abort_after(2, 'minecraft:item_frame', row)
+        self.live.reverse()                              # listing order is the server's choice
+        self.assertEqual(self.recover()['action'], 'applied')
+        self.assertEqual(self.summoned, [row[2]])
+
+    def test_a_frame_in_the_neighbouring_block_does_not_count(self):
+        self.abort_after(0, 'minecraft:item_frame', [self.A])
+        self.live = [('minecraft:item_frame', self.snapped('minecraft:item_frame', (X0 - 1, 62, Z0)))]
+        self.assertEqual(self.recover()['action'], 'applied')
+        self.assertEqual(self.summoned, [self.A])
+
+    def test_a_two_high_painting_counts_as_present(self):
+        self.abort_after(0, 'minecraft:painting', [self.A])
+        self.live = [('minecraft:painting', self.snapped('minecraft:painting', self.A))]
+        self.assertEqual(self.recover()['action'], 'applied')
+        self.assertEqual(self.summoned, [])
+
+    def test_an_unreadable_listing_is_unsure_and_summons_nothing(self):
         self.abort_after(1)
         self.query_reply = 'error: unsupported selector'
-        with self.assertRaises(RuntimeError):
-            self.recover()
+        res = self.recover()
+        self.assertEqual(res['action'], 'unsure')
+        self.assertIn('cannot be read', ' '.join(res['detail']))
         self.assertEqual(self.summoned, [])
+        self.assertEqual(self.entry().status, 'begun')
+
+    def test_a_player_move_during_summons_leaves_the_entry_in_flight(self):
+        self.abort_after(1)
+        with mock.patch.object(site_kit, '_player_displaced', lambda *a, **k: bool(self.summoned)):
+            res = self.recover()
+        self.assertEqual(res['action'], 'unsure')
+        self.assertIn('moved away', ' '.join(res['detail']))
         self.assertEqual(self.entry().status, 'begun')
 
 

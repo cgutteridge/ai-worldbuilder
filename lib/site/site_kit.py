@@ -946,15 +946,37 @@ def cells_to_fill(cells, observed):
     }
 
 
+# The server's largest listing. A full one cannot be told from a truncated one (the header
+# counts the rows returned), so it always counts as cut off.
 _ENTITY_QUERY_LIMIT = 1024
+# The game moves these to a point inside their block, whatever position was asked for.
+_SNAPPED_IN_BLOCK = ('minecraft:item_frame', 'minecraft:glow_item_frame', 'minecraft:leash_knot')
+
+
+def _same_place(kind, live, pos) -> bool:
+    """Whether a live entity at ``live`` can be the one journalled at ``pos``.
+
+    Snapped types must be in the same block. A painting's centre is measured from its block
+    corner and reaches the far edge for an even width or height. Others must be less than
+    one block away on every axis.
+
+    @param kind: namespaced entity type
+    @param live: ``(x, y, z)`` of the entity in the world
+    @param pos: journalled ``(x, y, z)``
+    """
+    if kind in _SNAPPED_IN_BLOCK:
+        return all(math.floor(a) == math.floor(b) for a, b in zip(live, pos))
+    if kind == 'minecraft:painting':
+        x, y, z = (a - math.floor(b) for a, b in zip(live, pos))
+        return 0 <= x <= 1 and 0 < y <= 1 and 0 <= z <= 1
+    return all(abs(a - b) < 1 for a, b in zip(live, pos))
 
 
 def _entities_missing(m, entities):
     """The journalled entities that are not in the world yet (recovery of an interrupted apply).
 
-    Present means a loaded entity of the same type less than one block away on every axis
-    (hanging entities snap inside their block). Each live entity accounts for one journalled
-    entity, closest pairs first.
+    Present means a loaded entity of the same type in the same place (:func:`_same_place`).
+    Each live entity accounts for one journalled entity, closest pairs first.
 
     @param m: paced MCP client
     @param entities: ``(entity_type, (x, y, z), snbt or None)`` items; their chunks must be loaded
@@ -981,10 +1003,10 @@ def _entities_missing(m, entities):
                 raise RuntimeError(f'entity_query entry for {kind} has no type or position; no entity summoned')
             if found.group(1) != kind:
                 continue
+            live = [float(v) for v in at.groups()]
             for i, (_kind, pos, _snbt) in enumerate(entities):
-                off = [abs(float(at.group(a + 1)) - pos[a]) for a in range(3)]
-                if full_type[i] == kind and max(off) < 1:
-                    pairs.append((sum(d * d for d in off), i, (kind, n)))
+                if full_type[i] == kind and _same_place(kind, live, pos):
+                    pairs.append((math.dist(live, pos), i, (kind, n)))
     have, used = set(), set()
     for _distance, i, live in sorted(pairs):
         if i not in have and live not in used:
@@ -1150,7 +1172,7 @@ class McpWriter:
                 raise RuntimeError(
                     f'{label}: the player was moved away from the build during entity summons '
                     f'({sent} of {len(todo)} sent): {str(exc)[:200]}') from exc
-            if _player_displaced(m, lo, hi):
+            if todo and _player_displaced(m, lo, hi):
                 warning = (f'{label}: the player was moved away during {len(todo)} entity '
                            'summons, so some entities may be missing; they are not sent again. '
                            'Check them in the world.')

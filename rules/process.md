@@ -269,7 +269,8 @@ Outcome: each finding → a snag on an issue (`scripts/issues.py` / `snag` skill
    Within one apply, entity summons are never repeated: a move during them prints
    a warning (`writer_warnings` in the result file), so check those entities.
    Recovery that lands an interrupted apply summons only the journalled entities
-   not already in the world (same type, less than one block away). A re-apply
+   not already in the world (same type and place; item frames and leash knots by
+   block). If that check or a summon fails, the entry stays `begun`. A re-apply
    keeps a failed apply's report as `<plan>-seq<N>-result.json`.
  - Apply path: site_kit.apply() journals `begun` before any live write and
    `landed`/`mismatched` after readback (CellRegistry). An unfinished `begun`

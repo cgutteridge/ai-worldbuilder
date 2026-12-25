@@ -276,8 +276,18 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
             if ticket.writes.signs or ticket.writes.entities:
                 # blocks match; still re-write journalled signs/entities (crash may have skipped them)
                 import site_kit as sk
-                sk.McpWriter(skip_present=True)(ticket.writes)
-                flush()
+                writer = sk.McpWriter(skip_present=True)
+                try:
+                    writer(ticket.writes)
+                    flush()
+                    problems = writer.warnings
+                except RuntimeError as exc:
+                    problems = [str(exc)]
+                if problems:
+                    res['action'] = 'unsure'
+                    say(f'could not re-write signs/entities: {"; ".join(problems)}')
+                    say('Entry left in flight; rerun recover to summon the entities still missing.')
+                    return res
                 say('re-wrote journalled signs/entities')
             pending = e.meta.get('pending_mask')
             if pending and Path(pending).exists():
