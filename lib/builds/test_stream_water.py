@@ -468,8 +468,69 @@ class TestQueuedStep(unittest.TestCase):
             self.assertEqual((), jw.reg.notes((0, 0)))
             self.assertEqual(0, sw.main(['--cell', '0,0', '--apply']))
             ready.assert_called_once_with([(0, 0)], 'feature')
-            self.assertEqual([{'way': 'w1', 'status': 'waiting', 'cells': ['1,0'], 'terrain': ['0,1']}],
-                             stream_steps(jw.reg, (0, 0), ['w1']))
+            self.assertEqual([{'way': 'w1', 'status': 'waiting', 'cells': ['1,0'], 'terrain': ['0,1'],
+                               'lidar': []}], stream_steps(jw.reg, (0, 0), ['w1']))
+
+    def test_missing_lidar_is_recorded_apart_from_missing_terrain(self):
+        """#739"""
+        synthetic = World()
+        synthetic.ground = {(x, z): valley(x, z) for x in range(-70, 70) for z in range(-24, 30)}
+        ground = {q: y for q, y in synthetic.ground.items() if q[0] >= 0}
+        world = SimpleNamespace(block=synthetic.block, prefetch=lambda positions: None)
+        with JournalWorld() as jw, mock.patch.object(sw, 'map_columns', return_value=set()), \
+                mock.patch.object(sw, 'lidar_ground', return_value=(ground, {(-1, 0): 'no tile'})), \
+                mock.patch.object(Plan, 'capture_inputs'), contextlib.redirect_stdout(io.StringIO()):
+            jw.seed((0, 0), ghost_ground=True)
+            built = sw.way_plan('1', {'waterway': 'stream'}, [(-40.0, 4.5), (40.0, 4.5)], (0, 0), world, jw.reg)
+        self.assertEqual(([], ['-1,0']), (built.terrain, built.lidar))
+
+    def test_has_lidar_reads_what_a_run_reads(self):
+        """#739"""
+        with mock.patch.object(sw, 'lidar_ground', return_value=({}, {(1, 0): 'no tile'})) as read:
+            self.assertFalse(sw.has_lidar((1, 0)))
+            read.return_value = ({}, {})
+            self.assertTrue(sw.has_lidar((1, 0)))
+        self.assertEqual([(1, 0)], [sw.cellmath.cell_of(*q) for q in read.call_args.args[0]])
+
+    def test_no_pool_reaching_a_declined_cell_is_built_by_a_neighbour(self):
+        """#739: two cells, one stretch level across their edge and a higher one wholly in the run cell."""
+        from cell_journal import Note
+        synthetic = World()
+        synthetic.ground = {(x, z): valley(x, z) + (x >= 40) for x in range(-90, 140) for z in range(-24, 30)}
+        world = SimpleNamespace(block=synthetic.block, prefetch=lambda positions: None)
+        line = [(-30.0, 4.5), (80.0, 4.5)]
+
+        def run(*declined):
+            with JournalWorld() as jw, mock.patch.object(sw, 'map_columns', return_value=set()), \
+                    mock.patch.object(sw, 'lidar_ground', return_value=(synthetic.ground, {})), \
+                    mock.patch.object(Plan, 'capture_inputs'), contextlib.redirect_stdout(io.StringIO()) as out:
+                jw.seed((0, 0), ghost_ground=True)
+                for cell in declined:
+                    jw.reg.change(Note(cell, 'stream_dismiss', 'culverted', 'w1'))
+                built = sw.way_plan('1', {'waterway': 'stream'}, line, (0, 0), world, jw.reg)
+            wet = {(x, z) for (x, _y, z), state in built.plan.cells.items()
+                   if 'water' in state or sw.WEIR in state}
+            return built, wet, out.getvalue()
+
+        built, wet, _ = run()
+        self.assertTrue(any(x < 0 for x, _z in wet))
+        self.assertEqual([], built.waiting)
+        built, held, said = run((-1, 0))
+        self.assertTrue(held)
+        self.assertTrue(held < wet)
+        self.assertEqual({(0, 0)}, {sw.cellmath.cell_of(*q) for q in held})
+        self.assertGreaterEqual(min(x for x, _z in held), 39)           # the level stretch across the edge is dry
+        self.assertEqual(['-1,0'], built.waiting)                       # so that a restore reopens this step
+        self.assertIn('reach a cell where the stream is declined: -1,0', said)
+        self.assertNotIn('pools need the stream step', said)
+
+    def test_a_declined_way_is_not_planned(self):
+        """#739"""
+        from cell_journal import Note
+        with JournalWorld() as jw, contextlib.redirect_stdout(io.StringIO()) as out:
+            jw.reg.change(Note((0, 0), 'stream_dismiss', 'culverted', 'w1'))
+            self.assertIsNone(sw.way_plan('1', {'waterway': 'stream'}, LINE, (0, 0), None, jw.reg))
+        self.assertIn('declined in cell 0,0 (culverted)', out.getvalue())
 
 
 class TestPlanCost(unittest.TestCase):

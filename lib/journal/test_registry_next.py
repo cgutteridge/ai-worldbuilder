@@ -568,6 +568,115 @@ class StreamStepTest(QueueCase):
         self.assertEqual(task['kind'], 'blocked')
         self.assertIn('stream w1: pools wait on the stream step of cell 49,-44', N.format_next(task))
 
+    def test_a_declined_stream_has_no_step_until_it_is_restored(self):
+        """#739"""
+        from cell_journal import Refused
+        from cell_registry import _format_status
+        self.ways[self.CELL] = ('w1', 'w2')
+        self.finished()
+        with self.assertRaises(Refused):
+            self.jw.reg.change(Note(self.CELL, 'stream_restore', 'never declined', 'w1'))
+        with self.assertRaises(Refused):
+            self.jw.reg.change(Note(self.CELL, 'stream_dismiss', ' ', 'w1'))
+        self.jw.reg.change(Note(self.CELL, 'stream_dismiss', 'dry on the ground', 'w1'))
+        self.assertEqual(self.task()['ways'], ['w2'])
+        self.nothing(way='w2')
+        self.assertEqual(self.task()['kind'], 'complete')
+        self.assertIn('stream w1: declined (dry on the ground)',
+                      _format_status(self.jw.reg, '48,-44', policy=self.policy))
+        self.jw.reg.change(Note(self.CELL, 'stream_restore', 'water seen after all', 'w1'))
+        self.assertEqual(self.task()['ways'], ['w1'])
+
+    def test_no_cell_waits_on_the_weir_of_a_declined_stream(self):
+        """#739"""
+        self.ways[self.OTHER] = ('w1',)
+        self.finished()
+        self.finished(self.OTHER)
+        self.land(waiting=['49,-44'])
+        self.jw.reg.change(Note(self.OTHER, 'stream_dismiss', 'culverted', 'w1'))
+        self.assertTrue(self.policy.check(self.CELL)['complete'])
+        self.assertIsNone(N.next_task(self.jw.reg, root=self.root))
+        self.jw.reg.change(Note(self.OTHER, 'stream_restore', 'open after all', 'w1'))
+        self.assertEqual(self.task()['kind'], 'stream')       # pools the decline held back are planned again
+        self.land(waiting=['49,-44'], name='stream_w1_48_-44_again')
+        self.assertIn('pools wait on the stream step of cell 49,-44', N.format_next(self.task()))
+        self.land(self.OTHER)
+        self.assertEqual(self.task()['kind'], 'stream')
+
+    def test_declining_a_stream_opens_no_cell_for_the_queue(self):
+        """#739"""
+        self.jw.reg.change(Note(self.CELL, 'stream_dismiss', 'culverted', 'w1'))
+        self.assertNotIn(self.CELL, self.jw.reg.view())
+        self.jw.reg.change(Note(self.CELL, 'stream_restore', 'open after all', 'w1'))
+        self.assertNotIn(self.CELL, self.jw.reg.view())
+        self.assertIsNone(N.next_task(self.jw.reg, root=self.root))
+
+    def test_dismiss_and_restore_stream_commands(self):
+        """#739"""
+        import contextlib
+        import io
+
+        import cell_registry
+        from cell_readiness import declined_streams
+        said = io.StringIO()
+
+        def run(*argv, ways={'1': ({}, [])}):
+            with mock.patch('cell_registry.activate_world_from_args', return_value=self.root), \
+                    mock.patch('cell_registry.open_registry', return_value=self.jw.reg), \
+                    mock.patch('cell_registry.view_registry', return_value=self.jw.reg), \
+                    mock.patch('step_log.run_cli', side_effect=lambda f, fn, argv, root=None: fn()), \
+                    mock.patch('site_lock.check'), \
+                    mock.patch.dict('os.environ', {'SITE_OWNER': 'synthetic'}), \
+                    mock.patch('stream_water.open_waterways', side_effect=[ways]), \
+                    contextlib.redirect_stdout(said), contextlib.redirect_stderr(io.StringIO()):
+                return cell_registry.main(['--world', 'unit', *argv])
+
+        self.jw.seed(self.CELL, ground=True)
+        self.assertNotEqual(run('dismiss-stream', '48,-44', '--way', '9', '--reason', 'typo'), 0)
+        self.assertNotEqual(run('dismiss-stream', '48,-44', '--way', '1', '--reason', 'unread',
+                                ways=ValueError('bad clip')), 0)
+        self.assertEqual(declined_streams(self.jw.reg, self.CELL), {})
+        self.assertEqual(run('dismiss-stream', '48,-44', '--way', '1', '--reason', 'culverted'), 0)
+        self.assertNotIn('element_undo', said.getvalue())
+        self.land()
+        self.assertEqual(run('dismiss-stream', '48,-44', '--way', '1', '--reason', 'culverted'), 0)
+        self.assertIn('element_undo.py --world unit stream_w1_48_-44 --apply', said.getvalue())
+        self.assertEqual(declined_streams(self.jw.reg, self.CELL), {'w1': 'culverted'})
+        self.assertEqual(run('restore-stream', '48,-44', '--way', 'w1', '--reason', 'open'), 0)
+        self.assertEqual(declined_streams(self.jw.reg, self.CELL), {})
+
+    def test_missing_lidar_reopens_the_step_once_when_the_heights_are_there(self):
+        """#739"""
+        self.finished()
+        note = json.dumps({'waiting': [], 'terrain': [], 'lidar': ['49,-44']})
+        with mock.patch('stream_water.has_lidar', return_value=False) as has_lidar:
+            self.jw.reg.change(Note(self.CELL, 'stream_pass', note, 'w1'))
+            self.assertFalse(self.policy.check(self.CELL)['complete'])
+            self.assertIn('pools wait on the lidar heights of cell 49,-44', N.format_next(self.task()))
+            self.jw.seed(self.OTHER, ghost_ground=True)          # ground alone brings no heights
+            self.assertEqual(self.task()['kind'], 'blocked')
+            has_lidar.return_value = True
+            self.assertEqual(self.task()['kind'], 'stream')
+            has_lidar.assert_called_with(self.OTHER)
+        self.nothing()
+        self.assertEqual(self.task()['kind'], 'complete')
+
+    def test_a_map_read_error_is_a_blocker_and_never_finishes_the_step(self):
+        """#739"""
+        self.finished()
+        self.nothing()
+
+        def broken(cell):
+            raise ValueError('clip 3/4.geojson: unreadable')
+        self.policy.evidence.waterways = broken
+        report = self.policy.check(self.CELL)
+        self.assertFalse(report['complete'])
+        self.assertIn('map read error (stream water step unchecked): clip 3/4.geojson: unreadable',
+                      report['blockers'])
+        task = self.task()
+        self.assertEqual(task['kind'], 'needs-prep')
+        self.assertIn('map read error', N.format_next(task))
+
     def test_status_shows_the_pending_step(self):
         from cell_registry import _format_status
         self.finished()

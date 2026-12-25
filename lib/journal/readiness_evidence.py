@@ -542,13 +542,18 @@ class LocalEvidence:
                 if not candidate_recorded(reg, cell, item, fid)]
 
     def waterways(self, cell):
-        """Map refs of the open waterway lines whose stream water step reaches this cell (#726)."""
+        """Map refs of the open waterway lines whose stream water step reaches this cell (#726).
+
+        A clip that cannot be read raises: it is never "no waterways" (#739). With no clip tree at
+        all there are none to name, and the map query coverage blocker (0%) reports the gap.
+        """
         from stream_water import open_waterways
         from vector_map_clips import vector_map_clip_root
         try:
-            return tuple(f'w{ref}' for ref in open_waterways(cell, vector_map_clip_root(self.root)))
+            clips = vector_map_clip_root(self.root)
         except FileNotFoundError:
             return ()
+        return tuple(f'w{ref}' for ref in open_waterways(cell, clips))
 
     def deferred(self, cell):
         """Groups suppressed by the most recent candidate audit, never silently covered."""

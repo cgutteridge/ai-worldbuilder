@@ -252,7 +252,7 @@ def route_args(script, argv, *, root=None):
     # In particular, next --exclude-cell names a filter, not the charged target.
     if script_name == 'cell_registry.py' and _subcommand(script, argv) in {
             'reconcile', 'hold', 'dismiss-coverage', 'dismiss-clip-coverage',
-            'dismiss-feature', 'note', 'approve'}:
+            'dismiss-feature', 'dismiss-stream', 'restore-stream', 'note', 'approve'}:
         skip = False
         positional_only = False
         for arg in argv:
@@ -291,7 +291,8 @@ def _subcommand(script, argv):
         'cell_registry.py': {'status', 'check', 'prepare', 'next', 'query', 'reconcile',
                              'note', 'approve', 'above-ghost', 'propose-features',
                              'duplicate-plans', 'hold', 'dismiss-coverage',
-                             'dismiss-clip-coverage', 'dismiss-feature', 'verify'},
+                             'dismiss-clip-coverage', 'dismiss-feature', 'dismiss-stream',
+                             'restore-stream', 'verify'},
     }.get(Path(script).name, set())
     skip = False
     for arg in argv:
