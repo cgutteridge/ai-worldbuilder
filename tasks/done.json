@@ -7680,5 +7680,16 @@
       "builderTask": false,
       "notes": "Follow-ups from #743 and #739. Applying a partial-named spec is refused with 'prepare first', but preparing never creates that plan: say to request the whole row. A stream step held back by a declined cell with nothing to build prints 'until the stream step of X lands': say restore-stream reopens it. A reused neighbour from an old read cache without a fascia-frames file loses its shop front while reported as reused: say so in the printed report.\n\nClosed at 4605de973b2791b654a7018f29e8ec8cae4cd917: Partial-spec, declined-stream and lost shop front messages corrected; printed restore-stream commands include --world.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-748", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
+  ,
+    {
+      "id": 750,
+      "title": "Rail bridges fail to plan: join direction ignored, own line counted as crossed",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen 2026-12-25, southampton-build cell 55,-39, designing structure_55_m39_1 and structure_55_m39_3 (specs in worlds/southampton-build/site/builds/). Per the review: (1) _stairs applies the recorded direction only to a diagonal end step; structure_55_m39_1 starts north against \"east\" and _3 ends the same way, so structure_plan.py refuses. (2) structure_evidence._crossings counts lower-layer ways that only touch at an end node (24299016; 237029735, 510881165). Keep road continuations, whose points drive landings.\nDeliverable: honour the direction on cardinal end steps; exclude end-touching rail continuations; synthetic tests.\nCheck: both specs, regenerated, dry-run without refusal.\nrailway_55_m40 is built. Ground in 55,-39 was redone before these two (owner decision), so building them makes it stale again.\n\n\nClosed at 4af5b674d23e2d195796f6983045bc62319894fb: Merged and pushed. Straight end steps honour the recorded join direction; end-touching rail ways are no longer listed as crossed. Reviewed b17527ad: APPROVE. In-memory planning of structure_55_m39_1 and _3 succeeds; the regenerated-spec dry run is still to do (world work: move old specs aside, carry params).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/750-rail-bridge-plan", "claimedChatId": "7b4df3b9-ab2d-4c72-8896-7c5ea08a9357"}
   ]
 }
