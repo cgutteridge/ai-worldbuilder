@@ -41,8 +41,9 @@ builders use `--cell TX,TZ`, while whole-world sweeps stay owner-started.
 `reapply_feature.py --world WORLD FEATURE` validates the current recorded or
 explicitly registered builder and previews its plan. With `--apply`, it validates
 before undo, then undoes and rebuilds under one world lock. It runs the current
-builder and spec; it does not promise exact historical blocks. Ground, trees and decor
-under a house, feature or structure rebuild are undone and re-laid in the same run
+builder and spec; it does not promise exact historical blocks. A house, feature or structure
+rebuild also undoes and re-lays every live ground, trees and decor layer of each touched cell
+in the same run
 ([layer sequence](../docs/agents/world-and-live-commands.md#layer-sequence-around-a-reapply)).
 
 For an older feature without a builder record, first inspect its build and spec.

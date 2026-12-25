@@ -4,15 +4,18 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 from build_ownership import PREVIEW_UNDONE_ENV
 from cell_journal import Note, Undo
+import cell_registry
 from cell_readiness import ReadinessPolicy, stale_ground
 import deferred_confirmation
 import feature_reapply
+import layer_redo
 from journal_testkit import JournalWorld
 from place_config import plan_name
 from site_kit import Plan
@@ -31,7 +34,7 @@ class LayerReapplyTests(unittest.TestCase):
                     fail=None, live=True, blocked=False, dependent=False, prior_override=False,
                     already_undone=False, upper=False, drift=False, deferred=False, confirmed=False,
                     overhang=False, stale_validation=False, unplanned=False, holder=None, extra_plan=False,
-                    dismissed=False):
+                    dismissed=False, no_room=False, pins=(), leaked=False, extra_args=()):
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         jw = stack.enter_context(JournalWorld())
@@ -68,7 +71,8 @@ class LayerReapplyTests(unittest.TestCase):
                      cell=(0, 1))
             jw.build(plan_name((0, 1), 'trees'), 'trees', {hanging: 'minecraft:oak_leaves'}, cell=(0, 1))
         if pending:
-            jw.reg.change(Note((1, 0), 'plan_feature', 'waiting for the other feature', 'annex'))
+            jw.reg.change(Note((1, 0) if pending is True else pending, 'plan_feature',
+                               'waiting for the other feature', 'annex'))
         if prior_override:
             jw.reg.change(Note((1, 0), 'ground_order-override', 'owner: earlier ground authorization', 'annex'))
         if already_undone:
@@ -100,7 +104,7 @@ class LayerReapplyTests(unittest.TestCase):
             target[132, 12, 1] = 'minecraft:stone'
         plan = Plan(FEATURE)
         plan.cells = target
-        calls, scripts = [], []
+        calls, scripts, commands = [], [], []
 
         def refuse(cmd):
             raise feature_reapply.subprocess.CalledProcessError(1, cmd)
@@ -125,6 +129,7 @@ class LayerReapplyTests(unittest.TestCase):
             apply = '--apply' in cmd
             env = kwargs.get('env') or {}
             scripts.append((script, apply, env))
+            commands.append(cmd)
             if script == 'element_undo':
                 if '--cell' in cmd:
                     cell = tuple(map(int, cmd[cmd.index('--cell') + 1].split(',')))
@@ -158,6 +163,11 @@ class LayerReapplyTests(unittest.TestCase):
                         refuse(cmd)
                     if fail == f'{layer}-no-entry':
                         return
+                    if no_room and layer == 'trees':
+                        if '--allow-empty' not in cmd:
+                            refuse(cmd)     # nothing to plant
+                        jw.build(plan_name(cell, layer), layer, {}, cell=cell)
+                        return
                     cells = {'ground': {p: s for p, s in SURFACES.get(cell, {}).items() if p not in target},
                              'trees': TREE, 'decor': DECOR}[layer]
                     if cell == (0, 1):
@@ -173,9 +183,11 @@ class LayerReapplyTests(unittest.TestCase):
                 return 'trees: 3 undo mask conflicts; nothing undone', []
             return None, []
 
-        spec = {'name': FEATURE, 'modifies': []}
+        spec = {'name': FEATURE, 'modifies': [], 'ways': {}}
         for patcher in (
-            mock.patch.dict(os.environ, {'UNATTENDED': ''}),
+            mock.patch.dict(os.environ, {'UNATTENDED': '',
+                                         **({PREVIEW_UNDONE_ENV: '["leaked"]'} if leaked else {})}),
+            mock.patch('building_joins.recorded', return_value=list(pins)),
             mock.patch.object(feature_reapply, 'activate_world_from_args'),
             mock.patch.object(feature_reapply, 'prepare', return_value=command),
             mock.patch('cell_registry.view_registry', return_value=jw.reg),
@@ -206,10 +218,12 @@ class LayerReapplyTests(unittest.TestCase):
             args += ['--ground-first', 'owner approved ground after this rebuild']
         if confirmed:
             args += ['--confirm-deferred']
+        args += list(extra_args)
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = feature_reapply.main(args)
         return SimpleNamespace(code=code, jw=jw, calls=calls, scripts=scripts, before=before,
-                               error=err.getvalue(), output=out.getvalue(), target=target)
+                               error=err.getvalue(), output=out.getvalue(), target=target,
+                               commands=commands, spec=spec, policy=policy)
 
     def writes(self, result):
         return [c for c in result.calls if not c.startswith(('builder preview', 'preview '))]
@@ -309,6 +323,12 @@ class LayerReapplyTests(unittest.TestCase):
         self.assertIn('rebuild-ground-first', result.error)
         self.assertIn('--ground-first', result.error)
 
+    def test_ground_first_command_keeps_the_owner_and_run_split_reason(self):
+        result = self.run_rebuild(builder='feature_build', pending=True,
+                                  extra_args=['--owner', 'claude', '--allow-run-split', 'one unit'])
+        self.assert_untouched(result)
+        self.assertIn("--owner claude --allow-run-split 'one unit'", result.error)
+
     def test_explicit_ground_first_reason_records_a_fresh_override_after_the_rebuild(self):
         result = self.run_rebuild(builder='house_build', pending=True, authorized=True)
         self.assertEqual(result.code, 0, result.error)
@@ -352,6 +372,58 @@ class LayerReapplyTests(unittest.TestCase):
         result = self.run_rebuild(builder='house_build', dismissed=True)
         self.assert_untouched(result)
         self.assertIn('is dismissed from the cell plan', result.error)
+        # The printed command restores a house plan, not only a combined feature.
+        clear = result.error.split('if it is wanted, ')[1].split(']')[0]
+        argv = shlex.split(clear)
+        self.assertEqual(argv[:2], ['python3', 'scripts/cell_registry.py'])
+        home = result.jw.reg.feature_home(FEATURE, result.target)
+        with mock.patch.object(cell_registry, 'activate_world_from_args', return_value=result.jw.root), \
+                mock.patch.object(cell_registry, 'view_registry', return_value=result.jw.reg), \
+                mock.patch('step_log.run_cli', side_effect=lambda _script, run, *_a, **_k: run()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cell_registry.main(argv[2:]), 0)
+        self.assertNotIn(FEATURE, result.jw.reg.plan_dismissed_ids(home))
+
+    def test_pending_feature_refusal_names_the_commands_that_take_the_layers_off(self):
+        result = self.run_rebuild(upper=True, pending=(0, 0), authorized=True)
+        self.assert_untouched(result)
+        self.assertIn('planned features must land before trees: annex', result.error)
+        undo = ('python3 scripts/site_lock.py --world unit-test run reapply \'undo {0} 0,0\' -- '
+                'python3 scripts/element_undo.py --world unit-test --cell 0,0 --pass {0} --apply')
+        self.assertIn(undo.format('decor') + '; ' + undo.format('trees'), result.error)
+        printed = self.restore('0,0', 'ground,trees,decor') + ' --allow-empty-trees'
+        self.assertIn(printed, result.error)
+        # Follow the printed commands, then ask redo_layer's own gate about the restore.
+        jw = result.jw
+        for layer in ('decor', 'trees'):
+            jw.reg.change(Undo(((0, 0), layer)), jw.apply)
+        jw.build('annex', 'feature', {(8, 15, 8): 'minecraft:stone'})
+        layers = printed.split('--layers ')[1].split()[0].split(',')
+        _checks, refusal = layer_redo.readiness_checks(jw.reg, result.policy, (0, 0), layers)
+        self.assertIsNone(refusal)
+        _checks, refusal = layer_redo.readiness_checks(jw.reg, result.policy, (0, 0), ['trees', 'decor'])
+        self.assertIn('older than feature annex', refusal)
+
+    def test_rebuild_leaving_no_room_for_trees_records_an_empty_pass_and_relays_decor(self):
+        result = self.run_rebuild(upper=True, no_room=True)
+        self.assertEqual(result.code, 0, result.error)
+        self.assertEqual(self.writes(result)[-2:], ['apply trees 0,0', 'apply decor 0,0'])
+        trees = result.jw.reg.entries(cells=[(0, 0)])[-2]
+        self.assertEqual((trees.pass_, trees.status), ('trees', 'landed'))
+        self.assertEqual(result.jw.reg.recorded(plan_name((0, 0), 'trees')), {})
+
+    def test_plan_for_the_footprint_reads_the_recorded_join_pins(self):
+        pin = {'neighbour': 'next_door', 'building': 'w1'}
+        result = self.run_rebuild(builder='feature_build', pins=[pin])
+        self.assertEqual(result.code, 0, result.error)
+        self.assertEqual(result.spec['join_pins'], [pin])
+
+    def test_apply_does_not_inherit_scheduled_undos_from_the_environment(self):
+        result = self.run_rebuild(builder='house_build', leaked=True)
+        self.assertEqual(result.code, 0, result.error)
+        envs = [env for script, apply, env in result.scripts if script == 'house_build' and apply]
+        self.assertEqual(len(envs), 1)
+        self.assertNotIn(PREVIEW_UNDONE_ENV, envs[0])
 
     def test_home_cell_with_no_written_column_has_its_layers_redone_too(self):
         result = self.run_rebuild(builder='house_build', holder=(0, 1))
@@ -364,7 +436,8 @@ class LayerReapplyTests(unittest.TestCase):
         result = self.run_rebuild(upper=True, extra_plan=True)
         self.assert_untouched(result)
         self.assertIn('0,0 decor also holds plan trial_roughgrass', result.error)
-        self.assertIn('element_undo.py --world unit-test trial_roughgrass --apply', result.error)
+        self.assertIn("site_lock.py --world unit-test run reapply 'undo trial_roughgrass' -- "
+                      'python3 scripts/element_undo.py --world unit-test trial_roughgrass --apply', result.error)
 
     def test_reapply_after_a_clean_feature_undo_still_refreshes_ground(self):
         result = self.run_rebuild(already_undone=True)
@@ -407,7 +480,7 @@ class LayerReapplyTests(unittest.TestCase):
                 self.assertEqual(result.code, 1)
                 self.assertIn('apply ground 1,0', result.error.split('Not done:')[0])
                 finish = result.error.split('Then finish')[1]
-                self.assertIn(self.restore('0,0', 'trees,decor'), finish)
+                self.assertIn(self.restore('0,0', 'trees,decor') + ' --allow-empty-trees', finish)
                 self.assertNotIn('--layers ground', finish)
                 self.assertNotIn('site_lock.py', finish)
 

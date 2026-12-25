@@ -1187,7 +1187,7 @@ def run(cell: tuple[int, int], skip_kinds: tuple[str, ...] = ()) -> int:
     return 0
 
 
-def apply_cell(cell: tuple[int, int], skip_kinds: tuple[str, ...] = ()) -> int:
+def apply_cell(cell: tuple[int, int], skip_kinds: tuple[str, ...] = (), *, allow_empty: bool = False) -> int:
     """Live apply: lock first, re-plan from the saved world, readback, then the mask.
 
     Planning reads the region files right after a strict server save (``fresh_planning_world``), as
@@ -1195,6 +1195,9 @@ def apply_cell(cell: tuple[int, int], skip_kinds: tuple[str, ...] = ()) -> int:
     instead hung for tens of minutes: the cell warm-up (152 x 152 columns by the probe's Y range) is
     over 30 times the live store's cache cap, so it evicted itself and every later read was its own
     paced section scan.
+
+    A plan with nothing to plant stops here unless ``allow_empty``, which journals an empty pass (a
+    re-lay after a rebuild that left no room).
     """
     import os
     from site_kit import apply, fresh_planning_world
@@ -1216,7 +1219,7 @@ def apply_cell(cell: tuple[int, int], skip_kinds: tuple[str, ...] = ()) -> int:
     shunts = [r for r in rep['rooting'] if r['to'] and r['from'] != r['to']]
     print(f"  root adjustments: {len(shunts)}; by reason: {reason_summary(r['reason'] for r in shunts)}")
     write_report(name, {**rep, 'placement_positions': len(placed)})
-    if not placed:
+    if not placed and not allow_empty:
         raise SystemExit('nothing to plant; check the dry run')
     # air-only is asserted now, from the same world the plan was read from, and again here
     mask = annotate_mask_species(build_mask(
@@ -1240,12 +1243,14 @@ def main() -> int:
     ap.add_argument('--apply', action='store_true', help='LIVE: needs SITE_OWNER + claimed lock')
     ap.add_argument('--skip-kind', action='append', choices=TREE_KINDS, metavar='KIND',
                     help='skip candidates of this kind (tree|bush; repeat for both); default plants all')
+    ap.add_argument('--allow-empty', action='store_true',
+                    help='with --apply: journal an empty trees pass when there is nothing to plant')
     a = ap.parse_args()
     cell = tuple(int(v) for v in a.cell.split(','))
     skip = tuple(dict.fromkeys(a.skip_kind or ()))
     from aerial_coverage import CoverageError
     try:
-        return apply_cell(cell, skip) if a.apply else run(cell, skip)
+        return apply_cell(cell, skip, allow_empty=a.allow_empty) if a.apply else run(cell, skip)
     except CoverageError as exc:
         print(str(exc), file=sys.stderr)
         return 2

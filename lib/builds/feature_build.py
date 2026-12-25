@@ -1271,12 +1271,10 @@ def run(
     from builder_provenance import FEATURE_BUILDER, resolve_builder_path, builder_record, provenance
     spec_path = resolve_builder_path(spec_path)
     spec = load_spec(spec_path)
-    from building_joins import recorded as recorded_building_pins, require_ready as require_join_ready
+    from building_joins import apply_recorded, require_ready as require_join_ready
     from cell_registry import view_registry
     join_registry = view_registry()
-    incoming = recorded_building_pins(spec, join_registry.root, join_registry)
-    if incoming or 'join_pins' in spec:
-        spec['join_pins'] = incoming
+    apply_recorded(spec, join_registry.root, join_registry)
     require_join_ready(spec, join_registry)
     from build_ownership import preview_undone
     if do_apply and preview_undone():

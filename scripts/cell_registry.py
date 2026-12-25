@@ -1177,7 +1177,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser('note', help='journal a review note (e.g. trees over roof resolved)')
     p.add_argument('cell')
     p.add_argument('--kind', choices=('review', 'plan_feature'), default='review',
-                   help='plan_feature plans a saved combined feature on its home cell (structure or station)')
+                   help='plan_feature plans a saved combined feature on its home cell (structure or station), '
+                        'or restores a feature plan dismissed from this cell')
     p.add_argument('--ref', required=True, help='note id, e.g. trees-over-roof:x0,z0,x1,z1, or the structure plan name')
     p.add_argument('--body', default='', help='text (the reason)')
 
@@ -1455,7 +1456,8 @@ def _dispatch(args):
             return 0
 
         if args.cmd == 'note':
-            if args.kind == 'plan_feature':
+            if (args.kind == 'plan_feature'
+                    and args.ref not in reg.plan_dismissed_ids(cellmath.parse_cell(args.cell))):
                 from feature_kinds import FEATURE_KINDS, feature_identity
                 identity = feature_identity(args.ref)
                 if (identity is None or not FEATURE_KINDS[identity[0]]['combined']

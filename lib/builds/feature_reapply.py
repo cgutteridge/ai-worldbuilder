@@ -344,11 +344,14 @@ def main(argv=None) -> int:
             from cell_registry import view_registry
             registry = view_registry()
             before_seq = max((e.seq for e in registry.entries()), default=0)
+            from build_ownership import PREVIEW_UNDONE_ENV
             from deferred_confirmation import CONFIRMED_PLAN_ENV
             builder_env = dict(os.environ)
             # Consent belongs only to this explicit command and this feature. Never
             # forward a prior command's consent to an unrelated builder.
             builder_env.pop(CONFIRMED_PLAN_ENV, None)
+            # Scheduled undos belong to the dry run; an apply must see every owner.
+            builder_env.pop(PREVIEW_UNDONE_ENV, None)
             if args.confirm_deferred:
                 builder_env[CONFIRMED_PLAN_ENV] = args.feature
             subprocess.run(cmd + ['--apply'], cwd=TOOL_ROOT, check=True, env=builder_env)
