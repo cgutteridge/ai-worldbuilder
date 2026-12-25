@@ -39,7 +39,9 @@ The recipe planner reads them to build stairs, graded ramps and covered decks.
 
 **Layers.** A bridge's layer defaults to 1 and a tunnel's to -1 when untagged
 (``layer_tagged`` says which). A bridge crosses a way whose layer is lower and a
-tunnel one whose layer is higher; equal layers are a junction, not a crossing.
+tunnel one whose layer is higher; equal layers are a junction, not a crossing. A rail way that
+shares an end node of a rail structure is that line carrying on (or branching) and is not crossed
+there; a road or path meeting an end stays listed, because its points drive the landing.
 Where two decks share columns, the lower-layer bridge ignores the shared
 columns, because lidar there shows the upper deck.
 """
@@ -488,7 +490,11 @@ def _crossings(item: dict, routes: list, layers: dict, ids: dict) -> tuple[Cross
             continue
         if item['kind'] == 'tunnel' and not other > item['layer']:
             continue
-        at = _first_crossing(line, pts)
+        joined = ()
+        if carrier[0] == item['carrier'] == 'rail':
+            # a track sharing an end node is the line carrying on or branching there, not passing under
+            joined = tuple(e for e in (line[0], line[-1]) if any(_same_node(e, p) for p in pts))
+        at = _first_crossing(line, pts, joined)
         if at is not None:
             extra = {}
             if carrier[0] == 'road':
@@ -519,8 +525,13 @@ def _boxes_apart(a, b) -> bool:
     return a[0] > b[2] + 0.01 or b[0] > a[2] + 0.01 or a[1] > b[3] + 0.01 or b[1] > a[3] + 0.01
 
 
-def _first_crossing(a, b) -> tuple[float, float] | None:
-    """Where two centre lines first meet along ``a``, or None."""
+def _same_node(a, b) -> bool:
+    """Whether two points are one map node, within the intersection test's tolerance."""
+    return math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.01
+
+
+def _first_crossing(a, b, joined=()) -> tuple[float, float] | None:
+    """Where two centre lines first meet along ``a`` away from the ``joined`` nodes, or None."""
     rows = [(r, s, _bounds((r, s))) for r, s in zip(b, b[1:])]
     for p, q in zip(a, a[1:]):
         span = _bounds((p, q))
@@ -528,7 +539,7 @@ def _first_crossing(a, b) -> tuple[float, float] | None:
             if _boxes_apart(span, box):
                 continue
             got = _seg_intersect(p, q, r, s)
-            if got is not None:
+            if got is not None and not any(_same_node(got[0], node) for node in joined):
                 return got[0]
     return None
 
