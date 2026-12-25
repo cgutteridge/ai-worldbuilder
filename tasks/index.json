@@ -19,16 +19,7 @@
     
     
     
-    {
-      "id": 755,
-      "title": "Rail tunnel planner ignores recorded join directions",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Noted 2026-12-25 in the task 750 build and review, from reading the code; no case reproduced. _plan_tunnel (lib/builds/structure_plan.py) builds rail paths with _stairs/_bore_rail_path without the recorded join directions and does not check them, so a tunnel could be built with a misaligned join. Also from that review: _leave_ends can take a step from far along a path, shifting every column between by one, with no check that parallel tracks then keep separate rail columns (theoretical). Deliverable: tunnels honour the recorded directions as bridges do; synthetic test."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-755", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
+    
     {
       "id": 756,
       "title": "Undo readback tolerances are not fully reported",
