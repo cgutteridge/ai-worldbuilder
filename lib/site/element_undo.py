@@ -90,7 +90,7 @@ def _journal_preview(target, registry=None) -> tuple[list[str], int]:
 
 
 def require_rebuild_ready(target, *, lock=True):
-    """Check every touched cell before undo can remove a rebuild's prerequisites.
+    """Check the cells a rebuild needs before undo can remove its prerequisites.
 
     @param lock: require the world lock; False runs the same checks read-only for a preview (#586)
     """
@@ -108,7 +108,11 @@ def require_rebuild_ready(target, *, lock=True):
 
 
 def rebuild_refusals(target, registry, policy, *, removed=()):
-    """Read-only rebuild-readiness gate of one undo, over every cell its recorded blocks touch.
+    """Read-only rebuild-readiness gate of one undo, over the cells its rebuild needs.
+
+    Every cell the undone entries touch needs readiness, except for a trees entry: as at apply
+    (:func:`cell_readiness.required_cells`, #218) it needs its own cell and those it wrote anything
+    but leaves in (#753). A leaf-only neighbour is refused only for an unfinished apply.
 
     :func:`require_rebuild_ready` raises on these; a layer redo asks the same question for each
     undo in its sequence before the first one runs (#660).
@@ -121,11 +125,11 @@ def rebuild_refusals(target, registry, policy, *, removed=()):
     @raises SystemExit: nothing to undo for the target
     """
     import cellmath
-    from cell_readiness import describe_blockers, feature_evidence_kind
+    from cell_readiness import clearing_command, describe_blockers, feature_evidence_kind, required_cells
 
     targets = ([(target[0], p) for p in passes_above_ghost(target[0], registry)]
                if isinstance(target, tuple) and target[1] is None else [target])
-    cells = set()
+    cells, touched = set(), set()      # cells needing readiness; every cell the undone entries touch
     undoing = set(removed)     # an undo removes its own mismatched apply, so that mismatch cannot block it
     for part in targets:
         names, _ = _journal_preview(part, registry)
@@ -134,9 +138,13 @@ def rebuild_refusals(target, registry, policy, *, removed=()):
             cells.add(part[0])
         for name in names:
             for entry in registry.entries(plan=name):
-                if entry.kind == 'build' and not entry.undone and entry.status != 'begun':
-                    cells.update(entry.cells)
-            cells.update(cellmath.cell_of(x, z) for x, _y, z in (registry.recorded(name) or {}))
+                if entry.kind != 'build' or entry.undone:
+                    continue
+                positions = registry.cells_at(entry.seq) or {}
+                reached = set(entry.cells) | {cellmath.cell_of(x, z, registry.cell_size)
+                                              for x, _y, z in positions}
+                touched |= reached
+                cells |= required_cells(entry.pass_, entry.cell, reached, positions, registry.cell_size)
     # A named railway or structure undo needs the same evidence checks as a touched neighbour
     # at apply, without validating unrelated feature plans in the cell.
     from railway_feature import railway_owners
@@ -148,6 +156,12 @@ def rebuild_refusals(target, registry, policy, *, removed=()):
                                 for e in registry.entries(plan=target)
                                 if e.kind == 'build' and not e.undone and e.status != 'begun'))
     refused = []
+    for cell in sorted(touched - cells):     # leaf-only tree neighbours: only an unfinished apply blocks
+        if registry.cell(cell).in_flight:
+            blocker = 'recovery: unfinished apply'
+            report = {'cell': f'{cell[0]},{cell[1]}', 'ready': False, 'blockers': [blocker],
+                      'clear_with': {blocker: clearing_command(cell, blocker, registry=registry)}}
+            refused.append((cell, report, f'{report["cell"]}: {describe_blockers(report)}'))
     for cell in sorted(cells):
         report = (policy.check(cell, 'feature', redoing=undoing, neighbour=True, feature=evidence_target)
                   if evidence_feature else policy.check(cell, 'build', redoing=undoing))
