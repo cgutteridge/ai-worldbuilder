@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 757,
+  "nextTaskId": 758,
   "tasks": [
     {
       "id": 599,
@@ -27,16 +27,7 @@
     
     
     
-    {
-      "id": 754,
-      "title": "reapply_feature runs the layer undo and relay around house and building rebuilds",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "l",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Seen 2026-12-25, southampton-build, rebuilding the St Anns Court, Blenheim and Hartley house groups. reapply_feature refuses (\"refusing to drop N planned cells owned by earlier builds\") when a house_build or feature_build rebuild overlaps its cells' ground, trees or decor, so layers were undone and relaid by hand (about 20 steps, session observation). A deferred-group refusal then stopped four rebuilds after the hand undos, leaving 50,-42 on ghost ground in between. reapply_feature does check deferred groups before its own undo. GroundRebuild (lib/builds/structure_ground_rebuild.py) covers only structure_build, ground only.\nDeliverable: one sequence (decor, trees, ground undo; prepare; rebuild; relay) for house_build, feature_build and structure_build, replacing GroundRebuild; every gate runs before the first undo.\nFiles: lib/builds/feature_reapply.py, lib/builds/structure_ground_rebuild.py, layer redo.\nCheck: a reapply dry run for houses_blenheim_gardens_w176649313 lists the full sequence; synthetic test: an unanswered deferred group undoes nothing.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/754-reapply-layers", "claimedChatId": "7b4df3b9-ab2d-4c72-8896-7c5ea08a9357"},
+    
     {
       "id": 755,
       "title": "Rail tunnel planner ignores recorded join directions",
@@ -56,6 +47,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Task 751 review nits, 2026-12-25. An undo or rollback write that never reaches a dirt/grass position reads as restored, and those swaps are not counted or printed (flowing water is). format_drift (scripts/cell_registry.py) says every planned block is present for an in-flight undo that passed only by tolerance, and its flowing-water line has no test. Deliverable: count and print dirt/grass swaps, correct the wording, test both."
+    },
+    {
+      "id": 757,
+      "title": "Layer reapply: review follow-ups on refusals and hints",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Task 754 review nits, 2026-12-25 (lib/builds/layer_reapply.py unless noted). (1) Any live layer in a touched cell starts the sequence, so a plain reapply can now refuse with no clearing command where it used to rebuild; the docstring and doc wording understate the per-cell scope. (2) _plan_rebuild skips the recorded join_pins step that run() applies, so stale pins could fail preflight (fails safe). (3) The rebuild-ground-first command drops --allow-run-split and --owner. (4) A rebuild leaving no trees makes trees_layer exit 'nothing to plant' and stops the sequence. (5) The dismissed-plan clear command does not work for house_build or feature_build plans, and that check ignores the parent-feature and stream-water exemptions. (6) The foreign-plan element_undo command needs the site lock as printed. (7) builder_env does not pop PREVIEW_UNDONE_ENV; one unwrapped line in docs/agents/world-and-live-commands.md. Deliverable: fix or drop each, with tests where behaviour changes."
     }
   
     
