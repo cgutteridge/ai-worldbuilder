@@ -40,7 +40,8 @@ Decision, per in-flight entry touching the cell (conservative: when unsure it re
   * the stale lock is released only after a successful recovery and only when its owner is the
     owner recorded on the entry.
 Sign text / entities are journalled with the plan (#52) and re-written when reconcile --fix
-re-commits a full plan; readback still only checks blocks. A rollback is not compared against
+re-commits a full plan; readback still only checks blocks. Landing an in-flight entry here
+re-writes them too, summoning only the entities not already in the world. A rollback is not compared against
 any earlier world state (region snapshots were removed, ADR 004).
 """
 from __future__ import annotations
@@ -275,8 +276,18 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
             if ticket.writes.signs or ticket.writes.entities:
                 # blocks match; still re-write journalled signs/entities (crash may have skipped them)
                 import site_kit as sk
-                sk.McpWriter()(ticket.writes)
-                flush()
+                writer = sk.McpWriter(skip_present=True)
+                try:
+                    writer(ticket.writes)
+                    flush()
+                    problems = writer.warnings
+                except RuntimeError as exc:
+                    problems = [str(exc)]
+                if problems:
+                    res['action'] = 'unsure'
+                    say(f'could not re-write signs/entities: {"; ".join(problems)}')
+                    say('Entry left in flight; rerun recover to summon the entities still missing.')
+                    return res
                 say('re-wrote journalled signs/entities')
             pending = e.meta.get('pending_mask')
             if pending and Path(pending).exists():

@@ -15,7 +15,7 @@ cell is written, including air (so excavation is explicit). apply():
      journal entry, then previews pending frontier ghost ground (explicit separate command).
 Guard and readback reports land in verification/site/<name>-*.json.
 """
-import json, math, time
+import json, math, re, time
 from stage_timing import timed_stage
 from player_hop import (bring_player as _bring_player, player_displaced as _player_displaced,
                         forget_loaded_chunks as _forget_loaded_chunks, player_hop_session)
@@ -946,6 +946,80 @@ def cells_to_fill(cells, observed):
     }
 
 
+# The server's largest listing. A full one cannot be told from a truncated one (the header
+# counts the rows returned), so it always counts as cut off.
+_ENTITY_QUERY_LIMIT = 1024
+# The game moves these to a point inside their block, whatever position was asked for.
+_SNAPPED_IN_BLOCK = ('minecraft:item_frame', 'minecraft:glow_item_frame', 'minecraft:leash_knot')
+
+
+def _same_place(kind, live, pos) -> bool:
+    """Whether a live entity at ``live`` can be the one journalled at ``pos``.
+
+    Snapped types must be in the same block. A painting's centre is measured from its block
+    corner and reaches the far edge for an even width or height. Others must be less than
+    one block away on every axis.
+
+    @param kind: namespaced entity type
+    @param live: ``(x, y, z)`` of the entity in the world
+    @param pos: journalled ``(x, y, z)``
+    """
+    if kind in _SNAPPED_IN_BLOCK:
+        return all(math.floor(a) == math.floor(b) for a, b in zip(live, pos))
+    if kind == 'minecraft:painting':
+        x, y, z = (a - math.floor(b) for a, b in zip(live, pos))
+        return 0 <= x <= 1 and 0 < y <= 1 and 0 <= z <= 1
+    return all(abs(a - b) < 1 for a, b in zip(live, pos))
+
+
+def _entities_missing(m, entities):
+    """The journalled entities that are not in the world yet (recovery of an interrupted apply).
+
+    Present means a loaded entity of the same type in the same place (:func:`_same_place`).
+    Each live entity accounts for one journalled entity, closest pairs first.
+
+    @param m: paced MCP client
+    @param entities: ``(entity_type, (x, y, z), snbt or None)`` items; their chunks must be loaded
+    @returns: the items still to summon
+    @raises RuntimeError: a listing that cannot be read, or one cut off while entities are unmatched
+    """
+    full_type = [kind if ':' in kind else f'minecraft:{kind}' for kind, _pos, _snbt in entities]
+    pairs, cut = [], set()
+    for kind in sorted(set(full_type)):
+        listing = m.text('entity_query', {
+            'dimension': D, 'selector': f'@e[type={kind}]', 'limit': _ENTITY_QUERY_LIMIT}).strip()
+        if listing == '[]':
+            continue
+        head = re.match(r'\[(\d+)\]', listing)
+        rows = listing.split('- uuid:')[1:]
+        if head is None or len(rows) != int(head.group(1)):
+            raise RuntimeError(f'entity_query listing for {kind} cannot be read; no entity summoned')
+        if len(rows) >= _ENTITY_QUERY_LIMIT:
+            cut.add(kind)
+        for n, row in enumerate(rows):
+            found = re.search(r'type:\s*"?([\w:./-]+)', row)
+            at = re.search(r'position:\s*x:\s*(\S+)\s*y:\s*(\S+)\s*z:\s*(\S+)', row)
+            if not found or not at:
+                raise RuntimeError(f'entity_query entry for {kind} has no type or position; no entity summoned')
+            if found.group(1) != kind:
+                continue
+            live = [float(v) for v in at.groups()]
+            for i, (_kind, pos, _snbt) in enumerate(entities):
+                if full_type[i] == kind and _same_place(kind, live, pos):
+                    pairs.append((math.dist(live, pos), i, (kind, n)))
+    have, used = set(), set()
+    for _distance, i, live in sorted(pairs):
+        if i not in have and live not in used:
+            have.add(i)
+            used.add(live)
+    missing = [i for i in range(len(entities)) if i not in have]
+    unsure = sorted(cut & {full_type[i] for i in missing})
+    if unsure:
+        raise RuntimeError(f'entity_query hit its {_ENTITY_QUERY_LIMIT} entity cap for {", ".join(unsure)}; '
+                           'present entities cannot be told apart from missing ones; no entity summoned')
+    return [entities[i] for i in missing]
+
+
 class McpWriter:
     """``apply`` callable for :class:`cell_journal.CellRegistry`: writes ``Writes.cells`` over MCP.
 
@@ -960,10 +1034,13 @@ class McpWriter:
     repeatable: a move during them is reported in ``warnings``.
 
     @param m: MCP client (default: a new ``mc_paced.Paced``)
+    @param skip_present: summon only entities not already in the world (recovery re-runs a
+        journalled apply that may have summoned some of them)
     """
 
-    def __init__(self, m=None):
+    def __init__(self, m=None, *, skip_present=False):
         self.m = m
+        self.skip_present = skip_present
         self.fill_results: list = []
         self.entities: list = []
         self.warnings: list = []
@@ -1075,9 +1152,15 @@ class McpWriter:
 
         def summon():
             """Summon each entity once; report a move that may have lost some of them."""
-            sent = 0
+            sent, todo = 0, entities
             try:
-                for kind, pos, snbt in entities:
+                if self.skip_present:
+                    todo = _entities_missing(m, entities)
+                    if _player_displaced(m, lo, hi):     # unloaded entities read as missing
+                        raise RuntimeError('entity presence check is unreliable; no entity summoned')
+                    print(f'entities: {len(entities) - len(todo)} of {len(entities)} already present, '
+                          'not summoned again', flush=True)
+                for kind, pos, snbt in todo:
                     args = {'dimension': D, 'entity_type': kind, 'position': xyz(pos)}
                     if snbt:
                         args['nbt'] = snbt
@@ -1088,9 +1171,9 @@ class McpWriter:
                     raise
                 raise RuntimeError(
                     f'{label}: the player was moved away from the build during entity summons '
-                    f'({sent} of {len(entities)} sent): {str(exc)[:200]}') from exc
-            if _player_displaced(m, lo, hi):
-                warning = (f'{label}: the player was moved away during {len(entities)} entity '
+                    f'({sent} of {len(todo)} sent): {str(exc)[:200]}') from exc
+            if todo and _player_displaced(m, lo, hi):
+                warning = (f'{label}: the player was moved away during {len(todo)} entity '
                            'summons, so some entities may be missing; they are not sent again. '
                            'Check them in the world.')
                 self.warnings.append(warning)
@@ -1682,7 +1765,8 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
     keep_failed_result(OUT / f'{plan.name}-result.json', ticket.seq)
     (OUT / f'{plan.name}-result.json').write_text(json.dumps(rep, indent=1))
     print(f'  result report: {OUT / f"{plan.name}-result.json"}')
-    print(json.dumps({k: v for k, v in rep.items() if k not in ('mismatch_sample', 'rail_audits')}, indent=1)[:1500])
+    print(json.dumps({k: v for k, v in rep.items() if k not in ('mismatch_sample', 'rail_audits', 'journal_status')},
+                     indent=1)[:1500])
     if accounting_error:
         raise SystemExit(f'{plan.name}: {accounting_error}; entry {ticket.seq} left begun '
                          '(python scripts/site_recover.py status)')
