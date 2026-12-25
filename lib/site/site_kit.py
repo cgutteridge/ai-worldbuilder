@@ -2029,6 +2029,8 @@ def undo(target, *, strict=True, meta=None, keep_changed=False, restore_cleared=
     from frontier_ghost import preview_frontier, format_preview
     print(format_preview(preview_frontier(registry)), flush=True)
     print(f'undo {label}: entry {receipt.seq} {receipt.status}, {receipt.planned} blocks')
+    if receipt.flowing_water:
+        print(f'undo {label}: accepted {receipt.flowing_water} flowing-water position(s) where air was written')
     if ticket.writes.kept:
         kept = sorted(ticket.writes.kept)
         shown = ', '.join(f'({x},{y},{z})' for x, y, z in kept[:5]) + (', ...' if len(kept) > 5 else '')

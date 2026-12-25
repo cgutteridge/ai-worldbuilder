@@ -24,7 +24,9 @@ Decision, per in-flight entry touching the cell (conservative: when unsure it re
   * lock stale but owned by someone other than the entry's owner -> refuse (unsure).
   * flush the world, compare the recorded plan via BlockStore (MCP):
       (``reconcile`` in-flight finding on the cell: planned blocks vs the world)
-      all planned blocks match -> entry finished 'landed' (recovered). A staged pass mask is
+      all planned blocks match (an undo entry, like the restore readback below, also passes dirt for
+      grass or grass for dirt, and flowing water where air was written, counted in the output)
+      -> entry finished 'landed' (recovered). A staged pass mask is
       published; an aborted mask undo also gets its bookkeeping finished (mask_undo.finish_undo).
       no planned block is present, every planned position reads from a loaded chunk (an unknown read
       proves nothing) and no structure backup was recorded (a begun ghost-ground entry whose writes never
@@ -261,6 +263,8 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
     mine = [i for i in drift.by_kind('in-flight') if i.seq == e.seq]
     mismatches = mine[0].count if mine else 0
     say(f'live world vs plan: {len(planned)} planned, {mismatches} mismatches')
+    if mine and mine[0].flowing_water:
+        say(f'accepted {mine[0].flowing_water} flowing-water position(s) where air was written')
     prefix = '' if apply else 'would-'
     original_lock = ls['lock']
 
@@ -376,9 +380,11 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
                 restored = restorer(struct, positions)
             with timing_stage('rollback-flush', observe):
                 store.flush()
-            restore_structure_backup.check_restored(restored, store)
+            flowing = restore_structure_backup.check_restored(restored, store)
             verified.append({'step': name, 'structure': struct['name']})
             say(f'restored {name}: {struct["name"]}')
+            if flowing:
+                say(f'accepted {flowing} flowing-water position(s) where air was written ({name})')
     except (OSError, SystemExit, ValueError, RuntimeError) as exc:    # corrupt file, MCP error
         res['action'] = 'failed'
         say(f'rollback failed: {exc}. Entry stays in flight; original lock restored. Report to the user.')
