@@ -471,6 +471,31 @@ class TestQueuedStep(unittest.TestCase):
             self.assertEqual([{'way': 'w1', 'status': 'waiting', 'cells': ['1,0'], 'terrain': ['0,1'],
                                'lidar': []}], stream_steps(jw.reg, (0, 0), ['w1']))
 
+    def test_a_record_held_by_a_declined_cell_names_restore_stream(self):
+        """#748: no stream step lands in a cell where the way is declined."""
+        from cell_journal import Note
+        with JournalWorld() as jw, mock.patch('cell_registry.open_registry', return_value=jw.reg), \
+                mock.patch('readiness_evidence.require_ready'), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            jw.reg.change(Note((-1, 0), 'stream_dismiss', 'culverted', 'w1'))
+            sw.record_nothing_built((0, 0), '1', ['-1,0'], [])
+            alone = out.getvalue()
+            sw.record_nothing_built((0, 0), '1', ['-1,0', '1,0'], [])
+        command = 'cell_registry.py --world <world> restore-stream -1,0 --way 1 --reason R'
+        self.assertIn(f'until {command} reopens it', alone)
+        self.assertNotIn('lands', alone)
+        self.assertIn(f'until the stream step of 1,0 lands or once {command} reopens it', out.getvalue()[len(alone):])
+        self.assert_cli_parses(alone[alone.index('cell_registry.py'):alone.index(' reopens')], '-1,0')
+
+    def assert_cli_parses(self, command, cell):
+        """The registry CLI's own parser accepts a printed command; nothing is run."""
+        import cell_registry
+        with mock.patch.object(cell_registry, 'activate_world_from_args') as activate, \
+                mock.patch('step_log.run_cli', return_value=0):
+            cell_registry.main(command.split()[1:])
+        args = activate.call_args.args[0]
+        self.assertEqual(('restore-stream', cell, '1'), (args.cmd, args.cell, args.way))
+
     def test_missing_lidar_is_recorded_apart_from_missing_terrain(self):
         """#739"""
         synthetic = World()
@@ -530,7 +555,9 @@ class TestQueuedStep(unittest.TestCase):
         with JournalWorld() as jw, contextlib.redirect_stdout(io.StringIO()) as out:
             jw.reg.change(Note((0, 0), 'stream_dismiss', 'culverted', 'w1'))
             self.assertIsNone(sw.way_plan('1', {'waterway': 'stream'}, LINE, (0, 0), None, jw.reg))
-        self.assertIn('declined in cell 0,0 (culverted)', out.getvalue())
+        said = out.getvalue()
+        self.assertIn('declined in cell 0,0 (culverted)', said)
+        self.assert_cli_parses(said[said.index('cell_registry.py'):said.index(' takes that back')], '0,0')
 
 
 class TestPlanCost(unittest.TestCase):

@@ -18,7 +18,7 @@ from PIL import Image
 import fascia_read as FR
 import row_read as RW
 import typology_spec as T
-from test_row_read import RETAIL, ROLE, Runner, loaded, pitched_text
+from test_row_read import RETAIL, ROLE, Runner, indexed, loaded, pitched_text
 from test_typology_spec import STREET, building, rect
 import test_roof_read as TR
 
@@ -123,6 +123,29 @@ class Step(unittest.TestCase):
         replayed, asks = run(True)
         self.assertEqual((asks, len(calls)), (0, 1))
         self.assertEqual(replayed['patch']['signs'], {'fascia_rows': 0})
+        self.assertTrue(replayed['shop_front_lost'])    # #748
+
+    def test_the_report_names_reused_neighbours_whose_shop_front_is_lost(self):
+        """#748: a read cache written before the frames were listed replays no shop front."""
+        cache = Path(self.tmp.name) / 'cache'
+        shops = [building(i + 1, rect(i * 8, 0, 8, 7), dict(RETAIL), lidar=4.0) for i in range(3)]
+        reader = RW.make_reader(loader=lambda _w: loaded(TR.shop, RETAIL), role_id=ROLE, cache_dir=cache,
+                                runner=lambda cmd, stdin: Runner(
+                                    answer() if 'street-level' in f'{cmd}{stdin}' else pitched_text())(cmd, stdin),
+                                steps=[RW.roof_step, self.step(frame_source(self.tmp.name))])
+
+        def generate(bbox):
+            buildings, streets = T.load_buildings(indexed(shops), bbox=bbox, lidar=lambda _c: 8.0,
+                                                  profile_at=lambda _c: None, rises=lambda _c: {})
+            return T.generate(buildings, streets, reader).get('read_scope', '')
+
+        middle = (8, 0, 15, 6)
+        generate((0, 0, 23, 6))
+        self.assertNotIn('shop front', generate(middle))
+        (cache / '1-fascia-frames.json').unlink()
+        scope = generate(middle)
+        self.assertIn('reused from an earlier read: ways 1, 3', scope)
+        self.assertIn('shop front NOT reused for ways 1 (', scope)
 
     def test_no_frame_means_no_ask_and_unknown_presence_omits_the_band(self):
         record, runner = read(self.step(lambda *_a: []), answer(), self.tmp.name)

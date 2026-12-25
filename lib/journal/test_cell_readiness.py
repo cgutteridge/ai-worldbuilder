@@ -51,6 +51,15 @@ class ReadinessTest(unittest.TestCase):
         self.world.__enter__()
         self.evidence = Evidence()
 
+    def test_a_partial_spec_with_no_cell_plan_asks_for_the_whole_row(self):
+        """#748: prepare never creates a plan under a partial name."""
+        from readiness_evidence import require_feature_ready
+        with self.assertRaisesRegex(SystemExit, 'request every way of the row') as raised:
+            require_feature_ready('w1_partial_w1', lock=False)
+        self.assertNotIn('prepare its named cell first', str(raised.exception))
+        with self.assertRaisesRegex(SystemExit, 'prepare its named cell first'):
+            require_feature_ready('w1', lock=False)
+
     def test_labels_are_required_after_decor_and_carry_current_input_identity(self):
         from cell_readiness import ReadinessPolicy
         from registry_next import _undone_work_in_cell

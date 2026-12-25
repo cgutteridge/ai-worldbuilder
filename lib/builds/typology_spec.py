@@ -275,6 +275,11 @@ def generate(buildings, streets=(), reader=None, plans=None) -> dict:
                 parts.append(f"{len(ways)} not requested, {phrase}: ways {', '.join(ways)}")
                 if mark == 'on_default':
                     parts.append('the spec is named partial: request every way of the row for a complete spec')
+        lost = {row['way_id'] for row in prepared if row.get('shop_front_lost')}
+        ways = sorted((way for way in emitted if way in lost), key=_way_order)
+        if ways:
+            parts.append(f"shop front NOT reused for ways {', '.join(ways)} (saved street frames missing or the "
+                         'cached answer no longer matches): no band from that read; request them to read it again')
         if parts:
             report['read_scope'] = '; '.join([f'{len(reads)} building(s) read', *parts])
     from build_evidence import generated_summary
@@ -304,6 +309,8 @@ def _read_row(row: dict, streets, reader, reads: list[dict]) -> dict | None:
     cached = getattr(reader, 'cached', None)
     record = cached(row, streets) if cached else None
     row['reused' if record is not None else 'on_default'] = True
+    if record and record.get('shop_front_lost'):
+        row['shop_front_lost'] = True
     return record
 
 
