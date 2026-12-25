@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from build_ownership import preserve_real_owners, preserved_report
+from build_ownership import preserve_real_owners, preserved_report, preview_undone, previewing_undone
 from cell_journal import Undo
 from feature_build_fixtures import _StoneWorld, build_spec
 import feature_build as F
@@ -41,6 +41,19 @@ class PreserveOwnersTest(unittest.TestCase):
                 self.assertIn(command, message)
             self.assertEqual(world.reg.journal_path.read_bytes(), journal)
             self.assertEqual(plan.cells, before)
+
+    def test_a_scheduled_layer_undo_is_discounted_only_inside_the_preview(self):
+        plan = self.plan()
+        before = dict(plan.cells)
+        with JournalWorld() as world:
+            world.build('old_house', 'feature', {q: 'minecraft:stone' for q in plan.cells})
+            with previewing_undone(['old_house']):
+                preserve_real_owners(plan)
+            self.assertEqual(plan.cells, before)
+            self.assertEqual(preview_undone(), ())
+            with mock.patch('active_world.world_root', return_value=Path('/synthetic/test-world')), \
+                    self.assertRaisesRegex(SystemExit, 'refusing to drop 8 planned cells'):
+                preserve_real_owners(plan)
 
     def test_optional_columns_are_dropped_without_counting_toward_the_limit(self):
         """Party-wall gap columns (#567) never block a build: the optional fill gives way quietly."""
@@ -174,6 +187,27 @@ class BuilderOwnershipTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, 'earlier_terrace: 8 cells'):
                     self.plan(builder)
                 self.assertEqual(world.reg.journal_path.read_bytes(), journal)
+
+    def test_both_planners_discount_a_scheduled_ground_undo_and_never_apply_with_it(self):
+        for builder, module in (('house', H), ('feature', F)):
+            with self.subTest(builder=builder), JournalWorld() as world:
+                base = self.plan(builder)
+                positions = [q for q, st in base.cells.items()
+                             if st != 'minecraft:air' and q not in base.keep][:8]
+                world.seed((0, 0), ghost_ground=True)
+                world.build('ground_0', 'ground', dict.fromkeys(positions, 'minecraft:gold_block'),
+                            cell=(0, 0))
+                with self.assertRaisesRegex(SystemExit, 'ground_0: 8 cells'):
+                    self.plan(builder)
+                with previewing_undone(['ground_0']):
+                    self.assertEqual(self.plan(builder).cells, base.cells)
+                    path = world.root / 'spec.json'
+                    path.write_text('{}')
+                    with mock.patch.object(module, 'load_spec', return_value={'name': base.name}), \
+                            mock.patch('building_joins.recorded', return_value=[]), \
+                            mock.patch('building_joins.require_ready'), \
+                            self.assertRaisesRegex(SystemExit, 'dry-run preview only'):
+                        module.run(path, do_apply=True)
 
     def test_feature_margin_water_survives_and_readback_expects_preservation(self):
         from site_kit import readback

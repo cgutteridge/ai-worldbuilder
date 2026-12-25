@@ -42,7 +42,7 @@ Lock owner names are the whole identity: two sessions that both use `claude` sha
 so one session's release (or claim) removes or replaces the other's, and a long sequence then
 stops with `World lock not held by claude: None`. `reapply_feature.py --apply` therefore locks as
 `<owner>-<pid>` (default `reapply-<pid>`), checks the same registry gate as undo on every touched
-cell before it undoes anything, and re-claims the lock between the undo and the rebuild. Give
+cell before it undoes anything, and re-claims the lock between steps. Give
 your own long `site_lock.py run` an owner name no other session uses.
 
 ### Recovery: `reapply_feature --apply` stopped after the undo
@@ -66,6 +66,11 @@ Steps:
 2. Run the printed line, which has this shape (builder argv as the wrapper resolved it):
    `python3 scripts/site_lock.py --world <world> run <owner> "re-lay <feature>" -- python3 scripts/feature_build.py <spec> --world <world> --apply`
 3. Read back: exit 0 and zero mismatches; if not, `cell_registry.py --world <world> reconcile <cell>`.
+
+A run with a [layer sequence](../docs/agents/world-and-live-commands.md#layer-sequence-around-a-reapply)
+that stops part way says `Layer sequence stopped part way` instead: it lists the steps done and
+not done, then numbered commands (re-lay line, cell preparation, `redo_layer.py`). Run those in
+the listed order; do not rerun reapply for layers already undone.
 
 A stop before the undo (`stopped during registry readiness gate ...`) names the gate and the
 blocked cell (for example `needs-prep 51,-36: feature plans: 2 eligible groups unaccounted for`,

@@ -1409,6 +1409,9 @@ def run(spec_path, do_apply=False, overwrite=False, *, plan_only=False, columns=
         raise SystemExit(missing_builder_path_message(spec_path, resolved))
     spec_path = resolved
     spec = load_spec(spec_path)
+    from build_ownership import preview_undone
+    if do_apply and preview_undone():
+        raise SystemExit('scheduled layer undos are a dry-run preview only; unset them before --apply')
     if do_apply and not overwrite:
         seqs = [e.seq for e in view_registry().entries(plan=spec['name'])
                 if e.kind == 'build' and e.status == 'landed' and not e.undone]
@@ -1434,7 +1437,7 @@ def run(spec_path, do_apply=False, overwrite=False, *, plan_only=False, columns=
         return plan
     out = ROOT / f'verification/site/{spec["name"]}-preview.png'
     preview(plan, out, scale=4)
-    result = apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']), strict=True,
+    result = apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']) + preview_undone(), strict=True,
                    meta={**provenance(HOUSE_BUILDER, spec_path),
                          'evidence_summary': getattr(plan, 'evidence_summary', []),
                          **({'house_parts': plan.part_reports} if spec.get('parts') else {})})

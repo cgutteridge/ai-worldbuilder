@@ -188,6 +188,11 @@ python3 scripts/reapply_feature.py --world <world> <name>
 python3 scripts/reapply_feature.py --world <world> <name> --apply
 ```
 
+For `house_build`, `feature_build` and `structure_build` records the command also undoes and
+re-lays the ground, trees and decor under the footprint
+([layer sequence](../../../docs/agents/world-and-live-commands.md#layer-sequence-around-a-reapply));
+do not run §2 by hand before or after it.
+
 Inspect the dry run, then use checked execution. The dry run also runs the registry
 readiness gates of `--apply` read-only (no lock, no undo, no journal write): a blocked
 cell prints `NOT ready for --apply` with its clearing commands and exits 1, so a clean
@@ -199,7 +204,8 @@ migrates an invalid spec, adds `--overwrite`, or executes journal command text.
 No recorded builder means use redo (redesign from evidence). Missing or invalid
 specs need their reported problem resolved before undo; preflight failures do not
 need interruption recovery. An undo failure stops rebuilding. After a successful
-undo, any failed build reports the potentially undone/partially rebuilt state:
+undo, any failed build reports the potentially undone/partially rebuilt state (a layer
+sequence lists the steps done and the commands that finish; follow them in order):
 inspect `site_recover.py --world <world> status` for unfinished writes or the
 registry's `reconcile` command for drift. No automatic rollback or retry.
 

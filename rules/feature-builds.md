@@ -24,7 +24,9 @@ a JSON spec at `site/builds/<name>.json`. Relative spec arguments resolve agains
 record builder kind/path in journal metadata. Reapply runs the current recorded
 builder with current inputs; it does not reproduce historical blocks exactly.
 `python3 scripts/reapply_feature.py --world <world> <name>` validates and dry-runs;
-`--apply` owns one lock through validation, undo and rebuilding. Before undo it
+`--apply` owns one lock through validation, undo and rebuilding, including the
+[layer sequence](../docs/agents/world-and-live-commands.md#layer-sequence-around-a-reapply)
+for ground, trees and decor under the footprint. Before undo it
 checks current feature readiness and the recorded script identity. It requires a new
 landed feature entry with zero mismatches before reporting success. Execution follows `rules/slow-commands.md#execution`.
 

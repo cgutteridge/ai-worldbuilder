@@ -1278,6 +1278,9 @@ def run(
     if incoming or 'join_pins' in spec:
         spec['join_pins'] = incoming
     require_join_ready(spec, join_registry)
+    from build_ownership import preview_undone
+    if do_apply and preview_undone():
+        raise SystemExit('scheduled layer undos are a dry-run preview only; unset them before --apply')
     if do_apply and not overwrite:
         seqs = landed_build_seqs(spec['name'])
         if seqs:
@@ -1304,7 +1307,7 @@ def run(
     out = ROOT / f'verification/site/{spec["name"]}-preview.png'
     preview(plan, out, scale=4)
     print(json.dumps(plan.summary())[:600])
-    apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']),
+    apply(plan, dry=not do_apply, modifies=tuple(spec['modifies']) + preview_undone(),
           meta={'builder': builder_record('spec', spec_path), **provenance(FEATURE_BUILDER, spec_path),
                 'evidence_summary': getattr(plan, 'evidence_summary', []),
                 **({k: spec[k] for k in ('join_pins', 'building_join_pins', 'build_alone') if k in spec}),

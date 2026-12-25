@@ -98,7 +98,9 @@ def readiness_checks(reg, policy, cell, layers, undos=()):
     """Readiness gate of every undo and apply in a redo, in run order, before any of them runs.
 
     Each undo asks :func:`element_undo.rebuild_refusals`, so the neighbour cells its recorded
-    blocks touch are checked too (#660). Each apply asks the cell's layer readiness, and trees also
+    blocks touch are checked too (#660); a trees undo needs full readiness only in the cells
+    :func:`cell_readiness.required_cells` returns, and its leaf-only neighbours refuse only for
+    an unfinished apply (#753). Each apply asks the cell's layer readiness, and trees also
     ask it for the neighbours their recorded trunks and branches reach. A stage may pass the
     mismatched applies that it, or an earlier stage, replaces (#284). A ground redone first also
     refreshes a stale ground before trees/decor (task 285).
