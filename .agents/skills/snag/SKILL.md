@@ -18,9 +18,9 @@ Snags live only inside issues (live: `registry/issues.json` and `registry/issues
 
 ## B. Review: an issue is `fix-landed`
 
-`fix-landed` is set by `issues.py sync` only when every element of the snags the fix covers was redesigned (new landed build, changed content) after the fix merged. Never review an issue that is only `open`.
+`fix-landed` is set by `issues.py sync` only when every snag not judged fixed has a fix covering it and each of its elements was redesigned (new landed build, changed content) after that fix merged. Never review an issue that is only `open`.
 
-1. `issues.py review I-nnn` gives the packet. Run `sherlock`'s grouping check first (see that skill); tell the owner if a snag looks misfiled.
+1. `issues.py review I-nnn` gives the packet; each snag's `fix` names the entry in `fixes` its check comes from. Run `sherlock`'s grouping check first (see that skill); tell the owner if a snag looks misfiled.
 2. **Survey, one snag per stop.** The card is the whole message and the owner's answer is the next event. For the snag in front of the owner:
    1. `Read` its picture (`registry/issues/img/`) so it shows, plus any other image or data that bears on it. No picture: the card says so.
    2. First read the owner's current position, yaw and pitch (`player_list_online`) so they can be put back ([owner communication](../../../rules/owner-communication.md)). Move the player to where the picture was taken (stored `pos` and `facing`; `--facing` is a look-at point, so convert a stored yaw,pitch). A snag with no stored position (agent snags): pick a spot from the evidence; the card says where and why.
@@ -34,7 +34,7 @@ Snags live only inside issues (live: `registry/issues.json` and `registry/issues
       Snag: <plain description of what was wrong>
       "<their words, verbatim>"
       [picture and other relevant images or data]
-      What changed: <one line>
+      What changed: <one line, from that snag's fix summary>
       Please view in game and confirm: <what to look at and what should now be different>. Fixed? Yes (default) / Not fixed
       ```
 

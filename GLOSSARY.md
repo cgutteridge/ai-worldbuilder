@@ -136,7 +136,7 @@ _Avoid_: bug report, defect, note
 Fix work logged on an issue (ticket, branch, summary, merge time) with one **check line** per covered snag: what should look different there. A fix without check lines is refused.
 
 **fix-landed vs confirmed**:
-`fix-landed` is derived, never typed: every **Element** of the snags a fix covers has a new landed build in the cell journal after the fix merged, with changed content (a rebuild alone, or a rerun with identical content, does not count). `confirmed` needs the owner's verdict that ALL snags are fixed.
+`fix-landed` is derived, never typed: each snag not judged fixed is covered by the last logged active, unjudged fix with a check for it, and every **Element** of those snags has a new landed build in the cell journal after that fix merged (the latest merge for a shared Element), with changed content (a rebuild alone, or a rerun with identical content, does not count). `confirmed` needs the owner's verdict that ALL snags are fixed.
 
 ## Evidence
 

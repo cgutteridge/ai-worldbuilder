@@ -12,8 +12,11 @@ States: ``open`` -> ``fix-landed`` -> ``confirmed``, plus ``wontfix``.
   ``open`` if it was ``fix-landed`` on that fix.
 * ``hold --until #N`` parks an issue until system ticket ``#N`` is archived in ``tasks/done.json``;
   ``digest`` and ``sync`` skip held issues, and the digest says how many are held.
-* ``fix-landed`` is derived, never typed: every element tagged on the snags a fix covers must have a
-  new *landed* build in the cell journal after the fix merged, with different content (blob hash)
+* A snag not judged fixed is **covered** by the last logged fix that has a check for it and is
+  neither withdrawn nor judged, so different snags of one issue may be covered by different fixes.
+* ``fix-landed`` is derived, never typed: every snag not judged fixed must be covered, and every
+  element tagged on those snags must have a new *landed* build in the cell journal after its snag's
+  fix merged (the latest of those merges for a shared element), with different content (blob hash)
   from the last build before it. A rerun with unchanged content is not a redesign.
 * ``confirmed`` needs the owner's verdict: every snag ``fixed``. Anything less returns the issue to
   ``open`` with the named snags ``unresolved``.
@@ -404,6 +407,27 @@ def active_fix(issue: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def _checking_fix(issue: dict[str, Any], snag_id: str, *, unjudged: bool = False) -> dict[str, Any] | None:
+    """Last logged fix, not withdrawn (and not judged when ``unjudged``), with a check for the snag."""
+    for fix in reversed(issue.get('fixes') or []):
+        if fix.get('withdrawn') or (unjudged and fix.get('judged')):
+            continue
+        if snag_id in fix['checks']:
+            return fix
+    return None
+
+
+def covering_fixes(issue: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The fix covering each snag not judged fixed: the last logged active, unjudged one with its check.
+
+    @param issue: issue dict
+    @returns: ``{snag id: fix}``; a snag judged fixed or without such a fix is absent
+    """
+    found = {s['id']: _checking_fix(issue, s['id'], unjudged=True)
+             for s in issue['snags'] if s['resolution'] != 'fixed'}
+    return {sid: fix for sid, fix in found.items() if fix is not None}
+
+
 def find_issue(store: dict[str, Any], issue_id: str) -> dict[str, Any]:
     """The issue with this id.
 
@@ -557,6 +581,8 @@ def log_fix(root: Path | str, issue_id: str, *, summary: str, merged_at: str, ch
             ticket: str = '', branch: str = '') -> dict[str, Any]:
     """Log fix work on an issue. Snags it covers go back to unjudged.
 
+    Earlier fixes on an ``open`` or ``fix-landed`` issue stay unjudged and keep covering their snags.
+
     @param root: world root
     @param issue_id: issue
     @param summary: what changed, plainly
@@ -587,7 +613,9 @@ def log_fix(root: Path | str, issue_id: str, *, summary: str, merged_at: str, ch
     issue['fixes'].append(fix)
     for sid in checks:
         have[sid]['resolution'] = None
-    if issue['status'] != 'open':
+    if issue['status'] == 'fix-landed':
+        issue['status'] = 'open'              # not a verdict: earlier fixes still cover their snags
+    elif issue['status'] != 'open':
         _reopen(issue)
         fix['judged'] = False
     _touch(issue, 'fix-logged', f"{fix['id']} {ticket} {summary.strip()}")
@@ -651,37 +679,32 @@ def hold(root: Path | str, issue_id: str, *, until: str) -> dict[str, Any]:
     return issue
 
 
-def fix_elements(issue: dict[str, Any], fix: dict[str, Any]) -> list[dict[str, Any]]:
-    """Elements a fix has to be redesigned on: those of the snags it covers.
-
-    @param issue: issue dict
-    @param fix: fix dict
-    @returns: distinct elements
-    """
-    out: list[dict[str, Any]] = []
-    for s in issue['snags']:
-        if s['id'] in fix['checks']:
-            for el in s['elements']:
-                if not any(_same_element(el, o) for o in out):
-                    out.append(el)
-    return out
-
-
 def rebuild_report(root: Path | str, issue: dict[str, Any]) -> dict[str, Any] | None:
-    """Per-element redesign status for an issue's latest active (non-withdrawn) fix.
+    """Per-element redesign status against the fixes covering the issue's snags.
+
+    Each element is measured from the merge time of its snag's covering fix (see
+    :func:`covering_fixes`); an element shared by several snags takes the latest of those times.
 
     @param root: world root
     @param issue: issue dict
-    @returns: ``{'fix', 'elements': [(label, status)], 'ready'}`` or None with no active fix
+    @returns: ``{'fixes', 'elements': [(label, status)], 'uncovered': [snag id], 'ready'}`` with the
+              covering fixes in log order, or None with no active (non-withdrawn) fix
     """
-    fix = active_fix(issue)
-    if fix is None:
+    if active_fix(issue) is None:
         return None
-    if fix.get('judged'):
-        return {'fix': fix, 'elements': [], 'uncovered': [], 'ready': False}
-    rows = [(element_label(el), redesign_status(root, el, fix['merged_at'])) for el in fix_elements(issue, fix)]
-    uncovered = [x['id'] for x in issue['snags'] if x['id'] not in fix['checks'] and x['resolution'] != 'fixed']
-    return {'fix': fix, 'elements': rows, 'uncovered': uncovered,
+    covering = covering_fixes(issue)
+    due: dict[str, tuple[dict[str, Any], str]] = {}
+    for snag in issue['snags']:
+        fix = covering.get(snag['id'])
+        if fix is None:
+            continue
+        for el in snag['elements']:
+            label = element_label(el)
+            due[label] = (el, max(fix['merged_at'], due.get(label, (el, ''))[1]))
+    rows = [(label, redesign_status(root, el, merged_at)) for label, (el, merged_at) in due.items()]
+    uncovered = [s['id'] for s in issue['snags'] if s['id'] not in covering and s['resolution'] != 'fixed']
+    fixes = [f for f in issue['fixes'] if any(f is c for c in covering.values())]
+    return {'fixes': fixes, 'elements': rows, 'uncovered': uncovered,
             'ready': bool(rows) and not uncovered and all(st == 'redesigned' for _, st in rows)}
 
 
@@ -705,7 +728,7 @@ def sync(root: Path | str, *, tool_root: Path | str | None = None) -> list[str]:
         rep = rebuild_report(root, issue)
         if rep and rep['ready']:
             issue['status'] = 'fix-landed'
-            _touch(issue, 'fix-landed', rep['fix']['id'])
+            _touch(issue, 'fix-landed', ', '.join(f['id'] for f in rep['fixes']))
             moved.append(issue['id'])
     if moved:
         save(root, store)
@@ -717,22 +740,30 @@ def review_packet(root: Path | str, issue_id: str) -> dict[str, Any]:
 
     @param root: world root
     @param issue_id: issue
-    @returns: issue facts, the last fix, and for every snag: words, picture, position, elements, check
+    @returns: issue facts; ``fixes``, the fixes the checks come from, in log order; and for every snag:
+              words, picture, position, elements, check and ``fix`` (the id of that check's fix, or
+              None). A snag judged fixed shows its last check.
     @raises IssueError: when the issue has no active fix logged
     """
     store = load(root, include_closed=True)
     issue = find_issue(store, issue_id)
-    fix = active_fix(issue)
-    if fix is None:
+    if active_fix(issue) is None:
         raise IssueError(f'{issue["id"]} has no fix logged; nothing to review')
-    snags = []
+    covering = covering_fixes(issue)
+    snags, shown = [], []
     for s in issue['snags']:
+        fix = _checking_fix(issue, s['id']) if s['resolution'] == 'fixed' else covering.get(s['id'])
+        if fix is not None:
+            shown.append(fix)
         snags.append({**{k: s[k] for k in ('id', 'words', 'agent_notes', 'image', 'pos', 'facing', 'cell',
                                             'source', 'confidence', 'regression', 'resolution')},
                       'elements': [element_label(e) for e in s['elements']],
-                      'check': fix['checks'].get(s['id'], '(not covered by the last fix)')})
+                      'check': fix['checks'][s['id']] if fix else '(not covered by a fix)',
+                      'fix': fix['id'] if fix else None})
     return {'issue': issue['id'], 'title': issue['title'], 'cause': issue['cause'], 'stages': issue['stages'],
-            'status': issue['status'], 'fix': {k: fix[k] for k in ('id', 'ticket', 'branch', 'summary', 'merged_at')},
+            'status': issue['status'],
+            'fixes': [{k: f[k] for k in ('id', 'ticket', 'branch', 'summary', 'merged_at')}
+                      for f in issue['fixes'] if any(f is c for c in shown)],
             'rebuilds': rebuild_report(root, issue)['elements'], 'snags': snags}
 
 
@@ -768,14 +799,14 @@ def verdict(root: Path | str, issue_id: str, *, fixed: list[str] | None = None, 
         if missing:
             raise IssueError(f'every snag needs a verdict; not judged: {missing} (use --all-fixed or --not-fixed)')
     by = {s['id']: s for s in issue['snags']}
+    covering = covering_fixes(issue)          # before the verdict marks snags fixed
     for i in fixed:
         by[i]['resolution'] = 'fixed'
     for i in not_fixed:
         by[i]['resolution'] = 'unresolved'
     if all(s['resolution'] == 'fixed' for s in issue['snags']):
         issue['status'] = 'confirmed'
-        fix = active_fix(issue)
-        if fix is not None:
+        for fix in covering.values():
             fix['judged'] = True
         _touch(issue, 'confirmed', 'all snags fixed')
     else:
@@ -883,8 +914,10 @@ def move_snag(root: Path | str, snag_id: str, *, to_issue: str | None, new_title
     for it in src['fixes']:
         it['checks'].pop(snag_id, None)
     src['fixes'] = [f for f in src['fixes'] if f['checks']]
-    if src['status'] == 'fix-landed' and (not src['fixes'] or not any(
-            x['id'] in src['fixes'][-1]['checks'] for x in src['snags'])):
+    covering = covering_fixes(src)
+    if src['status'] == 'fix-landed' and (
+            any(x['resolution'] != 'fixed' and x['id'] not in covering for x in src['snags'])
+            or not any(_checking_fix(src, x['id']) for x in src['snags'])):
         _reopen(src)                    # no fix covers what is left: it needs a new one
     _touch(src, 'snag-moved-out', f'{snag_id} -> {dest["id"]}')
     _touch(dest, 'snag-moved-in', f'{snag_id} <- {src["id"]}')
