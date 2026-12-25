@@ -7768,5 +7768,16 @@
       "builderTask": false,
       "notes": "Task 751 review nits, 2026-12-25. An undo or rollback write that never reaches a dirt/grass position reads as restored, and those swaps are not counted or printed (flowing water is). format_drift (scripts/cell_registry.py) says every planned block is present for an in-flight undo that passed only by tolerance, and its flowing-water line has no test. Deliverable: count and print dirt/grass swaps, correct the wording, test both.\n\nClosed at 5646f83a8d274d13b80bdaf36f58f2f52ae057dc: Undo, restore, recover and rollback count and print dirt/grass swaps; drift wording says accepted by tolerance. Reviewed 1e551964 APPROVE; merged 5646f83a locally (not pushed).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-756", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
+  ,
+    {
+      "id": 759,
+      "title": "Footbridge landing can finish one block below the ground it meets",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in task 599 (2026-12-25). The dry run of a footbridge beside a river road bridge audits its south landing as surface 15 meeting ground 16 one column beyond: the landing target is the median of the ground window, and the first untouched column is one block higher. A path landing must be flush. ACCEPTANCE: a synthetic test where ground rises one block just past the chosen landing plans a flush join with no JOIN AUDIT; landings that are already flush do not move. Owner asked (2026-12-25) for this to be fixed before the footbridge is applied.\n\nClosed at 9611c3b3bd446c1d27331b14bc76b80beb6c0c5c: Path stairs finish on a last stair where ground stays one block higher past the landing. Independent review APPROVE at f5fd4cdc. Real footbridge dry run lands flush. Nits left: end stair can sit at approach_max+1; a no-approach path end still only reports a one-block step.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-759"}
   ]
 }
