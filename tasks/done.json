@@ -7779,5 +7779,16 @@
       "builderTask": false,
       "notes": "Found in task 599 (2026-12-25). The dry run of a footbridge beside a river road bridge audits its south landing as surface 15 meeting ground 16 one column beyond: the landing target is the median of the ground window, and the first untouched column is one block higher. A path landing must be flush. ACCEPTANCE: a synthetic test where ground rises one block just past the chosen landing plans a flush join with no JOIN AUDIT; landings that are already flush do not move. Owner asked (2026-12-25) for this to be fixed before the footbridge is applied.\n\nClosed at 9611c3b3bd446c1d27331b14bc76b80beb6c0c5c: Path stairs finish on a last stair where ground stays one block higher past the landing. Independent review APPROVE at f5fd4cdc. Real footbridge dry run lands flush. Nits left: end stair can sit at approach_max+1; a no-approach path end still only reports a one-block step.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-759"}
+  ,
+    {
+      "id": 757,
+      "title": "Layer reapply: review follow-ups on refusals and hints",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Task 754 review nits, 2026-12-25 (lib/builds/layer_reapply.py unless noted). (1) Any live layer in a touched cell starts the sequence, so a plain reapply can now refuse with no clearing command where it used to rebuild; the docstring and doc wording understate the per-cell scope. (2) _plan_rebuild skips the recorded join_pins step that run() applies, so stale pins could fail preflight (fails safe). (3) The rebuild-ground-first command drops --allow-run-split and --owner. (4) A rebuild leaving no trees makes trees_layer exit 'nothing to plant' and stops the sequence. (5) The dismissed-plan clear command does not work for house_build or feature_build plans, and that check ignores the parent-feature and stream-water exemptions. (6) The foreign-plan element_undo command needs the site lock as printed. (7) builder_env does not pop PREVIEW_UNDONE_ENV; one unwrapped line in docs/agents/world-and-live-commands.md. Deliverable: fix or drop each, with tests where behaviour changes.\n\nClosed at dbccc8c91f8457c541c2b2f4a88b7e0fd3bfb66d: All seven review follow-ups fixed (stream-water and parent-feature sub-points dropped as not applicable). One blocker fixed; reviewed 4a3b2072 APPROVE; merged dbccc8c9 locally (not pushed).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-757", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
   ]
 }

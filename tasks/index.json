@@ -21,16 +21,7 @@
     
     
     
-    {
-      "id": 757,
-      "title": "Layer reapply: review follow-ups on refusals and hints",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Task 754 review nits, 2026-12-25 (lib/builds/layer_reapply.py unless noted). (1) Any live layer in a touched cell starts the sequence, so a plain reapply can now refuse with no clearing command where it used to rebuild; the docstring and doc wording understate the per-cell scope. (2) _plan_rebuild skips the recorded join_pins step that run() applies, so stale pins could fail preflight (fails safe). (3) The rebuild-ground-first command drops --allow-run-split and --owner. (4) A rebuild leaving no trees makes trees_layer exit 'nothing to plant' and stops the sequence. (5) The dismissed-plan clear command does not work for house_build or feature_build plans, and that check ignores the parent-feature and stream-water exemptions. (6) The foreign-plan element_undo command needs the site lock as printed. (7) builder_env does not pop PREVIEW_UNDONE_ENV; one unwrapped line in docs/agents/world-and-live-commands.md. Deliverable: fix or drop each, with tests where behaviour changes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-757", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
+    
     {
       "id": 758,
       "title": "Warm concrete on unclassed land still gets grass patches: find a second signal, or report that none was found",
