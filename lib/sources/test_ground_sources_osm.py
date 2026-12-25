@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import cellmath
 import ground_sources as GS
 import osm_footprints as OF
 
@@ -703,6 +704,40 @@ class SupplementRoadsFileTest(unittest.TestCase):
         self._write_file({'49,-42': {'points': []}})
         with self.assertRaises(ValueError):
             self._load((49, -42))
+
+
+class ManyCellsAndBoxedPolygonsTest(unittest.TestCase):
+    """One read for many cells, and rasters bounded by a box, give the same columns (#738)."""
+
+    def test_many_cells_match_one_cell_at_a_time(self):
+        def feature(n, kind, coords):
+            return {'type': 'Feature', 'properties': {'osm_id': str(n), 'highway': 'residential'},
+                    'geometry': {'type': kind, 'coordinates': coords}}
+
+        size = cellmath.CELL
+        features = [feature(1, 'LineString', [[5, 5], [size * 3, 5]]),
+                    feature(2, 'Point', [size + 5, 9]),
+                    feature(3, 'Polygon', [[[0, 0], [size * 2, 0], [size * 2, 8], [0, 0]]])]
+        cells = [(0, 0), (1, 0), (2, 0), (7, 7)]
+        with tempfile.TemporaryDirectory() as td:
+            cache = Path(td)
+            _write_cache(cache, 'a.geojson', features)
+            _write_cache(cache, 'b.geojson', features)          # duplicates are dropped per cell
+            with mock.patch.object(OF, 'cached_geojson_paths', return_value=sorted(cache.glob('*'))), \
+                    mock.patch('world_frame.osgb_to_mc', side_effect=lambda e, n: (e, n)):
+                many = GS.load_osm_cells(cells)
+                self.assertEqual({c: GS.load_osm(c) for c in cells}, many)
+        self.assertEqual({(0, 0): ['1', '2', '3'], (1, 0): ['2', '3'], (2, 0): ['1', '3'], (7, 7): []},
+                         {c: [t['osm_id'] for t, _kind, _g in rows] for c, rows in many.items()})
+
+    def test_a_boxed_raster_is_the_full_one_cut_to_the_box(self):
+        polys = [[[(0.0, 0.0), (90.5, 3.0), (60.0, 77.0), (2.0, 50.0)],
+                  [(20.0, 20.0), (40.0, 22.0), (30.0, 45.0)]]]
+        full = GS.poly_cells(polys)
+        for box in ((10, 10, 35, 35), (-50, -50, 5, 5), (200, 200, 210, 210)):
+            x0, z0, x1, z1 = box
+            self.assertEqual({(x, z) for x, z in full if x0 <= x <= x1 and z0 <= z <= z1},
+                             GS.poly_cells(polys, box), box)
 
 
 if __name__ == '__main__':

@@ -145,13 +145,21 @@ def _inside_grid(px, pz, ring):
     return c
 
 
-def poly_cells(rings_list) -> set:
-    """Columns inside polygons given as [[outer, hole, ...], ...] (MC coordinates)."""
+def poly_cells(rings_list, box=None) -> set:
+    """Columns inside polygons given as [[outer, hole, ...], ...] (MC coordinates).
+
+    @param box: inclusive ``(x0, z0, x1, z1)``; only columns in it are tested and returned, so a
+        large polygon costs no more than the box (#738)
+    """
     out = set()
     for rings in rings_list:
         o = rings[0]
         x0, x1 = math.floor(min(p[0] for p in o)), math.ceil(max(p[0] for p in o))
         z0, z1 = math.floor(min(p[1] for p in o)), math.ceil(max(p[1] for p in o))
+        if box is not None:
+            x0, z0, x1, z1 = max(x0, box[0]), max(z0, box[1]), min(x1, box[2]), min(z1, box[3])
+            if x0 > x1 or z0 > z1:
+                continue
         xs, zs = np.meshgrid(np.arange(x0, x1 + 1), np.arange(z0, z1 + 1), indexing='ij')
         hit = _inside_grid(xs + .5, zs + .5, o)
         for h in rings[1:]:
@@ -200,40 +208,62 @@ def _supplement_road_lines(cell: tuple[int, int]) -> list[tuple[dict, str, list]
 def load_osm(cell: tuple[int, int], margin: int = MARGIN + 8) -> list[tuple[dict, str, list]]:
     """Vector-map features touching the cell: [(tags, 'poly'|'line'|'point', geometry in MC)].
 
+    See :func:`load_osm_cells`.
+    """
+    return load_osm_cells([cell], margin)[tuple(cell)]
+
+
+def load_osm_cells(cells, margin: int = MARGIN + 8) -> dict:
+    """Vector-map features touching each cell, reading the clips once for all of them (#738).
+
     Reads the OSGB cache via ``osm_footprints.cached_geojson_paths`` (reprojects
     clips not yet cached). poly geometry is [[outer, hole, ...], ...]; line is
     [(x, z), ...]; point is (x, z). Duplicates across extracts (same map id and
-    tags) are dropped. Lines for this cell from ``reference/supplement-roads.json``
+    tags) are dropped. Lines for a cell from ``reference/supplement-roads.json``
     are appended when that file is present.
+
+    @param cells: ``(tx, tz)`` cells
+    @returns: ``{(tx, tz): [(tags, geometry kind, geometry), ...]}``
     """
     from osm_footprints import cached_geojson_paths
     from world_frame import osgb_to_mc
     mc = lambda c: osgb_to_mc(c[0], c[1])
-    x0, z0, x1, z1 = cellmath.bounds(cell, margin)
-    seen, out = set(), []
+    boxes = {tuple(cell): cellmath.bounds(tuple(cell), margin) for cell in cells}
+    seen = {cell: set() for cell in boxes}
+    out: dict = {cell: [] for cell in boxes}
     for path in cached_geojson_paths():
         for f in json.loads(path.read_text())['features']:
             g = f.get('geometry')
             if not g:
                 continue
             pts = [mc(c) for c in _coords(g['coordinates'])]
-            if not any(x0 <= x <= x1 and z0 <= z <= z1 for x, z in pts):
+            if not pts:
+                continue
+            xs, zs = [x for x, _ in pts], [z for _, z in pts]
+            ax0, az0, ax1, az1 = min(xs), min(zs), max(xs), max(zs)
+            touched = [cell for cell, (x0, z0, x1, z1) in boxes.items()
+                       if ax0 <= x1 and ax1 >= x0 and az0 <= z1 and az1 >= z0
+                       and any(x0 <= x <= x1 and z0 <= z <= z1 for x, z in pts)]
+            if not touched:
                 continue
             t = tags_of(f['properties'])
             key = (t.get('osm_id') or t.get('osm_way_id'), json.dumps(g['coordinates'])[:80])
-            if key in seen:
-                continue
-            seen.add(key)
+            rows = []
             if g['type'] in ('Polygon', 'MultiPolygon'):
                 polys = [g['coordinates']] if g['type'] == 'Polygon' else g['coordinates']
-                out.append((t, 'poly', [[[mc(c[:2]) for c in r] for r in poly] for poly in polys]))
+                rows.append((t, 'poly', [[[mc(c[:2]) for c in r] for r in poly] for poly in polys]))
             elif g['type'] in ('LineString', 'MultiLineString'):
                 lines = [g['coordinates']] if g['type'] == 'LineString' else g['coordinates']
                 for ln in lines:
-                    out.append((t, 'line', [mc(c[:2]) for c in ln]))
+                    rows.append((t, 'line', [mc(c[:2]) for c in ln]))
             elif g['type'] == 'Point':
-                out.append((t, 'point', mc(g['coordinates'][:2])))
-    out.extend(_supplement_road_lines(tuple(cell)))
+                rows.append((t, 'point', mc(g['coordinates'][:2])))
+            for cell in touched:
+                if key not in seen[cell]:
+                    seen[cell].add(key)
+                    out[cell].extend(rows)
+    for cell, rows in out.items():
+        rows.extend(_supplement_road_lines(cell))
     return out
 
 
@@ -397,11 +427,21 @@ def _way_line(t: dict, pts, half: float) -> dict:
             'half': float(half), 'lit': t.get('lit'), 'footway': t.get('footway')}
 
 
+def is_open_area(tags: dict) -> bool:
+    """True for the polygons ``OSMGround`` keeps whole, in ``water`` or ``open_paved``."""
+    return bool(tags.get('natural') == 'water' or tags.get('highway') == 'pedestrian' or tags.get('area:highway'))
+
+
 class OSMGround:
     """Vector map rasterised to one kind + priority per column, plus road/barrier extras."""
 
-    def __init__(self, cell: tuple[int, int]):
+    def __init__(self, cell: tuple[int, int], feats: list | None = None, *, clip_areas: bool = False):
+        """@param feats: the cell's ``load_osm`` rows, when already read
+        @param clip_areas: keep ``water`` and ``open_paved`` to the cell and its margin too; by default
+            they hold every column of each polygon touching the cell
+        """
         self.cell = cell
+        self._area_box = cellmath.bounds(cell, MARGIN) if clip_areas else None
         self.kind: dict = {}          # (x, z) -> kind from vector map
         self.pri: dict = {}
         self.feat: dict = {}          # (x, z) -> id of the mapped line (path/road) that put the kind there
@@ -429,7 +469,8 @@ class OSMGround:
         self.road_lines: list = []    # {'highway','points','half','lit','footway'} per mapped carriageway (#260)
         self.deck_road_lines: list = []   # the same per bridge or raised carriageway: lamp heights only (#719)
         self.path_lines: list = []    # same, per mapped path (footway, path, cycleway, pedestrian, ...)
-        feats = load_osm(cell)
+        if feats is None:
+            feats = load_osm(cell)
         self.n_features = len(feats)  # reporting for dry runs (#113); 0 is legitimate
         self._load(feats)
 
@@ -496,35 +537,36 @@ class OSMGround:
                 self.trees.append((int(math.floor(g[0])), int(math.floor(g[1]))))
 
     def _poly(self, t: dict, polys) -> None:
+        box = cellmath.bounds(self.cell, MARGIN)     # _put and parking keep no more than this
         if t.get('natural') == 'water':
-            cells = poly_cells(polys)
+            cells = poly_cells(polys, self._area_box)
             self.water |= cells
             ref = water_way_ref(t)
             if ref:
                 for q in cells:
                     self.water_refs[q] = ref
         elif t.get('highway') == 'pedestrian' or t.get('area:highway'):
-            cells = poly_cells(polys)
+            cells = poly_cells(polys, self._area_box)
             self.open_paved |= cells
             self._put(cells, SURFACE_KIND.get(t.get('surface'), 'paving'), PRI['pedestrian'])
         elif t.get('amenity') == 'parking' and t.get('parking') not in ('underground', 'multi-storey', 'rooftop'):
             # surface car park: tarmac (#338; a narrow exception to #158, which keeps land use out of ground paint)
-            cs = poly_cells(polys)
-            x0, z0, x1, z1 = cellmath.bounds(self.cell, MARGIN)
+            cs = poly_cells(polys, box)
+            x0, z0, x1, z1 = box
             self.parking_areas.append({q for q in cs if x0 <= q[0] <= x1 and z0 <= q[1] <= z1})
             self._put(cs, 'tarmac', PRI['parking'])
             self.soft |= {q for q in cs if self.pri.get(q) == PRI['parking']}
         elif t.get('amenity') == 'bicycle_parking':
-            self._put(poly_cells(polys), 'paving', PRI['pedestrian'])
+            self._put(poly_cells(polys, box), 'paving', PRI['pedestrian'])
         elif t.get('landuse') in ('grass', 'meadow', 'flowerbed', 'recreation_ground') or \
                 t.get('leisure') in ('garden', 'park'):
-            self._put(poly_cells(polys), 'grass', PRI['grass'])
+            self._put(poly_cells(polys, box), 'grass', PRI['grass'])
         elif t.get('natural') in ('wood', 'scrub') or t.get('landuse') == 'forest':
-            self._put(poly_cells(polys), 'grass', PRI['wood'])
+            self._put(poly_cells(polys, box), 'grass', PRI['wood'])
         elif (floor := area_floor_kind(t)) is not None:
             # leisure pitch/playground/track; landuse construction/allotments;
             # natural wetland/grassland/shrubbery — surface=* / sport=* choose the floor (#158).
-            cs = poly_cells(polys)
+            cs = poly_cells(polys, box)
             self._put(cs, floor, area_floor_pri(t))
             if floor == 'dirt' and t.get('landuse') == 'construction' and not t.get('surface'):
                 self.untagged_construction |= {q for q in cs if self.pri.get(q) == PRI['pitch']}
