@@ -377,6 +377,14 @@ def _frames_record(ctx) -> Path | None:
     return Path(cache) / f'{ctx.way_id}-fascia-frames.json' if cache else None
 
 
+def _mark_lost_replay(ctx, record: dict) -> None:
+    """Flag a cache-only replay that drops a shop front an earlier run's cached ask answered (#748)."""
+    listed = _frames_record(ctx)
+    if getattr(ctx, 'cached_only', False) and listed is not None \
+            and any(path != listed for path in listed.parent.glob(f'{ctx.way_id}-fascia-*.json')):
+        record['shop_front_lost'] = True
+
+
 def _saved_frames(ctx) -> list[dict]:
     """The frames an earlier read used, only when every one is still on disk; never fetches."""
     record = _frames_record(ctx)
@@ -411,6 +419,7 @@ def make_step(sources=None, out_dir: Path | None = None):
             if frames:
                 break
         if not frames:
+            _mark_lost_replay(ctx, record)
             record['unsure'].append('fascia presence unknown: band omitted (no street-level frame of the shop front); '
                                     'class default door and glass rows')
             return
@@ -421,6 +430,7 @@ def make_step(sources=None, out_dir: Path | None = None):
             call = ctx.ask('fascia', png, prompt(ctx.tags, frames, sorted(table)))
             answer = parse_answer(call['text'])
         except (RuntimeError, ValueError) as exc:
+            _mark_lost_replay(ctx, record)
             record['unsure'].append(f'fascia presence unknown: band omitted (designer ask failed: {str(exc)[:100]}); '
                                     'class default door and glass rows')
             return

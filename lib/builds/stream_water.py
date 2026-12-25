@@ -804,18 +804,24 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
 def record_nothing_built(cell, ref: str, waiting: list, terrain: list, lidar=()) -> None:
     """Journal that a way's step ran and had nothing to build in a cell (needs the site lock).
 
-    @param waiting: ``tx,tz`` cells whose stream step must land first
+    @param waiting: ``tx,tz`` cells whose stream step must land first, or where the way is declined
     @param terrain: ``tx,tz`` cells whose terrain must land first
     @param lidar: ``tx,tz`` cells whose lidar heights are lacking
     """
     from cell_journal import Note
+    from cell_readiness import declined_streams
     from cell_registry import open_registry
     from readiness_evidence import require_ready
     require_ready([cell], 'feature')
     body = json.dumps({'waiting': waiting, 'terrain': terrain, 'lidar': lidar})
-    open_registry(ghosts=None).change(Note(tuple(cell), 'stream_pass', body, f'w{ref}'))
+    reg = open_registry(ghosts=None)
+    reg.change(Note(tuple(cell), 'stream_pass', body, f'w{ref}'))
+    declined = [c for c in waiting if f'w{ref}' in declined_streams(reg, parse_cell(c))]
+    due = [c for c in waiting if c not in declined]
     print(f'  recorded: nothing to build for way {ref} in cell {cell[0]},{cell[1]}'
-          + (f' until the stream step of {", ".join(waiting)} lands' if waiting else '')
+          + (f' until the stream step of {", ".join(due)} lands' if due else '')
+          + ''.join(f' until cell_registry.py restore-stream {c} --way {ref} --reason R reopens it (declined there)'
+                    for c in declined)
           + (f' until ground lands in {", ".join(terrain)}' if terrain else '')
           + (f' until lidar heights are there for {", ".join(lidar)}' if lidar else ''))
 

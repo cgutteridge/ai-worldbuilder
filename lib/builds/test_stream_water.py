@@ -471,6 +471,21 @@ class TestQueuedStep(unittest.TestCase):
             self.assertEqual([{'way': 'w1', 'status': 'waiting', 'cells': ['1,0'], 'terrain': ['0,1'],
                                'lidar': []}], stream_steps(jw.reg, (0, 0), ['w1']))
 
+    def test_a_record_held_by_a_declined_cell_names_restore_stream(self):
+        """#748: no stream step lands in a cell where the way is declined."""
+        from cell_journal import Note
+        with JournalWorld() as jw, mock.patch('cell_registry.open_registry', return_value=jw.reg), \
+                mock.patch('readiness_evidence.require_ready'), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            jw.reg.change(Note((-1, 0), 'stream_dismiss', 'culverted', 'w1'))
+            sw.record_nothing_built((0, 0), '1', ['-1,0'], [])
+            alone = out.getvalue()
+            sw.record_nothing_built((0, 0), '1', ['-1,0', '1,0'], [])
+        self.assertIn('until cell_registry.py restore-stream -1,0 --way 1 --reason R reopens it', alone)
+        self.assertNotIn('lands', alone)
+        self.assertIn('until the stream step of 1,0 lands until cell_registry.py restore-stream -1,0',
+                      out.getvalue()[len(alone):])
+
     def test_missing_lidar_is_recorded_apart_from_missing_terrain(self):
         """#739"""
         synthetic = World()

@@ -45,7 +45,9 @@ still matches its present evidence, and keeps class or district defaults otherwi
 on defaults is named `<name>_partial_<requested ways>` (a hash stands for more than three) and its notes list
 those ways; it is a draft with no cell plan, so request every way of the row for the complete, plainly named
 spec. A box request reads the buildings with columns inside the box, and `--replan` reads every way the built
-plan covers. The brief report's `read_scope` line lists the ways reused and the ways left on defaults. `lib/builds/row_read.py` loads that building's lidar and aerial, runs the
+plan covers. The brief report's `read_scope` line lists the ways reused and the ways left on defaults, and any
+reused way whose cached shop front could not be replayed (no saved street frames), which loses that read until
+the way is requested again. `lib/builds/row_read.py` loads that building's lidar and aerial, runs the
 read step above with **one designer ask per building** (the `config/build-roles.json` designer, no
 hard-coded model) and writes its own storeys, roof kind (`pitched` or `flat`), roof material and, for a
 pitched roof, `zones[label]` (`surface: "fit"`, regions) and `volumes[label]` into the spec. Nothing is

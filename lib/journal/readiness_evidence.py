@@ -655,6 +655,10 @@ def require_feature_ready(plan, *, lock=True):
         if entry.status == 'landed' and (not entry.undone or entry == builds[-1]):
             cells.update(entry.cells)
     if not planned_cells:
+        if '_partial_' in plan and not builds:     # typology_spec's name for a partial row read (#743)
+            raise SystemExit(f'feature {plan} is a partial spec with no cell plan, and prepare creates none: request '
+                             'every way of the row (the spec notes list the ways left out; typology_spec.py --ways) '
+                             'and apply the complete spec')
         required = ', '.join(f'{x},{z}' for x, z in sorted(cells)) or 'its named cell'
         commands = '; '.join(f'cell_registry.py --world <world> prepare --cell {x},{z} --apply'
                              for x, z in sorted(cells))
