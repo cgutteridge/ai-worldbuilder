@@ -25,16 +25,7 @@
     },
     
     
-    {
-      "id": 752,
-      "title": "A feature planned in one cell is refused because its home cell is another",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Seen 2026-12-25, southampton-build. r3006921 is in cell 47,-44's plan but feature_build refuses: \"needs-prep 47,-45: feature plan r3006921 absent from cell plan\". The footprint is 1536 columns in 47,-44 and 1472 in 47,-45; the gate takes the majority cell of the written positions (lib/journal/cell_readiness.py, about lines 874 and 980; lib/journal/cell_journal.py, about line 1756). Unverified: which written positions tip the majority. propose-features --cell 47,-45 --record records nothing.\nDeliverable: the primary cell is the cell whose plan holds the feature, in both the gate and the journal, with a synthetic test.\nCheck: the dry run of site/builds/r3006921.json reports ready and the apply lands. 47,-44 ground (laid first, owner decision) goes stale when it lands.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/752-feature-home-cell", "claimedChatId": "7b4df3b9-ab2d-4c72-8896-7c5ea08a9357"},
+    
     
     {
       "id": 754,
