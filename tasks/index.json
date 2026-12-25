@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 751,
+  "nextTaskId": 752,
   "tasks": [
     {
       "id": 599,
@@ -32,6 +32,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen 2026-12-25, southampton-build cell 55,-39, designing structure_55_m39_1 and structure_55_m39_3 (specs in worlds/southampton-build/site/builds/). Per the review: (1) _stairs applies the recorded direction only to a diagonal end step; structure_55_m39_1 starts north against \"east\" and _3 ends the same way, so structure_plan.py refuses. (2) structure_evidence._crossings counts lower-layer ways that only touch at an end node (24299016; 237029735, 510881165). Keep road continuations, whose points drive landings.\nDeliverable: honour the direction on cardinal end steps; exclude end-touching rail continuations; synthetic tests.\nCheck: both specs, regenerated, dry-run without refusal.\nrailway_55_m40 is built. Ground in 55,-39 was redone before these two (owner decision), so building them makes it stale again.\n"
+    },
+    {
+      "id": 751,
+      "title": "Ground undo and recovery readback fails on flowing water and grass spread",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen 2026-12-25, southampton-build cell 48,-44 (issue I-107). element_undo of highfield_48_m44_ground left its journal entry 'begun'; site_recover then failed its readback repeatedly before passing. Code: check_restored (lib/site/restore_structure_backup.py) accepts dirt for planned grass, not the reverse; the undo readback (lib/journal/cell_journal.py, _finish) does the same and tolerates no water. A kept log shows one failed rollback with 2 grass-over-dirt positions. Session observation only: the 38-48 flowing-water mismatches at y37 (x6152-6153) and about 10 recovery retries. Water source unverified. Game ticks were reportedly frozen before the passing recovery; not confirmed.\nEffect: 48,-44 ground cannot be redone, the Students' union door stays blocked, and 48,-44 trees and decor stay marked invalid.\nDeliverable: undo and restore readbacks accept dirt and grass either way, and accept flowing water (level above 0, never a source) where air was written, counted in the output. Synthetic tests for both directions.\nFiles: lib/site/site_kit.py (undo), lib/journal/cell_journal.py, lib/site/restore_structure_backup.py, lib/site/site_recover.py.\nCheck: the tests; then in a world run, the 48,-44 ground redo (susu_w33830305 reapply is due there too) lands with 0 mismatches and 6224,53,-5555 is air.\n"
     }
   
     
