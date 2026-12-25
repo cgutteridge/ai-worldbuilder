@@ -8,7 +8,7 @@ import unittest
 
 import cell_registry
 import site_kit
-from cell_journal import Build
+from cell_journal import Build, Note
 from journal_testkit import AIR, LiveApplyCase
 
 CELL = (48, -44)
@@ -71,6 +71,18 @@ class TestApplyRefusesGroundLayerWithoutGround(LiveApplyCase):
         self.run_apply(ground, stage='ground-layer', cell=CELL)
         self.run_apply(self.bay_lines(), stage='other', cell=CELL)
         self.assertEqual(self.blocks.read((X0 + 4, 60, Z0)), LINE)
+
+
+class TestApplyJournalsFeatureInItsPlanCell(LiveApplyCase):
+    def test_feature_apply_records_the_cell_that_holds_the_plan(self):
+        """Task 752: most columns lie east of the line, the cell plan is the western one."""
+        reg = cell_registry.open_registry(blocks=self.blocks)
+        reg.change(Note(CELL, 'plan_feature', 'test', 'hall'))
+        plan = site_kit.Plan('hall')
+        plan.fill((X0 + 126, 60, Z0), (X0 + 133, 60, Z0), LINE)
+        self.assertEqual(site_kit.primary_cell(plan.cells), (CELL[0] + 1, CELL[1]))
+        self.run_apply(plan, stage='feature-hall')
+        self.assertEqual([e.cell for e in self.entries('hall')], [CELL])
 
 
 if __name__ == '__main__':

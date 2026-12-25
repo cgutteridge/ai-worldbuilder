@@ -870,11 +870,15 @@ class ReadinessPolicy:
         primary = build.cell
         if primary is None:
             import cellmath
-            # Most distinct columns, tie lowest (tx, tz). Same rule as the journal (task 288).
-            primary = cellmath.majority_cell(build.cells, self.reg.cell_size)
+            # Same rule as the journal: a feature's plan holder (task 752), else most distinct
+            # columns, tie lowest (tx, tz) (task 288).
+            primary = (self.reg.feature_home(build.plan, build.cells) if build.pass_ == 'feature'
+                       else cellmath.majority_cell(build.cells, self.reg.cell_size))
         parent = ((build.meta or {}).get('parent_feature')
                   or getattr(build.payload, 'parent_feature', None))
         required = required_cells(build.pass_, primary, touched, build.cells, self.reg.cell_size)
+        if build.pass_ == 'feature':
+            required.add(tuple(primary))    # the plan holder may have no written column
         # A feature is one build across cell lines (tasks 288, 292): each touched neighbour needs
         # current evidence, not its own feature groups planned or its plans validated.
         # Apply re-runs checks under the lock and refreshes validation when those checks pass
@@ -976,8 +980,7 @@ class ReadinessPolicy:
             raise ValueError('survey_feature is only for feature builds')
         primary = build.cell
         if primary is None:
-            import cellmath
-            primary = cellmath.majority_cell(build.cells, self.reg.cell_size)
+            primary = self.reg.feature_home(build.plan, build.cells)
         primary = tuple(primary)
         parent = ((build.meta or {}).get('parent_feature')
                   or getattr(build.payload, 'parent_feature', None))

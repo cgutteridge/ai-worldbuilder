@@ -1667,7 +1667,12 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
             structure, _res = _structure_backup(
                 m, f'{STRUCTURE_NS}:before_{plan.name}_{time.strftime("%Y%m%d%H%M%S")}', lo, hi,
                 positions=plan.cells, tiled=bool((meta or {}).get('tiled_backup')))
-    cell = tuple(cell) if cell else primary_cell(plan.cells)
+    if cell:
+        cell = tuple(cell)
+    elif pass_ == 'feature':
+        cell = registry.feature_home(plan.name, plan.cells)     # the plan holder (task 752)
+    else:
+        cell = primary_cell(plan.cells)
     record = {**(meta or {}), 'structure': structure}
     if pass_ == 'feature' and 'builder' not in record:
         from builder_provenance import script_builder
