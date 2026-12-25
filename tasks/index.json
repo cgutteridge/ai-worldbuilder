@@ -16,13 +16,13 @@
     {
       "id": 749,
       "title": "Issue sync counts each snag's own newest fix, not only the issue's last fix entry",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "GOAL. An issue whose snags are covered by different fix entries can still reach fix-landed.\n\nCAUSE (from code). lib/journal/issue_log.py rebuild_report takes only the issue's latest active fix (active_fix), builds its element list from the snags that fix's checks cover, and lists every other unfixed snag as uncovered, so ready is false and sync never promotes the issue. Seen on I-109: F-1 (task 692) had a check for S-199 only, F-2 (task 724) for S-205 and S-209, so S-199 stayed uncovered however many elements were rebuilt. Worked around by logging a combined F-3. \"Latest fix only\" dates from #120; #560 deliberately preserved it and test_retag_does_not_transfer_earlier_check_coverage asserts it. No recorded reason found. This task changes that behaviour.\n\nSCOPE (lib/journal/issue_log.py and lib/journal/test_issue_log.py).\n- For each snag not judged fixed, use the last-logged active, unjudged fix entry that has a check for it (last logged, not latest merged_at), with that entry's merged_at for redesign status. An element shared by several snags takes the latest merged_at among their chosen fixes. A snag with no such entry stays uncovered.\n- log_fix on a fix-landed issue leaves earlier fixes unjudged (today _reopen judges them all, which would uncover the other snags again). Verdict, new snag and merge still judge them.\n- Update every single-fix path: rebuild_report's `fix` key and judged short-circuit; sync's history detail; review_packet's `fix` object and check fallback (list the contributing fixes; fixed snags still show their last check); verdict (judge all contributing fixes on confirm); move_snag's src['fixes'][-1] test. Remove the single-latest-fix path where replaced.\n- Invert test_retag_does_not_transfer_earlier_check_coverage and update the \"(not covered by the last fix)\" assertion in test_accepted_individual_verdict_survives_retag_and_normal_sync.\n- Update the module docstring, the rebuild_report docstring and the snag skill's \"What changed\" line (use that snag's fix summary).\n- scripts/issues.py should need no change.\n\nACCEPTANCE. python3 scripts/run_tests.py --only test_issue_log passes with synthetic tests:\n- F-1 covers S-001 and F-2 covers S-002: sync promotes only after each element is rebuilt after its own merge time.\n- An element shared by both waits for the later merge.\n- Withdrawing F-2 leaves S-002 uncovered.\n- Logging a new fix on a fix-landed issue keeps the other snags covered.\n- After a partial verdict, earlier fixes do not cover unresolved snags.\n- review_packet gives each snag its own check.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-749", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
     
     
     
@@ -31,33 +31,33 @@
     {
       "id": 755,
       "title": "Rail tunnel planner ignores recorded join directions",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Noted 2026-12-25 in the task 750 build and review, from reading the code; no case reproduced. _plan_tunnel (lib/builds/structure_plan.py) builds rail paths with _stairs/_bore_rail_path without the recorded join directions and does not check them, so a tunnel could be built with a misaligned join. Also from that review: _leave_ends can take a step from far along a path, shifting every column between by one, with no check that parallel tracks then keep separate rail columns (theoretical). Deliverable: tunnels honour the recorded directions as bridges do; synthetic test."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-755", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
     {
       "id": 756,
       "title": "Undo readback tolerances are not fully reported",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Task 751 review nits, 2026-12-25. An undo or rollback write that never reaches a dirt/grass position reads as restored, and those swaps are not counted or printed (flowing water is). format_drift (scripts/cell_registry.py) says every planned block is present for an in-flight undo that passed only by tolerance, and its flowing-water line has no test. Deliverable: count and print dirt/grass swaps, correct the wording, test both."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-756", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
     {
       "id": 757,
       "title": "Layer reapply: review follow-ups on refusals and hints",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Task 754 review nits, 2026-12-25 (lib/builds/layer_reapply.py unless noted). (1) Any live layer in a touched cell starts the sequence, so a plain reapply can now refuse with no clearing command where it used to rebuild; the docstring and doc wording understate the per-cell scope. (2) _plan_rebuild skips the recorded join_pins step that run() applies, so stale pins could fail preflight (fails safe). (3) The rebuild-ground-first command drops --allow-run-split and --owner. (4) A rebuild leaving no trees makes trees_layer exit 'nothing to plant' and stops the sequence. (5) The dismissed-plan clear command does not work for house_build or feature_build plans, and that check ignores the parent-feature and stream-water exemptions. (6) The foreign-plan element_undo command needs the site lock as printed. (7) builder_env does not pop PREVIEW_UNDONE_ENV; one unwrapped line in docs/agents/world-and-live-commands.md. Deliverable: fix or drop each, with tests where behaviour changes."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-757", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
   
     
   
