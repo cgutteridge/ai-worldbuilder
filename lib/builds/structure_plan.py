@@ -1522,6 +1522,25 @@ def _road_rows(centreline: list, hw: int, deck, last: int) -> dict:
     return {i: sorted(cells) for i, cells in rows.items()}
 
 
+def _end_stair(d: _Draft, terrain, col, out, c, y, hw: int) -> None:
+    """One last rising stair row, where the ground stays one block above a flat path landing (#759).
+
+    A path landing must be flush, so the step up is taken on a stair set into that higher ground.
+    """
+    p = d.p
+    for k in range(-hw, hw + 1):
+        x, z = c[0] + _across(out, k)[0], c[1] + _across(out, k)[1]
+        g = terrain(x, z)
+        if g is None:
+            d.fail((x, z), f'no terrain along the approach at {[x, z]}')
+            return
+        d.put(x, y, z, f"{p['step_block']}[facing={FACING[out]},half=bottom]")
+        for yy in range(g + 1, y):
+            d.support(x, yy, z, p['fill_block'], override=False)
+        for yy in range(y + 1, max(y + p['headroom'], g) + 1):
+            d.clear.add((x, yy, z))
+
+
 def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surface=None,
               centreline=None, deck=frozenset()) -> None:
     """Stairs or ramp from the deck end to the ground, appended to ``d``.
@@ -1609,6 +1628,11 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
                     d.fallback('platform approach lands on ground',
                                f'no platform at {list(c)}; ground meets platform target {target} exactly '
                                'and receives the full landing')
+                if path and on_surface and kind == 'stairs' and landing_surface is terrain \
+                        and all(terrain(*cell(i + k)) == y + 1 for k in (1, 2)):
+                    y, i = y + 1, i + 1
+                    _end_stair(d, terrain, col, out, cell(i), y, hw)
+                    join['approach'], join['meets'] = i, list(cell(i))
                 _audit_landing(d, audit_surface, col, out, i, y, target, join, centreline=centreline)
                 if not on_surface:
                     d.inferences[-1] += '; platform ends before the landing: ground at the same level is used'
