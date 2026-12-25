@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
+from block_store import block_id
 from cellmath import DIRS
 from roof_material import family_variants
-from site_kit import ground_scan_range
+from site_kit import AIR_IDS, ground_scan_range
+from surface_probe import PLANTS
 
 # Ground blocks the margin clear keeps and step_out lands on. gray_/black_concrete are the lidar
 # ghost's DSM-DTM tops (gray_concrete is also real tarmac): builds run on ghost ground before the
@@ -20,6 +22,8 @@ GROUND = (
     'minecraft:dirt', 'minecraft:coarse_dirt', 'minecraft:gravel', 'minecraft:andesite',
     'minecraft:gray_concrete', 'minecraft:black_concrete',
 )
+# what a ledge stair's head room may replace; any other block there may be the building's or a player's
+HEADROOM_CLEARABLE = frozenset('minecraft:' + name for name in (*AIR_IDS, *PLANTS, 'snow', 'vine'))
 FACE = {'S': 'south', 'N': 'north', 'W': 'west', 'E': 'east'}
 TOWARD = {'S': 'north', 'N': 'south', 'W': 'east', 'E': 'west'}       # facing of a stair that rises toward the house
 
@@ -54,6 +58,14 @@ def top_solid(live, x: int, z: int, near: int) -> int | None:
     return None
 
 
+def _may_clear(build, pos: tuple[int, int, int]) -> bool:
+    """Whether head room may be opened at ``pos``: nothing planned there, and only air or growth live."""
+    planned = build.p.cells.get(pos)
+    if planned is not None and block_id(planned).removeprefix('minecraft:') not in AIR_IDS:
+        return False
+    return block_id(build.live.block(*pos) or 'minecraft:air') in HEADROOM_CLEARABLE
+
+
 def step_out(build, st: tuple[int, int], d: str, b: int, setter: Callable[[int, int, int, str], None],
              prefetch: Callable[[Iterable[tuple[int, int, int]]], None] | None = None,
              log: Callable[[str], None] | None = None) -> None:
@@ -61,9 +73,10 @@ def step_out(build, st: tuple[int, int], d: str, b: int, setter: Callable[[int, 
 
     Ground ABOVE the floor in the way (old import ledge) is lowered to the floor level; at the
     first column BELOW the floor a stair rises toward the house (a 1-block hop is not walkable
-    in site_walk).
+    in site_walk). A ledge stair gets two blocks of head room, where only air, plants, snow and vines
+    are cleared.
 
-    @param build: planner with ``live``, ``owner``, ``foreign`` and ``spec`` (``step_max``, ``ledge_stair``)
+    @param build: planner with ``live``, ``p`` (its plan), ``owner``, ``foreign`` and ``spec`` (``step_max``, ``ledge_stair``)
     @param st: stoop cell ``(x, z)``
     @param d: outward direction key ``N``/``S``/``E``/``W``
     @param b: door floor Y
@@ -87,6 +100,11 @@ def step_out(build, st: tuple[int, int], d: str, b: int, setter: Callable[[int, 
         if build.spec['ledge_stair'] and g == b + 1 and k > 4:
             # lowered ground ends at a 1-block ledge: stair rising away from the house onto it
             setter(n[0], g, n[1], stair('stone', FACE[d]))
+            for y in (g + 1, g + 2):
+                if _may_clear(build, (n[0], y, n[1])):
+                    setter(n[0], y, n[1], 'air')
+                elif log:
+                    log(f'ledge stair at {n}: block left above at y{y}')
             if log:
                 log(f'ledge stair at {n}')
             return

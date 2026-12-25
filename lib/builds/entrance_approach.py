@@ -157,8 +157,8 @@ def door_clearance(states: Mapping[tuple[int, int, int], str],
 
     Every lower door leaf counts, at any height, on both sides along its axis (shop door states face
     inward, #513). Clear: ``HEADROOM`` blocks above the sill, above each tread of its step flight
-    (:func:`step_flight`) and above the ground at the foot of the flight. The journal does not own
-    this air, so a layer that fills air must ask for it here.
+    (:func:`step_flight`), above the ground at the foot of the flight and above its lowered approach
+    (:func:`lowered_treads`). The journal does not own this air, so a layer that fills air must ask for it here.
 
     @param states: ``{(x, y, z): block state}`` of landed features (``neighbour_owned_states``)
     @param lidar_hm: lidar height map for the flight and its foot
@@ -186,20 +186,25 @@ def door_clearance(states: Mapping[tuple[int, int, int], str],
                 terrain = terrain_y(lidar_hm, a, b)
                 low = tops[-1] if terrain is None else min(terrain + 1, tops[-1])
                 voxels.update((a, by, b) for by in range(low, tops[-1] + HEADROOM))
+            for (a, b), top in lowered_treads(states, (x, y, z), way, lidar_hm):
+                voxels.update((a, top + dy, b) for dy in range(1, HEADROOM + 1))
     return voxels, doorsteps
 
 
-def _lowered_treads(states: Mapping[tuple[int, int, int], str], door: tuple[int, int, int],
-                    way: tuple[int, int]) -> list[tuple[tuple[int, int], int]]:
+def lowered_treads(states: Mapping[tuple[int, int, int], str], door: tuple[int, int, int],
+                   way: tuple[int, int], lidar_hm=None) -> list[tuple[tuple[int, int], int]]:
     """The approach ``stoop.step_out`` cuts into higher ground, which need hold no step (:func:`step_flight`).
 
     Stone at sill height, clear above, on up to ``LOWER_REACH`` columns past the stoop, then optionally
     a stone stair one higher that rises away from the door (the ledge stair). Columns already at floor
-    level hold nothing and are passed over.
+    level hold nothing and are passed over, so past ``LOWER_REACH`` the ledge stair may stand alone.
+    As for :func:`step_flight`, an approach that ends well above the terrain gives nothing.
 
+    @param lidar_hm: lidar height map; without terrain at the last column the approach counts
     @returns: ``[((x, z), top block y), ...]``
     """
     from layer_common import is_air
+    from surface_probe import terrain_y
 
     x, y, z = door
     dx, dz = way
@@ -209,7 +214,7 @@ def _lowered_treads(states: Mapping[tuple[int, int, int], str], door: tuple[int,
     for k in range(2, FLIGHT_MAX + 1):      # k = 1 is the stoop
         q = (x + k * dx, z + k * dz)
         low, mid, high = (states.get((q[0], by, q[1]), 'minecraft:air') for by in (sill, sill + 1, sill + 2))
-        if out and mid.startswith('minecraft:stone_stairs[') and f'facing={away}' in mid and 'half=bottom' in mid:
+        if (out or k > 1 + LOWER_REACH) and mid.startswith('minecraft:stone_stairs[') and f'facing={away}' in mid and 'half=bottom' in mid:
             out.append((q, sill + 1))
             break
         if not (is_air(mid) and is_air(high)):
@@ -218,12 +223,16 @@ def _lowered_treads(states: Mapping[tuple[int, int, int], str], door: tuple[int,
             out.append((q, sill))
         elif not is_air(low):
             break
+    if out:
+        terrain = terrain_y(lidar_hm, *out[-1][0])
+        if terrain is not None and out[-1][1] - terrain > 2:
+            return []
     return out
 
 
 def door_step_treads(states: Mapping[tuple[int, int, int], str]) -> dict[tuple[int, int], set[int]]:
     """Sill and treads of every landed door's step flight (:func:`step_flight`) and lowered approach
-    (:func:`_lowered_treads`), on both sides of the leaf.
+    (:func:`lowered_treads`), on both sides of the leaf.
 
     A layer that surfaces mapped ground must not cover them: ``HEADROOM`` blocks above each stay clear.
     No terrain test applies, so a raised flight such as a balcony floor is listed too.
@@ -239,7 +248,7 @@ def door_step_treads(states: Mapping[tuple[int, int, int], str]) -> dict[tuple[i
         dx, dz = DIRS[face]
         for side in (-1, 1):
             way = (side * dx, side * dz)
-            for q, top in [*zip(*_flight(states, door, way)), *_lowered_treads(states, door, way)]:
+            for q, top in [*zip(*_flight(states, door, way)), *lowered_treads(states, door, way)]:
                 treads.setdefault(q, set()).add(top)
     return treads
 

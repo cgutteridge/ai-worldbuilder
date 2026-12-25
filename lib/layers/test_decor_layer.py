@@ -1197,6 +1197,22 @@ class HouseBoundaryPlacement(unittest.TestCase):
         with mock.patch('surface_probe.terrain_y', return_value=ground):
             self.assertEqual(dl.entrance_columns(states), {(10, 9), (10, 11), (10, 7)})
 
+    def test_the_approach_step_out_lowers_is_left_open(self):
+        from types import SimpleNamespace
+        from site_kit import full
+        import stoop
+
+        # #747: ground one above the door floor y64; step_out lowers it and ends in a ledge stair
+        live = SimpleNamespace(block=lambda x, y, z: 'minecraft:grass_block' if y <= 65 else 'minecraft:air')
+        build = SimpleNamespace(live=live, p=SimpleNamespace(cells={}), owner={}, foreign=set(),
+                                spec={'step_max': 13, 'ledge_stair': True})
+        states = {(10, 65, 10): 'minecraft:oak_door[facing=south,half=lower,open=false]',
+                  (10, 64, 11): 'minecraft:smooth_stone'}
+        stoop.step_out(build, (10, 11), 'S', 64, lambda x, y, z, st: states.__setitem__((x, y, z), full(st)))
+        with mock.patch('surface_probe.terrain_y', return_value=65):
+            columns = dl.entrance_columns(states)
+        self.assertLessEqual({(10, z) for z in range(11, 17)}, columns)
+
     def flight(self, door_y, treads, facing='south'):
         """Entrance columns for a door at (10, door_y, 10) and ``treads`` {z: (y, block state)}."""
         states = {(10, door_y, 10): f'minecraft:oak_door[facing={facing},half=lower,open=false]',

@@ -2,7 +2,11 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import entrance_approach as ea
 import stoop
+from site_kit import full
+
+DOOR = 'spruce_door[facing=south,half=lower,hinge=left,open=false]'
 
 
 class _Live:
@@ -19,7 +23,8 @@ class _Live:
 
 
 def _build(tops, owner=(), step_max=4, ledge_stair=False):
-    return SimpleNamespace(live=_Live(tops), owner={c: 0 for c in owner}, foreign=set(),
+    return SimpleNamespace(live=_Live(tops), p=SimpleNamespace(cells={}),
+                           owner={c: 0 for c in owner}, foreign=set(),
                            spec={'step_max': step_max, 'ledge_stair': ledge_stair})
 
 
@@ -78,6 +83,68 @@ class StepOutTest(unittest.TestCase):
         stoop.step_out(_build({}), (10, 10), 'S', 50, lambda *a: None, prefetch=lambda cells: seen.extend(cells))
         self.assertEqual({(x, z) for x, _y, z in seen}, {(10, 10 + k) for k in range(1, 5)})
         self.assertTrue(all(isinstance(c, tuple) and len(c) == 3 for c in seen))
+
+
+class LedgeStairTest(unittest.TestCase):
+    """#747: head room over the ledge stair, and the lowered approach stays clear of other layers."""
+
+    FLOOR = 50
+    STAIR_Z = 15
+    DOOR = (10, 51, 9)          # a south door; the stoop is (10, 50, 10)
+
+    def approach(self, tops, live=(), planned=()):
+        """``step_out`` blocks south of the stoop; ``live``/``planned`` put a block at a height over the stair."""
+        build = _build(tops, step_max=13, ledge_stair=True)
+        ground, over = build.live.block, {(10, y, self.STAIR_Z): st for y, st in dict(live).items()}
+        build.live.block = lambda x, y, z: over.get((x, y, z)) or ground(x, y, z)
+        build.p.cells.update({(10, y, self.STAIR_Z): st for y, st in dict(planned).items()})
+        placed, log = {}, []
+        stoop.step_out(build, (10, 10), 'S', self.FLOOR,
+                       lambda x, y, z, st: placed.__setitem__((x, y, z), full(st)), log=log.append)
+        return placed, log
+
+    def states(self, placed):
+        x, y, z = self.DOOR
+        return {self.DOOR: full(DOOR), (x, y + 1, z): full(DOOR.replace('lower', 'upper')),
+                (10, self.FLOOR, 10): 'minecraft:smooth_stone', **placed}
+
+    def over(self, placed):
+        return [placed.get((10, y, self.STAIR_Z)) for y in (52, 53)]
+
+    def test_two_blocks_above_the_ledge_stair_are_cleared_of_air_and_growth(self):
+        tops = {(10, z): 51 for z in range(11, 16)}
+        for live in ({}, {52: 'minecraft:short_grass', 53: 'minecraft:snow[layers=1]'}):
+            placed, _ = self.approach(tops, live=live)
+            self.assertEqual(placed[(10, 51, 15)], 'minecraft:stone_stairs[facing=south,half=bottom]')
+            self.assertEqual(self.over(placed), ['minecraft:air'] * 2)
+        self.assertNotIn((10, 54, 15), placed)
+
+    def test_the_buildings_and_a_players_blocks_above_the_stair_stay(self):
+        tops = {(10, z): 51 for z in range(11, 16)}
+        for where in ('live', 'planned'):
+            placed, log = self.approach(tops, **{where: {52: 'minecraft:oak_fence'}})
+            self.assertEqual(self.over(placed), [None, 'minecraft:air'])
+            self.assertIn('ledge stair at (10, 15): block left above at y52', log)
+
+    def test_door_clearance_covers_the_lowered_columns_and_the_stair(self):
+        placed, _ = self.approach({(10, z): 51 for z in range(11, 16)})
+        with mock.patch('surface_probe.terrain_y', return_value=51):
+            voxels, _doorsteps = ea.door_clearance(self.states(placed), {})
+        for z in range(11, 15):
+            self.assertLessEqual({(10, 51, z), (10, 52, z)}, voxels)
+        self.assertLessEqual({(10, 52, 15), (10, 53, 15)}, voxels)
+        self.assertFalse({(10, 50, 11), (10, 51, 15), (10, 51, 16)} & voxels)
+
+    def test_a_ledge_stair_with_no_lowered_column_is_still_part_of_the_approach(self):
+        placed, _ = self.approach({**{(10, z): 50 for z in range(11, 15)}, (10, 15): 51})
+        self.assertEqual({z for _x, _y, z in placed}, {15})
+        voxels, _doorsteps = ea.door_clearance(self.states(placed))
+        self.assertLessEqual({(10, 52, 15), (10, 53, 15)}, voxels)
+
+    def test_stone_well_above_the_terrain_is_no_lowered_approach(self):
+        placed, _ = self.approach({(10, z): 51 for z in range(11, 16)})
+        with mock.patch('surface_probe.terrain_y', return_value=40):
+            self.assertEqual(ea.lowered_treads(self.states(placed), self.DOOR, (0, 1), {}), [])
 
 
 if __name__ == '__main__':
