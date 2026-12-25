@@ -53,13 +53,13 @@
     {
       "id": 759,
       "title": "Footbridge landing can finish one block below the ground it meets",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in task 599 (2026-12-25). The dry run of a footbridge beside a river road bridge audits its south landing as surface 15 meeting ground 16 one column beyond: the landing target is the median of the ground window, and the first untouched column is one block higher. A path landing must be flush. ACCEPTANCE: a synthetic test where ground rises one block just past the chosen landing plans a flush join with no JOIN AUDIT; landings that are already flush do not move. Owner asked (2026-12-25) for this to be fixed before the footbridge is applied."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-759"},
     {
       "id": 760,
       "title": "Footbridge refused when yielding to a parallel road bridge would cut its route",
