@@ -613,11 +613,12 @@ class TestUndo(Base):
         self.build('house', 'feature', dict.fromkeys(where, STONE))
         return where
 
-    def test_undo_readback_accepts_grass_dirt_swaps_and_counts_flowing_water(self):
+    def test_undo_readback_counts_grass_dirt_swaps_and_flowing_water(self):
         grass, dirt, air = self.grass_dirt_air()
         receipt = self.reg.change(Undo('house', strict=True), self.drifting(
             {grass: DIRT, dirt: 'minecraft:grass_block', air: 'minecraft:water[level=3]'}))
-        self.assertEqual((receipt.status, receipt.mismatches, receipt.flowing_water), ('landed', 0, 1))
+        self.assertEqual((receipt.status, receipt.mismatches, receipt.flowing_water, receipt.dirt_grass),
+                         ('landed', 0, 1, 2))
 
     def test_undo_readback_refuses_a_water_source(self):
         _grass, _dirt, air = self.grass_dirt_air()
@@ -628,16 +629,23 @@ class TestUndo(Base):
     def test_build_readback_accepts_neither_flowing_water_nor_grass_for_dirt(self):
         receipt = self.reg.change(Build('pit', 'feature', {P(0, 0): AIR, P(0, 0, 1): DIRT}), self.drifting(
             {P(0, 0): 'minecraft:water[level=3]', P(0, 0, 1): 'minecraft:grass_block'}))
-        self.assertEqual((receipt.status, receipt.mismatches, receipt.flowing_water), ('mismatched', 2, 0))
+        self.assertEqual((receipt.status, receipt.mismatches, receipt.flowing_water, receipt.dirt_grass),
+                         ('mismatched', 2, 0, 0))
 
     def test_reconcile_reads_an_in_flight_undo_as_the_undo_does(self):
+        from cell_registry import format_drift
         grass, dirt, air = self.grass_dirt_air()
         ticket = self.reg.begin(Undo('house'))
         self.apply(ticket.writes)
         self.blocks.write_many({grass: DIRT, dirt: 'minecraft:grass_block', air: 'minecraft:water[level=3]'})
         self.blocks.flush()
-        item = self.reg.reconcile([(0, 0)]).by_kind('in-flight')[0]
-        self.assertEqual((item.count, item.flowing_water), (0, 1))
+        drift = self.reg.reconcile([(0, 0)])
+        item = drift.by_kind('in-flight')[0]
+        self.assertEqual((item.count, item.flowing_water, item.dirt_grass), (0, 1, 2))
+        report = format_drift(drift, registry=self.reg)
+        self.assertIn('every planned block is present or accepted by tolerance  plans undo:house', report)
+        self.assertIn('accepted 1 flowing-water position(s) where air was written', report)
+        self.assertIn('accepted 2 dirt/grass swap(s)', report)
         self.blocks.write(air, 'minecraft:water[level=0]')
         self.blocks.flush()
         item = self.reg.reconcile([(0, 0)]).by_kind('in-flight')[0]
@@ -649,7 +657,17 @@ class TestUndo(Base):
         self.blocks.write_many({P(0, 0): 'minecraft:water[level=3]', P(0, 0, 1): 'minecraft:grass_block'})
         self.blocks.flush()
         item = self.reg.reconcile([(0, 0)]).by_kind('in-flight')[0]
-        self.assertEqual((item.count, item.flowing_water), (2, 0))
+        self.assertEqual((item.count, item.flowing_water, item.dirt_grass), (2, 0, 0))
+
+    def test_report_of_an_exact_in_flight_undo_names_no_tolerance(self):
+        from cell_registry import format_drift
+        self.grass_dirt_air()
+        ticket = self.reg.begin(Undo('house'))
+        self.apply(ticket.writes)
+        self.blocks.flush()
+        report = format_drift(self.reg.reconcile([(0, 0)]), registry=self.reg)
+        self.assertIn('every planned block is present  plans undo:house', report)
+        self.assertNotIn('accepted', report)
 
     def test_undo_restores_prior_blob_when_no_under_owner(self):
         # Unowned world dirt is journalled as prior at begin; undo puts it back (not air).

@@ -22,7 +22,7 @@ from player_hop import (bring_player as _bring_player, player_displaced as _play
 from pathlib import Path
 
 import script_env  # noqa: E402
-from block_store import block_id as bid, state_props
+from block_store import block_id as bid, state_props, tolerance_notes
 from place_config import clear_place_config, structure_namespace
 from deferred_confirmation import confirmation_scope
 
@@ -2034,8 +2034,8 @@ def undo(target, *, strict=True, meta=None, keep_changed=False, restore_cleared=
     from frontier_ghost import preview_frontier, format_preview
     print(format_preview(preview_frontier(registry)), flush=True)
     print(f'undo {label}: entry {receipt.seq} {receipt.status}, {receipt.planned} blocks')
-    if receipt.flowing_water:
-        print(f'undo {label}: accepted {receipt.flowing_water} flowing-water position(s) where air was written')
+    for note in tolerance_notes(receipt.flowing_water, receipt.dirt_grass):
+        print(f'undo {label}: {note}')
     if ticket.writes.kept:
         kept = sorted(ticket.writes.kept)
         shown = ', '.join(f'({x},{y},{z})' for x, y, z in kept[:5]) + (', ...' if len(kept) > 5 else '')

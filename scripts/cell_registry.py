@@ -62,7 +62,7 @@ from script_env import ROOT, make_parser, add_world_arg, activate_world_from_arg
 import cellmath
 import plan_refs
 
-from block_store import BlockStoreError  # noqa: E402
+from block_store import BlockStoreError, tolerance_notes  # noqa: E402
 from cell_journal import APPROVAL_LAYERS, CellJournalError, CellRegistry, CellView, Note  # noqa: E402
 
 
@@ -1035,11 +1035,14 @@ def format_drift(drift, *, registry, fix: bool = False) -> str:
         lines.append(f'{kind}: {sum(i.count for i in items)} in {len(items)} cell(s), {DRIFT_NOTES[kind]}')
         for i in sorted(items, key=lambda i: (i.cell, i.seq)):
             tag = (' [fixed]' if i.fixed else ' [NOT fixed]') if fix else ''
-            what = f'{i.count} position(s)' if i.count or i.kind != 'in-flight' else 'every planned block is present'
+            notes = tolerance_notes(i.flowing_water, i.dirt_grass)
+            if i.count or i.kind != 'in-flight':
+                what = f'{i.count} position(s)'
+            else:
+                what = 'every planned block is present' + (' or accepted by tolerance' if notes else '')
             lines.append(f'  {cellmath.cell_id(i.cell)}  {what}  plans {", ".join(i.plans) or "-"}'
                          f'{f"  seq {i.seq}" if i.seq else ""}{tag}')
-            if i.flowing_water:
-                lines.append(f'      accepted {i.flowing_water} flowing-water position(s) where air was written')
+            lines.extend(f'      {note}' for note in notes)
             for pos, (want, got) in list(i.sample.items())[:3]:
                 lines.append(f'      {pos}: want {want}, got {got}')
             if i.kind == 'mismatched':

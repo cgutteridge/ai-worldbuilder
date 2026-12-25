@@ -61,7 +61,7 @@ import script_env  # noqa: E402,F401
 
 import site_lock  # noqa: E402
 from atomic_json import write_json  # noqa: E402
-from block_store import BlockStoreError  # noqa: E402
+from block_store import BlockStoreError, tolerance_notes  # noqa: E402
 from cell_journal import JournalError  # noqa: E402
 
 OWNER = 'site-recover'
@@ -263,8 +263,9 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
     mine = [i for i in drift.by_kind('in-flight') if i.seq == e.seq]
     mismatches = mine[0].count if mine else 0
     say(f'live world vs plan: {len(planned)} planned, {mismatches} mismatches')
-    if mine and mine[0].flowing_water:
-        say(f'accepted {mine[0].flowing_water} flowing-water position(s) where air was written')
+    notes = tolerance_notes(mine[0].flowing_water, mine[0].dirt_grass) if mine else []
+    for note in notes:
+        say(note)
     prefix = '' if apply else 'would-'
     original_lock = ls['lock']
 
@@ -275,7 +276,8 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
 
     if mismatches == 0:
         res['action'] = prefix + 'applied'
-        say("every planned block is in the world: entry -> 'landed' (recovered)")
+        present = 'present or accepted by tolerance' if notes else 'in the world'
+        say(f"every planned block is {present}: entry -> 'landed' (recovered)")
         if apply:
             if ticket.writes.signs or ticket.writes.entities:
                 # blocks match; still re-write journalled signs/entities (crash may have skipped them)
@@ -380,11 +382,11 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
                 restored = restorer(struct, positions)
             with timing_stage('rollback-flush', observe):
                 store.flush()
-            flowing = restore_structure_backup.check_restored(restored, store)
+            notes = restore_structure_backup.check_restored(restored, store)
             verified.append({'step': name, 'structure': struct['name']})
             say(f'restored {name}: {struct["name"]}')
-            if flowing:
-                say(f'accepted {flowing} flowing-water position(s) where air was written ({name})')
+            for note in notes:
+                say(f'{note} ({name})')
     except (OSError, SystemExit, ValueError, RuntimeError) as exc:    # corrupt file, MCP error
         res['action'] = 'failed'
         say(f'rollback failed: {exc}. Entry stays in flight; original lock restored. Report to the user.')
