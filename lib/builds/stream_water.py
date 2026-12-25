@@ -703,6 +703,11 @@ def plan_name(ref: str, cell, reg) -> str | None:
     return next(name for n in range(2, len(live) + 3) if (name := f'{base}_{n}') not in live)
 
 
+def restore_command(cell: str, ref: str) -> str:
+    """The command that takes back a declined way in a ``tx,tz`` cell, as printed to the user."""
+    return f'cell_registry.py --world <world> restore-stream {cell} --way {ref} --reason R'
+
+
 def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half=None) -> WayPlan | None:
     """Plan one way's pools for one cell, and print what was decided.
 
@@ -720,8 +725,8 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
         return None
     declined = declined_streams(reg, cell).get(f'w{ref}')
     if declined is not None:
-        print(f'{head}: declined in cell {cell[0]},{cell[1]} ({declined}); cell_registry.py restore-stream '
-              'takes that back')
+        print(f'{head}: declined in cell {cell[0]},{cell[1]} ({declined}); '
+              f'{restore_command(f"{cell[0]},{cell[1]}", ref)} takes that back')
         return None
     if name is None:
         print(f'{head}: {PLAN_PREFIX}{clip_plan_id(f"w{ref}", cell)} is already journalled; '
@@ -818,10 +823,10 @@ def record_nothing_built(cell, ref: str, waiting: list, terrain: list, lidar=())
     reg.change(Note(tuple(cell), 'stream_pass', body, f'w{ref}'))
     declined = [c for c in waiting if f'w{ref}' in declined_streams(reg, parse_cell(c))]
     due = [c for c in waiting if c not in declined]
+    holds = [f'the stream step of {", ".join(due)} lands'] if due else []
+    holds += [f'{restore_command(c, ref)} reopens it (declined there)' for c in declined]
     print(f'  recorded: nothing to build for way {ref} in cell {cell[0]},{cell[1]}'
-          + (f' until the stream step of {", ".join(due)} lands' if due else '')
-          + ''.join(f' until cell_registry.py restore-stream {c} --way {ref} --reason R reopens it (declined there)'
-                    for c in declined)
+          + (f' until {" or once ".join(holds)}' if holds else '')
           + (f' until ground lands in {", ".join(terrain)}' if terrain else '')
           + (f' until lidar heights are there for {", ".join(lidar)}' if lidar else ''))
 
