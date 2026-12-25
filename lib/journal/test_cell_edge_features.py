@@ -172,6 +172,58 @@ class CellEdgeFeatureTest(unittest.TestCase):
         self._apply('w149855650', mitre)
         self._apply('w167071535', surgery)
 
+    def _east_heavy_blocks(self, west=2, east=6):
+        """Written columns: a few west of the line, most east of it."""
+        blocks = {(LINE - 1 - i, 70, -4700): 'minecraft:bricks' for i in range(west)}
+        blocks.update({(LINE + i, 70, -4700): 'minecraft:bricks' for i in range(east)})
+        return blocks
+
+    def test_plan_holder_is_primary_when_most_blocks_lie_next_door(self):
+        """Task 752: the plan is in the west cell, most written columns are in the east one."""
+        blocks = self._east_heavy_blocks()
+        self.assertEqual(primary_cell(blocks), EAST)
+        self.reg.change(Note(WEST, 'plan_feature', 'test', 'hall'))
+        self.policy.validate(WEST)
+        self.policy.validate_evidence(EAST)
+        survey = self.policy.survey_feature(Build('hall', 'feature', blocks), {WEST, EAST})
+        self.assertTrue(survey['ready'], survey['gaps'])
+        scopes = {row['cell']: row['scope'] for row in survey['cells']}
+        self.assertEqual(scopes, {'51,-37': 'full', '52,-37': 'evidence'})
+        self.reg.build_policy = self.policy.enforce
+        receipt = self.reg.change(Build('hall', 'feature', blocks), self.world.apply)
+        self.assertEqual(receipt.status, 'landed')
+        entry = self.reg.entries(plan='hall')[-1]
+        self.assertEqual(entry.cell, WEST)
+        self.assertEqual(entry.meta['readiness_revision'], entry.meta['readiness_cells']['51,-37'])
+        # The landed build lists both cells; the plan still names the west one.
+        self.assertIn('hall', {f.id for f in self.reg.cell(EAST).features})
+        self.assertEqual(self.reg.feature_home('hall', blocks), WEST)
+
+    def test_holder_with_no_written_column_is_still_primary(self):
+        blocks = self._east_heavy_blocks(west=0)
+        self.reg.change(Note(WEST, 'plan_feature', 'test', 'hall'))
+        self.policy.validate(WEST)
+        self.policy.validate_evidence(EAST)
+        self.assertTrue(self.policy.survey_feature(Build('hall', 'feature', blocks), {EAST})['ready'])
+        self.reg.build_policy = self.policy.enforce
+        self.reg.change(Build('hall', 'feature', blocks), self.world.apply)
+        self.assertEqual(self.reg.entries(plan='hall')[-1].cell, WEST)
+
+    def test_primary_with_no_plan_holder_or_several(self):
+        blocks = self._east_heavy_blocks()
+        self.assertEqual(self.reg.feature_home('hall', blocks), EAST)   # nobody holds it
+        self.assertIsNone(self.reg.feature_home('hall', {}))
+        far = (60, -37)
+        self.reg.change(Note(far, 'plan_feature', 'test', 'hall'))
+        self.reg.change(Note(WEST, 'plan_feature', 'test', 'hall'))
+        self.assertEqual(self.reg.feature_home('hall', blocks), WEST)   # holder with written columns
+        self.reg.change(Note(EAST, 'plan_feature', 'test', 'hall'))
+        self.assertEqual(self.reg.feature_home('hall', blocks), EAST)   # most written columns
+        self.assertEqual(self.reg.feature_home('hall', {}), WEST)       # none written: lowest
+        for cell in (EAST, WEST):
+            self.reg.change(Note(cell, 'plan_feature-dismiss', 'moved', 'hall'))
+        self.assertEqual(self.reg.feature_home('hall', blocks), far)    # dismissed cells drop out
+
 
 if __name__ == '__main__':
     unittest.main()

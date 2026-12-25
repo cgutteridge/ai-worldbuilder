@@ -91,6 +91,13 @@ Direct `live_session`/`open_registry` callers supplying a real `Build` must carr
 `meta={'evidence_revision': CHECK_SOURCE_REVISION, 'journal_revision': CHECK_JOURNAL_REVISION}`
 from their planning inputs or pass the originating Plan as `payload`. A stale or
 absent identity is refused.
+A feature's primary (home) cell is the cell whose plan holds it (a live `plan_feature`
+note), even when most written blocks lie in another cell; the gate and the journal use the
+same rule (`CellRegistry.feature_home`). If several cells hold the plan, the one with most
+written columns is primary (ties lowest `TX,TZ`). If none does, the primary cell is the one
+with most written columns, and the apply is refused there as absent from the cell plan unless
+another rule authorizes it (parent follow-up, stream water, landed feature). A build that
+names its cell explicitly keeps it.
 A cross-cell feature's neighbour (a touched cell that is not its home cell) needs only
 current evidence: `prepare --cell TX,TZ --apply --evidence-only` runs the same coverage and
 terrain repairs, then journals a `readiness_evidence` note (policy and evidence identity, no

@@ -51,21 +51,24 @@ def split_covered(structure_meta, positions) -> tuple[list, list]:
     return inside, outside
 
 
-def check_restored(restored, blocks) -> None:
+def check_restored(restored, blocks) -> int:
     """SystemExit unless every restored position now holds the backup's block id.
 
     Ids only: properties the game derives from neighbours must not leave a rollback stuck.
+    Dirt/grass and flowing water over restored air pass too (``restore_mismatches``).
 
     @param restored: ``{pos: state}`` from :func:`restore_positions`
     @param blocks: store read after the writes were saved
+    @returns: flowing-water positions accepted where air was written
     """
-    from site_kit import same
+    from block_store import restore_mismatches
     actual = blocks.read_many(restored)
-    wrong = [p for p, s in restored.items()
-             if not same(s.split('[')[0], actual.get(p), grass_may_decay=True)]
+    bad, flowing = restore_mismatches({p: s.split('[')[0] for p, s in restored.items()}, actual)
+    wrong = list(bad)
     if wrong:
         sample = '; '.join(f'{p} expected {restored[p]}, read {actual.get(p)}' for p in wrong[:5])
         raise SystemExit(f'{len(wrong)} of {len(restored)} positions did not read back as restored: {sample}')
+    return flowing
 
 
 def restore_positions(structure_meta, positions, m=None) -> dict:
@@ -123,8 +126,10 @@ def restore(build: str, *, apply: bool) -> None:
     restored = restore_positions(meta, inside, m=client)
     blocks = site_kit.live_blocks()
     blocks.flush()
-    check_restored(restored, blocks)
+    flowing = check_restored(restored, blocks)
     print(f'restored {len(restored)} positions')
+    if flowing:
+        print(f'accepted {flowing} flowing-water position(s) where air was written')
     if outside:
         print(f'{len(outside)} positions written by a later apply lie outside this backup: not restored')
 

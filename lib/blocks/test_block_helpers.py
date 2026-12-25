@@ -2,7 +2,8 @@
 import importlib
 import unittest
 
-from block_store import block_id, format_block_scan_text, same_state, state_prop, state_props
+from block_store import (block_id, format_block_scan_text, restore_mismatches, same_state,
+                         state_prop, state_props)
 from site_kit import AIR_IDS, _block_arg, bid, colour
 
 
@@ -50,6 +51,40 @@ class StateContracts(unittest.TestCase):
         self.assertFalse(same_state('dirt', 'minecraft:grass_block', grass_may_decay=True))
         self.assertFalse(same_state('grass_block', 'minecraft:stone', grass_may_decay=True))
         self.assertFalse(same_state('grass_block', None, grass_may_decay=True))
+
+    def test_restore_readback_accepts_dirt_grass_and_flowing_water_over_air(self):
+        """#751: undo and restore readbacks only."""
+        for planned, actual, flowing in (
+            ('grass_block', 'minecraft:dirt', 0),
+            ('minecraft:grass_block[snowy=false]', 'minecraft:dirt', 0),
+            ('dirt', 'minecraft:grass_block[snowy=false]', 0),
+            ('minecraft:air', 'minecraft:water[level=1]', 1),
+            ('air', 'minecraft:water[level=7]', 1),
+            ('minecraft:cave_air', 'minecraft:water[level=8]', 1),        # falling water
+        ):
+            with self.subTest(planned=planned, actual=actual):
+                self.assertEqual(restore_mismatches({1: planned}, {1: actual}), ({}, flowing))
+
+    def test_restore_readback_keeps_every_other_difference(self):
+        for planned, actual in (
+            ('air', 'minecraft:water[level=0]'),                          # source
+            ('air', 'minecraft:water'),                                   # level not read
+            ('air', 'minecraft:lava[level=2]'),
+            ('air', 'minecraft:bubble_column'),
+            ('air', 'minecraft:dirt'),
+            ('air', 'minecraft:grass_block'),
+            ('stone', 'minecraft:water[level=3]'),                        # air was not written
+            ('water[level=0]', 'minecraft:water[level=3]'),
+            ('grass_block', 'minecraft:water[level=3]'),
+            ('grass_block', 'minecraft:coarse_dirt'),
+            ('grass_block', 'minecraft:stone'),
+            ('dirt', 'minecraft:air'),
+            ('grass_block[snowy=true]', 'minecraft:grass_block[snowy=false]'),
+            ('grass_block', None),
+            ('air', None),
+        ):
+            with self.subTest(planned=planned, actual=actual):
+                self.assertEqual(restore_mismatches({1: planned}, {1: actual}), ({1: [planned, actual]}, 0))
 
     def test_scan_text_keeps_duplicate_rows_and_missing_values(self):
         text = format_block_scan_text({(1, 2, 3): 'stone[k=z,k=a,lone]'})

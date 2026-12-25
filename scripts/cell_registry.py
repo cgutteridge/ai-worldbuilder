@@ -1038,6 +1038,8 @@ def format_drift(drift, *, registry, fix: bool = False) -> str:
             what = f'{i.count} position(s)' if i.count or i.kind != 'in-flight' else 'every planned block is present'
             lines.append(f'  {cellmath.cell_id(i.cell)}  {what}  plans {", ".join(i.plans) or "-"}'
                          f'{f"  seq {i.seq}" if i.seq else ""}{tag}')
+            if i.flowing_water:
+                lines.append(f'      accepted {i.flowing_water} flowing-water position(s) where air was written')
             for pos, (want, got) in list(i.sample.items())[:3]:
                 lines.append(f'      {pos}: want {want}, got {got}')
             if i.kind == 'mismatched':

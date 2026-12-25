@@ -23,56 +23,20 @@
       "builderTask": false,
       "notes": "GOAL. An issue whose snags are covered by different fix entries can still reach fix-landed.\n\nCAUSE (from code). lib/journal/issue_log.py rebuild_report takes only the issue's latest active fix (active_fix), builds its element list from the snags that fix's checks cover, and lists every other unfixed snag as uncovered, so ready is false and sync never promotes the issue. Seen on I-109: F-1 (task 692) had a check for S-199 only, F-2 (task 724) for S-205 and S-209, so S-199 stayed uncovered however many elements were rebuilt. Worked around by logging a combined F-3. \"Latest fix only\" dates from #120; #560 deliberately preserved it and test_retag_does_not_transfer_earlier_check_coverage asserts it. No recorded reason found. This task changes that behaviour.\n\nSCOPE (lib/journal/issue_log.py and lib/journal/test_issue_log.py).\n- For each snag not judged fixed, use the last-logged active, unjudged fix entry that has a check for it (last logged, not latest merged_at), with that entry's merged_at for redesign status. An element shared by several snags takes the latest merged_at among their chosen fixes. A snag with no such entry stays uncovered.\n- log_fix on a fix-landed issue leaves earlier fixes unjudged (today _reopen judges them all, which would uncover the other snags again). Verdict, new snag and merge still judge them.\n- Update every single-fix path: rebuild_report's `fix` key and judged short-circuit; sync's history detail; review_packet's `fix` object and check fallback (list the contributing fixes; fixed snags still show their last check); verdict (judge all contributing fixes on confirm); move_snag's src['fixes'][-1] test. Remove the single-latest-fix path where replaced.\n- Invert test_retag_does_not_transfer_earlier_check_coverage and update the \"(not covered by the last fix)\" assertion in test_accepted_individual_verdict_survives_retag_and_normal_sync.\n- Update the module docstring, the rebuild_report docstring and the snag skill's \"What changed\" line (use that snag's fix summary).\n- scripts/issues.py should need no change.\n\nACCEPTANCE. python3 scripts/run_tests.py --only test_issue_log passes with synthetic tests:\n- F-1 covers S-001 and F-2 covers S-002: sync promotes only after each element is rebuilt after its own merge time.\n- An element shared by both waits for the later merge.\n- Withdrawing F-2 leaves S-002 uncovered.\n- Logging a new fix on a fix-landed issue keeps the other snags covered.\n- After a partial verdict, earlier fixes do not cover unresolved snags.\n- review_packet gives each snag its own check.\n"
     },
-    {
-      "id": 750,
-      "title": "Rail bridges fail to plan: join direction ignored, own line counted as crossed",
-      "status": "todo",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Seen 2026-12-25, southampton-build cell 55,-39, designing structure_55_m39_1 and structure_55_m39_3 (specs in worlds/southampton-build/site/builds/). Per the review: (1) _stairs applies the recorded direction only to a diagonal end step; structure_55_m39_1 starts north against \"east\" and _3 ends the same way, so structure_plan.py refuses. (2) structure_evidence._crossings counts lower-layer ways that only touch at an end node (24299016; 237029735, 510881165). Keep road continuations, whose points drive landings.\nDeliverable: honour the direction on cardinal end steps; exclude end-touching rail continuations; synthetic tests.\nCheck: both specs, regenerated, dry-run without refusal.\nrailway_55_m40 is built. Ground in 55,-39 was redone before these two (owner decision), so building them makes it stale again.\n"
-    },
-    {
-      "id": 751,
-      "title": "Ground undo and recovery readback fails on flowing water and grass spread",
-      "status": "todo",
-      "priority": "high",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Seen 2026-12-25, southampton-build cell 48,-44 (issue I-107). element_undo of highfield_48_m44_ground left its journal entry 'begun'; site_recover then failed its readback repeatedly before passing. Code: check_restored (lib/site/restore_structure_backup.py) accepts dirt for planned grass, not the reverse; the undo readback (lib/journal/cell_journal.py, _finish) does the same and tolerates no water. A kept log shows one failed rollback with 2 grass-over-dirt positions. Session observation only: the 38-48 flowing-water mismatches at y37 (x6152-6153) and about 10 recovery retries. Water source unverified. Game ticks were reportedly frozen before the passing recovery; not confirmed.\nEffect: 48,-44 ground cannot be redone, the Students' union door stays blocked, and 48,-44 trees and decor stay marked invalid.\nDeliverable: undo and restore readbacks accept dirt and grass either way, and accept flowing water (level above 0, never a source) where air was written, counted in the output. Synthetic tests for both directions.\nFiles: lib/site/site_kit.py (undo), lib/journal/cell_journal.py, lib/site/restore_structure_backup.py, lib/site/site_recover.py.\nCheck: the tests; then in a world run, the 48,-44 ground redo (susu_w33830305 reapply is due there too) lands with 0 mismatches and 6224,53,-5555 is air.\n"
-    },
-    {
-      "id": 752,
-      "title": "A feature planned in one cell is refused because its home cell is another",
-      "status": "todo",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Seen 2026-12-25, southampton-build. r3006921 is in cell 47,-44's plan but feature_build refuses: \"needs-prep 47,-45: feature plan r3006921 absent from cell plan\". The footprint is 1536 columns in 47,-44 and 1472 in 47,-45; the gate takes the majority cell of the written positions (lib/journal/cell_readiness.py, about lines 874 and 980; lib/journal/cell_journal.py, about line 1756). Unverified: which written positions tip the majority. propose-features --cell 47,-45 --record records nothing.\nDeliverable: the primary cell is the cell whose plan holds the feature, in both the gate and the journal, with a synthetic test.\nCheck: the dry run of site/builds/r3006921.json reports ready and the apply lands. 47,-44 ground (laid first, owner decision) goes stale when it lands.\n"
-    },
-    {
-      "id": 753,
-      "title": "Undo gate demands preparation of neighbours that hold only tree leaves",
-      "status": "todo",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Seen 2026-12-25, southampton-build. Trees redos in 52,-25, 53,-27 and 55,-29 are refused because neighbouring cells outside the map extract cannot be prepared (51,-25, 52,-26, 52,-27, 55,-28). Per the review, those neighbours hold only leaves. Apply already exempts such cells (#218, required_cells); the undo gate does not: rebuild_refusals (lib/site/element_undo.py) adds every touched cell. 52,-25 was forced with element_undo --force on the owner's say-so.\nDeliverable: a trees undo requires the same cells as an apply (the owner cell plus cells with non-leaf writes); in-flight checks stay; synthetic test.\nCheck: redo_layer previews of trees 52,-25 and 55,-29 pass the undo gate.\n"
-    },
+    
+    
+    
+    
     {
       "id": 754,
       "title": "reapply_feature runs the layer undo and relay around house and building rebuilds",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "l",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen 2026-12-25, southampton-build, rebuilding the St Anns Court, Blenheim and Hartley house groups. reapply_feature refuses (\"refusing to drop N planned cells owned by earlier builds\") when a house_build or feature_build rebuild overlaps its cells' ground, trees or decor, so layers were undone and relaid by hand (about 20 steps, session observation). A deferred-group refusal then stopped four rebuilds after the hand undos, leaving 50,-42 on ghost ground in between. reapply_feature does check deferred groups before its own undo. GroundRebuild (lib/builds/structure_ground_rebuild.py) covers only structure_build, ground only.\nDeliverable: one sequence (decor, trees, ground undo; prepare; rebuild; relay) for house_build, feature_build and structure_build, replacing GroundRebuild; every gate runs before the first undo.\nFiles: lib/builds/feature_reapply.py, lib/builds/structure_ground_rebuild.py, layer redo.\nCheck: a reapply dry run for houses_blenheim_gardens_w176649313 lists the full sequence; synthetic test: an unanswered deferred group undoes nothing.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/754-reapply-layers", "claimedChatId": "7b4df3b9-ab2d-4c72-8896-7c5ea08a9357"}
   
     
   

@@ -172,7 +172,8 @@ def same_state(planned: str, actual: str | None, *, grass_may_decay: bool = Fals
     ``daylight_detector``, which follows the light).
     With ``grass_may_decay`` a planned ``grass_block`` also accepts ``dirt``: vanilla grass dies to
     dirt under an opaque block, so a post-apply readback must not call that an error (#549). Callers
-    that decide what to write or whether an undo restored grass keep the strict default.
+    that decide what to write keep the strict default; undo and restore readbacks use
+    :func:`restore_mismatches`.
     Mirrored by ``site_kit.same``.
 
     @param planned: planned block state
@@ -192,6 +193,48 @@ def same_state(planned: str, actual: str | None, *, grass_may_decay: bool = Fals
     got = state_props(actual, syntax='exact')
     skip = {'waterlogged'} | _game_derives_connections(block_id(want_state))
     return all(got.get(k) == v for k, v in want.items() if k not in skip)
+
+
+_AIR_BLOCKS = frozenset({'minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'})
+
+
+def _flowing_water(state: str) -> bool:
+    """``minecraft:water`` with a ``level`` above 0 (flowing or falling); a source, or water whose
+    level was not read, is not."""
+    if block_id(state) != 'minecraft:water':
+        return False
+    level = state_props(state, syntax='filtered').get('level', '')
+    return level.isdigit() and int(level) > 0
+
+
+def restore_mismatches(planned: Mapping[Pos, str],
+                       actual: Mapping[Pos, str | None]) -> tuple[dict[Pos, list], int]:
+    """Readback of an undo or a restore from backup. Never for a build apply.
+
+    As :func:`same_state`, plus two changes the game makes by itself after the write (#751):
+    ``dirt`` and ``grass_block`` stand for each other (grass dies or spreads), and flowing water
+    may have run into a position where air was written. A water source, an unread position and
+    every other difference (including a property of the planned block itself) still mismatch.
+
+    @param planned: ``{pos: state}`` the undo or restore wrote
+    @param actual: ``{pos: state}`` read back after a flush (None or absent = unread)
+    @returns: ``(mismatched {pos: [planned, actual]}, flowing-water positions accepted)``
+    """
+    bad: dict[Pos, list] = {}
+    flowing = 0
+    for p, want in planned.items():
+        got = actual.get(p)
+        if same_state(want, got):
+            continue
+        if got is not None:
+            want_id = block_id(want)
+            if {want_id, block_id(got)} == {'minecraft:dirt', 'minecraft:grass_block'}:
+                continue
+            if want_id in _AIR_BLOCKS and _flowing_water(got):
+                flowing += 1
+                continue
+        bad[p] = [want, got]
+    return bad, flowing
 
 
 @runtime_checkable

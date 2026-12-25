@@ -1667,7 +1667,12 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
             structure, _res = _structure_backup(
                 m, f'{STRUCTURE_NS}:before_{plan.name}_{time.strftime("%Y%m%d%H%M%S")}', lo, hi,
                 positions=plan.cells, tiled=bool((meta or {}).get('tiled_backup')))
-    cell = tuple(cell) if cell else primary_cell(plan.cells)
+    if cell:
+        cell = tuple(cell)
+    elif pass_ == 'feature':
+        cell = registry.feature_home(plan.name, plan.cells)     # the plan holder (task 752)
+    else:
+        cell = primary_cell(plan.cells)
     record = {**(meta or {}), 'structure': structure}
     if pass_ == 'feature' and 'builder' not in record:
         from builder_provenance import script_builder
@@ -2029,6 +2034,8 @@ def undo(target, *, strict=True, meta=None, keep_changed=False, restore_cleared=
     from frontier_ghost import preview_frontier, format_preview
     print(format_preview(preview_frontier(registry)), flush=True)
     print(f'undo {label}: entry {receipt.seq} {receipt.status}, {receipt.planned} blocks')
+    if receipt.flowing_water:
+        print(f'undo {label}: accepted {receipt.flowing_water} flowing-water position(s) where air was written')
     if ticket.writes.kept:
         kept = sorted(ticket.writes.kept)
         shown = ', '.join(f'({x},{y},{z})' for x, y, z in kept[:5]) + (', ...' if len(kept) > 5 else '')

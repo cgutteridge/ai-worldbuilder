@@ -50,7 +50,7 @@ _DECOMPRESS_ERRORS: tuple[type[Exception], ...] = (EOFError, zlib.error) + (
 
 from site_kit import AIR_IDS as _AIR_SHORT_IDS, full
 import cellmath
-from block_store import BlockStore, Pos, block_id, same_state
+from block_store import BlockStore, Pos, block_id, restore_mismatches, same_state
 
 Cell = tuple[int, int]
 
@@ -275,6 +275,7 @@ class Receipt:
     @param sample: up to 10 ``{"x,y,z": [planned, actual]}``
     @param follow_ups: Build intents still needed (strips, ghost ensure), for the caller to apply
     @param followed: receipts of follow-ups applied by ``change(..., cascade=True)``
+    @param flowing_water: undo only: positions accepted holding flowing water where air was written
     """
 
     seq: int
@@ -284,6 +285,7 @@ class Receipt:
     sample: Mapping[str, list] = field(default_factory=dict)
     follow_ups: tuple[Build, ...] = ()
     followed: tuple['Receipt', ...] = ()
+    flowing_water: int = 0
 
 
 @dataclass(frozen=True)
@@ -400,6 +402,7 @@ class DriftItem:
     @param cells: every cell of the entry (``mismatched`` only: repair needs all of them in scope)
     @param layer: journal pass of the entry (``mismatched`` only: names the re-apply command)
     @param owner: the entry's own cell (``mismatched`` only: a redo runs there)
+    @param flowing_water: ``in-flight`` undo only: flowing-water positions accepted where air was written
     """
 
     cell: Cell
@@ -412,6 +415,7 @@ class DriftItem:
     cells: tuple[Cell, ...] = ()
     layer: str = ''
     owner: Cell | None = None
+    flowing_water: int = 0
 
 
 @dataclass(frozen=True)
@@ -788,6 +792,27 @@ class CellRegistry:
             if y <= ground_y:
                 return True
         return False
+
+    def feature_home(self, plan: str, positions: Iterable[Pos]) -> Cell | None:
+        """Primary cell of a feature build: the cell whose plan holds it (task 752).
+
+        A cell holds a feature through a live ``plan_feature`` note, so the written blocks
+        may lie mostly elsewhere. A landed build alone does not count: it lists every cell it
+        touched. When several cells hold the plan, the one with most written columns wins
+        (ties lowest ``(tx, tz)``), or the lowest holder when none is written. With no holder
+        (parent additions, stream water, unplanned features) it is the majority cell of the
+        written columns (task 288).
+
+        @param plan: feature plan id
+        @param positions: planned ``(x, y, z)`` positions
+        @returns: ``(tx, tz)``, or None when nothing holds the plan and nothing is written
+        """
+        self._sync()
+        holders = {c for c, plans in self._note_state()['plan'].items() if plan in plans}
+        ranked = cellmath.cells_by_column_count(positions, self.cell_size)
+        if not holders:
+            return ranked[0] if ranked else None
+        return next((c for c in ranked if c in holders), min(holders))
 
     def _feature_layout_cells(self, primary: Cell,
                               positions: Mapping[Pos, str]) -> tuple[Cell, ...]:
@@ -1752,8 +1777,10 @@ class CellRegistry:
         if b.cell is not None:
             primary = tuple(b.cell)
         else:
-            # Most distinct columns, tie lowest (tx, tz). Same rule as propose (task 288).
-            primary = cellmath.majority_cell(positions, self.cell_size)
+            # Features: the cell whose plan holds them (task 752). Else most distinct columns,
+            # tie lowest (tx, tz), the same rule as propose (task 288).
+            primary = (self.feature_home(b.plan, positions) if b.pass_ == 'feature'
+                       else cellmath.majority_cell(positions, self.cell_size))
             if primary is None:
                 raise Refused(f'{b.plan}: empty plan')
         dependencies = (b.meta or {}).get('requires_features', ())
@@ -2108,8 +2135,12 @@ class CellRegistry:
         e = self._entries[t.seq]
         if e.status != 'begun':
             raise Refused(f'entry {t.seq} is already {e.status}')
-        bad = {p: [s, readback.get(p)] for p, s in t.writes.cells.items()
-               if not same_state(s, readback.get(p), grass_may_decay=True)}
+        flowing = 0
+        if e.kind == 'undo':
+            bad, flowing = restore_mismatches(t.writes.cells, readback)
+        else:
+            bad = {p: [s, readback.get(p)] for p, s in t.writes.cells.items()
+                   if not same_state(s, readback.get(p), grass_may_decay=True)}
         sample = {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:SAMPLE]}
         if bad and t.strict:
             raise Mismatch(t.seq, len(bad), sample)
@@ -2120,7 +2151,7 @@ class CellRegistry:
             for cell in e.cells:
                 for plan, evidence in retirement_candidates(self, cell).items():
                     self._note(Note(cell, 'plan_feature-dismiss', retirement_reason(evidence), plan))
-        return Receipt(t.seq, status, len(t.writes.cells), len(bad), sample)
+        return Receipt(t.seq, status, len(t.writes.cells), len(bad), sample, flowing_water=flowing)
 
     def _abandon(self, t: Ticket, reason: str) -> None:
         self._sync()
@@ -2439,19 +2470,19 @@ class CellRegistry:
             if not hit:
                 continue
             writes = _writes_for(e, self._blob(e.blob), seq=e.seq)
-            bad = self._bad(writes.cells)
+            bad, flowing = self._bad_in_flight(e, writes.cells)
             fixed = False
             if fix and e.pass_ != 'labels':
                 if bad or writes.signs or writes.entities:
                     # blocks may already match while signs/entities were skipped mid-apply
                     apply(writes)
                     self._flush_after_write()
-                    bad = self._bad(writes.cells)
+                    bad, flowing = self._bad_in_flight(e, writes.cells)
                 self._finish_line(seq, 'mismatched' if bad else 'landed', len(bad))
                 fixed = not bad
             items.append(DriftItem(min(hit), 'in-flight', seq, len(bad) if bad else 0,
                                    {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:5]},
-                                   (e.plan,), fixed))
+                                   (e.plan,), fixed, flowing_water=flowing))
         # 2. missing / foreign blocks under landed or mismatched entries
         upgraded = 0
         for cell in self._known_cells():
@@ -2501,6 +2532,12 @@ class CellRegistry:
     def _bad(self, planned: Mapping[Pos, str]) -> dict[Pos, list]:
         actual = self.blocks.read_many(planned)
         return {p: [s, actual[p]] for p, s in planned.items() if not same_state(s, actual[p])}
+
+    def _bad_in_flight(self, e: _Entry, planned: Mapping[Pos, str]) -> tuple[dict[Pos, list], int]:
+        """Readback of a begun entry: an undo's by :func:`restore_mismatches`, a build's by :meth:`_bad`."""
+        if e.kind != 'undo':
+            return self._bad(planned), 0
+        return restore_mismatches(planned, self.blocks.read_many(planned))
 
     def _flush_after_write(self) -> None:
         mark = getattr(self.blocks, 'mark_written', None)

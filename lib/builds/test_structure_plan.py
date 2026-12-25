@@ -937,6 +937,42 @@ class SkewedRailTests(unittest.TestCase):
         out = sp.plan_structures(structures(ways).values(), flat(), rail_ends=ends)
         self.assertEqual(only_member(out)['status'], 'planned', out['failures'])
 
+    def test_a_cardinal_first_or_last_step_is_moved_to_agree_with_the_recorded_direction(self):
+        north = [(0, 0), (0, -1), (1, -1), (1, -2), (1, -3)]
+        self.assertEqual(sp._stairs(north, first='east'), [(0, 0), (1, 0), (1, -1), (1, -2), (1, -3)])
+        west = [(3, 0), (3, 1), (2, 1), (1, 1), (1, 2)]
+        # the last step runs south; a join recorded as east needs it to run west
+        self.assertEqual(sp._stairs(west, last='east'), [(3, 0), (3, 1), (2, 1), (2, 2), (1, 2)])
+        # one step each way cannot serve both ends twice: the start keeps its own
+        self.assertEqual(sp._stairs([(0, 0), (0, -1), (1, -1)], first='east', last='west'),
+                         [(0, 0), (1, 0), (1, -1)])
+        # a direction the path never steps in stays unmet, and a straight path stays straight
+        self.assertEqual(sp._stairs(north, first='west'), north)
+        self.assertEqual(sp._stairs([(0, 0), (0, -1), (0, -2)], first='east'), [(0, 0), (0, -1), (0, -2)])
+
+    def test_a_steep_rail_bridge_whose_straight_end_step_disagrees_with_the_join_plans(self):
+        ways = [way(1, [(20, 70), (32, 40)], railway='rail', bridge='yes', layer='1')]
+        for start, end in (('east', 'south'), ('north', 'west')):
+            with self.subTest(start=start, end=end):
+                ends = {'structure-1': [{'track_index': 0, 'at': at, 'level': 19, 'direction': d}
+                                        for at, d in (((20, 70), start), ((32, 40), end))]}
+                out = sp.plan_structures(structures(ways).values(), flat(), rail_ends=ends)
+                m = only_member(out)
+                self.assertEqual(m['status'], 'planned', out['failures'])
+                rails = {(x, z) for x, y, z, b in m['blocks'] if y == 19 and 'rail' in b}
+                self.assertEqual(len(rails), 12 + 30 - 1)
+                self.assertTrue(self.connected(rails))
+                for at, d in (((20, 70), start), ((32, 40), end)):
+                    self.assertIn((at[0] + cellmath.FACING[d][0], at[1] + cellmath.FACING[d][1]), rails)
+
+    def test_a_rail_join_pointing_away_from_the_span_is_still_refused(self):
+        ways = [way(1, [(20, 70), (32, 40)], railway='rail', bridge='yes', layer='1')]
+        ends = {'structure-1': [{'track_index': 0, 'at': at, 'level': 19, 'direction': d}
+                                for at, d in (((20, 70), 'west'), ((32, 40), 'south'))]}
+        out = sp.plan_structures(structures(ways).values(), flat(), rail_ends=ends)
+        self.assertEqual(only_member(out)['status'], 'failed')
+        self.assertIn('direction disagrees', out['failures'][0]['conflict'])
+
     def test_recorded_ends_a_few_columns_outside_the_bore_are_joined_to_it(self):
         out = self.tunnel([(20, 50), (60, 62)], [((16, 49), 'east'), ((64, 63), 'west')])
         m = only_member(out)

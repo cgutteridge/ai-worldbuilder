@@ -7680,5 +7680,49 @@
       "builderTask": false,
       "notes": "Follow-ups from #743 and #739. Applying a partial-named spec is refused with 'prepare first', but preparing never creates that plan: say to request the whole row. A stream step held back by a declined cell with nothing to build prints 'until the stream step of X lands': say restore-stream reopens it. A reused neighbour from an old read cache without a fascia-frames file loses its shop front while reported as reused: say so in the printed report.\n\nClosed at 4605de973b2791b654a7018f29e8ec8cae4cd917: Partial-spec, declined-stream and lost shop front messages corrected; printed restore-stream commands include --world.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-748", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
+  ,
+    {
+      "id": 750,
+      "title": "Rail bridges fail to plan: join direction ignored, own line counted as crossed",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen 2026-12-25, southampton-build cell 55,-39, designing structure_55_m39_1 and structure_55_m39_3 (specs in worlds/southampton-build/site/builds/). Per the review: (1) _stairs applies the recorded direction only to a diagonal end step; structure_55_m39_1 starts north against \"east\" and _3 ends the same way, so structure_plan.py refuses. (2) structure_evidence._crossings counts lower-layer ways that only touch at an end node (24299016; 237029735, 510881165). Keep road continuations, whose points drive landings.\nDeliverable: honour the direction on cardinal end steps; exclude end-touching rail continuations; synthetic tests.\nCheck: both specs, regenerated, dry-run without refusal.\nrailway_55_m40 is built. Ground in 55,-39 was redone before these two (owner decision), so building them makes it stale again.\n\n\nClosed at 4af5b674d23e2d195796f6983045bc62319894fb: Merged and pushed. Straight end steps honour the recorded join direction; end-touching rail ways are no longer listed as crossed. Reviewed b17527ad: APPROVE. In-memory planning of structure_55_m39_1 and _3 succeeds; the regenerated-spec dry run is still to do (world work: move old specs aside, carry params).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/750-rail-bridge-plan", "claimedChatId": "7b4df3b9-ab2d-4c72-8896-7c5ea08a9357"}
+  ,
+    {
+      "id": 753,
+      "title": "Undo gate demands preparation of neighbours that hold only tree leaves",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen 2026-12-25, southampton-build. Trees redos in 52,-25, 53,-27 and 55,-29 are refused because neighbouring cells outside the map extract cannot be prepared (51,-25, 52,-26, 52,-27, 55,-28). Per the review, those neighbours hold only leaves. Apply already exempts such cells (#218, required_cells); the undo gate does not: rebuild_refusals (lib/site/element_undo.py) adds every touched cell. 52,-25 was forced with element_undo --force on the owner's say-so.\nDeliverable: a trees undo requires the same cells as an apply (the owner cell plus cells with non-leaf writes); in-flight checks stay; synthetic test.\nCheck: redo_layer previews of trees 52,-25 and 55,-29 pass the undo gate.\n\n\nClosed at 2a5ab23dd97f549139a924073903029a7f9d5727: Merged and pushed. A trees undo needs full readiness only for the cells an apply would (owner plus non-leaf writes); unfinished applies on leaf-only neighbours still refuse. A hold on a leaf-only neighbour no longer refuses, as with apply. Reviewed 94e644c8: APPROVE. Read-only journal check: trees 52,-25, 53,-27, 55,-29 have no refusing cells; the redo_layer previews with a running server are still to do.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/753-undo-gate-leaves", "claimedChatId": "7b4df3b9-ab2d-4c72-8896-7c5ea08a9357"}
+  ,
+    {
+      "id": 751,
+      "title": "Ground undo and recovery readback fails on flowing water and grass spread",
+      "status": "done",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen 2026-12-25, southampton-build cell 48,-44 (issue I-107). element_undo of highfield_48_m44_ground left its journal entry 'begun'; site_recover then failed its readback repeatedly before passing. Code: check_restored (lib/site/restore_structure_backup.py) accepts dirt for planned grass, not the reverse; the undo readback (lib/journal/cell_journal.py, _finish) does the same and tolerates no water. A kept log shows one failed rollback with 2 grass-over-dirt positions. Session observation only: the 38-48 flowing-water mismatches at y37 (x6152-6153) and about 10 recovery retries. Water source unverified. Game ticks were reportedly frozen before the passing recovery; not confirmed.\nEffect: 48,-44 ground cannot be redone, the Students' union door stays blocked, and 48,-44 trees and decor stay marked invalid.\nDeliverable: undo and restore readbacks accept dirt and grass either way, and accept flowing water (level above 0, never a source) where air was written, counted in the output. Synthetic tests for both directions.\nFiles: lib/site/site_kit.py (undo), lib/journal/cell_journal.py, lib/site/restore_structure_backup.py, lib/site/site_recover.py.\nCheck: the tests; then in a world run, the 48,-44 ground redo (susu_w33830305 reapply is due there too) lands with 0 mismatches and 6224,53,-5555 is air.\n\n\nClosed at 70e22442bbc36998cce87c5936695ba6a785ad9e: Merged and pushed. Undo and restore readbacks accept dirt/grass either way and flowing water (level>0) where air was written, counted in output; apply readbacks unchanged. Reviewed c5078b90: APPROVE. Nits: dirt/grass swaps are not counted; format_drift says every planned block is present after a tolerated pass. World check (48,-44 ground redo, 6224,53,-5555 air) is still to do.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/751-undo-readback", "claimedChatId": "7b4df3b9-ab2d-4c72-8896-7c5ea08a9357"}
+  ,
+    {
+      "id": 752,
+      "title": "A feature planned in one cell is refused because its home cell is another",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen 2026-12-25, southampton-build. r3006921 is in cell 47,-44's plan but feature_build refuses: \"needs-prep 47,-45: feature plan r3006921 absent from cell plan\". The footprint is 1536 columns in 47,-44 and 1472 in 47,-45; the gate takes the majority cell of the written positions (lib/journal/cell_readiness.py, about lines 874 and 980; lib/journal/cell_journal.py, about line 1756). Unverified: which written positions tip the majority. propose-features --cell 47,-45 --record records nothing.\nDeliverable: the primary cell is the cell whose plan holds the feature, in both the gate and the journal, with a synthetic test.\nCheck: the dry run of site/builds/r3006921.json reports ready and the apply lands. 47,-44 ground (laid first, owner decision) goes stale when it lands.\n\n\nClosed at 5a74cc5018cfc256c5db02e1592c6386b8cf436f: Merged and pushed. CellRegistry.feature_home makes the cell holding the plan_feature note primary in the gate, journal and apply; most-columns cell where none holds it. Reviewed 63f19e3f: APPROVE. A holder with no written column is now primary (previously refused). World check (r3006921 dry run and apply) is still to do.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/752-feature-home-cell", "claimedChatId": "7b4df3b9-ab2d-4c72-8896-7c5ea08a9357"}
   ]
 }
