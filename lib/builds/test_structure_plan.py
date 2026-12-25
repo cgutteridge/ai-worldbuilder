@@ -973,6 +973,49 @@ class SkewedRailTests(unittest.TestCase):
         self.assertEqual(only_member(out)['status'], 'failed')
         self.assertIn('direction disagrees', out['failures'][0]['conflict'])
 
+    def test_a_tunnel_leaves_each_end_along_its_recorded_join_direction(self):
+        for start, end in (('east', 'south'), ('north', 'west')):
+            with self.subTest(start=start, end=end):
+                out = self.tunnel([(20, 70), (32, 40)], [((20, 70), start), ((32, 40), end)])
+                m = only_member(out)
+                self.assertEqual(m['status'], 'planned', out['failures'])
+                rails = self.rail_columns(m)
+                self.assertTrue(self.connected(rails))
+                for at, d in (((20, 70), start), ((32, 40), end)):
+                    self.assertIn((at[0] + cellmath.FACING[d][0], at[1] + cellmath.FACING[d][1]), rails)
+
+    def test_a_tunnel_join_direction_the_path_cannot_meet_is_refused(self):
+        single = [((20, 70), 'west'), ((32, 40), 'south')]
+        out = self.tunnel([(20, 70), (32, 40)], single)
+        self.assertEqual((only_member(out)['status'], only_member(out)['blocks']), ('failed', []))
+        self.assertIn('direction disagrees', out['failures'][0]['conflict'])
+
+        ways = [way(1, [(20, 50), (60, 50)], railway='rail', tunnel='yes', layer='-1')]
+        ends = {'structure-1': [{'track_index': t, 'at': (x, z), 'level': 10, 'direction': d}
+                                for t, z in ((0, 50), (1, 53))
+                                for x, d in ((20, 'east'), (60, 'north' if t else 'west'))]}
+        out = sp.plan_structures(structures(ways).values(), lambda x, z: 22, rail_ends=ends,
+                                 params={'portal_len': 2, 'headroom': 4})
+        self.assertEqual(only_member(out)['blocks'], [])
+        self.assertIn('direction disagrees', out['failures'][0]['conflict'])
+
+    def test_join_directions_that_run_parallel_tracks_into_one_column_are_refused(self):
+        tracks = (((20, 50), (28, 39)), ((19, 54), (27, 43)))
+        ends = {'structure-1': [{'track_index': t, 'at': at, 'level': 19, 'direction': d}
+                                for t, pair in enumerate(tracks) for at, d in zip(pair, ('east', 'west'))]}
+        # apart before the steps move, together after
+        plain = [set(sp._stairs(sp._line(*pair))) for pair in tracks]
+        moved = [set(sp._stairs(sp._line(*pair), first='east', last='west')) for pair in tracks]
+        self.assertFalse(plain[0] & plain[1])
+        self.assertTrue(moved[0] & moved[1])
+        for tag, layer in (('tunnel', '-1'), ('bridge', '1')):
+            with self.subTest(tag=tag):
+                ways = [way(1, list(tracks[0]), railway='rail', layer=layer, **{tag: 'yes'})]
+                out = sp.plan_structures(structures(ways).values(), lambda x, z: 30 if tag == 'tunnel' else 10,
+                                         rail_ends=ends, params={'portal_len': 2, 'headroom': 4})
+                self.assertEqual(only_member(out)['blocks'], [])
+                self.assertIn('same column', out['failures'][0]['conflict'])
+
     def test_recorded_ends_a_few_columns_outside_the_bore_are_joined_to_it(self):
         out = self.tunnel([(20, 50), (60, 62)], [((16, 49), 'east'), ((64, 63), 'west')])
         m = only_member(out)
