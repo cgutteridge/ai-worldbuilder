@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 761,
+  "nextTaskId": 764,
   "tasks": [
     {
       "id": 599,
@@ -42,6 +42,36 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in task 599 design pass (2026-12-24). The second river footbridge beside the road bridge overlaps the road deck's volume, so yielding columns would sever its walking route and the planner refuses; no step re-routes or narrows it. ACCEPTANCE: a synthetic pair of parallel bridges either plans a continuous footbridge clear of the road deck by a small lateral shift, or refuses naming the overlap length; the road bridge is unchanged."
+    },
+    {
+      "id": 761,
+      "title": "Issue log can reuse a fix id after a snag move",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in the task 749 build and review, 2026-12-25, from reading lib/journal/issue_log.py. log_fix numbers a fix F-{len(fixes)+1} and move_snag removes fixes left with no checks, so a later fix can repeat an existing id (move S-001 off F-1, then the next fix is a second F-2). unfix F-2 would hit the first match, and the per-snag fix id in review_packet and the history detail become ambiguous. Deliverable: ids never reused; synthetic test."
+    },
+    {
+      "id": 762,
+      "title": "Skewed rail tunnels leave some rail cells unexcavated",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in the task 755 build, 2026-12-25; existing defect, reproduced synthetically. For a way from (20,50) to (36,40) with ends (19,50) and (37,40), 6 of 21 checked rail columns are not in the member's bore. Likely cause (not confirmed): tunnel _sections in lib/builds/structure_plan.py is built without close=True, leaving one-cell holes on diagonals. Related, unreproduced or minor, fix or drop: a recorded end inside the way's span makes _bore_rail_path double back; the parallel-track shared-column check compares counts rather than sets, covers one member only, and has no test of a parallel tunnel that plans with a moved step. Deliverable: every rail column is inside the bore; synthetic test."
+    },
+    {
+      "id": 763,
+      "title": "Dry-run reconcile reports the plan of an in-flight undo as missing or foreign",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen in a test during the task 756 build, 2026-12-25; existing behaviour. With an in-flight undo, a dry-run reconcile also lists the plan being undone as missing or foreign at the restored positions, because the unfinished undo does not yet void that plan's ownership (--fix not exercised). Also from the 756 review: a strict undo failing with Mismatch, or check_restored raising SystemExit, prints no tolerated counts. Deliverable: fix or drop each; synthetic test where behaviour changes."
     }
   
     
