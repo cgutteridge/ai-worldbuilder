@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 754,
+  "nextTaskId": 755,
   "tasks": [
     {
       "id": 599,
@@ -62,6 +62,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen 2026-12-25, southampton-build. Trees redos in 52,-25, 53,-27 and 55,-29 are refused because neighbouring cells outside the map extract cannot be prepared (51,-25, 52,-26, 52,-27, 55,-28). Per the review, those neighbours hold only leaves. Apply already exempts such cells (#218, required_cells); the undo gate does not: rebuild_refusals (lib/site/element_undo.py) adds every touched cell. 52,-25 was forced with element_undo --force on the owner's say-so.\nDeliverable: a trees undo requires the same cells as an apply (the owner cell plus cells with non-leaf writes); in-flight checks stay; synthetic test.\nCheck: redo_layer previews of trees 52,-25 and 55,-29 pass the undo gate.\n"
+    },
+    {
+      "id": 754,
+      "title": "reapply_feature runs the layer undo and relay around house and building rebuilds",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "l",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen 2026-12-25, southampton-build, rebuilding the St Anns Court, Blenheim and Hartley house groups. reapply_feature refuses (\"refusing to drop N planned cells owned by earlier builds\") when a house_build or feature_build rebuild overlaps its cells' ground, trees or decor, so layers were undone and relaid by hand (about 20 steps, session observation). A deferred-group refusal then stopped four rebuilds after the hand undos, leaving 50,-42 on ghost ground in between. reapply_feature does check deferred groups before its own undo. GroundRebuild (lib/builds/structure_ground_rebuild.py) covers only structure_build, ground only.\nDeliverable: one sequence (decor, trees, ground undo; prepare; rebuild; relay) for house_build, feature_build and structure_build, replacing GroundRebuild; every gate runs before the first undo.\nFiles: lib/builds/feature_reapply.py, lib/builds/structure_ground_rebuild.py, layer redo.\nCheck: a reapply dry run for houses_blenheim_gardens_w176649313 lists the full sequence; synthetic test: an unanswered deferred group undoes nothing.\n"
     }
   
     
