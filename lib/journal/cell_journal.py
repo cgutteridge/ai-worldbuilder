@@ -276,6 +276,7 @@ class Receipt:
     @param follow_ups: Build intents still needed (strips, ghost ensure), for the caller to apply
     @param followed: receipts of follow-ups applied by ``change(..., cascade=True)``
     @param flowing_water: undo only: positions accepted holding flowing water where air was written
+    @param dirt_grass: undo only: positions accepted holding dirt for grass or grass for dirt
     """
 
     seq: int
@@ -286,6 +287,7 @@ class Receipt:
     follow_ups: tuple[Build, ...] = ()
     followed: tuple['Receipt', ...] = ()
     flowing_water: int = 0
+    dirt_grass: int = 0
 
 
 @dataclass(frozen=True)
@@ -403,6 +405,7 @@ class DriftItem:
     @param layer: journal pass of the entry (``mismatched`` only: names the re-apply command)
     @param owner: the entry's own cell (``mismatched`` only: a redo runs there)
     @param flowing_water: ``in-flight`` undo only: flowing-water positions accepted where air was written
+    @param dirt_grass: ``in-flight`` undo only: dirt/grass swaps accepted
     """
 
     cell: Cell
@@ -416,6 +419,7 @@ class DriftItem:
     layer: str = ''
     owner: Cell | None = None
     flowing_water: int = 0
+    dirt_grass: int = 0
 
 
 @dataclass(frozen=True)
@@ -2135,9 +2139,9 @@ class CellRegistry:
         e = self._entries[t.seq]
         if e.status != 'begun':
             raise Refused(f'entry {t.seq} is already {e.status}')
-        flowing = 0
+        flowing = swapped = 0
         if e.kind == 'undo':
-            bad, flowing = restore_mismatches(t.writes.cells, readback)
+            bad, flowing, swapped = restore_mismatches(t.writes.cells, readback)
         else:
             bad = {p: [s, readback.get(p)] for p, s in t.writes.cells.items()
                    if not same_state(s, readback.get(p), grass_may_decay=True)}
@@ -2151,7 +2155,8 @@ class CellRegistry:
             for cell in e.cells:
                 for plan, evidence in retirement_candidates(self, cell).items():
                     self._note(Note(cell, 'plan_feature-dismiss', retirement_reason(evidence), plan))
-        return Receipt(t.seq, status, len(t.writes.cells), len(bad), sample, flowing_water=flowing)
+        return Receipt(t.seq, status, len(t.writes.cells), len(bad), sample, flowing_water=flowing,
+                       dirt_grass=swapped)
 
     def _abandon(self, t: Ticket, reason: str) -> None:
         self._sync()
@@ -2470,19 +2475,19 @@ class CellRegistry:
             if not hit:
                 continue
             writes = _writes_for(e, self._blob(e.blob), seq=e.seq)
-            bad, flowing = self._bad_in_flight(e, writes.cells)
+            bad, flowing, swapped = self._bad_in_flight(e, writes.cells)
             fixed = False
             if fix and e.pass_ != 'labels':
                 if bad or writes.signs or writes.entities:
                     # blocks may already match while signs/entities were skipped mid-apply
                     apply(writes)
                     self._flush_after_write()
-                    bad, flowing = self._bad_in_flight(e, writes.cells)
+                    bad, flowing, swapped = self._bad_in_flight(e, writes.cells)
                 self._finish_line(seq, 'mismatched' if bad else 'landed', len(bad))
                 fixed = not bad
             items.append(DriftItem(min(hit), 'in-flight', seq, len(bad) if bad else 0,
                                    {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:5]},
-                                   (e.plan,), fixed, flowing_water=flowing))
+                                   (e.plan,), fixed, flowing_water=flowing, dirt_grass=swapped))
         # 2. missing / foreign blocks under landed or mismatched entries
         upgraded = 0
         for cell in self._known_cells():
@@ -2533,10 +2538,10 @@ class CellRegistry:
         actual = self.blocks.read_many(planned)
         return {p: [s, actual[p]] for p, s in planned.items() if not same_state(s, actual[p])}
 
-    def _bad_in_flight(self, e: _Entry, planned: Mapping[Pos, str]) -> tuple[dict[Pos, list], int]:
+    def _bad_in_flight(self, e: _Entry, planned: Mapping[Pos, str]) -> tuple[dict[Pos, list], int, int]:
         """Readback of a begun entry: an undo's by :func:`restore_mismatches`, a build's by :meth:`_bad`."""
         if e.kind != 'undo':
-            return self._bad(planned), 0
+            return self._bad(planned), 0, 0
         return restore_mismatches(planned, self.blocks.read_many(planned))
 
     def _flush_after_write(self) -> None:

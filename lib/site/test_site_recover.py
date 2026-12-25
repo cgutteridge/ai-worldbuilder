@@ -672,8 +672,10 @@ class TestRestoreDrift(Base):
         self.run_apply(make_plan())
         with self.game_changes():
             receipt, out = self.output(lambda: self.run_undo('p'))
-        self.assertEqual((receipt.status, receipt.mismatches, receipt.flowing_water), ('landed', 0, 1))
-        self.assertIn('accepted 1 flowing-water position(s) where air was written', out)
+        self.assertEqual((receipt.status, receipt.mismatches, receipt.flowing_water, receipt.dirt_grass),
+                         ('landed', 0, 1, 2))
+        self.assertIn('undo p: accepted 1 flowing-water position(s) where air was written', out)
+        self.assertIn('undo p: accepted 2 dirt/grass swap(s)', out)
 
     def test_undo_still_fails_on_a_water_source(self):
         self.run_apply(make_plan())
@@ -687,6 +689,7 @@ class TestRestoreDrift(Base):
                 mock.patch.object(site_lock, 'check', lambda owner=None: None):
             _, out = self.output(lambda: rsb.restore('p', apply=True))
         self.assertIn('accepted 1 flowing-water position(s) where air was written', out)
+        self.assertIn('accepted 2 dirt/grass swap(s)', out)
 
     def abort_apply(self):
         FakePaced.abort_on_save = True
@@ -706,6 +709,8 @@ class TestRestoreDrift(Base):
             res = self.recover()
         self.assertEqual(res['action'], 'rolled-back', res['detail'])
         self.assertIn('accepted 1 flowing-water position(s) where air was written (apply)', res['detail'])
+        self.assertIn('accepted 2 dirt/grass swap(s): one read where the other was written (apply)',
+                      res['detail'])
 
     def test_rollback_still_fails_on_a_water_source(self):
         self.abort_apply()
@@ -726,6 +731,9 @@ class TestRestoreDrift(Base):
         res = self.recover()
         self.assertEqual(res['action'], 'applied', res['detail'])
         self.assertIn('accepted 1 flowing-water position(s) where air was written', res['detail'])
+        self.assertIn('accepted 1 dirt/grass swap(s): one read where the other was written', res['detail'])
+        self.assertIn("every planned block is present or accepted by tolerance: entry -> 'landed' (recovered)",
+                      res['detail'])
 
 
 class TestRestoreCommand(Base):

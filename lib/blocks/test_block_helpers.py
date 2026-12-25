@@ -54,16 +54,17 @@ class StateContracts(unittest.TestCase):
 
     def test_restore_readback_accepts_dirt_grass_and_flowing_water_over_air(self):
         """#751: undo and restore readbacks only."""
-        for planned, actual, flowing in (
-            ('grass_block', 'minecraft:dirt', 0),
-            ('minecraft:grass_block[snowy=false]', 'minecraft:dirt', 0),
-            ('dirt', 'minecraft:grass_block[snowy=false]', 0),
-            ('minecraft:air', 'minecraft:water[level=1]', 1),
-            ('air', 'minecraft:water[level=7]', 1),
-            ('minecraft:cave_air', 'minecraft:water[level=8]', 1),        # falling water
+        for planned, actual, flowing, swapped in (
+            ('grass_block', 'minecraft:dirt', 0, 1),
+            ('minecraft:grass_block[snowy=false]', 'minecraft:dirt', 0, 1),
+            ('dirt', 'minecraft:grass_block[snowy=false]', 0, 1),
+            ('minecraft:air', 'minecraft:water[level=1]', 1, 0),
+            ('air', 'minecraft:water[level=7]', 1, 0),
+            ('minecraft:cave_air', 'minecraft:water[level=8]', 1, 0),     # falling water
+            ('dirt', 'minecraft:dirt', 0, 0),                             # exact match, nothing tolerated
         ):
             with self.subTest(planned=planned, actual=actual):
-                self.assertEqual(restore_mismatches({1: planned}, {1: actual}), ({}, flowing))
+                self.assertEqual(restore_mismatches({1: planned}, {1: actual}), ({}, flowing, swapped))
 
     def test_restore_readback_keeps_every_other_difference(self):
         for planned, actual in (
@@ -84,7 +85,7 @@ class StateContracts(unittest.TestCase):
             ('air', None),
         ):
             with self.subTest(planned=planned, actual=actual):
-                self.assertEqual(restore_mismatches({1: planned}, {1: actual}), ({1: [planned, actual]}, 0))
+                self.assertEqual(restore_mismatches({1: planned}, {1: actual}), ({1: [planned, actual]}, 0, 0))
 
     def test_scan_text_keeps_duplicate_rows_and_missing_values(self):
         text = format_block_scan_text({(1, 2, 3): 'stone[k=z,k=a,lone]'})

@@ -208,20 +208,23 @@ def _flowing_water(state: str) -> bool:
 
 
 def restore_mismatches(planned: Mapping[Pos, str],
-                       actual: Mapping[Pos, str | None]) -> tuple[dict[Pos, list], int]:
+                       actual: Mapping[Pos, str | None]) -> tuple[dict[Pos, list], int, int]:
     """Readback of an undo or a restore from backup. Never for a build apply.
 
     As :func:`same_state`, plus two changes the game makes by itself after the write (#751):
     ``dirt`` and ``grass_block`` stand for each other (grass dies or spreads), and flowing water
     may have run into a position where air was written. A water source, an unread position and
     every other difference (including a property of the planned block itself) still mismatch.
+    A write that never reached a dirt or grass position reads the same as one the game changed, so
+    both tolerances are counted for the caller to report (:func:`tolerance_notes`).
 
     @param planned: ``{pos: state}`` the undo or restore wrote
     @param actual: ``{pos: state}`` read back after a flush (None or absent = unread)
-    @returns: ``(mismatched {pos: [planned, actual]}, flowing-water positions accepted)``
+    @returns: ``(mismatched {pos: [planned, actual]}, flowing-water positions accepted,
+        dirt/grass swaps accepted)``
     """
     bad: dict[Pos, list] = {}
-    flowing = 0
+    flowing = swapped = 0
     for p, want in planned.items():
         got = actual.get(p)
         if same_state(want, got):
@@ -229,12 +232,28 @@ def restore_mismatches(planned: Mapping[Pos, str],
         if got is not None:
             want_id = block_id(want)
             if {want_id, block_id(got)} == {'minecraft:dirt', 'minecraft:grass_block'}:
+                swapped += 1
                 continue
             if want_id in _AIR_BLOCKS and _flowing_water(got):
                 flowing += 1
                 continue
         bad[p] = [want, got]
-    return bad, flowing
+    return bad, flowing, swapped
+
+
+def tolerance_notes(flowing_water: int, dirt_grass: int) -> list[str]:
+    """Report lines for what :func:`restore_mismatches` accepted.
+
+    @param flowing_water: flowing-water positions accepted where air was written
+    @param dirt_grass: dirt/grass swaps accepted
+    @returns: one line per non-zero count (none when nothing was tolerated)
+    """
+    notes = []
+    if flowing_water:
+        notes.append(f'accepted {flowing_water} flowing-water position(s) where air was written')
+    if dirt_grass:
+        notes.append(f'accepted {dirt_grass} dirt/grass swap(s): one read where the other was written')
+    return notes
 
 
 @runtime_checkable
