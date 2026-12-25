@@ -1317,6 +1317,29 @@ class TestDryRunUndo(unittest.TestCase):
             fresh.assert_called_once_with(strict=True)   # plans from saved regions, not the live store
 
 
+    def test_apply_journals_an_empty_pass_only_when_asked(self):
+        import io
+        from contextlib import redirect_stdout
+        from layer_reports import artifact_path
+        from site_kit import Plan
+        _placed, report = tl.plan_cell((0, 0), Plan('empty'), FakeWorld(),
+                                       tl.TreeInputs([], 0, set(), set(), set(), None, {}, set()))
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict('os.environ', {'SITE_OWNER': 'unit-test'}), \
+                mock.patch('readiness_evidence.require_ready'), \
+                mock.patch('site_kit.fresh_planning_world', return_value=FakeWorld()), \
+                mock.patch.object(tl, 'plan_cell', return_value=({}, report)), \
+                mock.patch('site_kit.apply', return_value={'planned': 0, 'mismatches': 0}) as apply, \
+                mock.patch('layer_reports.artifact_path', side_effect=lambda n, a, **kw:
+                    artifact_path(n, a, **{**kw, 'directory': Path(tmp)})), \
+                redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(SystemExit, 'nothing to plant'):
+                tl.apply_cell((0, 0))
+            apply.assert_not_called()
+            self.assertEqual(tl.apply_cell((0, 0), allow_empty=True), 0)
+            self.assertEqual(apply.call_args.kwargs['stage'], 'trees')
+
+
 class TestSkipKindAndEvidence(unittest.TestCase):
     """#497: opt-in skip by kind; species evidence is labelled; default output is unchanged."""
 

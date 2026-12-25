@@ -1,7 +1,8 @@
 """Layer undo and relay around a recorded building or structure rebuild (``reapply_feature``).
 
-One sequence for ``house_build``, ``feature_build`` and ``structure_build``: undo decor, trees and
-ground under the old and new footprint, rebuild, refresh cell validation, then re-lay the same
+One sequence for ``house_build``, ``feature_build`` and ``structure_build``: undo every live decor,
+trees and ground layer of each cell the old or new footprint touches (the whole cell's layer, not
+only the columns under the footprint), rebuild, refresh cell validation, then re-lay the same
 layers. :meth:`LayerReapply.preflight` runs every gate before the first undo. The writers stay the
 existing layer commands (:class:`layer_redo.LayerCommands`).
 """
@@ -59,7 +60,10 @@ def _plan_rebuild(command, registry, discounted):
             else:
                 import feature_build
                 import feature_spec
-                plan = feature_build.build(feature_spec.load_spec(path))
+                from building_joins import apply_recorded
+                spec = feature_spec.load_spec(path)
+                apply_recorded(spec, registry.root, registry)
+                plan = feature_build.build(spec)
     except BaseException:
         print(out.getvalue(), end='')
         raise
@@ -83,10 +87,12 @@ class LayerReapply:
 
     @classmethod
     def prepare(cls, feature, command, registry):
-        """Collect the layers under the old and new footprint of a recorded rebuild.
+        """Collect the layers of the cells under the old and new footprint of a recorded rebuild.
 
-        A cell the rebuild touches loses and regains every live layer. A layer whose plan sits in
-        another cell but holds blocks the new plan would change (tree overhang) is taken too.
+        A cell the rebuild touches loses and regains every live layer, however few of its columns the
+        footprint covers, so any live layer there starts the sequence and its gates. A layer whose
+        plan sits in another cell but holds blocks the new plan would change (tree overhang) is taken
+        too.
 
         @returns: the sequence, or None when the builder is not covered or no layer is in the way
         """
@@ -164,7 +170,7 @@ class LayerReapply:
             self.registry.preview_undo(self.feature)
         for cell, layer in self.undos:
             self.registry.preview_undo((cell, layer))
-        self._check_home(policy)
+        self._check_home(args, policy)
         deferred = self._check_relay(args, policy)
         self._check_masks(args)
         self._check_undos(policy)
@@ -180,15 +186,31 @@ class LayerReapply:
             own = plan_name(cell, layer)
             for name in self.plans[cell, layer]:
                 if name != own:
-                    command = shlex.join(['python3', 'scripts/element_undo.py', '--world', args.world,
-                                          name, '--apply'])
+                    command = self._undo_command(args, f'undo {name}', name)
                     lines.append(f'{_label(cell)} {layer} also holds plan {name}; the layer undo would remove '
                                  f'it and re-laying {own} would not restore it '
                                  f'[clear: if it should go, {command}]')
         if lines:
             raise Refused('\n'.join(lines))
 
-    def _check_home(self, policy) -> None:
+    def _undo_command(self, args, task, *target) -> str:
+        """An ``element_undo`` line for the owner to run by hand, under its own world lock."""
+        return shlex.join(['python3', 'scripts/site_lock.py', '--world', args.world, 'run',
+                           args.owner or 'reapply', task, '--', 'python3', 'scripts/element_undo.py',
+                           '--world', args.world, *target, '--apply'])
+
+    def _leave_off(self, args, cell) -> str:
+        """The commands that take a cell's trees and decor out of the sequence and put them back later."""
+        from layer_redo import restore_command
+        upper = [layer for layer in UNDO_ORDER if layer != 'ground' and self._standing(cell, layer)]
+        skip = ['--skip-changed'] if args.skip_changed else []
+        undo = '; '.join(self._undo_command(args, f'undo {layer} {_label(cell)}', '--cell', _label(cell),
+                                            '--pass', layer, *skip) for layer in upper)
+        return (f'if the owner agrees to leave {" and ".join(upper)} off {_label(cell)} until they land: '
+                f'{undo}; rerun reapply; after they land, '
+                f'{restore_command(args.world, cell, upper, allow_empty_trees=True)}')
+
+    def _check_home(self, args, policy) -> None:
         """The apply-only feature gates: home cell plan, parent feature and evidence gaps.
 
         ``survey_feature`` picks the home cell as apply does (``CellRegistry.feature_home``).
@@ -202,11 +224,14 @@ class LayerReapply:
                 or 'absent from cell plan' in g['text'] or 'parent feature' in g['text']]
         home = self.registry.feature_home(self.feature, self.plan.cells)
         # A dismissed plan stays listed only while its build stands, so apply would refuse after the undo.
+        # Apply's parent-feature and stream-water exemptions need no mirror here: no covered builder
+        # plans stream water, and a parent-feature plan is refused by the survey above.
         if self.feature in self.registry.plan_dismissed_ids(home):
+            command = shlex.join(['python3', 'scripts/cell_registry.py', '--world', args.world, 'note',
+                                  _label(home), '--kind', 'plan_feature', '--ref', self.feature])
             gaps.append({'text': f'{_label(home)}: feature plan {self.feature} is dismissed from the cell plan '
                                  'and would be absent from it after the undo',
-                         'clear': f'cell_registry.py --world <world> note {_label(home)} --kind plan_feature '
-                                  f'--ref {self.feature}, if it is wanted'})
+                         'clear': f'if it is wanted, {command}'})
         if gaps:
             raise Refused('; '.join(g['text'] + (f" [clear: {g['clear']}]" if g.get('clear') else '')
                                     for g in gaps))
@@ -235,7 +260,8 @@ class LayerReapply:
                     self.pending_features[where] = pending
                 elif pending:
                     blockers.append(f'planned features must land before {layer}: {", ".join(pending)} '
-                                    f'[the sequence cannot re-lay {layer} there]')
+                                    f'[the sequence cannot re-lay {layer} there] '
+                                    f'[clear: build them first, or {self._leave_off(args, cell)}]')
                 if blockers:
                     lines.append(f'needs-prep {_label(where)} {layer}: '
                                  + describe_blockers({**report, 'blockers': blockers}))
@@ -255,6 +281,10 @@ class LayerReapply:
         from owner_question import owner_question
         command = ['python3', 'scripts/reapply_feature.py', '--world', args.world, self.feature,
                    '--apply', '--ground-first', '<owner authorization and reason>']
+        if args.owner:
+            command += ['--owner', args.owner]
+        if args.allow_run_split is not None:
+            command += ['--allow-run-split', args.allow_run_split.strip()]
         if args.confirm_deferred:
             command.append('--confirm-deferred')
         if args.skip_changed:
@@ -303,8 +333,9 @@ class LayerReapply:
 
     def _backend(self, args, cell):
         import layer_redo
+        # A rebuild may leave no room for a tree: that re-lay records an empty pass.
         return layer_redo.LayerCommands(args.world, cell, confirm_deferred=args.confirm_deferred,
-                                        skip_changed=args.skip_changed)
+                                        skip_changed=args.skip_changed, allow_empty_trees=True)
 
     def _standing(self, cell, layer) -> list:
         return [e for e in self.registry.entries(cells=[cell]) if e.kind == 'build' and e.pass_ == layer
@@ -398,12 +429,14 @@ class LayerReapply:
         for cell, layers in owed.items():
             upper = [layer for layer in layers if layer != 'ground']
             if upper:
-                commands.append(restore_command(world, cell, upper, confirm_deferred=args.confirm_deferred))
+                commands.append(restore_command(world, cell, upper, confirm_deferred=args.confirm_deferred,
+                                                allow_empty_trees=True))
         then = ''
         if self.undoing:
             cell, layer = self.undoing
             then += (f' The {layer} undo of {_label(cell)} did not finish; if it is undone after recovery, '
-                     f'also run: {restore_command(world, cell, [layer], confirm_deferred=args.confirm_deferred)}.')
+                     'also run: ' + restore_command(world, cell, [layer], confirm_deferred=args.confirm_deferred,
+                                                    allow_empty_trees=True) + '.')
         if not feature_undone:
             then += (f' {self.feature} has not been undone (if site_recover or the journal shows it undone, '
                      f'first run: {relay_line}); once any undone layers are back, rerun reapply.')

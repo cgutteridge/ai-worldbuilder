@@ -238,7 +238,7 @@ def restore_layers(result):
     return [layer for layer in LAYERS if layer in left]
 
 
-def restore_command(world, cell, layers, *, confirm_deferred=False):
+def restore_command(world, cell, layers, *, confirm_deferred=False, allow_empty_trees=False):
     """The command that puts back layers a stopped redo left undone.
 
     @param layers: from :func:`restore_layers`
@@ -246,16 +246,19 @@ def restore_command(world, cell, layers, *, confirm_deferred=False):
     """
     return shlex.join(['python3', 'scripts/redo_layer.py', '--world', world, '--cell', f'{cell[0]},{cell[1]}',
                        '--layers', ','.join(layer for layer in LAYERS if layer in layers), '--apply']
-                      + (['--confirm-deferred'] if confirm_deferred else []))
+                      + (['--confirm-deferred'] if confirm_deferred else [])
+                      + (['--allow-empty-trees'] if allow_empty_trees and 'trees' in layers else []))
 
 
 class LayerCommands:
     """Production adapter: explicit-world subprocesses, current evidence and masks."""
 
-    def __init__(self, world: str, cell, *, confirm_deferred=False, skip_changed=False):
+    def __init__(self, world: str, cell, *, confirm_deferred=False, skip_changed=False,
+                 allow_empty_trees=False):
         self.world, self.cell = world, cell
         self.confirm_deferred = confirm_deferred
         self.skip_changed = skip_changed
+        self.allow_empty_trees = allow_empty_trees
         self.left_changed = {}
 
     def command(self, script: str, *args: str, confirmed_plan=None) -> None:
@@ -358,8 +361,9 @@ class LayerCommands:
     def apply(self, cell, layer):
         """Apply with the existing layer journal/readback gates."""
         from place_config import plan_name
+        empty = ['--allow-empty'] if layer == 'trees' and self.allow_empty_trees else []
         self.command(f'{layer}_layer.py', '--cell', f'{cell[0]},{cell[1]}', '--apply',
-                     '--step-action', 'redo',
+                     '--step-action', 'redo', *empty,
                      confirmed_plan=plan_name(cell, layer) if self.confirm_deferred else None)
 
     def hover(self, cell):
@@ -421,6 +425,8 @@ def main(argv=None) -> int:
     ap.add_argument('--skip-changed', action='store_true',
                     help='undo trees/decor mask positions that still hold their masked block and leave the '
                          'drifted ones (e.g. grass turned to dirt under decor); the report lists them')
+    ap.add_argument('--allow-empty-trees', action='store_true',
+                    help='record an empty trees pass when there is nothing to plant (re-lay after a rebuild)')
     ap.add_argument('--owner', default=f'redo-layer-{os.getpid()}',
                     help='lock owner for the live sequence when SITE_OWNER is unset')
     ap.add_argument('--locked', action='store_true', help=argparse.SUPPRESS)
@@ -441,12 +447,13 @@ def main(argv=None) -> int:
                 sys.executable, str(TOOL_ROOT / 'scripts/redo_layer.py'), '--world', args.world,
                 '--cell', args.cell, '--layers', args.layers, '--apply', '--locked', '--owner', owner]
                 + (['--confirm-deferred'] if args.confirm_deferred else [])
-                + (['--skip-changed'] if args.skip_changed else []))
+                + (['--skip-changed'] if args.skip_changed else [])
+                + (['--allow-empty-trees'] if args.allow_empty_trees else []))
     if args.apply:
         import site_lock
         site_lock.check()
     backend = LayerCommands(args.world, cell, confirm_deferred=args.confirm_deferred,
-                            skip_changed=args.skip_changed)
+                            skip_changed=args.skip_changed, allow_empty_trees=args.allow_empty_trees)
     def terminate(signum, frame):
         raise KeyboardInterrupt()
     previous = signal.signal(signal.SIGTERM, terminate) if args.apply else None
@@ -457,7 +464,8 @@ def main(argv=None) -> int:
             signal.signal(signal.SIGTERM, previous)
     if not result['ok'] and result.get('left_undone'):
         result['restore'] = restore_command(args.world, cell, restore_layers(result),
-                                            confirm_deferred=args.confirm_deferred)
+                                            confirm_deferred=args.confirm_deferred,
+                                            allow_empty_trees=args.allow_empty_trees)
     print(json.dumps(result, indent=2), flush=True)
     if (result.get('failed') or {}).get('stage') == 'preflight':
         print(f"redo {args.cell}: NOT ready for --apply; nothing was undone.\n{result['failed']['reason']}",

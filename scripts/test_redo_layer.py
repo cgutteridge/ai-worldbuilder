@@ -69,6 +69,27 @@ class TestRedoOutcomes(unittest.TestCase):
             backend.undo((0, 0), 'decor')
             self.assertNotIn(CONFIRMED_PLAN_ENV, run.call_args.kwargs['env'])
 
+    def test_empty_trees_is_allowed_only_on_the_trees_apply_that_asks(self):
+        from unittest import mock
+        import layer_redo
+        for allow in (True, False):
+            backend = layer_redo.LayerCommands('demo', (0, 0), allow_empty_trees=allow)
+            with self.subTest(allow=allow), mock.patch('layer_redo.subprocess.run') as run:
+                for call, layer, want in ((backend.apply, 'trees', allow), (backend.apply, 'decor', False),
+                                          (backend.preview, 'trees', False)):
+                    call((0, 0), layer)
+                    self.assertEqual('--allow-empty' in run.call_args.args[0], want, layer)
+        self.assertTrue(layer_redo.restore_command('demo', (0, 0), ['trees'], allow_empty_trees=True)
+                        .endswith('--allow-empty-trees'))
+        self.assertNotIn('--allow-empty-trees',
+                         layer_redo.restore_command('demo', (0, 0), ['decor'], allow_empty_trees=True))
+        with mock.patch.dict('os.environ', {'SITE_OWNER': ''}), \
+                mock.patch('script_env.activate_world_from_args'), \
+                mock.patch('site_lock.run', return_value=0) as run:
+            layer_redo.main(['--world', 'unit-test', '--cell', '0,0', '--layers', 'trees',
+                             '--apply', '--allow-empty-trees'])
+        self.assertIn('--allow-empty-trees', run.call_args.args[2])
+
     def test_confirmation_flag_survives_the_layer_lock_wrapper(self):
         from unittest import mock
         import layer_redo

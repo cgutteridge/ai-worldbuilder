@@ -112,6 +112,13 @@ def recorded(spec, root, reg) -> list:
     return validate(rows, buildings=ways)
 
 
+def apply_recorded(spec, root, reg) -> None:
+    """Put the :func:`recorded` pins on a spec before it is planned."""
+    incoming = recorded(spec, root, reg)
+    if incoming or 'join_pins' in spec:
+        spec['join_pins'] = incoming
+
+
 def require_ready(spec, reg) -> None:
     """Wait for the recording neighbours, unless build_alone gives a reason."""
     if spec.get('build_alone') or not spec.get('join_pins'):

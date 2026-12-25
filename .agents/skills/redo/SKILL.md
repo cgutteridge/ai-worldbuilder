@@ -189,7 +189,7 @@ python3 scripts/reapply_feature.py --world <world> <name> --apply
 ```
 
 For `house_build`, `feature_build` and `structure_build` records the command also undoes and
-re-lays the ground, trees and decor under the footprint
+re-lays every live ground, trees and decor layer of each cell the old or new footprint touches
 ([layer sequence](../../../docs/agents/world-and-live-commands.md#layer-sequence-around-a-reapply));
 do not run §2 by hand before or after it.
 
