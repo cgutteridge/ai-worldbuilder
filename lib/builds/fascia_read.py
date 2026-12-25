@@ -371,6 +371,21 @@ def _front_part(answer: dict, used: list[str], record: dict) -> None:
     record['unsure'] += flags
 
 
+def _frames_record(ctx) -> Path | None:
+    """Where the frames behind a building's cached fascia ask are listed, or None without a cache."""
+    cache = getattr(ctx, 'cache_dir', None)
+    return Path(cache) / f'{ctx.way_id}-fascia-frames.json' if cache else None
+
+
+def _saved_frames(ctx) -> list[dict]:
+    """The frames an earlier read used, only when every one is still on disk; never fetches."""
+    record = _frames_record(ctx)
+    if record is None or not record.is_file():
+        return []
+    frames = [{**frame, 'path': Path(frame['path'])} for frame in json.loads(record.read_text())]
+    return frames if all(frame['path'].is_file() for frame in frames) else []
+
+
 def make_step(sources=None, out_dir: Path | None = None):
     """A row-read step ``step(ctx, record)``; ``sources`` and ``out_dir`` default to the world's providers."""
     def step(ctx, record):
@@ -381,8 +396,9 @@ def make_step(sources=None, out_dir: Path | None = None):
                                     'class default door and glass rows')
             return
         frames_dir = out_dir
-        frames = []
-        for source in sources if sources is not None else default_sources():
+        cached_only = getattr(ctx, 'cached_only', False)
+        frames = _saved_frames(ctx) if cached_only else []
+        for source in () if cached_only else sources if sources is not None else default_sources():
             if frames_dir is None:  # resolved only when a source is about to run
                 from script_env import ROOT
                 frames_dir = Path(ROOT) / 'instance' / 'fascia-frames'
@@ -408,6 +424,9 @@ def make_step(sources=None, out_dir: Path | None = None):
             record['unsure'].append(f'fascia presence unknown: band omitted (designer ask failed: {str(exc)[:100]}); '
                                     'class default door and glass rows')
             return
+        listed = _frames_record(ctx)
+        if listed is not None and not cached_only:
+            listed.write_text(json.dumps([{**f, 'path': str(f['path'])} for f in frames]) + '\n')
         used = [f['id'] for f in frames if f['id'] in (answer.get('frames') or [])] or [f['id'] for f in frames]
         record['patch'].setdefault('evidence_reads', {})['street_photos'] = used
         evidence = f"{frames[0]['source']} frames {', '.join(used)}" + (f"; {answer['why']}" if answer.get('why') else '')

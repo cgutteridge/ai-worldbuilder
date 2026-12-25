@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import cellmath
 import stream_water as sw
 from cell_readiness import is_stream_water, stream_steps
 from cell_journal import Build, Undo
@@ -530,6 +531,59 @@ class TestQueuedStep(unittest.TestCase):
             jw.reg.change(Note((0, 0), 'stream_dismiss', 'culverted', 'w1'))
             self.assertIsNone(sw.way_plan('1', {'waterway': 'stream'}, LINE, (0, 0), None, jw.reg))
         self.assertIn('declined in cell 0,0 (culverted)', out.getvalue())
+
+
+class TestPlanCost(unittest.TestCase):
+    """A cell's plan reads the map once and never rasterises a whole large polygon (task 738)."""
+
+    def map_columns(self, features, columns):
+        import ground_sources
+        import osm_footprints
+        sizes = []
+
+        def poly_cells(rings_list, box=None, _real=ground_sources.poly_cells):
+            out = _real(rings_list, box)
+            sizes.append(len(out))
+            return out
+
+        with tempfile.TemporaryDirectory() as td:
+            cache = Path(td) / 'clip.geojson'
+            cache.write_text(json.dumps({'type': 'FeatureCollection', 'features': features}))
+            with mock.patch.object(osm_footprints, 'cached_geojson_paths', return_value=[cache]) as read, \
+                    mock.patch.object(osm_footprints, 'OSMIndex') as index, \
+                    mock.patch('world_frame.osgb_to_mc', side_effect=lambda e, n: (e, n)), \
+                    mock.patch.object(ground_sources, 'poly_cells', poly_cells), \
+                    mock.patch.object(sw, 'poly_cells', poly_cells):
+                index.return_value.cells.return_value = {}
+                out = sw.map_columns(columns)
+        self.assertEqual(1, read.call_count)
+        return out, max(sizes)
+
+    def test_a_polygon_read_for_one_cell_still_counts_in_every_cell_it_covers(self):
+        size = cellmath.CELL
+        for tags in ({'natural': 'water'}, {'highway': 'pedestrian'}):
+            with self.subTest(**tags):
+                # Vertices in the first cell only, apart from the far end nine cells east.
+                ring = [[2, 2], [2, 12], [size * 9, 12], [size * 9, 2], [2, 2]]
+                feature = {'type': 'Feature', 'properties': tags,
+                           'geometry': {'type': 'Polygon', 'coordinates': [ring]}}
+                columns = [(5, 6), (size * 4 + 5, 6), (size * 4 + 5, 40)]
+                out, largest = self.map_columns([feature], columns)
+                self.assertEqual({(5, 6), (size * 4 + 5, 6)}, out & set(columns))
+                self.assertLessEqual(largest, (size + 16) ** 2)
+
+    def test_the_mapped_line_is_rasterised_a_fixed_number_of_times(self):
+        world = World()
+        solid = world.block
+        with JournalWorld() as jw:
+            jw.seed((0, 0), ghost_ground=True)
+            with mock.patch.object(sw, 'map_columns', return_value=set()), \
+                    mock.patch.object(sw, 'lidar_ground', return_value=(world.ground, {})), \
+                    mock.patch.object(sw, 'line_cells', wraps=sw.line_cells) as raster, \
+                    mock.patch.object(Plan, 'capture_inputs'), contextlib.redirect_stdout(io.StringIO()):
+                sw.way_plan('1', {'waterway': 'stream'}, LINE, (0, 0), SimpleNamespace(block=solid),
+                            jw.reg)
+        self.assertLessEqual(raster.call_count, 8)
 
 
 if __name__ == '__main__':

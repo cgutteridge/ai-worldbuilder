@@ -3,7 +3,9 @@
 Each building is read on its own, never copied.
 
 ``typology_spec.generate`` calls a *reader* for every requested house and every requested building of a
-feature-path (commercial) row (and every way of a built plan being replaced). The reader loads that building's lidar and aerial, runs the read step
+feature-path (commercial) row (and every way of a built plan being replaced). A building not requested takes its
+earlier read from the ask cache (``reader.cached``: no ask, no download) or else stays on defaults (#743).
+The reader loads that building's lidar and aerial, runs the read step
 (:mod:`roof_read`) with one designer ask (plus one bounded house-family retry when needed), and returns a *record*: what was read, what it rests on, what is unsure, what the ask cost, and a *patch* of
 spec keys for that building's label. A missing image or a failed ask drops to lidar alone, and a failed
 read to the class default; one building's design is never taken from its neighbour.
@@ -32,10 +34,15 @@ import roof_read as RR
 MIN_IMAGE_SHARE = 0.5   # less of the crop covered by aerial than this and no ask is made
 
 
+class NotCached(RuntimeError):
+    """A cache-only read needed an answer that is not stored."""
+
+
 class Ctx:
     """What a step sees for one building: its evidence, tags, wall and the cached designer ask."""
 
-    def __init__(self, way_id, loaded, wall, role_id, cache_dir, runner, work_dir):
+    def __init__(self, way_id, loaded, wall, role_id, cache_dir, runner, work_dir, cached_only=False):
+        self.cached_only = cached_only      # replay stored answers only: no designer ask, no new frames
         self.way_id = str(way_id)
         self.loaded = loaded
         self.evidence = loaded['evidence']
@@ -66,7 +73,7 @@ class Ctx:
             (``ValueError``) to reject an answer that cannot be used, and a rejected answer is not cached
             (its cost is still recorded on ``asks``)
         @returns: the :func:`designer_ask.ask` result plus ``cached`` and ``elapsed_s``; also appended to ``asks``
-        @raises RuntimeError: when the call fails (nothing is cached)
+        @raises RuntimeError: when the call fails (nothing is cached); :class:`NotCached` on a cache-only miss
         @raises ValueError: when ``validate`` rejects the answer (nothing is cached)
         """
         import designer_ask
@@ -76,6 +83,8 @@ class Ctx:
         if stored is not None and stored.is_file():
             call = json.loads(stored.read_text())
             call['cached'] = True
+        elif self.cached_only:
+            raise NotCached(f'no cached {key} answer')
         else:
             began = time.monotonic()
             call = designer_ask.ask(Path(png), prompt, role_id=self.role_id, runner=self.runner)
@@ -286,14 +295,19 @@ def roof_colour_step(ctx: Ctx, record: dict) -> None:
 STEPS = [roof_step, roof_colour_step]
 
 
-def read_building(way_id, wall, *, loader, role_id, cache_dir=None, runner=None, steps=None) -> dict:
+def read_building(way_id, wall, *, loader, role_id, cache_dir=None, runner=None, steps=None,
+                  cached_only=False) -> dict | None:
     """Read one building. A step that fails is reported as unsure and adds nothing.
 
     @param loader: ``way_id -> {'evidence', 'tags', 'front', 'cells'}`` (:func:`roof_read.load` shape)
     @param role_id: designer id from ``build_roles``
     @param cache_dir: directory for cached asks, or None for no cache
-    @returns: ``{way_id, status, fields, patch, unsure, asks, notes}``
+    @param cached_only: replay an earlier run's read from ``cache_dir``; nothing is asked or downloaded
+    @returns: ``{way_id, status, fields, patch, unsure, asks, notes}``; None when ``cached_only`` and no
+        stored roof answer matches the building's present evidence
     """
+    if cached_only and not (cache_dir and any(Path(cache_dir).glob(f'{way_id}-roof-*.json'))):
+        return None
     record = {'way_id': str(way_id), 'status': 'unread', 'fields': {},
               'patch': {'evidence_reads': {'street_photos': []}}, 'unsure': [],
               'asks': [], 'notes': ''}
@@ -301,11 +315,11 @@ def read_building(way_id, wall, *, loader, role_id, cache_dir=None, runner=None,
         loaded = loader(str(way_id))
     except (SystemExit, Exception) as exc:  # noqa: BLE001 - one building's failure never stops the row
         record['unsure'].append(f'read unavailable ({str(exc)[:120]}): class default')
-        return record
+        return None if cached_only else record
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(cache_dir) if cache_dir else Path(tmp)
         work.mkdir(parents=True, exist_ok=True)
-        ctx = Ctx(way_id, loaded, wall, role_id, Path(cache_dir) if cache_dir else None, runner, work)
+        ctx = Ctx(way_id, loaded, wall, role_id, Path(cache_dir) if cache_dir else None, runner, work, cached_only)
         for step in steps or STEPS:
             if ctx.is_house and step is FR.fascia_step:
                 continue
@@ -314,6 +328,8 @@ def read_building(way_id, wall, *, loader, role_id, cache_dir=None, runner=None,
             except Exception as exc:  # noqa: BLE001
                 record['unsure'].append(f'{step.__name__} failed ({str(exc)[:120]}): class default')
         record['asks'] = ctx.asks
+    if cached_only and not any(ask['key'] == 'roof' for ask in ctx.asks):
+        return None
     return record
 
 
@@ -355,10 +371,14 @@ def summary_line(record: dict) -> str:
 
 
 def make_reader(*, loader, role_id, cache_dir=None, runner=None, steps=None):
-    """A ``reader(row, streets) -> record`` for :func:`typology_spec.generate`."""
-    def reader(row, _streets):
+    """A ``reader(row, streets) -> record`` for :func:`typology_spec.generate`.
+
+    ``reader.cached(row, streets)`` is the earlier run's record, or None, and buys nothing.
+    """
+    def reader(row, _streets, cached_only=False):
         return read_building(row['way_id'], row['wall'], loader=loader, role_id=role_id,
-                             cache_dir=cache_dir, runner=runner, steps=steps)
+                             cache_dir=cache_dir, runner=runner, steps=steps, cached_only=cached_only)
+    reader.cached = lambda row, streets: reader(row, streets, cached_only=True)
     return reader
 
 

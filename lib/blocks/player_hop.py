@@ -31,6 +31,13 @@ def player_hop_session():
             _SESSION.reset(token)
 
 
+def forget_loaded_chunks():
+    """Drop the shared hop's verified chunks, so the next load check reads them again."""
+    session = _SESSION.get()
+    if session is not None:
+        session['verified'].clear()
+
+
 def _wait_for_chunks(m, lo, hi, *, positions=None, state=None, timeout=30, interval=0.25):
     """Verify target chunks with bounded, read-only batches; cache during a hop.
 

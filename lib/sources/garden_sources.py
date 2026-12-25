@@ -27,6 +27,7 @@ import argparse
 import hashlib
 import json
 import math
+import random
 import re
 import sys
 from collections import Counter, defaultdict, deque
@@ -745,7 +746,7 @@ def tree_canopy_columns(cell: tuple[int, int], maps=None) -> set[tuple[int, int]
 
 def plots_for(box: tuple[int, int, int, int], margin: int = 60):
     """Plots touching ``box``: ({cell: plot id}, {plot id: info}, set of street columns)."""
-    from ground_sources import ROAD_CLASSES, line_cells, road_width
+    from ground_sources import ROAD_CLASSES, line_cells, road_class, road_width
     from osm_footprints import OSMIndex, _addr, grow_plots
 
     from coverage import area_classes, building_land_use
@@ -760,7 +761,7 @@ def plots_for(box: tuple[int, int, int, int], margin: int = 60):
     pavement = max(land_use.pavement_width(c) for c in land_use.CLASSES)
     street: dict = {}
     for (name, hw, pts), props in zip(idx.streets, idx.street_props):
-        if hw in ROAD_CLASSES and any(x0 - margin <= x <= x1 + margin and z0 - margin <= z <= z1 + margin
+        if road_class(hw) in ROAD_CLASSES and any(x0 - margin <= x <= x1 + margin and z0 - margin <= z <= z1 + margin
                                       for x, z in pts):
             for q in line_cells(pts, road_width(props) / 2 + pavement):
                 street[q] = True
@@ -1127,26 +1128,146 @@ def boards_joined(run: dict) -> bool:
     """True when the shelf back boards of a panel run (3/16, flush with the edge opposite the facing)
     form one piece, boards touching along an edge of positive length. Runs split by an opening or a
     street are judged per 8-connected group."""
-    boxes = {}
-    for key, f in run['facing'].items():
-        x, z = map(int, key.split(','))
-        b = SHELF_BOARD[f]
-        boxes[(x, z)] = (x * 16 + b[0], z * 16 + b[1], x * 16 + b[2], z * 16 + b[3])
-    for group in sorted(map(sorted, cellmath.components(boxes, cellmath.N8)), key=lambda g: g[0]):
+    face = {tuple(map(int, key.split(','))): f for key, f in run['facing'].items()}
+    for group in sorted(map(sorted, cellmath.components(face, cellmath.N8)), key=lambda g: g[0]):
         seen, stack = {group[0]}, [group[0]]
         while stack:
-            a = boxes[stack.pop()]
+            a = stack.pop()
             for q in group:
-                if q in seen:
-                    continue
-                b = boxes[q]
-                ox, oz = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
-                if (ox >= 0 and oz > 0) or (oz >= 0 and ox > 0):
+                if q not in seen and _boards_touch(a, face[a], q, face[q]):
                     seen.add(q)
                     stack.append(q)
         if len(seen) != len(group):
             return False
     return True
+
+
+def _boards_touch(p, f: str, q, g: str) -> bool:
+    """True when the board of the shelf at ``p`` facing ``f`` shares an edge of positive length with ``q``'s."""
+    a, b = SHELF_BOARD[f], SHELF_BOARD[g]
+    dx, dz = (q[0] - p[0]) * 16, (q[1] - p[1]) * 16
+    ox = min(a[2], b[2] + dx) - max(a[0], b[0] + dx)
+    oz = min(a[3], b[3] + dz) - max(a[1], b[1] + dz)
+    return (ox >= 0 and oz > 0) or (oz >= 0 and ox > 0)
+
+
+TURNED_ROOTS = 32          # spanning trees ``turned_run`` always tries
+TURNED_RETRIES = 200       # further shuffled trees while a joint stays open
+_BROKEN = 10 ** 6          # cost of one tree joint left open, above any count of turned columns
+
+
+def turned_run(cols, prefer: dict, closed=()) -> dict:
+    """Facings chosen column by column so the boards of a traced run join through its corners.
+
+    For runs no single side joins (hairpins, turned U shapes, crossings). Diagonal-only steps get a
+    closer column, then each column takes the facing that keeps the boards of a spanning tree of the
+    face-to-face columns joined with the fewest columns turned from ``prefer``. Where boards still
+    form separate pieces, further closer columns are added while one of them lowers the count.
+
+    @param cols: traced columns; none is moved
+    @param prefer: ``{column: facing}`` side each column keeps when the joints allow it
+    @param closed: columns no added closer may stand on
+    @returns: ``{'cells', 'facing', 'basis', 'closers', 'cross'}`` as ``panel_runs``
+    """
+    traced = {(int(q[0]), int(q[1])) for q in cols}
+    cells, closed = set(traced), set(closed)
+    for p in sorted(traced):
+        for b in (1, -1):
+            q = (p[0] + 1, p[1] + b)
+            bridges = [(p[0] + 1, p[1]), (p[0], p[1] + b)]
+            if q not in traced or any(c in cells for c in bridges):
+                continue
+            d = cellmath.FACING[prefer.get(p, 'east')]
+            open_ = sorted((c for c in bridges if c not in closed), key=lambda c: (c[0] * d[0] + c[1] * d[1], c))
+            cells.update(open_[:1])
+    face, score, pieces = _turned_facings(cells, prefer)
+    while score[0]:
+        near = {(x + a, z + b) for x, z in cells for a, b in cellmath.N4} - cells - closed
+        for c in sorted(near):                                     # only a column between two board pieces helps
+            if len({pieces[n] for n in ((c[0] + a, c[1] + b) for a, b in cellmath.N4) if n in pieces}) < 2:
+                continue
+            trial = _turned_facings(cells | {c}, prefer)
+            if trial[1][0] < score[0]:
+                cells.add(c)
+                face, score, pieces = trial
+                break
+        else:
+            break
+    closers = sorted(cells - traced)
+    facing = {f'{x},{z}': face[(x, z)] for x, z in sorted(cells)}
+    cross = {f'{x},{z}': face[(x, z)] for x, z in closers}
+    basis = {key: f'closing piece at a corner: cross shelf facing {f}' for key, f in cross.items()}
+    return {'cells': sorted(cells), 'facing': facing, 'basis': basis, 'closers': closers, 'cross': cross}
+
+
+def _turned_facings(cells: set, prefer: dict):
+    """Best facings over several spanning trees of the face-to-face columns.
+
+    @returns: ``({column: facing}, (extra board pieces, open face-to-face joints, turned columns),
+        {column: board piece id})``
+    """
+    order = sorted(cells)
+    near = {p: [q for q in ((p[0] + a, p[1] + b) for a, b in cellmath.N4) if q in cells] for p in order}
+    groups = len(cellmath.components(cells, cellmath.N8))
+    best = None
+    shuffle = random.Random(0)                                     # same trace, same trees
+    roots = order[::max(1, len(order) // TURNED_ROOTS)]
+    for n in range(len(roots) + TURNED_RETRIES):
+        if n < len(roots):
+            face = _tree_facings(roots[n], order, near, prefer)
+        elif not best[1][0]:
+            break
+        else:
+            mixed = {p: shuffle.sample(near[p], len(near[p])) for p in order}
+            face = _tree_facings(shuffle.choice(order), order, mixed, prefer)
+        pieces: dict = {}
+        for n, p in enumerate(order):
+            if p in pieces:
+                continue
+            pieces[p], stack = n, [p]
+            while stack:
+                a = stack.pop()
+                for q in near[a]:
+                    if q not in pieces and _boards_touch(a, face[a], q, face[q]):
+                        pieces[q] = n
+                        stack.append(q)
+        score = (len(set(pieces.values())) - groups,
+                 sum(not _boards_touch(p, face[p], q, face[q]) for p in order for q in near[p] if p < q),
+                 sum(p in prefer and face[p] != prefer[p] for p in order))
+        if best is None or score < best[1]:
+            best = face, score, pieces
+    return best
+
+
+def _tree_facings(root, order: list, near: dict, prefer: dict) -> dict:
+    """Facings with the fewest open joints, then turned columns, on a depth-first forest from ``root``."""
+    parent: dict = {}
+    visit: list = []
+    for start in [root, *order]:
+        stack = [(start, None)]
+        while stack:
+            p, up = stack.pop()
+            if p in parent:
+                continue
+            parent[p] = up
+            visit.append(p)
+            stack.extend((q, p) for q in reversed(near[p]) if q not in parent)
+    sides = ('east', 'west', 'south', 'north')
+    cost = {p: {f: int(p in prefer and f != prefer[p]) for f in sides} for p in order}
+    pick: dict = {}                                                # (child, parent facing) -> child facing
+    for p in reversed(visit):
+        up = parent[p]
+        if up is None:
+            continue
+        for f in sides:
+            total = lambda g: cost[p][g] + (0 if _boards_touch(up, f, p, g) else _BROKEN)
+            pick[p, f] = min(sides, key=total)
+            cost[up][f] += total(pick[p, f])
+    face: dict = {}
+    for p in visit:
+        up = parent[p]
+        face[p] = min(sides, key=cost[p].get) if up is None else pick[p, face[up]]
+    return face
 
 
 def _panel_runs(cols, plot_id, role: str, owner: dict, street, centre) -> dict:

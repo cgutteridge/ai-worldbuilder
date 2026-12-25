@@ -351,6 +351,144 @@ class TestPlayerHop(unittest.TestCase):
         self.assertEqual([name for name, _ in m.calls].count('block_fill_batch'), 4)
         self.assertEqual(m.at, (1.25, 65.5, -2.75))
 
+    # Pull-backs are capped per journal entry, not only per write step (task 741).
+    def slab_writes(self, groups, seq=None):
+        from site_kit import SLAB_CHECK_EVERY
+        w = writes()
+        w.seq = seq
+        w.cells = {(150, 64, z): 'minecraft:brick_slab[type=bottom,waterlogged=false]'
+                   for z in range(SLAB_CHECK_EVERY * groups)}
+        return w
+
+    def leave_once_per_slab_group(self, m):
+        from site_kit import SLAB_CHECK_EVERY
+        call, seen = m.call, set()
+
+        def flying(name, args):
+            reply = call(name, args)
+            if name == 'block_set_state':
+                z = args['position']['z']
+                if z % SLAB_CHECK_EVERY == 0 and z not in seen:
+                    seen.add(z)
+                    m.at = (-900.0, 70.0, 900.0)
+            return reply
+        m.call = flying
+        return seen
+
+    def test_pull_backs_are_capped_for_the_whole_apply(self):
+        from site_kit import PULL_BACKS_PER_APPLY
+        m = FakeMcp()
+        left = self.leave_once_per_slab_group(m)
+        with self.assertRaisesRegex(RuntimeError, f'after {PULL_BACKS_PER_APPLY} pull-backs'):
+            McpWriter(m)(self.slab_writes(PULL_BACKS_PER_APPLY + 3))
+        self.assertEqual(len(left), PULL_BACKS_PER_APPLY + 1)
+        # first hop, each pull-back, final restore
+        self.assertEqual(len(m.teleports()), PULL_BACKS_PER_APPLY + 2)
+        self.assertEqual(m.at, (1.25, 65.5, -2.75))
+
+    def test_pull_back_count_spans_retries_of_one_entry_only(self):
+        from site_kit import PULL_BACKS_PER_APPLY
+        m = FakeMcp()
+        writer = McpWriter(m)
+        self.leave_once_per_slab_group(m)
+        writer(self.slab_writes(PULL_BACKS_PER_APPLY, seq=7))
+        m.leave_after = {'block_fill_batch': 1}
+        with self.assertRaisesRegex(RuntimeError, 'pull-backs'):
+            writer(SimpleNamespace(**{**vars(writes()), 'seq': 7}))   # a readback retry
+        m.leave_after = {'block_fill_batch': 1}
+        writer(SimpleNamespace(**{**vars(writes()), 'seq': 8}))       # the next entry
+
+    def test_repeat_checks_chunks_again_when_the_player_is_already_back(self):
+        m = FakeMcp()
+        with mock.patch('site_kit._player_displaced', side_effect=[True, False]):
+            McpWriter(m)(writes())
+        names = [name for name, _ in m.calls]
+        self.assertEqual(names.count('command_execute'), 2)
+        self.assertEqual(names.count('block_fill_batch'), 2)
+
+    def leave_before_first(self, m, tool, failure):
+        """The player leaves as the first ``tool`` call goes out, and that call fails."""
+        call, done = m.call, []
+
+        def unloaded(name, args):
+            if name == tool and not done:
+                done.append(True)
+                m.calls.append((name, args))
+                m.at = (-900.0, 70.0, 900.0)
+                return failure()
+            return call(name, args)
+        m.call = unloaded
+
+    def test_sign_and_block_data_errors_on_unloaded_chunks_are_repeated(self):
+        def refuse():
+            raise RuntimeError('That position is not loaded')
+
+        for field, value in (('signs', (((160, 64, 0), ['a'], 'black', False),)),
+                             ('block_nbt', (((160, 64, 0), '{}'),))):
+            with self.subTest(field):
+                m = FakeMcp()
+                self.leave_before_first(m, 'block_entity_set_nbt', refuse)
+                w = writes()
+                setattr(w, field, value)
+                McpWriter(m)(w)
+                self.assertEqual([name for name, _ in m.landed],
+                                 ['block_fill_batch', 'block_entity_set_nbt'])
+
+    def test_slab_error_on_unloaded_chunk_is_repeated(self):
+        m = FakeMcp()
+        self.leave_before_first(m, 'block_set_state',
+                                lambda: {'content': [{'text': 'Failed: position is not loaded'}]})
+        McpWriter(m)(self.slab_writes(1))
+        self.assertEqual(len([1 for name, _ in m.landed if name == 'block_set_state']),
+                         len(self.slab_writes(1).cells))
+
+    def test_write_error_with_the_player_present_is_not_repeated(self):
+        m = FakeMcp()
+
+        def refuse(name, args):
+            if name == 'block_entity_set_nbt':
+                m.calls.append((name, args))
+                raise RuntimeError('bad nbt')
+            return {'content': [{'text': 'ok'}]} if name != 'entity_teleport' else \
+                FakeMcp.call(m, name, args)
+        m.call = refuse
+        w = writes()
+        w.block_nbt = (((160, 64, 0), '{'),)
+        with self.assertRaisesRegex(RuntimeError, '^bad nbt$'):
+            McpWriter(m)(w)
+        self.assertEqual([name for name, _ in m.calls].count('block_entity_set_nbt'), 1)
+
+    def entity_writes(self):
+        w = writes()
+        w.entities = tuple(('minecraft:armor_stand', (160, 65, z), None) for z in (0, 1))
+        return w
+
+    def test_move_during_entity_summons_is_reported_without_summoning_again(self):
+        m = FakeMcp()
+        m.leave_after = {'entity_summon': 1}
+        writer = McpWriter(m)
+        writer(self.entity_writes())
+        self.assertEqual([name for name, _ in m.calls].count('entity_summon'), 2)
+        self.assertEqual(len(writer.warnings), 1)
+        self.assertIn('moved away during 2 entity summons', writer.warnings[0])
+        self.assertIn(writer.warnings[0], self.output.getvalue())
+        quiet = McpWriter(FakeMcp())
+        quiet(self.entity_writes())
+        self.assertEqual(quiet.warnings, [])
+
+    def test_summon_that_fails_after_a_move_says_the_player_left(self):
+        m = FakeMcp()
+        text = m.text
+
+        def summon(name, args):
+            if name == 'entity_summon':
+                m.at = (-900.0, 70.0, 900.0)
+                raise RuntimeError('That position is not loaded')
+            return text(name, args)
+        m.text = summon
+        with self.assertRaisesRegex(RuntimeError, r'during entity summons \(0 of 2 sent\)'):
+            McpWriter(m)(self.entity_writes())
+
 
 class TestApplyHop(LiveApplyCase):
     def test_direct_apply_readback_retry_shares_one_hop(self):

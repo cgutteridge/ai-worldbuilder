@@ -16,6 +16,7 @@ SCAN_DOWN = 5          # steps/landings are looked for this far below the door's
 MAX_APPROACH = 8       # outward columns scanned for feature steps
 FLIGHT_MAX = 16        # columns followed out from a door along its steps
 HEADROOM = 2           # clear blocks a doorway needs above its sill and each tread
+LOWER_REACH = 4        # columns past the stoop where stoop.step_out lowers higher ground to the floor
 
 
 def entrance_approach(door, front, *, approach_cells=(), base_y=None, generated=True, headroom=2,
@@ -186,6 +187,61 @@ def door_clearance(states: Mapping[tuple[int, int, int], str],
                 low = tops[-1] if terrain is None else min(terrain + 1, tops[-1])
                 voxels.update((a, by, b) for by in range(low, tops[-1] + HEADROOM))
     return voxels, doorsteps
+
+
+def _lowered_treads(states: Mapping[tuple[int, int, int], str], door: tuple[int, int, int],
+                    way: tuple[int, int]) -> list[tuple[tuple[int, int], int]]:
+    """The approach ``stoop.step_out`` cuts into higher ground, which need hold no step (:func:`step_flight`).
+
+    Stone at sill height, clear above, on up to ``LOWER_REACH`` columns past the stoop, then optionally
+    a stone stair one higher that rises away from the door (the ledge stair). Columns already at floor
+    level hold nothing and are passed over.
+
+    @returns: ``[((x, z), top block y), ...]``
+    """
+    from layer_common import is_air
+
+    x, y, z = door
+    dx, dz = way
+    sill = y - 1
+    away = next(name for name, way_of in FACING.items() if way_of == way)
+    out: list[tuple[tuple[int, int], int]] = []
+    for k in range(2, FLIGHT_MAX + 1):      # k = 1 is the stoop
+        q = (x + k * dx, z + k * dz)
+        low, mid, high = (states.get((q[0], by, q[1]), 'minecraft:air') for by in (sill, sill + 1, sill + 2))
+        if out and mid.startswith('minecraft:stone_stairs[') and f'facing={away}' in mid and 'half=bottom' in mid:
+            out.append((q, sill + 1))
+            break
+        if not (is_air(mid) and is_air(high)):
+            break
+        if k <= 1 + LOWER_REACH and low == 'minecraft:stone':
+            out.append((q, sill))
+        elif not is_air(low):
+            break
+    return out
+
+
+def door_step_treads(states: Mapping[tuple[int, int, int], str]) -> dict[tuple[int, int], set[int]]:
+    """Sill and treads of every landed door's step flight (:func:`step_flight`) and lowered approach
+    (:func:`_lowered_treads`), on both sides of the leaf.
+
+    A layer that surfaces mapped ground must not cover them: ``HEADROOM`` blocks above each stay clear.
+    No terrain test applies, so a raised flight such as a balcony floor is listed too.
+
+    @param states: ``{(x, y, z): block state}`` of landed features (``neighbour_owned_states``)
+    @returns: ``{(x, z): {top block y, ...}}``
+    """
+    treads: dict[tuple[int, int], set[int]] = {}
+    for door, state in states.items():
+        face = _lower_door_facing(state)
+        if face is None:
+            continue
+        dx, dz = DIRS[face]
+        for side in (-1, 1):
+            way = (side * dx, side * dz)
+            for q, top in [*zip(*_flight(states, door, way)), *_lowered_treads(states, door, way)]:
+                treads.setdefault(q, set()).add(top)
+    return treads
 
 
 def landed_doorway_sills(cell, states, exclude=()):

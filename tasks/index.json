@@ -32,67 +32,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Limits noted when #726 landed: there is no way to decline a mapped stream in a cell; gaps that only lidar would fill do not reopen the step; a map read error is reported as no gaps (open_streams returns [])."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-739", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"},
-    {
-      "id": 740,
-      "title": "Traced fence runs still gap at sharp bends and between touching traces",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up to #737. Each connected piece of a traced run gets one facing, so some hairpins and turned U shapes still gap (example columns (0,0),(3,6),(-1,8),(-3,4),(2,1)), and separate traced items that touch are panelled one at a time (2 of 6 touching pairs unjoined in one world). Split runs at corners and join touching items, with synthetic tests."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-740", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"},
-    {
-      "id": 741,
-      "title": "Apply writer: cap player pull-backs per apply and keep a failed result file",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up to #735 (review nits). The four-attempt limit is per write step, so a long slab run could pull a flying player back many times; clear the verified chunk list whenever a repeat is needed; sign, block-data and slab errors on unloaded chunks skip the repeat; a move during entity summons goes unreported; a re-apply overwrites the failed apply's result file. Separately, whether player movers should wait while another owner is writing needs an owner decision."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-741", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"},
-    {
-      "id": 742,
-      "title": "Door step placed by a road can leave too little headroom on the stair",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up noted when #725 landed: check head room above the added door step or stair and keep the doorway walkable, with a synthetic test."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-742", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"},
-    {
-      "id": 743,
-      "title": "Partial building request: spec naming and unread neighbours take default colours",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-ups noted when #722 landed: the spec of a partial building request is named as if it covered the whole feature, and buildings not requested are not read, so anything that looks at neighbours sees default colours."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-743", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"},
-    {
-      "id": 744,
-      "title": "Roads tagged as link roads are not classed",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up noted when #719 landed: highway=*_link ways get no road class. Class them as their parent road, with a synthetic test."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-744", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"},
-    {
-      "id": 745,
-      "title": "site_status reloads per cell and CellRegistry.touched is costly",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up noted when #720 landed: site page generation still reloads inputs per cell in site_status, and CellRegistry.touched is expensive across many cells. Profile and share the loads."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-745", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-739", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
   
     
   

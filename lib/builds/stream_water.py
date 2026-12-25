@@ -68,7 +68,8 @@ from typing import NamedTuple
 
 import cellmath
 from cell_journal import STREAM_KIND as KIND, STREAM_PREFIX as PLAN_PREFIX
-from ground_sources import PATH_WIDTH, line_cells, load_osm, road_width, tags_of, waterway_is_underground
+from ground_sources import (PATH_WIDTH, is_open_area, line_cells, load_osm_cells, poly_cells, road_width, tags_of,
+                            waterway_is_underground)
 from layer_common import column_ring
 from surface_probe import PLANTS, short_id
 from water_body import clip_plan_id
@@ -617,8 +618,17 @@ def map_columns(columns) -> set:
     from ground_sources import OSMGround
     from osm_footprints import OSMIndex
     excluded = set(OSMIndex().cells())
-    for cell in sorted({cellmath.cell_of(*q) for q in columns}):
-        excluded |= surface_columns(load_osm(cell), OSMGround(cell))
+    cells = sorted({cellmath.cell_of(*q) for q in columns})
+    features = load_osm_cells(cells)
+    # A water or pedestrian polygon read for one cell counts in every cell it covers, and can be
+    # far larger than the stream: rasterise each cell's share, never the whole polygon (#738).
+    areas: dict = {}
+    for cell in cells:
+        areas.update((repr(g), g) for tags, geom, g in features[cell] if geom == 'poly' and is_open_area(tags))
+        excluded |= surface_columns(features[cell], OSMGround(cell, features[cell], clip_areas=True))
+    for polys in areas.values():
+        for cell in cells:
+            excluded |= poly_cells(polys, cellmath.bounds(cell))
     return excluded
 
 
@@ -729,7 +739,6 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
     taken, yielding = split_owned(reg.owned(positions, real_only=True),
                                   lambda owner: next(e.pass_ for e in reversed(reg.entries(plan=owner))
                                                      if e.kind == 'build'))
-    world.prefetch(positions)
     shut = {c for c in {cellmath.cell_of(*q) for q in around} if f'w{ref}' in declined_streams(reg, c)}
     pools, skips = plan_pools(path, ground, world.block, half=half, bankless=bankless, excluded=excluded,
                               taken=taken, barred={q for q in around if cellmath.cell_of(*q) in shut})
@@ -737,8 +746,9 @@ def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half
     elsewhere = Counter(pool_cell(p) for p in pools if pool_cell(p) != tuple(cell))
     skipped = [s for s in skips if s.cell == tuple(cell)]
     waiting = [f'{tx},{tz}' for tx, tz in sorted({s.waits_on for s in skipped if s.waits_on})]
-    offsets = sorted(d for (d, _a) in (line_cells(pts, search + 1).get(_column(p), (None, 0)) for p in path
-                                      if cellmath.cell_of(*_column(p)) == tuple(cell)) if d is not None)
+    mapped = line_cells(pts, search + 1)
+    offsets = sorted(mapped[q][0] for p in path
+                     if cellmath.cell_of(*(q := _column(p))) == tuple(cell) and q in mapped)
     if offsets:
         print(f'{head}: traced channel lies {offsets[len(offsets) // 2]:.0f} blocks (median, max '
               f'{offsets[-1]:.0f}) off the mapped line in cell {cell[0]},{cell[1]}')

@@ -1278,6 +1278,18 @@ class TestCutOverAdditions(Base):
         self.reg.change(Undo('house'), self.apply)
         self.assertIsNone(self.reg.recorded('house'))
 
+    def test_touched_reads_columns_without_expanding_blocks(self):
+        """#745: the runs of a blob already name its columns; blocks are not expanded to find them."""
+        tall = {(x, y, 0): STONE for x in (0, 1) for y in (60, 61, 63)}
+        self.build('tower', 'feature', tall)
+        with mock.patch('cell_journal._decode_runs', side_effect=AssertionError('expanded')):
+            self.assertEqual(self.registry().touched(), {'tower': {(0, 0), (1, 0)}})
+        key = self.reg._entries[self.reg.entries(plan='tower')[0].seq].blob
+        for path in (self.root / 'registry' / 'blobs').glob(f'{key}*'):
+            path.write_bytes(b'broken')
+        with self.assertRaises(JournalError):
+            self.registry().touched()
+
     def test_other_pass_owns_blocks_without_progress(self):
         self.real_cell()
         self.build('cell_marker_0_0', 'other', plan(0, 0, 'minecraft:black_wool', y=90))

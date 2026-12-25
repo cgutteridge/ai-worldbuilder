@@ -47,6 +47,36 @@ class TestSitePages(unittest.TestCase):
         for text in (first, again):
             self.assertIn('remaining per cell_gaps: layers 1', text)
 
+    def test_full_run_lists_images_and_reads_text_files_once(self):
+        """#745: the images, issues and run log are read once per run, and each cell still gets its own."""
+        stages = {(2, 1): {}, (1, 1): {}}
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            pages, media = d / 'pages', d / 'media'
+            media.mkdir()
+            for name in ('1_1-preview.png', '2_1-preview.png'):
+                (media / name).write_bytes(b'x')
+            (d / 'ISSUES.txt').write_text('I-001  M  A  open  at 1,1\nI-002  M  B  open  at 2,1\n')
+            (d / 'log.txt').write_text('## 2026-01-01 10:00 — cell 1,1\nfirst note\n\n## 2026-01-01 11:00 — cell 2,1\nsecond note\n')
+            with mock.patch.multiple(sp, PAGES=pages, GAPS_CACHE=pages / 'gaps.json', MEDIA=media,
+                                     MEDIA_MAP=pages / 'map.json', ISSUES=d / 'ISSUES.txt', ROOT=d), \
+                    mock.patch.multiple(sp.ss, load_stages=lambda: stages, marker_cell=lambda: None,
+                                        lock_line=lambda: 'free', LOCK=d / 'lock.json',
+                                        RUN_LOG=d / 'log.txt', CENTRE=(1, 1)), \
+                    mock.patch.multiple(sp.dr, load_decisions=dict, load_evidence=dict), \
+                    mock.patch.object(sp, 'list_media', wraps=sp.list_media) as listed, \
+                    mock.patch.object(sp, 'issue_blocks', wraps=sp.issue_blocks) as issues, \
+                    mock.patch.object(sp.ss, 'run_log_blocks', wraps=sp.ss.run_log_blocks) as logged:
+                sp.regenerate(no_gaps=True)
+            one, two = ((pages / f'cell-{n}_1.html').read_text() for n in (1, 2))
+        self.assertEqual((listed.call_count, issues.call_count, logged.call_count), (1, 1, 1))
+        for text, own, other, issue, note in ((one, '1_1', '2_1', 'I-001', 'first note'),
+                                              (two, '2_1', '1_1', 'I-002', 'second note')):
+            self.assertIn(f'{own}-preview.png', text)
+            self.assertNotIn(f'{other}-preview.png', text)
+            self.assertIn(issue, text)
+            self.assertIn(note, text)
+
     def test_classify(self):
         done = {n: {'status': 'applied'} for n in ('ground-layer', 'trees', 'decor', 'labels')}
         # cell_gaps always sets footprint to a dict (even all zeros) — must still classify Completed.

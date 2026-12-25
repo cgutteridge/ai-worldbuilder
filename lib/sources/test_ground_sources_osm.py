@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import cellmath
 import ground_sources as GS
 import osm_footprints as OF
 
@@ -554,6 +555,53 @@ class RoadWidthTest(unittest.TestCase):
         self.assertEqual(out, [((10.0, 20.0), 4.0), ((10.0, 50.0), 3.0), ((10.0, 80.0), 4.0)])
 
 
+class LinkRoadTest(unittest.TestCase):
+    """#744: a ``highway=*_link`` slip road takes its parent road's class."""
+
+    line = staticmethod(WayLinesForFurnitureTest.line)
+
+    def test_a_link_takes_its_parents_class_and_other_values_stay(self):
+        for parent in ('motorway', 'trunk', 'primary', 'secondary', 'tertiary'):
+            self.assertEqual(GS.road_class(parent + '_link'), parent)
+        for other in ('primary', 'service', 'footway', 'footway_link', None):
+            self.assertEqual(GS.road_class(other), other)
+
+    def test_a_link_is_painted_and_recorded_as_its_parent_road(self):
+        link, parent = (_ground_from_features([
+            self.line('1', {'highway': hw, 'width': '4', 'lanes': '2'}, [[10.0, 20.0], [60.0, 20.0]])])
+            for hw in ('primary_link', 'primary'))
+        self.assertEqual([(w['highway'], w['half']) for w in link.road_lines], [('primary', GS.LANE_WIDTH)])
+        self.assertEqual(link.road_lines, parent.road_lines)
+        self.assertEqual((link.kind, link.pri, link.road, link.marks),
+                         (parent.kind, parent.pri, parent.road, parent.marks))
+        self.assertEqual(link.kind[(30, 20)], 'tarmac')
+        self.assertTrue(link.marks)
+
+    def test_a_link_on_a_bridge_is_as_wide_as_its_parent_road(self):
+        ground = _ground_from_features([
+            self.line('1', {'highway': 'trunk_link', 'bridge': 'yes'}, [[10.0, 20.0], [60.0, 20.0]])])
+        self.assertIn((30, 22), ground.deck)
+        self.assertEqual([w['highway'] for w in ground.deck_road_lines], ['trunk'])
+
+    def test_a_link_widens_only_from_the_same_link_road(self):
+        main = self.line('1', {'highway': 'primary', 'ref': 'A1', 'width': '9'}, [[10.0, 20.0], [40.0, 20.0]])
+        slip = self.line('2', {'highway': 'primary_link', 'ref': 'A1', 'lanes': '1', 'width': '3'},
+                         [[40.0, 20.0], [60.0, 20.0]])
+        on = self.line('3', {'highway': 'primary_link', 'ref': 'A1', 'width': '5'}, [[60.0, 20.0], [90.0, 20.0]])
+        halves = {w['points'][0]: w['half'] * 2 for w in _ground_from_features([main, slip]).road_lines}
+        self.assertEqual(halves[(40.0, 20.0)], 3.0)
+        halves = {w['points'][0]: w['half'] * 2 for w in _ground_from_features([main, slip, on]).road_lines}
+        self.assertEqual(halves[(40.0, 20.0)], 5.0)
+
+    def test_level_crossings_treat_a_link_as_its_parent_road(self):
+        import railway_evidence
+        import railway_plan
+        self.assertTrue(railway_plan.crossing_is_feature({'highway': 'secondary_link'}))
+        points = [(10.0, 20.0), (40.0, 20.0)]
+        self.assertEqual(railway_evidence._deck_columns({'highway': 'secondary_link'}, points),
+                         railway_evidence._deck_columns({'highway': 'secondary'}, points))
+
+
 # Carriageways the map clips omit. This is the table that used to live in ground_sources;
 # A world may keep the same rows in reference/supplement-roads.json.
 _MIGRATED_ROADS = [
@@ -656,6 +704,40 @@ class SupplementRoadsFileTest(unittest.TestCase):
         self._write_file({'49,-42': {'points': []}})
         with self.assertRaises(ValueError):
             self._load((49, -42))
+
+
+class ManyCellsAndBoxedPolygonsTest(unittest.TestCase):
+    """One read for many cells, and rasters bounded by a box, give the same columns (#738)."""
+
+    def test_many_cells_match_one_cell_at_a_time(self):
+        def feature(n, kind, coords):
+            return {'type': 'Feature', 'properties': {'osm_id': str(n), 'highway': 'residential'},
+                    'geometry': {'type': kind, 'coordinates': coords}}
+
+        size = cellmath.CELL
+        features = [feature(1, 'LineString', [[5, 5], [size * 3, 5]]),
+                    feature(2, 'Point', [size + 5, 9]),
+                    feature(3, 'Polygon', [[[0, 0], [size * 2, 0], [size * 2, 8], [0, 0]]])]
+        cells = [(0, 0), (1, 0), (2, 0), (7, 7)]
+        with tempfile.TemporaryDirectory() as td:
+            cache = Path(td)
+            _write_cache(cache, 'a.geojson', features)
+            _write_cache(cache, 'b.geojson', features)          # duplicates are dropped per cell
+            with mock.patch.object(OF, 'cached_geojson_paths', return_value=sorted(cache.glob('*'))), \
+                    mock.patch('world_frame.osgb_to_mc', side_effect=lambda e, n: (e, n)):
+                many = GS.load_osm_cells(cells)
+                self.assertEqual({c: GS.load_osm(c) for c in cells}, many)
+        self.assertEqual({(0, 0): ['1', '2', '3'], (1, 0): ['2', '3'], (2, 0): ['1', '3'], (7, 7): []},
+                         {c: [t['osm_id'] for t, _kind, _g in rows] for c, rows in many.items()})
+
+    def test_a_boxed_raster_is_the_full_one_cut_to_the_box(self):
+        polys = [[[(0.0, 0.0), (90.5, 3.0), (60.0, 77.0), (2.0, 50.0)],
+                  [(20.0, 20.0), (40.0, 22.0), (30.0, 45.0)]]]
+        full = GS.poly_cells(polys)
+        for box in ((10, 10, 35, 35), (-50, -50, 5, 5), (200, 200, 210, 210)):
+            x0, z0, x1, z1 = box
+            self.assertEqual({(x, z) for x, z in full if x0 <= x <= x1 and z0 <= z <= z1},
+                             GS.poly_cells(polys, box), box)
 
 
 if __name__ == '__main__':

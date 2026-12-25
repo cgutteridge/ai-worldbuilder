@@ -96,6 +96,34 @@ class Step(unittest.TestCase):
         self.assertEqual(runner.calls, 0)
         self.assertEqual(RW.cost(record)['tokens'], 0)
 
+    def test_a_cache_only_replay_reuses_the_saved_frames_without_asking_a_source(self):
+        cache = Path(self.tmp.name) / 'cache'
+        calls = []
+        frames = frame_source(self.tmp.name)
+
+        def source(tgt, out_dir):
+            calls.append(tgt)
+            return frames(tgt, out_dir)
+
+        def run(cached_only):
+            runner = Runner(pitched_text())
+            fascia = Runner(answer())
+            record = RW.read_building(
+                '1', 'bricks', loader=lambda _w: loaded(TR.shop), role_id=ROLE, cache_dir=cache,
+                runner=lambda cmd, stdin: (fascia if 'street-level' in f'{cmd}{stdin}' else runner)(cmd, stdin),
+                steps=[RW.roof_step, self.step(source)], cached_only=cached_only)
+            return record, runner.calls + fascia.calls
+
+        bought, _calls = run(False)
+        self.assertEqual(bought['patch']['signs']['fascia_colour'], 'black')
+        replayed, asks = run(True)
+        self.assertEqual((asks, len(calls)), (0, 1))
+        self.assertEqual(replayed['patch'], bought['patch'])
+        (Path(self.tmp.name) / 'kartaview-1.jpg').unlink()
+        replayed, asks = run(True)
+        self.assertEqual((asks, len(calls)), (0, 1))
+        self.assertEqual(replayed['patch']['signs'], {'fascia_rows': 0})
+
     def test_no_frame_means_no_ask_and_unknown_presence_omits_the_band(self):
         record, runner = read(self.step(lambda *_a: []), answer(), self.tmp.name)
         self.assertEqual((runner.calls, record['patch']), (0, {'evidence_reads': {'street_photos': []}, 'signs': {'fascia_rows': 0}}))

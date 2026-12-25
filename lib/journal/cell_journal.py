@@ -1093,6 +1093,24 @@ class CellRegistry:
             self._blob_cache.popitem(last=False)
         return got
 
+    def _blob_columns(self, key: str) -> set[tuple[int, int]]:
+        """XZ columns of a blob, read from its vertical runs without expanding them into blocks.
+
+        Expanding every block is most of the cost of :meth:`touched`. A blob already decoded, or one
+        in the legacy per-block form, goes through :meth:`_blob`.
+
+        @param key: blob key
+        @returns: ``{(x, z), ...}``
+        """
+        if key not in self._blob_cache:
+            try:
+                raw = json.loads(self._read_blob_bytes(key))
+                if 'rle' in raw and len(raw) == 1:
+                    return {(x, z) for x, z, y0, y1, _state in raw['rle'] if y0 <= y1}
+            except (OSError, ValueError, TypeError, AttributeError, LookupError) as exc:
+                raise JournalError(f'plan blob {key} unreadable: {exc}') from exc
+        return {(x, z) for x, _y, z in self._blob(key)}
+
     # ---- ownership projection (private, rebuilt from the journal) --------------------------
     def _is_cancel(self, state: str) -> bool:
         """Whether a planned state cancels ownership (``CANCEL``), memoised per distinct state."""
@@ -1337,7 +1355,7 @@ class CellRegistry:
         for plan in self._plans:
             e = self._latest(plan)
             if e is not None and e.pass_ in want:
-                out[plan] = {(x, z) for x, _y, z in self._blob(e.blob)}
+                out[plan] = self._blob_columns(e.blob)
         return out
 
     def entries(self, cells: Iterable[Cell] | None = None, plan: str | None = None) -> tuple[EntryView, ...]:
