@@ -394,10 +394,11 @@ class RetagTest(_Root):
         self.assertEqual(L.sync(self.root), [issue['id']])  # accepted uncovered snag remains accepted
         packet = L.review_packet(self.root, issue['id'])
         self.assertEqual(packet['snags'][0]['resolution'], 'fixed')
-        self.assertEqual(packet['snags'][0]['check'], '(not covered by the last fix)')
+        self.assertEqual(packet['snags'][0]['check'], 'frontage')
+        self.assertEqual([s['fix'] for s in packet['snags']], ['F-1', 'F-2'])
         self.assertEqual(L.verify(self.root), [])
 
-    def test_retag_does_not_transfer_earlier_check_coverage(self):
+    def test_earlier_fix_still_covers_its_snag_after_retag(self):
         issue, _ = self.snag(elements=[L.parse_element('feature:old')])
         self.snag(issue_id=issue['id'])
         L.log_fix(self.root, issue['id'], summary='earlier', merged_at='2026-10-26T10:00:00Z',
@@ -408,14 +409,143 @@ class RetagTest(_Root):
                      *build(3, '2026-10-26T11:00:00Z', 'ground', 'g1', [48, -44], 'bbb'))
         changed = self.retag()
         report = L.rebuild_report(self.root, changed)
-        self.assertEqual(report['fix']['id'], 'F-2')
-        self.assertEqual(report['elements'], [('ground 48,-44', 'redesigned')])
-        self.assertEqual(report['uncovered'], ['S-001'])
-        self.assertFalse(report['ready'])
-        self.assertEqual(L.sync(self.root), [])
-        self.assertEqual(L.review_packet(self.root, issue['id'])['snags'][0]['check'],
-                         '(not covered by the last fix)')
+        self.assertEqual([f['id'] for f in report['fixes']], ['F-1', 'F-2'])
+        self.assertEqual(report['elements'], [('feature new', 'redesigned'), ('ground 48,-44', 'redesigned')])
+        self.assertEqual(report['uncovered'], [])
+        self.assertTrue(report['ready'])
+        self.assertEqual(L.sync(self.root), [issue['id']])
+        self.assertEqual(L.review_packet(self.root, issue['id'])['snags'][0]['check'], 'frontage')
         self.assertEqual(L.verify(self.root), [])
+
+
+class PerSnagFixTest(_Root):
+    """S-001 sits on the ground cell, S-002 on the feature; each has its own fix entry."""
+
+    def setUp(self):
+        super().setUp()
+        self.issue, _ = self.snag()
+        self.snag(self.issue['id'], words='flat frontage', elements=[FEATURE])
+        self.lines = []
+        self.seq = 1
+
+    def fix(self, snag_id, hour, check='check'):
+        L.log_fix(self.root, self.issue['id'], summary=f'fix at {hour}', merged_at=f'2026-10-26T{hour}:00:00Z',
+                  checks={snag_id: check})
+
+    def rebuild(self, el, hour):
+        pass_, plan = ('feature', el['id']) if el['kind'] == 'feature' else ('ground', 'g')
+        self.lines += build(self.seq, f'2026-10-26T{hour}:00:00Z', pass_, plan, [48, -44], f'blob{self.seq}')
+        self.seq += 2
+        self.journal(*self.lines)
+
+    def stored(self):
+        return L.find_issue(L.load(self.root), self.issue['id'])
+
+    def test_each_element_waits_for_its_own_snags_merge_time(self):
+        self.fix('S-001', '10')
+        self.fix('S-002', '12')
+        self.rebuild(GROUND, '11')                    # after F-1: enough for S-001
+        self.rebuild(FEATURE, '11')                   # before F-2: not enough for S-002
+        self.assertEqual(L.rebuild_report(self.root, self.stored())['elements'],
+                         [('ground 48,-44', 'redesigned'), ('feature q001_jubilee', 'not-rebuilt')])
+        self.assertEqual(L.sync(self.root), [])
+        self.rebuild(FEATURE, '13')
+        self.assertEqual(L.sync(self.root), [self.issue['id']])
+        self.assertEqual(self.stored()['history'][-1]['detail'], 'F-1, F-2')
+
+    def test_last_logged_fix_wins_over_a_later_merge_time(self):
+        self.fix('S-001', '12')
+        self.fix('S-001', '10')
+        self.fix('S-002', '10')
+        self.rebuild(GROUND, '11')
+        self.rebuild(FEATURE, '11')
+        self.assertEqual(L.sync(self.root), [self.issue['id']])
+        self.assertEqual(self.stored()['history'][-1]['detail'], 'F-2, F-3')
+
+    def test_shared_element_waits_for_the_later_merge(self):
+        self.snag(self.issue['id'], words='grey road')          # S-003, also on the ground cell
+        self.fix('S-003', '12')
+        self.fix('S-001', '10')
+        self.fix('S-002', '10')
+        self.rebuild(GROUND, '11')
+        self.rebuild(FEATURE, '11')
+        self.assertIn(('ground 48,-44', 'not-rebuilt'),
+                      L.rebuild_report(self.root, self.stored())['elements'])
+        self.assertEqual(L.sync(self.root), [])
+        self.rebuild(GROUND, '13')
+        self.assertEqual(L.sync(self.root), [self.issue['id']])
+
+    def test_withdrawing_a_snags_only_fix_leaves_it_uncovered(self):
+        self.fix('S-001', '10')
+        self.fix('S-002', '10')
+        self.rebuild(GROUND, '11')
+        self.rebuild(FEATURE, '11')
+        L.sync(self.root)
+        L.unfix(self.root, self.issue['id'], 'F-2', reason='wrongly claimed')
+        report = L.rebuild_report(self.root, self.stored())
+        self.assertEqual(report['uncovered'], ['S-002'])
+        self.assertEqual(L.sync(self.root), [])
+
+    def test_new_fix_on_a_landed_issue_keeps_the_other_snags_covered(self):
+        self.fix('S-001', '10')
+        self.fix('S-002', '10')
+        self.rebuild(GROUND, '11')
+        self.rebuild(FEATURE, '11')
+        L.sync(self.root)
+        self.fix('S-002', '12')
+        got = self.stored()
+        self.assertEqual(got['status'], 'open')
+        self.assertEqual([f['judged'] for f in got['fixes']], [False, False, False])
+        self.assertEqual(L.rebuild_report(self.root, got)['uncovered'], [])
+        self.rebuild(FEATURE, '13')
+        self.assertEqual(L.sync(self.root), [self.issue['id']])
+
+    def test_partial_verdict_stops_earlier_fixes_covering_unresolved_snags(self):
+        self.snag(self.issue['id'], words='grey road')          # S-003, on the ground cell
+        for sid in ('S-001', 'S-002', 'S-003'):
+            self.fix(sid, '10')
+        self.rebuild(GROUND, '11')
+        self.rebuild(FEATURE, '11')
+        L.sync(self.root)
+        L.verdict(self.root, self.issue['id'], fixed=['S-001'], not_fixed=['S-002', 'S-003'])
+        report = L.rebuild_report(self.root, self.stored())
+        self.assertEqual((report['fixes'], report['elements'], report['uncovered']),
+                         ([], [], ['S-002', 'S-003']))
+        self.fix('S-002', '12')
+        self.rebuild(FEATURE, '13')
+        self.assertEqual(L.rebuild_report(self.root, self.stored())['uncovered'], ['S-003'])
+        self.assertEqual(L.sync(self.root), [])
+
+    def test_confirming_judges_every_contributing_fix(self):
+        self.fix('S-001', '10')
+        self.fix('S-002', '10')
+        self.rebuild(GROUND, '11')
+        self.rebuild(FEATURE, '11')
+        L.sync(self.root)
+        got = L.verdict(self.root, self.issue['id'], all_fixed=True)
+        self.assertEqual([f['judged'] for f in got['fixes']], [True, True])
+
+    def test_review_packet_gives_each_snag_its_own_check(self):
+        self.fix('S-001', '10', check='plaza brick')
+        self.fix('S-002', '10', check='frontage detail')
+        packet = L.review_packet(self.root, self.issue['id'])
+        self.assertEqual([(s['check'], s['fix']) for s in packet['snags']],
+                         [('plaza brick', 'F-1'), ('frontage detail', 'F-2')])
+        self.assertEqual([(f['id'], f['summary']) for f in packet['fixes']],
+                         [('F-1', 'fix at 10'), ('F-2', 'fix at 10')])
+        L.unfix(self.root, self.issue['id'], 'F-2', reason='wrongly claimed')
+        packet = L.review_packet(self.root, self.issue['id'])
+        self.assertEqual((packet['snags'][1]['check'], packet['snags'][1]['fix']), ('(not covered by a fix)', None))
+
+    def test_moving_a_snag_off_a_landed_issue_keeps_it_landed_while_the_rest_are_covered(self):
+        self.fix('S-001', '10')
+        self.fix('S-002', '10')
+        self.rebuild(GROUND, '11')
+        self.rebuild(FEATURE, '11')
+        L.sync(self.root)
+        L.move_snag(self.root, 'S-002', to_issue=None, new_title='Frontage')   # F-2 was the last fix
+        self.assertEqual(self.stored()['status'], 'fix-landed')
+        self.assertEqual(L.verdict(self.root, self.issue['id'], all_fixed=True)['status'], 'confirmed')
 
 
 class RestructureTest(_Root):
