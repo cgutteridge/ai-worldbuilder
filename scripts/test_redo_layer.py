@@ -555,13 +555,23 @@ class TestSequenceGates(unittest.TestCase):
     def test_unready_neighbour_of_the_second_undo_refuses_before_the_first(self):
         import contextlib
         with contextlib.ExitStack() as stack:
-            jw, policy = self.world(stack)
+            jw, policy = self.world(stack, 'minecraft:oak_log')
             self.facts[self.NEXT]['revision'] = 'changed'
             self.groups[self.NEXT] = [{'id': 'way-1'}]
             reason = self.assert_refused(
                 stack, jw, policy, 'undo trees: 1,0: validation stale (evidence facts changed) [clear: ',
                 '1 eligible groups unaccounted for [clear: ', 'prepare --cell 1,0 --apply')
             self.assertNotIn('undo decor', reason)
+
+    def test_unready_leaf_only_neighbour_lets_the_sequence_run(self):
+        import contextlib
+        with contextlib.ExitStack() as stack:
+            jw, policy = self.world(stack)
+            self.facts[self.NEXT]['revision'] = 'changed'
+            self.groups[self.NEXT] = [{'id': 'way-1'}]
+            for live in (False, True):
+                result, _commands = self.run_redo(stack, jw, policy, live=live)
+                self.assertTrue(result['ok'], result)
 
     def test_ready_neighbour_lets_the_sequence_run(self):
         import contextlib
@@ -604,7 +614,7 @@ class TestSequenceGates(unittest.TestCase):
         import contextlib
         from layer_redo import redo_refusal
         with contextlib.ExitStack() as stack:
-            jw, policy = self.world(stack)
+            jw, policy = self.world(stack, 'minecraft:oak_log')
             self.facts[self.NEXT]['revision'] = 'changed'
             refusal = redo_refusal(jw.reg, policy, self.NEAR, ['trees'], has_mask=lambda layer: True)
             self.assertIn('undo trees: 1,0: validation stale', refusal)

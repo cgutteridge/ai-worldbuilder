@@ -18,6 +18,7 @@ from unittest import mock
 import element_undo
 import site_kit
 import site_lock
+from cell_journal import Build, CellRegistry
 from journal_testkit import AIR, FakePaced, LiveApplyCase
 
 CELL = (48, -44)
@@ -117,6 +118,47 @@ class TestFeatureUndo(ElementUndoCase):
             with self.assertRaisesRegex(SystemExit, '49,-44'):
                 self.run_live(cell=CELL, live=True)
         self.assertEqual(self.reg().entries(), before)
+
+
+class TestTreesUndoGate(ElementUndoCase):
+    """A trees undo needs the cells an apply needs; leaf-only neighbours only no apply in flight (#753)."""
+
+    EAST, SOUTH = (49, -44), (48, -43)
+
+    def setUp(self):
+        super().setUp()
+        ground = site_kit.Plan('g')
+        ground.set(X0 + 5, 59, Z0, 'minecraft:grass_block')
+        self.run_apply(ground, stage='ground-layer', cell=CELL)
+        trees = site_kit.Plan('t')
+        trees.set(X0, 60, Z0, 'minecraft:oak_log')
+        trees.set(X0 + 128, 64, Z0, 'minecraft:oak_leaves[persistent=true]')     # leaves only, east
+        trees.set(X0, 60, Z0 + 128, 'minecraft:oak_log')                          # trunk, south
+        self.run_apply(trees, stage='trees', cell=CELL)
+
+    def refusals(self, target):
+        """``rebuild_refusals`` with no cell ready; returns ``{cell: blockers}``."""
+        policy = SimpleNamespace(check=lambda c, op, **kw: {'ready': False, 'blockers': ['validation stale']})
+        return {cell: report['blockers'] for cell, report, _line
+                in element_undo.rebuild_refusals(target, self.reg(), policy)}
+
+    def test_leaf_only_neighbour_needs_no_readiness(self):
+        for target in ((CELL, 'trees'), 't'):
+            self.assertEqual(set(self.refusals(target)), {CELL, self.SOUTH}, target)
+
+    def test_leaf_only_neighbour_still_refuses_an_unfinished_apply(self):
+        CellRegistry(self.t, self.blocks).begin(
+            Build('shed', 'feature', {(X0 + 130, 60, Z0): 'minecraft:bricks'}))
+        refused = self.refusals((CELL, 'trees'))
+        self.assertEqual(set(refused), {CELL, self.SOUTH, self.EAST})
+        self.assertEqual(refused[self.EAST], ['recovery: unfinished apply'])
+
+    def test_whole_cell_keeps_every_cell_another_pass_touches(self):
+        house = site_kit.Plan('edge_house')
+        house.set(X0 + 1, 60, Z0, 'minecraft:bricks')
+        house.set(X0 + 129, 60, Z0, 'minecraft:oak_leaves[persistent=true]')
+        self.run_apply(house)
+        self.assertEqual(set(self.refusals((CELL, None))), {CELL, self.SOUTH, self.EAST})
 
 
 class TestGroundUndo(ElementUndoCase):
