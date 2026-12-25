@@ -15,6 +15,7 @@ import cell_registry
 from cell_readiness import ReadinessPolicy, stale_ground
 import deferred_confirmation
 import feature_reapply
+import layer_redo
 from journal_testkit import JournalWorld
 from place_config import plan_name
 from site_kit import Plan
@@ -222,7 +223,7 @@ class LayerReapplyTests(unittest.TestCase):
             code = feature_reapply.main(args)
         return SimpleNamespace(code=code, jw=jw, calls=calls, scripts=scripts, before=before,
                                error=err.getvalue(), output=out.getvalue(), target=target,
-                               commands=commands, spec=spec)
+                               commands=commands, spec=spec, policy=policy)
 
     def writes(self, result):
         return [c for c in result.calls if not c.startswith(('builder preview', 'preview '))]
@@ -390,7 +391,18 @@ class LayerReapplyTests(unittest.TestCase):
         undo = ('python3 scripts/site_lock.py --world unit-test run reapply \'undo {0} 0,0\' -- '
                 'python3 scripts/element_undo.py --world unit-test --cell 0,0 --pass {0} --apply')
         self.assertIn(undo.format('decor') + '; ' + undo.format('trees'), result.error)
-        self.assertIn(self.restore('0,0', 'trees,decor') + ' --allow-empty-trees', result.error)
+        printed = self.restore('0,0', 'ground,trees,decor') + ' --allow-empty-trees'
+        self.assertIn(printed, result.error)
+        # Follow the printed commands, then ask redo_layer's own gate about the restore.
+        jw = result.jw
+        for layer in ('decor', 'trees'):
+            jw.reg.change(Undo(((0, 0), layer)), jw.apply)
+        jw.build('annex', 'feature', {(8, 15, 8): 'minecraft:stone'})
+        layers = printed.split('--layers ')[1].split()[0].split(',')
+        _checks, refusal = layer_redo.readiness_checks(jw.reg, result.policy, (0, 0), layers)
+        self.assertIsNone(refusal)
+        _checks, refusal = layer_redo.readiness_checks(jw.reg, result.policy, (0, 0), ['trees', 'decor'])
+        self.assertIn('older than feature annex', refusal)
 
     def test_rebuild_leaving_no_room_for_trees_records_an_empty_pass_and_relays_decor(self):
         result = self.run_rebuild(upper=True, no_room=True)

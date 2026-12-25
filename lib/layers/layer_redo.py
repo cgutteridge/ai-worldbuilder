@@ -312,7 +312,9 @@ class LayerCommands:
                     confirmed=self.confirm_deferred,
                     command=shlex.join(['python3', 'scripts/redo_layer.py', '--world', self.world,
                                         '--cell', f'{cell[0]},{cell[1]}', '--layers', ','.join(layers),
-                                        '--apply', '--confirm-deferred']),
+                                        '--apply', '--confirm-deferred']
+                                       + (['--allow-empty-trees'] if self.allow_empty_trees and 'trees' in layers
+                                          else [])),
                     undo='Undo ' + ', '.join(undos) + ' in this cell before rebuilding the selected layers.'
                          if undos else 'Nothing; apply the selected layers in this cell.')
             except Refused as exc:

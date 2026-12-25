@@ -35,7 +35,7 @@ class TestRedoOutcomes(unittest.TestCase):
             jw.seed((0, 0), ground=True, trees=True, decor=True)
             before = jw.reg.journal_path.read_bytes()
             check = {'ready': True, 'deferred': [{'kind': 'houses', 'refs': ['w1']}]}
-            backend = LayerCommands('demo', (0, 0))
+            backend = LayerCommands('demo', (0, 0), allow_empty_trees=True)
             with mock.patch.dict('os.environ', {'UNATTENDED': ''}), \
                     mock.patch('world_discovery.require_running_world'), \
                     mock.patch('cell_registry.view_registry', return_value=jw.reg), \
@@ -48,7 +48,7 @@ class TestRedoOutcomes(unittest.TestCase):
             self.assertFalse(result['ok'])
             self.assertEqual(result['failed']['stage'], 'preflight')
             question = json.loads(result['failed']['reason'].split('OWNER_QUESTION ', 1)[1])
-            self.assertIn('--layers trees,decor --apply --confirm-deferred', question['proceed'])
+            self.assertIn('--layers trees,decor --apply --confirm-deferred --allow-empty-trees', question['proceed'])
             self.assertIn('Undo decor, trees', question['undo_first'])
             self.assertEqual(jw.reg.journal_path.read_bytes(), before)
             hover.assert_not_called()

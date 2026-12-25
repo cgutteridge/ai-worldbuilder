@@ -206,9 +206,10 @@ class LayerReapply:
         skip = ['--skip-changed'] if args.skip_changed else []
         undo = '; '.join(self._undo_command(args, f'undo {layer} {_label(cell)}', '--cell', _label(cell),
                                             '--pass', layer, *skip) for layer in upper)
+        # The landed features leave the ground stale, which refuses trees and decor on their own.
+        restore = restore_command(args.world, cell, ['ground', *upper], allow_empty_trees=True)
         return (f'if the owner agrees to leave {" and ".join(upper)} off {_label(cell)} until they land: '
-                f'{undo}; rerun reapply; after they land, '
-                f'{restore_command(args.world, cell, upper, allow_empty_trees=True)}')
+                f'{undo}; rerun reapply; after they land, {restore}')
 
     def _check_home(self, args, policy) -> None:
         """The apply-only feature gates: home cell plan, parent feature and evidence gaps.
