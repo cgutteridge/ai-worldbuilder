@@ -789,6 +789,27 @@ class CellRegistry:
                 return True
         return False
 
+    def feature_home(self, plan: str, positions: Iterable[Pos]) -> Cell | None:
+        """Primary cell of a feature build: the cell whose plan holds it (task 752).
+
+        A cell holds a feature through a live ``plan_feature`` note, so the written blocks
+        may lie mostly elsewhere. A landed build alone does not count: it lists every cell it
+        touched. When several cells hold the plan, the one with most written columns wins
+        (ties lowest ``(tx, tz)``), or the lowest holder when none is written. With no holder
+        (parent additions, stream water, unplanned features) it is the majority cell of the
+        written columns (task 288).
+
+        @param plan: feature plan id
+        @param positions: planned ``(x, y, z)`` positions
+        @returns: ``(tx, tz)``, or None when nothing holds the plan and nothing is written
+        """
+        self._sync()
+        holders = {c for c, plans in self._note_state()['plan'].items() if plan in plans}
+        ranked = cellmath.cells_by_column_count(positions, self.cell_size)
+        if not holders:
+            return ranked[0] if ranked else None
+        return next((c for c in ranked if c in holders), min(holders))
+
     def _feature_layout_cells(self, primary: Cell,
                               positions: Mapping[Pos, str]) -> tuple[Cell, ...]:
         """Cells whose trees/decor a feature landing invalidates (task 234).
@@ -1752,8 +1773,10 @@ class CellRegistry:
         if b.cell is not None:
             primary = tuple(b.cell)
         else:
-            # Most distinct columns, tie lowest (tx, tz). Same rule as propose (task 288).
-            primary = cellmath.majority_cell(positions, self.cell_size)
+            # Features: the cell whose plan holds them (task 752). Else most distinct columns,
+            # tie lowest (tx, tz), the same rule as propose (task 288).
+            primary = (self.feature_home(b.plan, positions) if b.pass_ == 'feature'
+                       else cellmath.majority_cell(positions, self.cell_size))
             if primary is None:
                 raise Refused(f'{b.plan}: empty plan')
         dependencies = (b.meta or {}).get('requires_features', ())
