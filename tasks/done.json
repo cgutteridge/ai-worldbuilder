@@ -7757,5 +7757,16 @@
       "builderTask": false,
       "notes": "Noted 2026-12-25 in the task 750 build and review, from reading the code; no case reproduced. _plan_tunnel (lib/builds/structure_plan.py) builds rail paths with _stairs/_bore_rail_path without the recorded join directions and does not check them, so a tunnel could be built with a misaligned join. Also from that review: _leave_ends can take a step from far along a path, shifting every column between by one, with no check that parallel tracks then keep separate rail columns (theoretical). Deliverable: tunnels honour the recorded directions as bridges do; synthetic test.\n\nClosed at 217a05e97c93d42d12d6ed387f0e5248303c5efc: Rail tunnels honour recorded join directions; parallel tracks that collapse into shared columns are refused. Reviewed 1bf06abb APPROVE; merged 217a05e9 locally (not pushed).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-755", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
+  ,
+    {
+      "id": 756,
+      "title": "Undo readback tolerances are not fully reported",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Task 751 review nits, 2026-12-25. An undo or rollback write that never reaches a dirt/grass position reads as restored, and those swaps are not counted or printed (flowing water is). format_drift (scripts/cell_registry.py) says every planned block is present for an in-flight undo that passed only by tolerance, and its flowing-water line has no test. Deliverable: count and print dirt/grass swaps, correct the wording, test both.\n\nClosed at 5646f83a8d274d13b80bdaf36f58f2f52ae057dc: Undo, restore, recover and rollback count and print dirt/grass swaps; drift wording says accepted by tolerance. Reviewed 1e551964 APPROVE; merged 5646f83a locally (not pushed).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-756", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
   ]
 }

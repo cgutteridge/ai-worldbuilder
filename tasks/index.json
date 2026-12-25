@@ -20,16 +20,7 @@
     
     
     
-    {
-      "id": 756,
-      "title": "Undo readback tolerances are not fully reported",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Task 751 review nits, 2026-12-25. An undo or rollback write that never reaches a dirt/grass position reads as restored, and those swaps are not counted or printed (flowing water is). format_drift (scripts/cell_registry.py) says every planned block is present for an in-flight undo that passed only by tolerance, and its flowing-water line has no test. Deliverable: count and print dirt/grass swaps, correct the wording, test both."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-756", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
+    
     {
       "id": 757,
       "title": "Layer reapply: review follow-ups on refusals and hints",
