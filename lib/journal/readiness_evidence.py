@@ -639,10 +639,11 @@ def require_ready(cells, operation, redoing=(), *, lock=True):
     return reports
 
 
-def require_feature_ready(plan, *, lock=True):
+def require_feature_ready(plan, *, lock=True, redoing=()):
     """Check every required cell; return cell-labelled deferred groups before any undo.
 
     @param lock: require the world lock; False runs the same checks read-only for a preview (#586)
+    @param redoing: further plans the caller's sequence undoes first; their mismatched apply does not block
     """
     from cell_registry import view_registry
     registry = view_registry()
@@ -680,7 +681,7 @@ def require_feature_ready(plan, *, lock=True):
         if refused:
             raise SystemExit('needs-prep: ' + '; '.join(refused))
     else:
-        reports = require_ready(cells, 'feature', redoing=(plan,), lock=lock)
+        reports = require_ready(cells, 'feature', redoing=(plan, *redoing), lock=lock)
     return [{'cell': report['cell'], **group}
             for report in reports for group in report.get('deferred', [])]
 

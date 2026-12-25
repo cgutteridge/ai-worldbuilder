@@ -30,18 +30,30 @@ Choose the runner by command:
 | Other live writes (layers, ghost baseline) | Inside `site_lock.py run`, as described in [locked execution](../../rules/slow-commands.md#execution). |
 | `redo_layer.py --apply`, `reapply_feature.py --apply` | Bare; these commands own their sequence locks. |
 
-For a recorded `structure_build` builder, `reapply_feature.py` automatically includes
-generated ground under the old and proposed footprints. It checks the complete sequence,
-undoes those ground plans, undoes and rebuilds the structure, then regenerates ground.
-Success requires new landed ground entries after the structure, with no stale-ground report.
-The default preview describes this sequence without undoing or journalling anything.
+### Layer sequence around a reapply
 
-If other planned features still await building, the sequence emits
-`rebuild-structure-ground-first` before any undo. After the owner's answer, pass
+For a recorded `house_build`, `feature_build` or `structure_build` builder,
+`reapply_feature.py` includes the generated ground, trees and decor under the old and proposed
+footprints. Do not undo or redo those layers by hand around it. The order is: undo decor,
+trees, ground; undo the feature; rebuild it; refresh stale cell validation; apply ground,
+trees, decor. A neighbouring cell's trees or decor that hold blocks the new plan would change
+are redone too. A pass that also holds a plan other than the layer's own (a hand or trial
+build) refuses, since its undo would remove that plan and no re-lay restores it. Every gate
+(layer and feature readiness, mask drift, undo readiness, deferred groups) runs before the first undo. The default run prints the numbered sequence and
+undoes and journals nothing. Each re-lay must land a new entry with zero mismatches.
+
+If other planned features still await building in a cell whose ground is redone, the run emits
+`rebuild-ground-first` before any undo. After the owner's answer, pass
 `--ground-first 'owner authorization and reason'` on that reapply invocation. It records a
-fresh one-use ground-order override after the structure lands; a previous override does not
-authorize this rebuild. Deferred groups still require their separate confirmation. A failure
-lists completed ground steps and cells still pending; inspect recovery before continuing.
+fresh one-use ground-order override after the rebuild lands; a previous override does not
+authorize this rebuild. Trees or decor cannot be re-laid in a cell with other pending features,
+so that refuses. Deferred groups still require their separate confirmation
+(`--confirm-deferred`). A drifted trees/decor mask refuses; `--skip-changed` leaves the drifted
+positions, as in `redo_layer.py`.
+
+A failure part way lists the steps done and not done and the commands that finish. Inspect
+`site_recover.py status` first. Running reapply again does not re-lay layers already undone,
+so run the listed commands.
 
 Recover an unfinished journal entry without claiming first:
 

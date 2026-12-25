@@ -2,10 +2,34 @@
 from __future__ import annotations
 
 from collections import Counter
+import contextlib
+import json
+import os
 import shlex
 
 
 MAX_PRESERVED_CELLS = 4
+PREVIEW_UNDONE_ENV = 'AIWB_PREVIEW_UNDONE_PLANS'
+
+
+def preview_undone() -> tuple[str, ...]:
+    """Layer plans a checked reapply dry run has scheduled for undo; empty outside one."""
+    raw = os.environ.get(PREVIEW_UNDONE_ENV)
+    return tuple(json.loads(raw)) if raw else ()
+
+
+@contextlib.contextmanager
+def previewing_undone(plans):
+    """Let in-process planning treat ``plans`` as already undone. Never wrap an apply in this."""
+    previous = os.environ.get(PREVIEW_UNDONE_ENV)
+    os.environ[PREVIEW_UNDONE_ENV] = json.dumps(list(plans))
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(PREVIEW_UNDONE_ENV, None)
+        else:
+            os.environ[PREVIEW_UNDONE_ENV] = previous
 
 
 def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), modifiable_columns=None) -> None:
@@ -28,7 +52,7 @@ def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), mod
     from active_world import world_root
     from cell_registry import view_registry
 
-    owned = view_registry().owned(plan.cells, exclude={plan.name}, real_only=True)
+    owned = view_registry().owned(plan.cells, exclude={plan.name, *preview_undone()}, real_only=True)
     allowed, kept, optional = set(modifies), set(keep), set(optional_columns)
     columns = None if modifiable_columns is None else set(modifiable_columns)
     margin_water = {q: owner for q, (owner, state) in owned.items()
