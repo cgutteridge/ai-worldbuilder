@@ -78,6 +78,21 @@ class HeightTests(unittest.TestCase):
         self.assertEqual({c['osm_id']: c.get('points') for c in d['crosses']},
                          {'2': [[20.0, 50.0], [5.0, 70.0], [0.0, 90.0]], '3': None})
 
+    def test_rail_ways_joined_at_an_end_of_a_rail_bridge_are_not_crossed(self):
+        ways = [way(1, [(20, 50), (80, 50)], railway='rail', bridge='yes', layer='1'),
+                way(2, [(5, 50), (20, 50)], railway='rail'),            # the line arriving
+                way(3, [(80, 50), (95, 50)], railway='rail'),           # the line leaving
+                way(4, [(70, 62), (80, 50), (90, 38)], railway='rail'),  # through the end node
+                way(5, [(50, 10), (50, 90)], railway='rail')]           # passing under mid-deck
+        s = only(se.build_structures(ways), 1)
+        self.assertEqual([(c.carrier, c.osm_id) for c in s.crosses], [('rail', '5')])
+
+    def test_a_rail_way_joined_at_one_end_that_also_passes_under_is_still_crossed(self):
+        ways = [way(1, [(20, 50), (80, 50)], railway='rail', bridge='yes', layer='1'),
+                way(2, [(20, 50), (10, 70), (50, 70), (50, 30)], railway='rail')]
+        s = only(se.build_structures(ways), 1)
+        self.assertEqual([(c.osm_id, c.at) for c in s.crosses], [('2', (50.0, 50.0))])
+
     def test_underside_uses_the_lowest_column_and_the_deck_thickness(self):
         g = self.deck_ground(top=16, spread=1)
         ways = [way(1, [(20, 50), (80, 50)], highway='primary', bridge='yes')]

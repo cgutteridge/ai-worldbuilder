@@ -314,8 +314,10 @@ def _stairs(path, first=None, last=None) -> list:
     along a skewed line must be a staircase. Of the two cells that can fill a corner, the one
     nearer the local straight line through the neighbouring columns is taken, so the staircase
     stays on the centre line and the first of two equal choices wins. ``first`` and ``last`` name
-    the direction a recorded rail end leads into the path (``'east'``): a diagonal first or last
-    step takes the corner that agrees with it, so the join direction still meets the built path.
+    the direction a recorded rail end leads into the path (``'east'``). Where the staircase would
+    leave that end another way, on a diagonal or a straight first or last step, the nearest step
+    along the recorded direction is moved to the end, which shifts the columns between by one. A
+    direction the path never steps in is left unmet, for the caller to refuse.
     """
     pts = [tuple(c) for c in path]
     out = pts[:1]
@@ -325,21 +327,41 @@ def _stairs(path, first=None, last=None) -> list:
             continue
         if a[0] != b[0] and a[1] != b[1]:
             options = ((b[0], a[1]), (a[0], b[1]))
-            hinted = None
-            if i == 0 and first in cellmath.FACING:
-                hinted = (a[0] + cellmath.FACING[first][0], a[1] + cellmath.FACING[first][1])
-            elif i == n - 1 and last in cellmath.FACING:
-                hinted = (b[0] + cellmath.FACING[last][0], b[1] + cellmath.FACING[last][1])
-            if hinted in options:
-                out.append(hinted)
-            else:
-                (x0, z0), (x1, z1) = pts[max(i - 6, 0)], pts[min(i + 7, n)]
-                length = math.hypot(x1 - x0, z1 - z0) or 1.0
+            (x0, z0), (x1, z1) = pts[max(i - 6, 0)], pts[min(i + 7, n)]
+            length = math.hypot(x1 - x0, z1 - z0) or 1.0
 
-                def off(c):
-                    return abs((x1 - x0) * (z0 - c[1]) - (x0 - c[0]) * (z1 - z0)) / length
-                out.append(min(options, key=off))
+            def off(c):
+                return abs((x1 - x0) * (z0 - c[1]) - (x0 - c[0]) * (z1 - z0)) / length
+            out.append(min(options, key=off))
         out.append(b)
+    return _leave_ends(out, first, last)
+
+
+def _leave_ends(path: list, first=None, last=None) -> list:
+    """A 4-connected ``path`` reordered so it leaves each end along its recorded direction.
+
+    The same steps in another order, so both ends and the length stay: the first step along
+    ``first`` moves to the start, the last step against ``last`` moves to the finish. A direction
+    with no step to move is left unmet.
+    """
+    steps = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(path, path[1:])]
+    if not steps:
+        return path
+    kept = 0  # leading steps the finish must not take
+    if first in cellmath.FACING:
+        want = tuple(cellmath.FACING[first])
+        if want in steps:
+            steps.insert(0, steps.pop(steps.index(want)))
+            kept = 1
+    if last in cellmath.FACING:
+        # ``last`` points from the end back into the path, so the final step runs against it
+        want = (-cellmath.FACING[last][0], -cellmath.FACING[last][1])
+        found = [i for i in range(kept, len(steps)) if steps[i] == want]
+        if found:
+            steps.append(steps.pop(found[-1]))
+    out = path[:1]
+    for dx, dz in steps:
+        out.append((out[-1][0] + dx, out[-1][1] + dz))
     return out
 
 
