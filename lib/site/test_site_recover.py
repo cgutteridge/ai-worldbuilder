@@ -641,6 +641,93 @@ class TestRecoveryEntities(Aborted):
         self.assertEqual(self.entry().status, 'begun')
 
 
+class TestRestoreDrift(Base):
+    """#751: what the game changes between an undo or restore write and its readback."""
+
+    DIRT_POS, AIR_POS, GRASS_POS = (X0, 60, Z0), (X0, 61, Z0), (X0 + 1, 60, Z0)
+
+    def setUp(self):
+        super().setUp()
+        self.blocks.write(self.GRASS_POS, 'minecraft:grass_block')
+        self.blocks.flush()
+
+    def game_changes(self, water='minecraft:water[level=3]'):
+        """Every writer call is followed by grass dying and spreading and water running in."""
+        real = site_kit.McpWriter.__call__
+        changes = {self.DIRT_POS: 'minecraft:grass_block', self.GRASS_POS: 'minecraft:dirt',
+                   self.AIR_POS: water}
+
+        def write(writer, writes):
+            real(writer, writes)
+            self.blocks.write_many({p: s for p, s in changes.items() if p in writes.cells})
+
+        return mock.patch.object(site_kit.McpWriter, '__call__', write)
+
+    def output(self, call):
+        with mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            result = call()
+        return result, out.getvalue()
+
+    def test_undo_lands_and_reports_the_flowing_water(self):
+        self.run_apply(make_plan())
+        with self.game_changes():
+            receipt, out = self.output(lambda: self.run_undo('p'))
+        self.assertEqual((receipt.status, receipt.mismatches, receipt.flowing_water), ('landed', 0, 1))
+        self.assertIn('accepted 1 flowing-water position(s) where air was written', out)
+
+    def test_undo_still_fails_on_a_water_source(self):
+        self.run_apply(make_plan())
+        with self.game_changes('minecraft:water[level=0]'), self.assertRaisesRegex(SystemExit, '1 mismatches'):
+            self.run_undo('p')
+        self.assertEqual(self.reg().entries()[-1].status, 'begun')
+
+    def test_restore_command_passes_and_reports_the_flowing_water(self):
+        self.run_apply(make_plan())
+        with self.game_changes(), mock.patch.object(rsb, 'Paced', FakePaced), \
+                mock.patch.object(site_lock, 'check', lambda owner=None: None):
+            _, out = self.output(lambda: rsb.restore('p', apply=True))
+        self.assertIn('accepted 1 flowing-water position(s) where air was written', out)
+
+    def abort_apply(self):
+        FakePaced.abort_on_save = True
+        with self.assertRaises(RuntimeError):
+            self.run_apply(make_plan())
+        FakePaced.abort_on_save = False
+        self.blocks.write(self.AIR_POS, 'minecraft:stone')       # partly landed: recovery rolls back
+        self.blocks.flush()
+        self.set_lock('alice', age_min=200)
+
+    def recover(self):
+        return sr.recover(CELL, apply=True, flush=lambda: None, world_factory=lambda: View(self.blocks))
+
+    def test_rollback_passes_and_reports_the_flowing_water(self):
+        self.abort_apply()
+        with self.game_changes():
+            res = self.recover()
+        self.assertEqual(res['action'], 'rolled-back', res['detail'])
+        self.assertIn('accepted 1 flowing-water position(s) where air was written (apply)', res['detail'])
+
+    def test_rollback_still_fails_on_a_water_source(self):
+        self.abort_apply()
+        with self.game_changes('minecraft:water[level=0]'):
+            res = self.recover()
+        self.assertEqual(res['action'], 'failed', res['detail'])
+        self.assertEqual(self.entry().status, 'begun')
+
+    def test_recover_lands_an_interrupted_undo_and_reports_the_flowing_water(self):
+        self.run_apply(make_plan())
+        FakePaced.abort_on_save = True
+        with self.assertRaises(RuntimeError):
+            self.run_undo('p')
+        FakePaced.abort_on_save = False
+        self.blocks.write_many({self.GRASS_POS: 'minecraft:dirt', self.AIR_POS: 'minecraft:water[level=3]'})
+        self.blocks.flush()
+        self.set_lock('alice', age_min=200)
+        res = self.recover()
+        self.assertEqual(res['action'], 'applied', res['detail'])
+        self.assertIn('accepted 1 flowing-water position(s) where air was written', res['detail'])
+
+
 class TestRestoreCommand(Base):
     """``restore_structure_backup.py <plan> --apply``."""
 
