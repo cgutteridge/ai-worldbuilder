@@ -40,7 +40,7 @@ from layer_common import (AIRS, BLOCK_KIND, cell_contains, ignored_builds,  # no
                           is_air, neighbour_owned, neighbour_owned_states, load_masked_positions, probe_y_range)
 from block_store import SCAN_VOLUME_CAP, block_id  # noqa: E402
 from cellmath import FACING  # noqa: E402
-from entrance_approach import step_flight  # noqa: E402
+from entrance_approach import lowered_treads, step_flight  # noqa: E402
 from pass_mask import build_mask, clip_to_cell  # noqa: E402
 from place_config import plan_name  # noqa: E402
 from site_kit import Plan, World  # noqa: E402
@@ -700,7 +700,8 @@ def entrance_columns(states: Mapping[tuple[int, int, int], str], lidar_hm=None) 
 
     Both sides of each ground-level door and the foot of stairs within three columns of it count.
     A straight flight of stairs or slabs leading down from any door counts in full
-    (:func:`step_flight`), however high the door or long the flight.
+    (:func:`step_flight`), however high the door or long the flight, and so does an approach lowered
+    into higher ground (:func:`lowered_treads`).
 
     @param states: ``{(x, y, z): block state}`` of landed features (``neighbour_owned_states``)
     @param lidar_hm: lidar height map; doors and steps away from terrain level are ignored
@@ -720,7 +721,9 @@ def entrance_columns(states: Mapping[tuple[int, int, int], str], lidar_hm=None) 
             continue
         if block.endswith('_door') and 'half=lower' in str(state):
             for s in (1, -1):               # door states face out of houses but into some shops
-                flights.update(step_flight(states, (x, y, z), (s * way[0], s * way[1]), lidar_hm))
+                side = (s * way[0], s * way[1])
+                flights.update(step_flight(states, (x, y, z), side, lidar_hm))
+                flights.update(q for q, _top in lowered_treads(states, (x, y, z), side, lidar_hm))
             if at_ground(x, y, z):
                 doors[x, z] = way
         elif block.endswith('_stairs') and 'half=top' not in str(state) and at_ground(x, y, z):

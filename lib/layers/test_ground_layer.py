@@ -2461,6 +2461,7 @@ class TestDoorwayGround(SyntheticGroundBox, unittest.TestCase):
         for name, (ledge_stair, step_max, ledge) in cases.items():
             placed = {}
             build = SimpleNamespace(live=World(store=MemoryBlocks(ghost)), owner={}, foreign=set(),
+                                    p=SimpleNamespace(cells={}),
                                     spec={'step_max': step_max, 'ledge_stair': ledge_stair})
             stoop.step_out(build, (6, 3), 'S', 46, lambda x, y, z, st: placed.__setitem__((x, y, z), lc.full(st)))
             self.assertEqual({p: placed.get(p) for p in ledge}, ledge)
