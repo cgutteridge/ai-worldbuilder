@@ -1,6 +1,7 @@
 """site_kit.apply / undo on the cell journal, site_recover.py over in-flight journal entries, and the
 fail-closed mask undo. Everything runs against FakePaced over MemoryBlocks and a tmp world root
 (journal_testkit.LiveApplyCase): no Minecraft, no real site/ files, no lock claim, no world write."""
+import io
 import json
 import os
 import time
@@ -91,6 +92,13 @@ class TestApplyRecordsInTheJournal(Base):
         self.assertIn('site_recover.py status', msg)
         self.assertEqual(self.entry().status, 'begun')
         self.assertEqual(self.view().ground, 'none')
+
+    def test_summary_printed_before_finish_has_no_journal_status(self):
+        with mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            rep = self.run_apply(make_plan())
+        self.assertIn('"journal_seq"', out.getvalue())
+        self.assertNotIn('"journal_status"', out.getvalue())
+        self.assertEqual(rep['journal_status'], 'landed')
 
     def test_entry_records_what_recovery_needs(self):
         FakePaced.abort_on_save = True
@@ -519,6 +527,79 @@ class TestRecover(Aborted):
         self.assertEqual(st['lock']['state'], 'stale')
         self.assertEqual([(f['cell'], f['stage'], f['plan']) for f in st['in_flight']], [(CELL, 'trees', 'p')])
         self.assertEqual(sr.main(['status']), 1)
+
+
+class TestRecoveryEntities(Aborted):
+    """Recovery after "k of N sent": the entities already in the world are not summoned again."""
+
+    A, B, C = (X0, 62, Z0), (X0 + 1, 62, Z0), (X0 + 1, 63, Z0)
+
+    def setUp(self):
+        super().setUp()
+        self.live, self.summoned, self.summon_limit, self.query_reply = [], [], None, None
+        real = FakePaced.text
+
+        def text(client, name, args):
+            if name == 'entity_summon':
+                if len(self.summoned) == self.summon_limit:
+                    raise RuntimeError('summon failed')
+                p = args['position']
+                self.summoned.append((p['x'], p['y'], p['z']))
+                self.live.append((args['entity_type'], self.summoned[-1]))
+                return 'summoned'
+            if name == 'entity_query':
+                if self.query_reply is not None:
+                    return self.query_reply
+                kind = args['selector'].split('type=')[1].rstrip(']')
+                return self.listing([p for k, p in self.live if k == kind], kind)
+            return real(client, name, args)
+
+        patcher = mock.patch.object(FakePaced, 'text', text)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def listing(positions, kind='minecraft:armor_stand'):
+        rows = [f'  - uuid: u{n}\n    type: "{kind}"\n    position:\n      x: {x}\n      y: {y}\n'
+                f'      z: {z}\n    velocity:\n      x: 0\n      y: 0\n      z: 0\n    tags: []'
+                for n, (x, y, z) in enumerate(positions)]
+        return f'[{len(rows)}]:\n' + '\n'.join(rows) if rows else '[]'
+
+    def abort_after(self, sent):
+        plan = make_plan()
+        for pos in (self.A, self.B, self.C):
+            plan.entity('minecraft:armor_stand', pos)
+        self.summon_limit = sent
+        with self.assertRaises(RuntimeError):
+            self.run_apply(plan, cell=CELL)
+        self.summon_limit, self.summoned = None, []
+        self.assertEqual(self.entry().status, 'begun')
+
+    def test_partial_summon_recovery_sends_only_the_missing_entities(self):
+        self.abort_after(2)
+        self.assertEqual(self.recover()['action'], 'applied')
+        self.assertEqual(self.summoned, [self.C])
+        self.assertEqual(self.entry().status, 'landed')
+
+    def test_all_present_summons_nothing_including_a_snapped_position(self):
+        self.abort_after(2)
+        self.live.append(('minecraft:armor_stand', (self.C[0] + 0.5, self.C[1] + 0.5, self.C[2] + 0.97)))
+        self.assertEqual(self.recover()['action'], 'applied')
+        self.assertEqual(self.summoned, [])
+
+    def test_a_neighbour_one_block_away_or_another_type_does_not_count(self):
+        self.abort_after(0)
+        self.live = [('minecraft:armor_stand', self.B), ('minecraft:item_frame', self.A)]
+        self.assertEqual(self.recover()['action'], 'applied')
+        self.assertEqual(self.summoned, [self.A, self.C])
+
+    def test_an_unreadable_listing_summons_nothing_and_keeps_the_entry(self):
+        self.abort_after(1)
+        self.query_reply = 'error: unsupported selector'
+        with self.assertRaises(RuntimeError):
+            self.recover()
+        self.assertEqual(self.summoned, [])
+        self.assertEqual(self.entry().status, 'begun')
 
 
 class TestRestoreCommand(Base):
