@@ -71,6 +71,9 @@ A scheduled corner moves to the nearest straight column (forward on a tie);
 coincident choices share one powered rail. Corners and intermediate rails stay
 plain. Each powered rail has a redstone block in the deck immediately below it,
 so powering adds nothing below a one-block-thick deck.
+Rail bridges and tunnels leave each end along its recorded join direction, moving a step of the
+path where needed, and refuse a direction no step serves or one that runs two tracks of a member
+into the same column.
 
 **Fallbacks and failures.** Every simplification is listed in ``fallbacks`` with a
 reason and every inferred value in ``inferences``. A member that cannot be made
@@ -365,25 +368,35 @@ def _leave_ends(path: list, first=None, last=None) -> list:
     return out
 
 
-def _bore_rail_path(cols, pair) -> list:
+def _meets_joins(path, head, tail) -> bool:
+    """Whether ``path`` leaves ``head`` and ``tail``, its first and last recorded ends, their recorded way."""
+    return all(FACING[_axis(path[j][0] - path[i][0], path[j][1] - path[i][1])] == e['direction']
+               for e, i, j in ((head, 0, 1), (tail, -1, -2)))
+
+
+def _bore_rail_path(cols, pair) -> tuple:
     """Rail columns for a tunnel track: the two recorded ends joined through the bore centre line.
 
     The centre line is the one the lining is built around, so the rails always lie inside the
     bore, which a straight line between the portals does not when the way bends (#645). The path
-    runs in the direction of the centre line whichever way round the ends were recorded.
+    runs in the direction of the centre line whichever way round the ends were recorded, and
+    leaves each end along its recorded direction where ``_stairs`` can.
+
+    @returns: the path, and the two end records in path order
     """
-    head, tail = tuple(pair[0]['at']), tuple(pair[1]['at'])
+    first, last = pair
+    head, tail = tuple(first['at']), tuple(last['at'])
 
     def gap(a, b):
         return abs(a[0] - b[0]) + abs(a[1] - b[1])
     if gap(head, cols[0]) + gap(tail, cols[-1]) > gap(tail, cols[0]) + gap(head, cols[-1]):
-        head, tail = tail, head
+        head, tail, first, last = tail, head, last, first
     seq = list(cols)
     if seq[0] != head:
         seq = _line(head, seq[0])[:-1] + seq
     if seq[-1] != tail:
         seq = seq + _line(seq[-1], tail)[1:]
-    return _stairs(seq)
+    return _stairs(seq, first=first.get('direction'), last=last.get('direction')), (first, last)
 
 
 def _sections(cols, half_width, close: bool = False) -> list:
@@ -566,31 +579,45 @@ def _pairs(rail_ends) -> list:
     return [tracks[k] for k in sorted(tracks)]
 
 
+def _shared_columns(paths) -> set:
+    """Columns that more than one of ``paths`` runs through."""
+    seen, shared = set(), set()
+    for path in paths:
+        shared |= seen & set(path)
+        seen |= set(path)
+    return shared
+
+
 def _rail_level(d: _Draft, rail_ends, *, graded=False) -> tuple:
     """Pinned formation level and per-track paths from the recorded line ends, or a failure.
 
     A recorded end ``level`` is the rail Y (the line records ``formation + 1``, as the crossing
     builder reads it back), so the block under the rail is one lower. Graded bridges
     receive the highest recorded formation level; tunnels still require one level.
+    Moving a step to honour a recorded direction must not run one track into another's column.
     """
     tracks = _pairs(rail_ends)
     if not tracks:
         d.fail(None, 'not ready: no recorded rail join ends for a rail-carrying structure')
         return None, []
-    levels, paths = set(), []
+    levels, paths, unmoved = set(), [], []
     for pair in tracks:
         if len(pair) != 2:
             d.fail(pair[0]['at'], f"track {pair[0]['track_index']} needs exactly two recorded ends,"
                                   f" has {len(pair)}")
             return None, []
         levels |= {e['level'] for e in pair}
-        paths.append(_stairs(_line(tuple(pair[0]['at']), tuple(pair[1]['at'])),
-                             first=pair[0].get('direction'), last=pair[1].get('direction')))
+        line = _line(tuple(pair[0]['at']), tuple(pair[1]['at']))
+        unmoved.append(_stairs(line))
+        paths.append(_stairs(line, first=pair[0].get('direction'), last=pair[1].get('direction')))
     if len(levels) > 1 and not graded:
         d.fail(tracks[0][0]['at'], f'rail join levels disagree: {sorted(levels)}')
         return None, []
     if any(len(p) < 3 for p in paths):
         d.fail(tracks[0][0]['at'], 'rail join ends leave no gap to bridge')
+        return None, []
+    if len(_shared_columns(paths)) > len(_shared_columns(unmoved)):
+        d.fail(tracks[0][0]['at'], 'rail join directions run parallel tracks into the same column')
         return None, []
     return max(levels) - 1, paths
 
@@ -964,8 +991,7 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             return 0
         profiles, rail_levels, nearest = [], {}, {}
         for ti, (path, pair) in enumerate(zip(paths, _pairs(rail_ends))):
-            if any(FACING[_axis(path[j][0] - path[i][0], path[j][1] - path[i][1])] != e['direction']
-                   for e, i, j in ((pair[0], 0, 1), (pair[1], -1, -2))):
+            if not _meets_joins(path, *pair):
                 d.fail(pair[0]['at'], 'rail join direction disagrees with the structure path')
                 return 0
             profile = railway_plan.bridge_profile(path, pair)
@@ -1611,9 +1637,18 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
     iw, head = p['inner_half_width'], p['headroom']
     t = [terrain(*c) for c in cols]
     if rail:
-        level, _paths = _rail_level(d, rail_ends)
+        level, paths = _rail_level(d, rail_ends)
         if d.failed:
             return
+        pairs = _pairs(rail_ends)
+        ordered = pairs
+        if len(pairs) == 1:
+            path, ends = _bore_rail_path(cols, pairs[0])
+            paths, ordered = [path], [ends]
+        for path, ends, pair in zip(paths, ordered, pairs):
+            if not _meets_joins(path, *ends):
+                d.fail(pair[0]['at'], 'rail join direction disagrees with the structure path')
+                return
         floors = [level] * n
         source = 'rail join'
     else:
@@ -1689,10 +1724,7 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
             for y in range(fl, hi + 1):
                 d.put(x, y, z, p['lining_block'])
     if rail:
-        pairs = _pairs(rail_ends)
-        for pair in pairs:
-            path = (_bore_rail_path(cols, pair) if len(pairs) == 1
-                    else _stairs(_line(tuple(pair[0]['at']), tuple(pair[1]['at']))))
+        for path, pair in zip(paths, pairs):
             _structure_rails(d, path, level)
             for e in pair:
                 d.joins.append({'at': list(e['at']), 'level': e['level'], 'direction': e['direction'],
