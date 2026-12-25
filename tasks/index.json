@@ -25,13 +25,13 @@
     },
     {
       "id": 750,
-      "title": "structure_build: bridges cannot honour a recorded east join and treat the rail's continuation as a crossing",
+      "title": "Rail bridges fail to plan: join direction ignored, own line counted as crossed",
       "status": "todo",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "Found 2026-12-25 designing structure_55_m39_1 and structure_55_m39_3 (southampton-build, cell 55,-39). Offline planning refuses twice: _stairs cannot honour the recorded east join, and the railway's own continuation counts as a crossing. With both patched in a scratch copy they plan (specs set 2 blocks of air over Kent Road, posted 2.67 m). The railway railway_55_m40 must land first (abutments come from its spec). Owner 2026-12-25 chose to redo ground before these two structures, so building them later makes ground stale again. Specs: worlds/southampton-build/site/builds/structure_55_m39_{1,3}.json."
+      "notes": "Seen 2026-12-25, southampton-build cell 55,-39, designing structure_55_m39_1 and structure_55_m39_3 (specs in worlds/southampton-build/site/builds/). Per the review: (1) _stairs applies the recorded direction only to a diagonal end step; structure_55_m39_1 starts north against \"east\" and _3 ends the same way, so structure_plan.py refuses. (2) structure_evidence._crossings counts lower-layer ways that only touch at an end node (24299016; 237029735, 510881165). Keep road continuations, whose points drive landings.\nDeliverable: honour the direction on cardinal end steps; exclude end-touching rail continuations; synthetic tests.\nCheck: both specs, regenerated, dry-run without refusal.\nrailway_55_m40 is built. Ground in 55,-39 was redone before these two (owner decision), so building them makes it stale again.\n"
     }
   
     
