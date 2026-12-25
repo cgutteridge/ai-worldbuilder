@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 755,
+  "nextTaskId": 757,
   "tasks": [
     {
       "id": 599,
@@ -36,7 +36,27 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen 2026-12-25, southampton-build, rebuilding the St Anns Court, Blenheim and Hartley house groups. reapply_feature refuses (\"refusing to drop N planned cells owned by earlier builds\") when a house_build or feature_build rebuild overlaps its cells' ground, trees or decor, so layers were undone and relaid by hand (about 20 steps, session observation). A deferred-group refusal then stopped four rebuilds after the hand undos, leaving 50,-42 on ghost ground in between. reapply_feature does check deferred groups before its own undo. GroundRebuild (lib/builds/structure_ground_rebuild.py) covers only structure_build, ground only.\nDeliverable: one sequence (decor, trees, ground undo; prepare; rebuild; relay) for house_build, feature_build and structure_build, replacing GroundRebuild; every gate runs before the first undo.\nFiles: lib/builds/feature_reapply.py, lib/builds/structure_ground_rebuild.py, layer redo.\nCheck: a reapply dry run for houses_blenheim_gardens_w176649313 lists the full sequence; synthetic test: an unanswered deferred group undoes nothing.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/754-reapply-layers", "claimedChatId": "7b4df3b9-ab2d-4c72-8896-7c5ea08a9357"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/754-reapply-layers", "claimedChatId": "7b4df3b9-ab2d-4c72-8896-7c5ea08a9357"},
+    {
+      "id": 755,
+      "title": "Rail tunnel planner ignores recorded join directions",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Noted 2026-12-25 in the task 750 build and review, from reading the code; no case reproduced. _plan_tunnel (lib/builds/structure_plan.py) builds rail paths with _stairs/_bore_rail_path without the recorded join directions and does not check them, so a tunnel could be built with a misaligned join. Also from that review: _leave_ends can take a step from far along a path, shifting every column between by one, with no check that parallel tracks then keep separate rail columns (theoretical). Deliverable: tunnels honour the recorded directions as bridges do; synthetic test."
+    },
+    {
+      "id": 756,
+      "title": "Undo readback tolerances are not fully reported",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Task 751 review nits, 2026-12-25. An undo or rollback write that never reaches a dirt/grass position reads as restored, and those swaps are not counted or printed (flowing water is). format_drift (scripts/cell_registry.py) says every planned block is present for an in-flight undo that passed only by tolerance, and its flowing-water line has no test. Deliverable: count and print dirt/grass swaps, correct the wording, test both."
+    }
   
     
   
