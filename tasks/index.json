@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 758,
+  "nextTaskId": 759,
   "tasks": [
     {
       "id": 599,
@@ -39,7 +39,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Task 754 review nits, 2026-12-25 (lib/builds/layer_reapply.py unless noted). (1) Any live layer in a touched cell starts the sequence, so a plain reapply can now refuse with no clearing command where it used to rebuild; the docstring and doc wording understate the per-cell scope. (2) _plan_rebuild skips the recorded join_pins step that run() applies, so stale pins could fail preflight (fails safe). (3) The rebuild-ground-first command drops --allow-run-split and --owner. (4) A rebuild leaving no trees makes trees_layer exit 'nothing to plant' and stops the sequence. (5) The dismissed-plan clear command does not work for house_build or feature_build plans, and that check ignores the parent-feature and stream-water exemptions. (6) The foreign-plan element_undo command needs the site lock as printed. (7) builder_env does not pop PREVIEW_UNDONE_ENV; one unwrapped line in docs/agents/world-and-live-commands.md. Deliverable: fix or drop each, with tests where behaviour changes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-757", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-757", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
+    {
+      "id": 758,
+      "title": "Warm concrete on unclassed land still gets grass patches: find a second signal, or report that none was found",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "World issue I-118 (S-200, cell 55,-26). Owner verdict in game 2026-12-25: not fixed after the task 731 rule and a ground redo.\n\nCAUSE (partly established). The applied plan report worlds/southampton-build/verification/site/highfield_55_m26_ground-report.json counts 475 columns \"aerial brick away from paths -> lawn\" and 198 \"aerial lawn\" out of 7167; the rebuilt top surface still has 705 grass columns (counts are from different stages, so they do not split the 705 exactly). The 475 read as brick, away from mapped ways, and were caught by neither the pale-warm rule (#731) nor the hardstanding rule (#727). Follow-up to #731: its offline test passed (55,-26 grass 1150 -> 705, boatyard box 211 -> 44), but the owner still judged the yard not fixed. NOT ESTABLISHED: whether those columns miss on colour or are excluded by land-use class or private frontage; which signal separates them from real lawn; whether the 198 aerial-lawn columns are concrete.\n\nDELIVERABLE (spike). Measure why the remaining columns miss, against the cached aerial. Either add one rule with synthetic tests that meets the acceptance below, or record in the task notes what was tried and why no rule is safe, so the owner can decide on wontfix. Do not just loosen the #731 thresholds (its margin against dry straw is small) or change aerial_class. Files: lib/layers/ground_layer.py, lib/sources/ground_sources.py, their tests; if a rule lands, docs/adr/006 and rules/craftsmanship.md. Generic: no place or cell names in code. No live rebuild.\n\nACCEPTANCE (if a rule lands). python3 scripts/ground_layer.py --world southampton-build --cell 55,-26 --skip-preview (no block writes): grass on the kinds: line falls from about 705 to under 350 (suggested threshold). The same command on 50,-43 (residential) and 48,-40 (parched lawn): grass changes by at most 5% from a run made before the change.\n\nCHECK (S-200, only if a rule lands, after a separately authorised ground redo of 55,-26): the concrete boatyard by the river is not patched with grass."
+    }
   
     
   
