@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 752,
+  "nextTaskId": 753,
   "tasks": [
     {
       "id": 599,
@@ -42,6 +42,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen 2026-12-25, southampton-build cell 48,-44 (issue I-107). element_undo of highfield_48_m44_ground left its journal entry 'begun'; site_recover then failed its readback repeatedly before passing. Code: check_restored (lib/site/restore_structure_backup.py) accepts dirt for planned grass, not the reverse; the undo readback (lib/journal/cell_journal.py, _finish) does the same and tolerates no water. A kept log shows one failed rollback with 2 grass-over-dirt positions. Session observation only: the 38-48 flowing-water mismatches at y37 (x6152-6153) and about 10 recovery retries. Water source unverified. Game ticks were reportedly frozen before the passing recovery; not confirmed.\nEffect: 48,-44 ground cannot be redone, the Students' union door stays blocked, and 48,-44 trees and decor stay marked invalid.\nDeliverable: undo and restore readbacks accept dirt and grass either way, and accept flowing water (level above 0, never a source) where air was written, counted in the output. Synthetic tests for both directions.\nFiles: lib/site/site_kit.py (undo), lib/journal/cell_journal.py, lib/site/restore_structure_backup.py, lib/site/site_recover.py.\nCheck: the tests; then in a world run, the 48,-44 ground redo (susu_w33830305 reapply is due there too) lands with 0 mismatches and 6224,53,-5555 is air.\n"
+    },
+    {
+      "id": 752,
+      "title": "A feature planned in one cell is refused because its home cell is another",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen 2026-12-25, southampton-build. r3006921 is in cell 47,-44's plan but feature_build refuses: \"needs-prep 47,-45: feature plan r3006921 absent from cell plan\". The footprint is 1536 columns in 47,-44 and 1472 in 47,-45; the gate takes the majority cell of the written positions (lib/journal/cell_readiness.py, about lines 874 and 980; lib/journal/cell_journal.py, about line 1756). Unverified: which written positions tip the majority. propose-features --cell 47,-45 --record records nothing.\nDeliverable: the primary cell is the cell whose plan holds the feature, in both the gate and the journal, with a synthetic test.\nCheck: the dry run of site/builds/r3006921.json reports ready and the apply lands. 47,-44 ground (laid first, owner decision) goes stale when it lands.\n"
     }
   
     
