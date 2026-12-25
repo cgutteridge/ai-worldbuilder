@@ -16,33 +16,33 @@
     {
       "id": 746,
       "title": "Site recovery can summon entities a second time after a partial summon failure",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Review nit on #741. site_recover's applied path re-runs the writer with all journalled entities, so after a 'k of N sent' failure with matching blocks all N are summoned again. Skip entities already present, with a synthetic test, and narrow the 'entity summons are never repeated' sentence in rules/process.md to within one apply. Also in site_kit.apply, leave journal_status out of the summary printed before ticket.finish (it reads as begun on an apply that then lands)."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-746", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"},
     {
       "id": 747,
       "title": "Doorway approaches: clear headroom over the ledge stair and keep trees and decor out of the lowered columns",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from #742. stoop.step_out places a ledge stair without clearing the two blocks above it; door_clearance (used by trees and decor) does not include the lowered sill-height columns. Synthetic tests."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-747", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"},
     {
       "id": 748,
       "title": "Misleading refusal and step messages for partial specs and declined streams",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from #743 and #739. Applying a partial-named spec is refused with 'prepare first', but preparing never creates that plan: say to request the whole row. A stream step held back by a declined cell with nothing to build prints 'until the stream step of X lands': say restore-stream reopens it. A reused neighbour from an old read cache without a fascia-frames file loses its shop front while reported as reused: say so in the printed report."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/task-748", "claimedChatId": "a056b895-5e96-4975-b6fc-c3e93cac0183"}
   
     
   
