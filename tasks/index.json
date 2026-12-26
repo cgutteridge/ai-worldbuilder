@@ -25,13 +25,13 @@
     {
       "id": 767,
       "title": "Bridge parts 1: pavement test and cross-carrier grouping",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 1: pavement-member test, grouping of host and pavements into one spec, pavement_of override, sidewalk tags in structure evidence, inference lines; synthetic tests."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-767", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
     {
       "id": 768,
       "title": "Bridge parts 2: combined surfaces, supports and edges",
