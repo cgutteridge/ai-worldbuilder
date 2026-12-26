@@ -613,6 +613,125 @@ class TestUndo(Base):
         self.build('house', 'feature', dict.fromkeys(where, STONE))
         return where
 
+    def mismatched_undo(self):
+        """``house`` over ``base``, undone non-strict with one position (``late``) never written."""
+        under, open_, late = P(0, 0), P(0, 0, 1), P(0, 0, 2)
+        self.build('base', 'feature', {under: GLASS})
+        self.build('house', 'feature', dict.fromkeys((under, open_, late), STONE), modifies=('base',))
+
+        def write(w):
+            self.apply(w)
+            self.blocks.write(late, STONE)
+
+        receipt = self.reg.change(Undo('house', strict=False), write)
+        self.assertEqual((receipt.status, receipt.mismatches), ('mismatched', 1))
+        return receipt.seq, under, open_, late
+
+    def entry_status(self, seq):
+        entry = next(e for e in self.reg.entries() if e.seq == seq)
+        return entry.status
+
+    def test_fix_neither_lands_nor_rewrites_a_mismatched_undo(self):
+        from cell_registry import format_drift
+        seq, under, open_, late = self.mismatched_undo()
+        writes, lines, landing = len(self.applied), len(self.lines()), []
+        for fix in (False, True, True):
+            drift = self.reg.reconcile(fix=fix, apply=self.apply, on_undo_land=landing.append)
+            self.assertEqual([(i.kind, i.seq, i.count, i.plans, i.fixed) for i in drift],
+                             [('mismatched-undo', seq, 1, ('house',), False)])
+            self.assertEqual((drift.upgraded, drift.clean), (0, False))
+        self.assertEqual((len(self.applied), len(self.lines()), landing), (writes, lines, []))
+        self.assertEqual(tuple(map(self.blocks.read, (under, open_, late))), (GLASS, AIR, STONE))
+        self.assertEqual(self.reg.owned([late]), {late: ('house', STONE)})
+        report = format_drift(drift, registry=self.reg, fix=True)
+        self.assertIn('site_lock.py --world <world> run reconcile', report)
+        self.assertIn('element_undo.py --world <world> house --apply', report)
+
+    def test_fix_lands_a_mismatched_undo_once_its_writes_read_back(self):
+        from cell_registry import format_drift
+        seq, under, open_, late = self.mismatched_undo()
+        self.blocks.write(late, 'minecraft:water[level=3]')          # accepted where air was written
+        self.blocks.flush()
+        dry = self.reg.reconcile()
+        self.assertEqual([(i.kind, i.count, i.flowing_water) for i in dry], [('mismatched-undo', 0, 1)])
+        self.assertIn('reconcile 0,0 --fix', format_drift(dry, registry=self.reg))
+        self.assertEqual(self.entry_status(seq), 'mismatched')
+
+        def landing(entry):
+            self.assertEqual((entry.seq, self.entry_status(seq)), (seq, 'mismatched'))
+
+        drift = self.reg.reconcile(fix=True, apply=self.apply, on_undo_land=landing)
+        self.assertEqual((list(drift), drift.cleared), ([], (('undo:house', seq),)))
+        self.assertIn('accepted 1 flowing-water position(s)', format_drift(drift, registry=self.reg, fix=True))
+        self.assertEqual(self.entry_status(seq), 'landed')
+        self.assertEqual(self.reg.owned([under, open_, late]), {under: ('base', GLASS)})
+
+    def test_failed_bookkeeping_leaves_the_undo_as_it_was(self):
+        def fail(_entry):
+            raise OSError('mask archive')
+
+        seq, _under, _open, late = self.mismatched_undo()
+        self.blocks.write(late, AIR)
+        self.blocks.flush()
+        with self.assertRaisesRegex(OSError, 'mask archive'):
+            self.reg.reconcile(fix=True, apply=self.apply, on_undo_land=fail)
+        self.assertEqual(self.entry_status(seq), 'mismatched')
+        ticket = self.reg.begin(Undo('house'))
+        self.apply(ticket.writes)
+        with self.assertRaisesRegex(OSError, 'mask archive'):
+            self.reg.reconcile(fix=True, apply=self.apply, on_undo_land=fail)
+        self.assertEqual(self.entry_status(ticket.seq), 'begun')
+        landing = []
+        self.assertTrue(self.reg.reconcile(fix=True, apply=self.apply, on_undo_land=landing.append).clean)
+        self.assertEqual([e.seq for e in landing], [ticket.seq])
+        self.assertEqual(self.entry_status(ticket.seq), 'landed')
+
+    def test_running_the_undo_again_clears_a_mismatched_undo(self):
+        seq, under, open_, late = self.mismatched_undo()
+        self.assertEqual(self.reg.change(Undo('house'), self.apply).status, 'landed')
+        drift = self.reg.reconcile(fix=True, apply=self.apply)
+        self.assertEqual((list(drift), drift.upgraded), ([], 0))
+        self.assertEqual(self.entry_status(seq), 'mismatched')
+        self.assertEqual(self.reg.owned([under, open_, late]), {under: ('base', GLASS)})
+
+    def test_partial_rebuild_leaves_only_the_uncovered_writes_to_read_back(self):
+        seq, under, open_, late = self.mismatched_undo()
+        self.blocks.write(late, AIR)                                 # straggler cleared, then redesigned
+        self.blocks.flush()
+        self.build('house', 'feature', {late: GLASS}, modifies=('base',))
+        self.assertEqual([(i.kind, i.count) for i in self.reg.reconcile()], [('mismatched-undo', 0)])
+        drift = self.reg.reconcile(fix=True, apply=self.apply)
+        self.assertEqual((list(drift), drift.upgraded), ([], 1))
+        self.assertEqual(self.entry_status(seq), 'landed')
+        self.assertEqual(tuple(map(self.blocks.read, (under, open_, late))), (GLASS, AIR, GLASS))
+        self.assertEqual(self.reg.owned([under, open_, late]), {under: ('base', GLASS), late: ('house', GLASS)})
+
+    def test_undoing_a_partial_rebuild_does_not_bring_back_a_straggler_it_covered(self):
+        _seq, under, open_, late = self.mismatched_undo()           # the straggler is still standing
+        self.build('house', 'feature', {late: GLASS}, modifies=('base',))
+        self.assertEqual(self.reg.reconcile(fix=True, apply=self.apply).upgraded, 1)
+        self.reg.change(Undo('house'), self.apply)
+        self.assertEqual(tuple(map(self.blocks.read, (under, open_, late))), (GLASS, AIR, AIR))
+
+    def test_mismatched_undo_names_a_newer_build_that_running_it_again_would_remove(self):
+        from cell_registry import format_drift
+        _seq, _under, open_, _late = self.mismatched_undo()
+        report = format_drift(self.reg.reconcile(), registry=self.reg)
+        self.assertNotIn('newer build', report)
+        self.build('house', 'feature', {open_: GLASS}, modifies=('base',))       # ``late`` still fails
+        drift = self.reg.reconcile(fix=True, apply=self.apply)
+        self.assertEqual([(i.kind, i.count, i.newer) for i in drift], [('mismatched-undo', 1, ('house',))])
+        report = format_drift(drift, registry=self.reg, fix=True)
+        self.assertIn('also removes the newer build of house', report)
+        self.assertIn("run reconcile 'undo house' -- python3 scripts/element_undo.py", report)
+
+    def test_mismatched_undo_is_dropped_once_later_builds_cover_all_it_wrote(self):
+        seq, under, open_, late = self.mismatched_undo()
+        self.build('house', 'feature', dict.fromkeys((under, open_, late), STONE), modifies=('base',))
+        drift = self.reg.reconcile(fix=True, apply=self.apply)
+        self.assertEqual((list(drift), drift.upgraded), ([], 0))
+        self.assertEqual(self.entry_status(seq), 'mismatched')
+
     def test_undo_readback_counts_grass_dirt_swaps_and_flowing_water(self):
         grass, dirt, air = self.grass_dirt_air()
         receipt = self.reg.change(Undo('house', strict=True), self.drifting(
