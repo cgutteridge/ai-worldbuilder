@@ -1,54 +1,76 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 777,
+  "nextTaskId": 781,
   "tasks": [
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     {
-      "id": 774,
-      "title": "Regroup cannot declare modifies, and some hints print --cell -x,z",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-ups from task 769, 2026-12-26. (1) A clash with ground or a later build blocks structure_regroup and the tool has no option to add modifies; this may block the river bridge trial (task 770). (2) Hints in cell_readiness (next_actions, propose-features, evidence-only note), registry_verify, site_recover and layer_reapply still print --cell x,z, which older argparse rejects for negative x; cell_readiness.cell_option exists. Deliverable: fix or drop each; synthetic test where behaviour changes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/774", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
-    {
-      "id": 776,
-      "title": "Offer roof-only map outlines (awnings, covered entrances) as features",
-      "status": "doing",
+      "id": 777,
+      "title": "Free-standing and house roofs have no build path",
+      "status": "todo",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "Owner-approved 2026-12-26 (chat), from world issue I-127 (covered entrance awnings left black). Map outlines tagged building=roof are in coverage.OUTBUILDINGS, so cell_features never proposes them as features, and settled_footprint_columns holds outbuilding columns from the ground while unbuilt: the outline is left as ghost blocks forever. feature_build can already build a roof way as a cover when a building spec lists it in ways.\nDo: offer every building=roof outline of useful size (not slivers) as planned work - with the touching building where there is one, on its own where there is none - and make sure a cell is not read as complete, or the ground kept off it, without it being visible as outstanding. Generic over place and provider. Synthetic tests for: roof touching a building, free-standing roof, dismissed roof (ground takes the columns).\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/776", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
+      "notes": "Follow-up from task 776 (worker and review), 2026-12-26. roof outlines are now offered as `kind: roof` features, but a free-standing roof cannot be built by feature_build (a spec with only the roof way is refused) and house_build has no roof-cover form for porches. The cell stays incomplete until a one-off builder script named after the plan id builds it, or it is dismissed; `next` and the ground blocker do not say either. Deliverable: a canopy build path for a free-standing roof, a roof-cover path for house/terrace builds, and next-action text that names what actually works. Also check: an awning can read as built from a neighbour's eaves, and a shed the decor pass already placed on a roof outline is dropped on decor redo. Generic; synthetic tests.\n"
+    },
+    {
+      "id": 778,
+      "title": "Diagonal rail tunnels refused against their own landed line",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in the task 772 review, 2026-12-26. With a real landed railway line, most non-axis rail tunnels are refused by structure_feature.build because the line's bed overlaps the tunnel (84 of 546 one-degree sweep cases build; the rest refuse, on main before and after 772). Deliverable: find which positions clash and let the tunnel coexist with the line's bed, or say why not; synthetic sweep test.\n"
+    },
+    {
+      "id": 779,
+      "title": "Negative coordinates still break relaunches and some hints",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups from task 774, 2026-12-26. Negative coordinates still break on older argparse (pyproject allows 3.10+): scripts/cell_registry.py relaunches under the lock with '--cell', args.cell as two arguments, so the printed prepare --cell=-3,4 --apply hint fails at relaunch; same form in lib/layers/layer_redo.py and lib/site/frontier_ghost.py. Positional negative cells in dismiss-feature and note hints need `--`. Also providers/google-streetview/get/streetview_sample.py, providers/ukdefra-lidar/manage/defra_world.py and the --at/--bbox/--xz hints in cell_sources. Deliverable: fix or drop each; synthetic test.\n"
+    },
+    {
+      "id": 780,
+      "title": "Mismatched builds: unread clears and preflight gap",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups from task 771, 2026-12-26. (1) A mismatched build that owns some positions is still upgraded after reading only those; a cleared position that failed in the same build is never read (widening the check may leave builds blocked by water flowing into cleared space). (2) Preflight (owns_any) does not block on a mismatched air-only build although the cell view shows the feature in progress. Deliverable: fix or drop each; synthetic test.\n"
+    }
+  
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
   
     
   
