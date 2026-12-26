@@ -1049,13 +1049,23 @@ def _corridor_radius(p: dict, crossed: dict) -> int:
     return p['corridor_radius'] or CORRIDOR_RADIUS.get(crossed['carrier'], 3)
 
 
-def _over_pavement_route(crosses: list, p: dict, col) -> bool:
-    """Whether ``col`` is over a crossed route that a pavement member records (it has ``across``)."""
+def _over_pavement_route(crosses: list, p: dict, col, carried: float = 0.0) -> bool:
+    """Whether ``col`` is over a crossed route that a pavement member records (it has ``across``).
+
+    The route does not stop at its outermost crossing points: it is carried ``carried`` blocks
+    straight on past each, so an approach that bends over it does not wall one side (#773).
+    """
     for c in crosses:
         line = c.get('across')
         if not line:
             continue
         r = _corridor_radius(p, c)
+        first, last = line[0], line[-1]
+        run = math.dist(first, last)
+        if carried and run >= 1:
+            ux, uz = (last[0] - first[0]) / run, (last[1] - first[1]) / run
+            line = [(first[0] - ux * carried, first[1] - uz * carried), *line,
+                    (last[0] + ux * carried, last[1] + uz * carried)]
         if (any(math.dist(col, q) <= r for q in (c['at'], *line))
                 or any(cellmath.segment_distance(col, a, b)[0] <= r for a, b in zip(line, line[1:]))):
             return True
@@ -1422,7 +1432,8 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             if end_level > t_ends[which] or (target is not None and target > end_level):
                 strips, over = None, None
                 if d.section and road:
-                    over = lambda cell: _over_pavement_route(st['crosses'], p, cell)  # noqa: E731
+                    width = 2 * d.section.reach(st['id'], hw)
+                    over = lambda cell: _over_pavement_route(st['crosses'], p, cell, width)  # noqa: E731
                 if d.section and road and d.section.ends:
                     path = centreline or _combined_path(d.section, col, p['approach_max'] + 2)
                     strips = (path, *d.section.approach(st['id'], hw, path, deck_set, p['approach_max']))
