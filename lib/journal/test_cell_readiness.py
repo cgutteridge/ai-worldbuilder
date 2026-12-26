@@ -67,7 +67,7 @@ class ReadinessTest(unittest.TestCase):
         policy = ReadinessPolicy(self.world.reg, self.evidence)
         policy.validate((0, 0))
         self.world.reg.build_policy = policy.enforce
-        self.assertIn('current trees required before labels', policy.check((0, 0), 'labels')['blockers'])
+        self.assertIn('built trees required before labels', policy.check((0, 0), 'labels')['blockers'])
         self.world.seed((0, 0), trees=True, decor=True, labels=False)
         before = policy.check((0, 0))
         self.assertTrue(before['ready'])
@@ -77,7 +77,10 @@ class ReadinessTest(unittest.TestCase):
         self.world.seed((0, 0), labels=True)
         self.assertTrue(policy.check((0, 0), 'labels')['complete'])
         self.evidence.revision = 'renamed-road-map'
-        self.assertFalse(policy.check((0, 0))['labels_done'])
+        policy.validate((0, 0))
+        report = policy.check((0, 0))
+        self.assertTrue(report['labels_done'] and report['complete'])
+        self.assertIn('labels', report['dirty_layers'])
 
     def test_missing_labels_are_reported_by_verify_and_gaps(self):
         from cell_readiness import ReadinessPolicy
@@ -640,7 +643,7 @@ class ReadinessTest(unittest.TestCase):
         with self.assertRaisesRegex(Refused, 'stale plan.*journal'):
             self.world.reg.begin(decor)
 
-    def test_ground_redo_stales_unexecuted_plans_but_preserves_current_completion(self):
+    def test_ground_redo_stales_unexecuted_plans_but_preserves_completion(self):
         from cell_readiness import ReadinessPolicy
         self.world.seed((0, 0), ground=True)
         policy = ReadinessPolicy(self.world.reg, self.evidence)
@@ -652,8 +655,6 @@ class ReadinessTest(unittest.TestCase):
                       meta={'evidence_revision': 'evidence-1', 'journal_revision': report['journal_revision']})
         self.assertTrue(report['complete'])
         self.world.seed((0, 0), ground=True)
-        self.assertFalse(policy.check((0, 0))['labels_done'])
-        self.world.seed((0, 0), labels=True)
         self.assertTrue(policy.check((0, 0))['complete'])
         with self.assertRaisesRegex(Refused, 'stale plan.*journal'):
             self.world.reg.begin(trees)
@@ -991,7 +992,7 @@ class ReadinessTest(unittest.TestCase):
         self.assertTrue(policy.validate((0, 0))['ready'])
         self.assertEqual(len(self.world.reg.notes((0, 0), kinds=('clip_coverage-dismiss',))), 2)
 
-    def test_prepare_preserves_partly_built_legacy_cells_and_does_not_certify_old_layers(self):
+    def test_prepare_preserves_partly_built_legacy_cells_and_does_not_certify_old_layers_as_current(self):
         from cell_preparation import prepare_cell
         from unittest import mock
         self.world.seed((0, 0), ground=True, features=('house',), trees=True, decor=True)
@@ -1001,7 +1002,8 @@ class ReadinessTest(unittest.TestCase):
         report = prepare_cell(self.world.reg, self.evidence, (0, 0), apply=True,
                               repairs=repairs, check_lock=lambda: None)
         self.assertTrue(report['ready'])
-        self.assertFalse(report['complete'] or report['trees_current'] or report['decor_current'])
+        self.assertFalse(report['trees_current'] or report['decor_current'])
+        self.assertTrue(report['trees_done'] and report['decor_done'])
         self.assertEqual(before, self.world.reg.cell((0, 0)))
         repairs.ghost.assert_not_called()
         repairs.extract.assert_not_called()
@@ -2231,26 +2233,21 @@ class StaleGroundTest(unittest.TestCase):
         report = self.check()
         self.assertEqual(len(report['ground_stale']), 1)
         self.assertRegex(report['ground_stale'][0], self.CAUSE.replace('VERB', 'landed'))
-        self.assertTrue(report['ready'])                      # ground/feature work is never blocked
-        self.assertIn('--cell 0,0 --layers ground --apply', report['ground_redo'])
+        self.assertTrue(report['ready'])
         # trees/decor that landed over the stale ground (policy off, as in an older journal)
         self.world.reg.build_policy = None
         meta = {'readiness_revision': report['revision']}
         self.world.build('seed_0_0_trees', 'trees', {(1, 61, 8): 'minecraft:oak_log'}, cell=(0, 0), meta=meta)
         self.world.build('seed_0_0_decor', 'decor', {(2, 61, 9): 'minecraft:poppy'}, cell=(0, 0), meta=meta)
+        self.world.seed((0, 0), labels=True)
         report = self.check()
         self.assertTrue(report['trees_current'] and report['decor_current'])
-        self.assertFalse(report['complete'])                  # the stale ground alone keeps it not DONE
-        self.assertIn('--cell 0,0 --layers ground,trees,decor --apply', report['ground_redo'])
-        text = format_readiness(report)
-        self.assertIn('  ground_stale: ground ', text)
-        self.assertIn('  clear: ground stale -> python3 scripts/redo_layer.py', text)
-        trees = self.check('trees')
-        self.assertFalse(trees['ready'])
-        blocker = 'ground stale: ' + report['ground_stale'][0]
-        self.assertIn(blocker, trees['blockers'])
-        self.assertEqual(trees['clear_with'][blocker], report['ground_redo'])
-        self.assertTrue(self.check('trees', redoing=('seed_0_0_ground',))['ready'])   # a ground redo first
+        self.assertTrue(report['complete'])                   # task 798: stale ground stays done
+        warning, = [w for w in report['warnings'] if w.startswith('ground dirty (done): ground ')]
+        self.assertIn('redo only if the owner agrees: ', warning)
+        self.assertIn('--cell 0,0 --layers ground,trees,decor --apply', warning)
+        self.assertIn('  ground_stale: ground ', format_readiness(report))
+        self.assertTrue(self.check('trees')['ready'])
 
     def test_ground_redone_after_the_feature_is_current(self):
         self._seed_legacy_ground()
@@ -2259,15 +2256,13 @@ class StaleGroundTest(unittest.TestCase):
         self.world.seed((0, 0), trees=True, decor=True)
         report = self.check()
         self.assertEqual(report['ground_stale'], [])
-        self.assertIsNone(report['ground_redo'])
         self.assertTrue(self.complete())
 
     def test_stale_ground_command_passes_redo_layers_actual_preflight(self):
         self._seed_legacy_ground()
         self.world.seed((0, 0), features=('house',))
-        report = self.check('trees')
-        command = report['clear_with']['ground stale: ' + report['ground_stale'][0]]
-        layer_command_preflight(command, self.world, self.policy)
+        warning, = [w for w in self.check()['warnings'] if w.startswith('ground dirty (done): ')]
+        layer_command_preflight(warning.split('redo only if the owner agrees: ')[1], self.world, self.policy)
 
     def test_feature_landed_before_ground_does_not(self):
         self.world.seed((0, 0), features=('house',))
@@ -2305,7 +2300,6 @@ class StaleGroundTest(unittest.TestCase):
 
     def assertGroundStale(self, report):
         self.assertEqual(len(report['ground_stale']), 1)
-        self.assertFalse(report['complete'])
 
     def test_identical_rebuild_leaves_layers_current(self):
         self._layers_over_building()
@@ -2449,8 +2443,8 @@ class StaleGroundTest(unittest.TestCase):
             lines = site_status.stale_ground_lines([(0, 0), (5, 5)])
         self.assertEqual(len(lines), 2)
         self.assertRegex(lines[0], r'^  0,0  ground .* is older than feature house landed ')
-        self.assertIn('0,0  clear: ground stale -> python3 scripts/redo_layer.py --world <world> --cell 0,0 '
-                      '--layers ground --apply', lines[1])
+        self.assertIn('0,0  redo only if the owner agrees: python3 scripts/redo_layer.py --world <world> '
+                      '--cell 0,0 --layers ground --apply', lines[1])
 
 
 class TestGroundFloatingLines(unittest.TestCase):

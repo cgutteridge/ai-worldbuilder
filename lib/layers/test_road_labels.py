@@ -422,23 +422,23 @@ class TestJournalledLabels(unittest.TestCase):
         self.assertTrue(self.world.reg.cell((0, 0)).in_flight)
         self.assertFalse(self.world.reg.cell((0, 0)).labels)
 
-    def test_earlier_layer_writes_invalidate_labels(self):
+    def test_earlier_layer_writes_leave_labels_done(self):
         from cell_journal import Build
         for layer in ('feature', 'ground', 'trees', 'decor'):
             with self.subTest(layer=layer):
                 rl.apply_labels(_FakePaced(), (), [(0, 0)], registry=self.world.reg)
                 cells = {(5, 65, 5): 'minecraft:stone'} if layer in ('feature', 'ground') else {}
                 self.world.reg.change(Build('change_' + layer, layer, cells, cell=(0, 0)), self.world.apply)
-                self.assertFalse(self.world.reg.cell((0, 0)).labels)
+                self.assertTrue(self.world.reg.cell((0, 0)).labels)
 
-    def test_feature_undo_invalidates_labels_that_landed_after_it(self):
+    def test_feature_undo_leaves_labels_done(self):
         from cell_journal import Build, Undo
         self.world.reg.change(Build('house', 'feature', {(5, 65, 5): 'minecraft:stone'}, cell=(0, 0)),
                               self.world.apply)
         rl.apply_labels(_FakePaced(), (), [(0, 0)], registry=self.world.reg)
         self.assertTrue(self.world.reg.cell((0, 0)).labels)
         self.world.reg.change(Undo('house'), self.world.apply)
-        self.assertFalse(self.world.reg.cell((0, 0)).labels)
+        self.assertTrue(self.world.reg.cell((0, 0)).labels)
 
     def test_backfill_preview_reads_only_journal_and_never_grandfathers_labels(self):
         from unittest import mock

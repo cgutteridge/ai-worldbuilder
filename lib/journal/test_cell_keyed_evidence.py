@@ -89,7 +89,7 @@ class CellKeyedEvidenceTest(unittest.TestCase):
         self.assertFalse(report['validated'])
         for layer in ('trees', 'decor'):
             state = report['layer_states'][layer]
-            self.assertEqual(state['status'], 'invalid', state)
+            self.assertEqual(state['status'], 'dirty', state)
             causes = ' '.join(state['causes'])
             for name in files:
                 self.assertIn(name, causes)
@@ -187,7 +187,7 @@ class CellKeyedEvidenceTest(unittest.TestCase):
             self.build_layers()
         self.assert_current()
         self._own_entry_changes()
-        self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'invalid')
+        self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'dirty')
 
     def test_a_key_that_is_not_a_cell_counts_everywhere(self):
         self.write(FURNITURE, {'0,0': FILES[FURNITURE](1)})
@@ -251,7 +251,7 @@ class CellKeyedEvidenceTest(unittest.TestCase):
         self._recorded_with_imagery()
         self.mosaic('a-newer', (10, 200, 10))            # listed first, so planners would read it
         report = self.policy().check(CELL)
-        self.assertEqual(report['layer_states']['trees']['status'], 'invalid')
+        self.assertEqual(report['layer_states']['trees']['status'], 'dirty')
         self.assertIn('reference/aerial pixels', ' '.join(report['layer_states']['trees']['causes']))
         (self.root / 'reference' / 'aerial' / 'a-newer' / 'mosaic-z19-2x2-0-0.png').unlink()
         self.assert_current()
@@ -262,7 +262,7 @@ class CellKeyedEvidenceTest(unittest.TestCase):
     def test_recorded_imagery_stamp_with_a_changed_mosaic_stays_stale(self):
         self._recorded_with_imagery()
         self.mosaic('home', (10, 200, 10))
-        self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'invalid')
+        self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'dirty')
 
     def registered_aerial(self):
         folder = self.root / 'reference' / 'aerial' / 'user'
@@ -287,7 +287,7 @@ class CellKeyedEvidenceTest(unittest.TestCase):
                         Image.new('RGB', (1, 1)).save(shot)
                         (shot.parent / 'shot.png.registration.json').write_text(json.dumps(
                             {'image': 'aerial/user/shot.png', 'A': [[1, 0, 900], [0, 1, 900]]}))
-                    self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'invalid')
+                    self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'dirty')
 
     def test_replacing_a_recorded_registered_image_alone_stales_the_stamp(self):
         for name, old in (('before task 713', self.before_task_713), ('new stamp', Patches)):
@@ -297,7 +297,7 @@ class CellKeyedEvidenceTest(unittest.TestCase):
                 with old():
                     self.build_layers()
                 Image.new('RGB', (50, 50)).save(shot)    # out of reach; the registration is untouched
-                self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'invalid')
+                self.assertEqual(self.policy().check(CELL)['layer_states']['trees']['status'], 'dirty')
 
     def test_recorded_neighbour_evidence_check_survives(self):
         self.write(FURNITURE, {'0,0': FILES[FURNITURE](1)})

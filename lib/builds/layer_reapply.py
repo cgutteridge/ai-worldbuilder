@@ -207,7 +207,7 @@ class LayerReapply:
         skip = ['--skip-changed'] if args.skip_changed else []
         undo = '; '.join(self._undo_command(args, f'undo {layer} {_label(cell)}', *cell_option(cell).split(),
                                             '--pass', layer, *skip) for layer in upper)
-        # The landed features leave the ground stale, which refuses trees and decor on their own.
+        # The landed features leave the ground stale, so the restore redoes ground with them.
         restore = restore_command(args.world, cell, ['ground', *upper], allow_empty_trees=True)
         return (f'if the owner agrees to leave {" and ".join(upper)} off {_label(cell)} until they land: '
                 f'{undo}; rerun reapply; after they land, {restore}')

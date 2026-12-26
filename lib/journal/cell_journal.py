@@ -1741,43 +1741,24 @@ class CellRegistry:
         if got is not None:
             return got
         real = ghost_ground = trees = decor = labels = False
-        events: list[tuple[int, int, _Entry]] = []
+        landed: list[_Entry] = []
         flight: list[InFlightView] = []
         for seq in self._by_cell.get(cell, ()):
             e = self._entries[seq]
             if e.status == 'begun':
                 flight.append(InFlightView(e.seq, e.plan, e.pass_))
-            if e.kind == 'undo' and e.status == 'landed' and not e.undone:
-                if any(self._entries[target].pass_ in ELEMENTS and not is_stream_water(self._entries[target])
-                       for target in e.targets):
-                    events.append((e.finish_seq, 2, e))
-            if e.kind != 'build' or e.undone or is_stream_water(e):
-                continue
-            events.append((e.seq, 0, e))
-            if e.status == 'landed':
-                events.append((e.finish_seq, 1, e))
-        for _seq, phase, e in sorted(events, key=lambda t: (t[0], t[1])):
-            if phase == 2:
-                labels = False
-                continue
-            if phase == 0:
-                if cell in e.reopened and e.status != 'landed':
-                    trees = decor = False               # reopening a built feature clears trees+decor
-                    labels = False
-                continue
+            if e.kind == 'build' and not e.undone and e.status == 'landed' and not is_stream_water(e):
+                landed.append(e)
+        # A standing layer stays built whatever lands, fails or is undone around it (task 798);
+        # readiness says what changed. Only its own undo takes the flag away.
+        for e in sorted(landed, key=lambda e: e.finish_seq):
             mine = e.cell == cell
             if e.pass_ == 'ground' and mine:
                 real, ghost_ground = True, False
-                labels = False
-            elif e.pass_ == 'feature' and cell in set(self._layout_cells_of(e)) | set(e.reopened):
-                # Landed content stays done; readiness reports affected layers as dirty.
-                labels = False
             elif e.pass_ == 'trees' and mine:
                 trees = True
-                labels = False
             elif e.pass_ == 'decor' and mine:
                 decor = True
-                labels = False
             elif e.pass_ == 'labels' and mine:
                 labels = True
             elif e.pass_ == 'ghost-ground' and mine:

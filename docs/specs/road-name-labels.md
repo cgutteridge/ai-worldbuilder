@@ -81,11 +81,11 @@ Failed refreshes stay `begun`. Retry the cell's `--apply` under the lock: partia
 are cleared and verified absent before abandoning the old attempt and beginning the replacement.
 Generic block reconciliation/recovery cannot complete an entity-only label attempt.
 
-A feature landing in a layout cell (including its prior footprint), ground, trees or decor
-regeneration, or their undo invalidates labels there. Feature roof-only overhang retains the
-existing neighbour exemption. Invalidation is conservative because clearance and named-road
-placement can change. Evidence changes, including vector-map road names, invalidate the readiness
-stamp. Re-run labels after the earlier work. The owner can record a sign-off with
+A later feature, ground, trees or decor write or undo, and a later evidence change (including
+vector-map road names), leave landed labels done. Readiness shows a warning for a change it can
+name. Re-run labels only when the owner agrees or a sherlock review needs it
+([ADR 011](../adr/011-built-layers-stay-done.md)); after an agreed rebuild, run them after the
+earlier work. The owner can record a sign-off with
 `cell_registry.py approve tx,tz --layers labels`; approval cannot substitute for a pass.
 
 ## Existing cells and backfill

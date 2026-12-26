@@ -196,39 +196,10 @@ def left_report(left):
             'positions': [{'pos': list(pos), 'mask': want, 'live': got} for pos, want, got in left[:LEFT_CAP]]}
 
 
-def redo_refusal(reg, policy, cell, layers, *, world=None, has_mask=None, skip_changed=False):
-    """Why ``redo_layer`` would refuse this redo, read-only (None when it would go ahead).
-
-    Reuses the preflight's own checks, so ``next`` and ``check`` can say the same thing a redo
-    would. The deferred-group question and the live player are not checked here.
-
-    @param reg: cell journal
-    @param policy: readiness policy
-    @param cell: ``(tx, tz)``
-    @param layers: layers the redo covers
-    @param world: block reader for undo mask conflicts; None skips that live read
-    @param has_mask: callable ``layer -> bool`` (default: the mask file exists)
-    @param skip_changed: as the redo option
-    @returns: refusal text, or None
-    """
-    from pass_mask import mask_path
-    layers = [layer for layer in LAYERS if layer in layers]
-    has_mask = has_mask or (lambda layer: mask_path(layer, cell).exists())
-    undos = undo_layers(layers, has_mask)
-    _checks, refusal = readiness_checks(reg, policy, cell, layers, undos)
-    if refusal:
-        return refusal
-    for layer in ('trees', 'decor'):
-        refusal, _left = mask_check(reg, cell, layer, layer in undos, has_mask, world, skip_changed)
-        if refusal:
-            return refusal
-    return None
-
-
 def restore_layers(result):
     """Layers that put a stopped redo back: those left undone, after any ground it had yet to apply.
 
-    A stale ground refuses trees and decor, so a pending ground must be redone with them.
+    A redo that stopped before its ground keeps that ground in the steps left to finish.
 
     @param result: :func:`redo` result
     @returns: layer names in apply order; empty when nothing was left undone

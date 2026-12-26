@@ -13,7 +13,7 @@ Progress is the **cell journal** (`registry/journal.jsonl` via `cell_registry.py
 python3 scripts/cell_registry.py --world <world> next
 ```
 
-That command is read-only and deterministic: the next undone item (marker cell if not DONE, else nearest undone non-held cell). Prepared-cell order: features (on the ghost ground) → ground once → ground-redo (only for an older stale ground) → stream → trees → decor → labels → marker-clear; a cell with no planned features gets ground first (task 286). Unprepared cells return `needs-prep` before a build. A trees/decor/ground redo that `redo_layer` would refuse (missing or drifted mask, readiness gap) is not offered: that cell is passed over, or `next` returns `blocked` with the refusal and its clearing step (task 592). `next` does **not** raise the marker; the build task does.
+That command is read-only and deterministic: the next undone item (marker cell if not DONE, else nearest undone non-held cell). Prepared-cell order: features (on the ghost ground) → ground once → stream → trees → decor → labels → marker-clear; a cell with no planned features gets ground first (task 286). Unprepared cells return `needs-prep` before a build. `next` does **not** raise the marker; the build task does.
 
 Labels are a required entity layer, separate from the four physical Elements. For a `labels`
 work item, run `scripts/road_labels.py --world <world> --cell <tx,tz>` to inspect its deterministic
@@ -163,22 +163,18 @@ at build start. Marker raising can ensure a ghost frontier; report that separate
 Use `check`/`status`/`verify` for effective completion, rather than the journal's map-free `done`
 flag. A cell needs current validated evidence, landed features and fresh trees/decor/labels, no open stream step, marker down,
 and resolved in-flight work. Legacy validation/layers require preparation/review. Ground redo
-preserves trees/decor completion; successful trees generation flags decor for inspection.
-Earlier layer changes reopen labels; re-run them after that work. Newly landed or rebuilt
-features invalidate labels, flag trees/decor in their layout cells, and make those cells'
-ground stale (task 285) until the ground is redone. A rebuild that changes nothing the layer
-met (same columns and lowest blocks, doors and steps, no block or clear dropped, none of the
-layer's blocks written over)
-leaves ground, trees and decor current (task 775). Stream water does none of this: it is planned
-against the finished ground, and a later ground, trees or decor redo keeps it.
+preserves trees/decor completion.
+
+**Built layers stay done** ([ADR 011](../../../docs/adr/011-built-layers-stay-done.md)). A
+ground, trees, decor or labels layer that stands in the world is never queued again, whatever
+lands or changes after it; `check` shows a `dirty (done)` warning instead. Never redo a built
+layer because of a warning. Redo one only when the owner agrees, or a `sherlock` review names it.
+Report new warnings on cells the run touched.
 
 ## Per task
 
 0. Take the JSON from `next`. Handle `needs-prep` and `blocked` as above. Kinds `layer`
    (ground|trees|decor|labels) and `feature` are build work. Labels and `stream` use the mechanical tools above.
-   `ground-redo` is offered, not build work:
-   log its `ground stale:` cause and `clear:` command, exclude the cell for this run like
-   `needs-prep`, and put the redo to the owner; never run it unattended.
    `marker-clear` means content is finished:
    clear the marker under the world lock, then verify effective completion. Recheck readiness
    before each apply; direct builders also enforce the shared policy.
@@ -198,7 +194,7 @@ against the finished ground, and a later ground, trees or decor redo keeps it.
    Exit 0 permits dispatch. On a refusal, report the registry blockers and their clearing
    commands, exclude the cell for this run, and return to `next`. Include the successful
    operation check in the agent brief. Finish every planned feature before ground, then
-   trees, decor and labels; this avoids stale ground and refused layer sessions.
+   trees, decor and labels; this avoids ground warnings and refused layer sessions.
 1. Raise the marker for the target cell if needed (`python3 scripts/cell_marker.py --world <world> --raise tx,tz` under SITE_OWNER) — `next` does not.
 1b. **Re-prepare after raise.** Marker raise calls `lidar_ghost.on_cell_focus` → `targets_for`: before any real work, the ring around focus (focus excluded); once the journal has seeds, `reg.frontier(ring)` (seeds + ring), so a focus cell next to worked cells can be in that set and ghosted by raise. Neighbour `ghost-ground` landings **may** change `planning_revision` / `journal_revision` when a ghost actually lands (`cell_journal.planning_revision` hashes landed geometry including `GHOST_PASSES`). They do **not** change readiness validity: `revision_parts` are `{policy, evidence, plans}` only (`plans` = plan/dismissal notes via `plan_identity`; ghost landings / `planning_revision` are outside that). Re-run prepare so that if the focus cell still has ground `none`, prepare runs `repairs.ghost(cell)` and clears the `terrain: focus ghost baseline required` blocker before build:
 
