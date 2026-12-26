@@ -679,8 +679,10 @@ class TestRestoreDrift(Base):
 
     def test_undo_still_fails_on_a_water_source(self):
         self.run_apply(make_plan())
-        with self.game_changes('minecraft:water[level=0]'), self.assertRaisesRegex(SystemExit, '1 mismatches'):
+        with self.game_changes('minecraft:water[level=0]'), self.assertRaises(SystemExit) as ctx:
             self.run_undo('p')
+        self.assertIn('1 mismatches', str(ctx.exception))
+        self.assertIn('accepted 2 dirt/grass swap(s)', str(ctx.exception))
         self.assertEqual(self.reg().entries()[-1].status, 'begun')
 
     def test_restore_command_passes_and_reports_the_flowing_water(self):
@@ -718,6 +720,7 @@ class TestRestoreDrift(Base):
             res = self.recover()
         self.assertEqual(res['action'], 'failed', res['detail'])
         self.assertEqual(self.entry().status, 'begun')
+        self.assertIn('accepted 2 dirt/grass swap(s)', '\n'.join(res['detail']))
 
     def test_recover_lands_an_interrupted_undo_and_reports_the_flowing_water(self):
         self.run_apply(make_plan())

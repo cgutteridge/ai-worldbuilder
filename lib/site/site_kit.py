@@ -2029,8 +2029,9 @@ def undo(target, *, strict=True, meta=None, keep_changed=False, restore_cleared=
         actual = blocks.read_many(ticket.writes.cells) if ticket.writes.cells else {}
         receipt = ticket.finish(actual)
     except Mismatch as exc:
+        noted = ''.join(f'; {note}' for note in tolerance_notes(exc.flowing_water, exc.dirt_grass))
         raise SystemExit(f'undo {label}: readback has {exc.mismatches} mismatches; journal entry '
-                         f"{exc.seq} left 'begun' (python scripts/site_recover.py status)") from exc
+                         f"{exc.seq} left 'begun' (python scripts/site_recover.py status){noted}") from exc
     from frontier_ghost import preview_frontier, format_preview
     print(format_preview(preview_frontier(registry)), flush=True)
     print(f'undo {label}: entry {receipt.seq} {receipt.status}, {receipt.planned} blocks')

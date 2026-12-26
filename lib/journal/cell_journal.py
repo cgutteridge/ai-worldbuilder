@@ -143,9 +143,15 @@ class Clash(CellJournalError):
 
 
 class Mismatch(CellJournalError):
-    """Strict/mask readback failed; the entry stays ``begun`` for reconcile."""
+    """Strict/mask readback failed; the entry stays ``begun`` for reconcile.
 
-    def __init__(self, seq: int, mismatches: int, sample: Mapping[str, list]) -> None:
+    ``flowing_water`` and ``dirt_grass`` count the positions an undo readback accepted by tolerance.
+    """
+
+    def __init__(self, seq: int, mismatches: int, sample: Mapping[str, list], *,
+                 flowing_water: int = 0, dirt_grass: int = 0) -> None:
+        self.flowing_water = flowing_water
+        self.dirt_grass = dirt_grass
         self.seq = seq
         self.mismatches = mismatches
         self.sample = dict(sample)
@@ -2147,7 +2153,7 @@ class CellRegistry:
                    if not same_state(s, readback.get(p), grass_may_decay=True)}
         sample = {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:SAMPLE]}
         if bad and t.strict:
-            raise Mismatch(t.seq, len(bad), sample)
+            raise Mismatch(t.seq, len(bad), sample, flowing_water=flowing, dirt_grass=swapped)
         status = 'mismatched' if bad else 'landed'
         self._append({'op': 'finish', 'ref': t.seq, 'status': status, 'mismatches': len(bad)})
         if status == 'landed' and e.kind == 'build' and e.pass_ == 'ground':
@@ -2445,16 +2451,21 @@ class CellRegistry:
                   apply: Apply | None = None) -> Drift:
         """Compare the journal with the blocks (flushes the store first).
 
+        An in-flight undo has not voided its targets yet, so the positions it writes or keeps as
+        hand-changed are not reported (or repaired) as drift of the plan being undone; the positions
+        it writes are judged by its own ``in-flight`` finding.
+
         Kinds: ``in-flight`` (a ``begun`` entry), ``missing`` / ``foreign`` (a position the fold owns is
         absent / holds another block), ``ghost-missing`` (frontier cell lacks ghost ground or features;
         reported only when a ``ghosts`` planner is set), ``ghost-stale`` (ghost features still owned
         inside a real feature's footprint).
 
         With ``fix`` (needs ``apply``): begun entries are read back and landed, re-writing the recorded plan
-        first when it does not match; missing/foreign positions are re-written from their current owner
-        (journalled as an informational ``repair`` line); mismatched entries whose owned blocks now read
-        back are upgraded to ``landed``; follow-up Builds are applied. Re-written plans carry journalled
-        signs (always) and entities (when the full plan is re-committed, not on a partial cell repair).
+        first when it does not match (an undo that still mismatches stays begun); missing/foreign
+        positions are re-written from their current owner (journalled as an informational ``repair``
+        line); mismatched entries whose owned blocks now read back are upgraded to ``landed``; follow-up
+        Builds are applied. Re-written plans carry journalled signs (always) and entities (when the full
+        plan is re-committed, not on a partial cell repair).
 
         @param cells: cells in scope (default: every cell the journal mentions)
         @param fix: repair what is found
@@ -2483,17 +2494,22 @@ class CellRegistry:
                     apply(writes)
                     self._flush_after_write()
                     bad, flowing, swapped = self._bad_in_flight(e, writes.cells)
-                self._finish_line(seq, 'mismatched' if bad else 'landed', len(bad))
+                # An undo stays begun until it reads back: finished 'mismatched' it owns nothing, so the
+                # upgrade below would land it unread and void its targets.
+                if not (bad and e.kind == 'undo'):
+                    self._finish_line(seq, 'mismatched' if bad else 'landed', len(bad))
                 fixed = not bad
             items.append(DriftItem(min(hit), 'in-flight', seq, len(bad) if bad else 0,
                                    {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:5]},
                                    (e.plan,), fixed, flowing_water=flowing, dirt_grass=swapped))
         # 2. missing / foreign blocks under landed or mismatched entries
         upgraded = 0
+        undoing = self._held_by_undos(scope)
         for cell in self._known_cells():
             if scope is not None and cell not in scope:
                 continue
-            owners = {p: o for p, o in self._cell_owners(cell).items() if o.seq not in self._begun}
+            owners = {p: o for p, o in self._cell_owners(cell).items()
+                      if o.seq not in self._begun and p not in undoing.get(o.seq, ())}
             missing, foreign = self._classify(owners)
             repaired = 0
             for kind, found in (('missing', missing), ('foreign', foreign)):
@@ -2533,6 +2549,18 @@ class CellRegistry:
             items = [replace(i, fixed=True) if (i.kind == 'ghost-missing' and i.cell not in need)
                      else i for i in items]
         return Drift(tuple(items), upgraded, tuple(cleared))
+
+    def _held_by_undos(self, scope: set[Cell] | None) -> dict[int, set[Pos]]:
+        """``{target seq: positions}`` that a begun undo in scope writes or keeps as hand-changed."""
+        held: dict[int, set[Pos]] = {}
+        for seq in self._begun:
+            u = self._entries[seq]
+            if u.kind != 'undo' or (scope is not None and not set(u.cells) & scope):
+                continue
+            positions = set(self._blob(u.blob)) | {tuple(p) for p in u.meta.get('kept', ())}
+            for t in u.targets:
+                held.setdefault(t, set()).update(positions)
+        return held
 
     def _bad(self, planned: Mapping[Pos, str]) -> dict[Pos, list]:
         actual = self.blocks.read_many(planned)
