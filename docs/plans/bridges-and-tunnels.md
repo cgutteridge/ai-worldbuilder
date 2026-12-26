@@ -61,6 +61,12 @@ drafts and must not be added to the tracker without the owner's instruction.
   A tunnel bore has no one-cell holes on a diagonal and no lining on a rail column, and a
   single track whose recorded end lies on the centre line inside the way's span starts its rails
   there (#762).
+  On a level floor, no section's lining stands inside another section's interior below the roof:
+  where such a wall touched ground outside the bore, it moves out by one column. A sloped bore keeps
+  those walls, because they also cover the floor and roof steps between sections. A rail that leaves the interior (the leg to an end
+  beside the centre line, or a parallel track running straight where the way bends or lies far from
+  it) gets its own floor, headroom and walls, so a track far from the way has a narrow passage
+  beside the main bore. The cover check still reads the centre line only (#766).
   A recorded end that sits a few columns off the bore is joined to it by a staircase, and a diagonal
   first or last step takes the corner the end's direction points along. Powered rails sit on straight
   cells, which a span near 45 degrees barely has, so such a span is mostly unpowered; spans count
