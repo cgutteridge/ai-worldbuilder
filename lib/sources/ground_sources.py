@@ -745,12 +745,16 @@ def pale_warm_columns(rgb: dict) -> set:
             if sum((x + a, z + b) in pale for a in (-1, 0, 1) for b in (-1, 0, 1)) >= PALE_NEED}
 
 
+SHADE_HUE = (100.0, 200.0)   # bluish-green: greenery in shade on the z19 mosaic, at any saturation (#728)
+
 # Brick colour with no vegetation around it is a yard, not a lawn (#758): lawn and gardens come with hedges,
-# shrubs and trees. Vegetation is a mosaic hue in VEG_HUE with at least VEG_SAT saturation: olive sunlit
-# foliage starts near hue 45, above sun-lit concrete and straw. A column is bare when at most BARE_VEG_SHARE
-# of the columns within BARE_REACH are vegetation and at least BARE_PAVING_SHARE of those within
-# BARE_PAVING_REACH are neutral paving. Calibrated on one boatyard against four residential cells.
-VEG_HUE, VEG_SAT = (45.0, 170.0), 0.13
+# shrubs and trees. Vegetation is a mosaic hue in VEG_HUE that has at least VEG_SAT saturation, is dim, or
+# is in SHADE_HUE: olive sunlit foliage starts near hue 45, above sun-lit concrete and straw, and canopy in
+# shade turns bluish and weak. Only light neutral columns count as paving, so shade and dark water never do.
+# A column is bare when at most BARE_VEG_SHARE of the columns within BARE_REACH are vegetation and at least
+# BARE_PAVING_SHARE of those within BARE_PAVING_REACH are paving. Calibrated on one boatyard against four
+# residential cells.
+VEG_HUE, VEG_SAT = (45.0, SHADE_HUE[1]), 0.13
 BARE_REACH, BARE_VEG_SHARE = 16, 0.02
 BARE_PAVING_REACH, BARE_PAVING_SHARE = 8, 0.25
 BARE_SEEN = 0.9                         # share of the vegetation window that must be sampled to judge it
@@ -775,9 +779,13 @@ def bare_surround_columns(rgb: dict, columns) -> set:
     for q, c in rgb.items():
         h, s, _lum = hsv(c)
         kind = aerial_class(c)
-        if kind == 'lawn' if isinstance(c, RegRGB) else VEG_HUE[0] <= h <= VEG_HUE[1] and s >= VEG_SAT:
+        if isinstance(c, RegRGB):
+            green = kind == 'lawn'
+        else:
+            green = VEG_HUE[0] <= h <= VEG_HUE[1] and (s >= VEG_SAT or h >= SHADE_HUE[0] or kind == 'dark')
+        if green:
             veg.add(q)
-        elif kind in ('light', 'dark'):
+        elif kind == 'light':
             paving.add(q)
 
     def window(q, reach):

@@ -62,7 +62,7 @@ from block_store import block_id
 
 from ground_sources import (OSMGround, PRI, RegRGB, aerial_class, aerial_rgb,  # noqa: E402
                             line_cells, hsv, majority, pale_warm_columns, MARGIN,
-                            BARE_REACH, bare_surround_columns)
+                            BARE_REACH, SHADE_HUE, bare_surround_columns)
 import cellmath  # noqa: E402
 from bay_lines import mark_car_park_bays  # noqa: E402
 from cell_marker import is_marker_wool  # noqa: E402
@@ -227,7 +227,6 @@ def past_road(best: str, voters, kinds: dict, road, paths=frozenset()) -> str:
 PATH_KINDS = ('paving', 'brick', 'gravel', 'dirt', 'tarmac')
 BRIDGE_REACH = 30       # longest shaded stretch a path is carried across, in blocks
 BRIDGE_ANGLE = 0.82     # cos of the largest bend allowed between a path's two ends (~35°)
-SHADE_HUE = (100.0, 200.0)   # bluish-green: greenery in shade on the z19 mosaic, at any saturation (#728)
 
 
 def _path_ends(shade: set, kind: dict, bound=frozenset()) -> list:

@@ -82,7 +82,8 @@ Bare surroundings signal (#758): tan concrete too dim for the pale warm signal r
 garden has hedges, shrubs or trees near it; a yard has none. On the same land as the pale warm signal (no class,
 `unknown`, or a `surface.hardstanding` class, which already paves this guess), brick colour away from mapped ways
 is paving where `ground_sources.bare_surround_columns` finds at most 2% vegetation colour within 16 columns and at
-least 25% neutral paving within 8. Seen lawn, mapped ground, private frontage, named classes and registered aerial
+least 25% light neutral paving within 8. Shaded greenery counts as vegetation (bluish-green at any saturation, or
+dim with a greenish hue), and no dim or shaded column counts as paving, so dark water does not either. Seen lawn, mapped ground, private frontage, named classes and registered aerial
 columns are unchanged. The thresholds were set on one boatyard and checked by eye on the other planned cells, so
 treat them as provisional. A large bare or parched plot of brick colour, with paving beside it and no vegetation
 for 16 columns, becomes paving.

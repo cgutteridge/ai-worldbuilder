@@ -590,6 +590,52 @@ class TestGroundDecisions(unittest.TestCase):
         no_paving = {q: self.TAN for q in aerial}
         self.assertEqual(gl.classify(cell, live, osm, no_paving, pale_ground=set(live))[1][self.BARE_HOW], 0)
 
+    def test_shaded_greenery_and_dark_water_are_not_paving(self):
+        """A clearing or a shaded garden with bare earth is not a yard (#758)."""
+        # weak bluish-green canopy, blue-green canopy, weak olive canopy, blue-grey and brown dark water
+        dim = ((0.33, 0.374, 0.352), (0.308, 0.365, 0.377), (0.355, 0.366, 0.329), (0.32, 0.34, 0.38),
+               (0.40, 0.38, 0.36))
+        for around in dim:
+            cell, osm, live, aerial = self._tan_yard()
+            aerial.update({q: around for q in aerial if q not in live})
+            kind, how = gl.classify(cell, live, osm, aerial, pale_ground=set(live))
+            self.assertEqual(how[self.BARE_HOW], 0, around)
+            self.assertEqual(kind[(6149, -5627)], 'grass', around)
+
+    def test_shaded_greenery_counts_as_vegetation_beside_paving(self):
+        for canopy in ((0.33, 0.374, 0.352), (0.308, 0.365, 0.377), (0.355, 0.366, 0.329)):
+            hedge = {(6144 + i, -5632 - j) for i in range(-4, 16) for j in range(2, 6)}
+            cell, osm, live, aerial = self._tan_yard()
+            aerial.update({q: canopy for q in hedge})
+            self.assertEqual(gl.classify(cell, live, osm, aerial, pale_ground=set(live))[1][self.BARE_HOW], 0, canopy)
+
+    def test_bare_surround_thresholds(self):
+        """One column each side of the vegetation hue and saturation, both shares and the sampled share."""
+        import colorsys
+        import ground_sources as gs
+        def colour(hue, sat, value=0.7):
+            return colorsys.hsv_to_rgb(hue / 360, sat, value)
+        offsets = [(a, b) for a in range(-gs.BARE_REACH, gs.BARE_REACH + 1)
+                   for b in range(-gs.BARE_REACH, gs.BARE_REACH + 1)]
+        near = [q for q in offsets if max(map(abs, q)) <= gs.BARE_PAVING_REACH and q != (0, 0)]
+        far = [q for q in offsets if max(map(abs, q)) > gs.BARE_PAVING_REACH]
+        def counts(paving=100, green=0, leaf=colour(80, 0.3), seen=len(offsets)):
+            rgb = {q: self.TAN for q in offsets}
+            rgb.update({q: self.NEUTRAL for q in near[:paving]})
+            rgb.update({q: leaf for q in far[:green]})
+            for q in far[len(far) - (len(offsets) - seen):]:
+                del rgb[q]
+            return gs.bare_surround_columns(rgb, [(0, 0)]) == {(0, 0)}
+        self.assertTrue(counts(paving=73))                           # 25% of 289 is 72.25
+        self.assertFalse(counts(paving=72))
+        self.assertTrue(counts(green=21))                            # 2% of 1089 is 21.78
+        self.assertFalse(counts(green=22))
+        self.assertTrue(counts(seen=981))                            # 90% of 1089 is 980.1
+        self.assertFalse(counts(seen=980))
+        for leaf, vegetation in ((colour(46, 0.3), True), (colour(44, 0.3), False), (colour(199, 0.3), True),
+                                 (colour(201, 0.3), False), (colour(80, 0.14), True), (colour(80, 0.12), False)):
+            self.assertEqual(counts(green=22, leaf=leaf), not vegetation, leaf)
+
     def test_surroundings_come_from_the_wider_aerial_and_must_be_seen(self):
         import ground_sources as gs
         cell, osm, live, aerial = self._tan_yard()
