@@ -2748,6 +2748,10 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
                     occupied=None, pavements=None) -> dict:
     """Plan structures as complexes.
 
+    A footway pinned at another level than its road deck (and than its own paved ends) is planned
+    as a footbridge of its own; ``off_level`` of the result maps it to that pin. A pinned road
+    level holds for its pavements.
+
     @param members: structure records (:class:`structure_evidence.Structure`, its dict
         form, or ``{'structure': ..., 'recipe': ..., 'params': {...}, 'split_out': bool}``)
     @param terrain: callable ``(x, z) -> y``, ``{(x, z): y}`` or a lidar mosaic
@@ -2762,11 +2766,46 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
     @param pavements: ``{footway structure id: [host way ids]}`` for the path bridges that are
         pavements of a road bridge among ``members``; a complex holding them also has
         ``bridge_parts`` rows, built parts and gaps
-    @returns: ``{'schema', 'complexes', 'failures'}``; each complex has ``id``, ``status``,
+    @returns: ``{'schema', 'complexes', 'failures'}``, and ``off_level`` when a footway was kept
+        apart; each complex has ``id``, ``status``,
         ``members``, ``joins``, ``shared``, ``clear``, ``footprint``, ``cells``,
         ``fallbacks``, ``inferences`` and ``failures``; a tunnel member also has ``bore``,
         the positions of its floor and air, which another member's lining never occupies
     """
+    pavements, pins, apart = dict(pavements or {}), dict(pins or {}), {}
+    while True:
+        held = {f: pins[h] for f, ways in pavements.items() for h in ('structure-' + str(w) for w in ways)
+                if h in pins and f not in pins}
+        doc = _plan_structures(members, terrain, rail_ends=rail_ends, params=params, cell_size=cell_size,
+                               pins={**pins, **held}, occupied=occupied, pavements=pavements)
+        found = _off_level(doc, pavements, pins)
+        if not found:
+            break
+        apart.update(found)
+        for foot in found:
+            del pavements[foot]
+    if apart:
+        doc['off_level'] = apart
+    return doc
+
+
+def _off_level(doc: dict, pavements: dict, pins: dict) -> dict:
+    """``{footway id: pin}`` for pavements whose route pin is at neither their road deck's level nor
+    a paved end's."""
+    plans = {m['id']: m for c in doc['complexes'] for m in c['members']}
+    out = {}
+    for foot, ways in pavements.items():
+        if foot not in pins or foot not in plans:
+            continue
+        hosts = [plans.get('structure-' + str(w)) for w in ways]
+        levels = {h['level']['top'] for h in hosts if h and h['status'] == 'planned'}
+        if levels and pins[foot] not in levels | {j['level'] for j in plans[foot]['joins']}:
+            out[foot] = pins[foot]
+    return out
+
+
+def _plan_structures(members, terrain, *, rail_ends, params, cell_size, pins, occupied, pavements) -> dict:
+    """One planning pass of :func:`plan_structures` over a fixed set of pavements."""
     items = [_member(m) for m in members]
     structures = {m['structure']['id']: m['structure'] for m in items}
     terr = terrain if isinstance(terrain, Terrain) else Terrain(terrain)
