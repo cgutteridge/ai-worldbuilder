@@ -84,10 +84,8 @@ def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), mod
     ``doorways`` also protects the clearance of earlier landed doors
     (:func:`doorway_clearance_owners`): a planned block there is dropped like an owned cell and
     counts toward the same limit. Clearing to air stays allowed, as does a door owner that
-    ``modifies`` authorizes. A ``keep`` block at the lower level of the clearance is a step the
-    player can climb, so it stays (facing houses share their approach). A ``keep`` block at head
-    height (a door leaf, jamb or raised sill) refuses the plan, because dropping part of an entrance
-    would break it.
+    ``modifies`` authorizes. A ``keep`` block there (door, jamb, sill or step) refuses the plan,
+    because dropping part of an entrance would break it.
     """
     from cell_registry import view_registry
 
@@ -107,12 +105,8 @@ def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), mod
         # A voxel an earlier build already fills is not open air; ownership above decides it.
         fills = [q for q, state in plan.cells.items()
                  if not is_air(state) and (q not in owned or is_air(owned[q][1]))]
-        # The voxel under each kept block tells a step on the doorway floor from a block at head height.
-        under = {(x, y - 1, z) for x, y, z in fills if (x, y, z) in kept}
-        near = doorway_clearance_owners({*fills, *under}, {plan.name, *preview_undone()})
-        blocked = {q: near[q] for q in fills if q in near
-                   and not (near[q] in allowed and (columns is None or (q[0], q[2]) in columns))
-                   and not (q in kept and (q[0], q[1] - 1, q[2]) not in near)}
+        blocked = {q: owner for q, owner in doorway_clearance_owners(fills, {plan.name, *preview_undone()}).items()
+                   if not (owner in allowed and (columns is None or (q[0], q[2]) in columns))}
         entrance = {q: owner for q, owner in blocked.items() if q in kept}
         if entrance:
             lines = [f'{plan.name}: refusing to put {len(entrance)} door or step cells in the '

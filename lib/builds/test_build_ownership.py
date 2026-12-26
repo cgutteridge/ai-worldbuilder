@@ -12,6 +12,7 @@ from unittest import mock
 
 from build_ownership import preserve_real_owners, preserved_report, preview_undone, previewing_undone
 from cell_journal import Undo
+from floaters import cell_glitches
 from feature_build_fixtures import _StoneWorld, build_spec
 import feature_build as F
 import house_build as H
@@ -148,6 +149,13 @@ class PreserveOwnersTest(unittest.TestCase):
                 preserve_real_owners(plan)
 
 
+# (west-facing column, west-facing floor) to the refused step for order (A, B), then (B, A); see
+# BuilderOwnershipTest.build_facing. Step 1 is the second house, step 2 the first house's reapply, so
+# at step 2 both stand with clear doors. None: the order builds and reapplies.
+UNEQUAL = {(18, 49): (2, 1), (18, 51): (1, 2), (19, 49): (2, 1), (19, 51): (1, 2),
+           (20, 49): (None, None), (20, 51): (1, 2)}
+
+
 class BuilderOwnershipTest(unittest.TestCase):
     """Exercise both complete planners against landed synthetic owners."""
 
@@ -214,21 +222,44 @@ class BuilderOwnershipTest(unittest.TestCase):
                           'for the door of first_house', output.getvalue())
             self.assertEqual(world.reg.journal_path.read_bytes(), journal)
 
-    def test_facing_houses_build_in_either_order_and_reapply(self):
-        def cells(x0):
-            return {(x, z) for x in range(x0, x0 + 7) for z in range(20, 27)}
+    def build_facing(self, x0, floor, order):
+        """Build and reapply two facing houses; after each build, patrol every landed door.
 
-        # Gaps of one to four columns; at one column the doorsteps are shared and floors may differ.
-        for x0, floor in ((18, 49), (18, 50), (18, 51), (19, 50), (20, 50), (21, 50)):
-            houses = {'east_facing': dict(x0=10, front='E', neighbours=cells(x0)),
-                      'west_facing': dict(x0=x0, front='W', floor=floor, neighbours=cells(10))}
-            for first, second in (tuple(houses), tuple(reversed(houses))):
-                with self.subTest(x0=x0, floor=floor, first=first), JournalWorld() as world:
-                    for name in (first, second, first, second):
-                        plan = self.plan('house', name=name, **houses[name])
-                        self.assertNotIn('doorway clearance', {
-                            row['reason'] for row in getattr(plan, 'preserved_neighbours', {}).values()})
-                        world.build(name, 'feature', plan.cells, modifies=tuple(houses))
+        @returns: the step (0-3 along ``order`` twice) refused for a doorway, or None when all build
+        """
+        def cells(west):
+            return {(x, z) for x in range(west, west + 7) for z in range(20, 27)}
+
+        houses = {'A': dict(x0=10, front='E', neighbours=cells(x0)),
+                  'B': dict(x0=x0, front='W', floor=floor, neighbours=cells(10))}
+        doors = {}
+        with JournalWorld() as world:
+            for step, name in enumerate(order * 2):
+                try:
+                    plan = self.plan('house', name=name, **houses[name])
+                except SystemExit as refusal:
+                    self.assertIn('doorway clearance', str(refusal))
+                    return step
+                world.build(name, 'feature', plan.cells, modifies=('A', 'B'))
+                doors.update({q: state for q, state in plan.cells.items()
+                              if '_door[' in state and 'half=lower' in state})
+                read = lambda x, y, z: world.blocks.read((x, y, z))
+                self.assertEqual([row for q in doors for row in cell_glitches(read, *q, read(*q))
+                                  if row['kind'] == 'door_to_wall'], [], f'after step {step} ({name})')
+        return None
+
+    def test_level_facing_houses_build_in_either_order_with_clear_doors(self):
+        for x0 in (18, 19, 20, 21):
+            for order in (('A', 'B'), ('B', 'A')):
+                with self.subTest(x0=x0, order=order):
+                    self.assertIsNone(self.build_facing(x0, 50, order))
+
+    def test_unequal_facing_houses_refuse_the_order_that_would_block_a_door(self):
+        # (gap column, west-facing floor): the step refused for each order.
+        for (x0, floor), expected in UNEQUAL.items():
+            for order, step in zip((('A', 'B'), ('B', 'A')), expected):
+                with self.subTest(x0=x0, floor=floor, order=order):
+                    self.assertEqual(self.build_facing(x0, floor, order), step)
 
     def test_both_planners_discount_a_scheduled_ground_undo_and_never_apply_with_it(self):
         for builder, module in (('house', H), ('feature', F)):
@@ -308,7 +339,6 @@ class DoorwayClearanceTest(unittest.TestCase):
     SILL = ((9, 61, 0), (9, 62, 0))
     TREAD = ((8, 60, 0), (8, 61, 0))
     FOOT = ((7, 59, 0), (7, 60, 0))
-    HEAD = (9, 62, 0)
 
     def later(self, *positions, state='minecraft:bricks'):
         return SimpleNamespace(name='house_b', cells=dict.fromkeys(positions, state))
@@ -344,25 +374,24 @@ class DoorwayClearanceTest(unittest.TestCase):
             self.assertEqual(plan.cells, before)
             self.assertEqual(world.reg.journal_path.read_bytes(), journal)
 
-    def test_a_later_door_or_raised_block_at_head_height_refuses_and_names_modifies(self):
-        for positions in (self.SILL, (self.HEAD,), (self.TREAD[1],)):
-            with self.subTest(positions=positions), self.landed() as world:
-                plan = self.later(*positions)
+    def test_a_later_door_or_step_in_the_clearance_refuses_and_names_modifies(self):
+        for position in (*self.SILL, *self.TREAD):
+            with self.subTest(position=position), self.landed() as world:
+                plan = self.later(position)
                 before = dict(plan.cells)
                 journal = world.reg.journal_path.read_bytes()
                 with self.assertRaisesRegex(SystemExit, r'door or step cells(.|\n)*house_a: 1 cells'
                                                         r'(.|\n)*modifies array'):
-                    preserve_real_owners(plan, keep=positions, doorways=True)
+                    preserve_real_owners(plan, keep={position}, doorways=True)
                 self.assertEqual(plan.cells, before)
                 self.assertEqual(world.reg.journal_path.read_bytes(), journal)
-                preserve_real_owners(plan, keep=positions, modifies=['house_a'], doorways=True)
+                preserve_real_owners(plan, keep={position}, modifies=['house_a'], doorways=True)
                 self.assertEqual(plan.cells, before)
 
-    def test_a_later_step_on_the_doorway_floor_and_the_foot_of_a_flight_stay(self):
-        for positions, keep in (((self.SILL[0],), True), ((self.TREAD[0],), True),
-                                (self.FOOT, True), (self.FOOT, False)):
-            with self.subTest(positions=positions, keep=keep), self.landed():
-                plan = self.later(*positions)
+    def test_blocks_at_the_foot_of_a_flight_stay(self):
+        for keep in (True, False):
+            with self.subTest(keep=keep), self.landed():
+                plan = self.later(*self.FOOT)
                 before = dict(plan.cells)
                 preserve_real_owners(plan, keep=before if keep else (), doorways=True)
                 self.assertEqual(plan.cells, before)
