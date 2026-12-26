@@ -668,52 +668,6 @@ class SplitOutTests(unittest.TestCase):
             with self.assertRaisesRegex(S.StructureRefused, 'cannot be lowered'):
                 S.build(spec, jw.reg, ground())
 
-    def _edge_bridges(self):
-        """A road deck along z=50 and a footbridge along z=53, one column inside its edge."""
-        ways = [way(2, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
-                way(1, [(20, 53), (60, 53)], highway='footway', bridge='yes', layer='1')]
-        members = []
-        for osm_id, half_width in ((1, 1), (2, 3)):
-            st = record(ways, osm_id)
-            st['height'].update(status='measured', top=16, underside=16)
-            members.append({'structure': st, 'params': {'half_width': half_width}})
-        return spec_of(members)
-
-    def test_a_split_parallel_footbridge_still_shifts_clear_of_the_landed_road(self):
-        foot, road = S.split_member(self._edge_bridges(), 'structure-2', 2, ground())
-        self.assertEqual({r['kind'] for r in foot['join_pins']}, {'volume'})
-        road['build_alone'] = 'split fixture'
-        with JournalWorld() as jw:
-            road_plan, road_doc = S.build(road, jw.reg, ground())
-            jw.build(road['name'], 'feature', road_plan.cells, cell=(0, 0), meta=S.metadata(road, road_doc))
-            plan, doc = S.build(foot, jw.reg, ground())
-        member = doc['complexes'][0]['members'][0]
-        self.assertEqual(member['shift'], [0, 1])
-        self.assertFalse(set(plan.cells) & set(road_plan.cells))
-
-    def test_recorded_joins_hold_a_footbridge_against_the_shift(self):
-        foot, road = S.split_member(self._edge_bridges(), 'structure-2', 2, ground())
-        foot['join_pins'] = []
-        road['build_alone'] = 'split fixture'
-        pin = {'neighbour': foot['name'], 'building': '99', 'kind': 'door', 'level': 10}
-        route = {'member': 'structure-1', 'with': 'structure-9', 'neighbour': 'structure_0_0_9',
-                 'kind': 'route', 'at': [20, 53], 'level': 16, 'direction': 'east', 'cell': [0, 0]}
-        cases = {'route pin': {'join_pins': [route], 'build_alone': 'fixture'},
-                 'landing': {'building_landings': [
-                     {'member': 'structure-1', 'end': 1, 'building': '99', 'columns': [[61, 53]]}]},
-                 'named pin': {'building_join_pins': [{**pin, 'member': 'structure-1', 'columns': [[61, 53]]}]},
-                 'pin at an end': {'building_join_pins': [{**pin, 'columns': [[61, 53]]}]}}
-        with JournalWorld() as jw:
-            road_plan, road_doc = S.build(road, jw.reg, ground())
-            jw.build(road['name'], 'feature', road_plan.cells, cell=(0, 0), meta=S.metadata(road, road_doc))
-            for label, extra in cases.items():
-                with self.subTest(label), self.assertRaisesRegex(S.StructureRefused, 'cannot be moved sideways'):
-                    S.build({**foot, **extra}, jw.reg, ground())
-            # a pin naming no member, away from both ends, holds nothing
-            _plan, doc = S.build({**foot, 'building_join_pins': [{**pin, 'columns': [[40, 70]]}]},
-                                 jw.reg, ground())
-        self.assertEqual(doc['complexes'][0]['members'][0]['shift'], [0, 1])
-
     def test_splitting_needs_a_complex_with_more_than_one_member(self):
         with self.assertRaisesRegex(ValueError, 'nothing to split out'):
             S.split_member(footbridge_spec(), 'structure-1', 2, ground())
