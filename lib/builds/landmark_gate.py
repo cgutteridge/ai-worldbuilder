@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+from cellmath import cell_option
+
 # Mapped ``building=*`` values that are tier A landmarks (plan industrial-commercial §4/§7).
 LANDMARK_BUILDINGS = frozenset({'church', 'cathedral', 'chapel', 'cinema'})
 # ``amenity=cinema`` is the usual cinema tag when ``building`` is generic.
@@ -92,7 +94,7 @@ def record_street_level_command(tx: int, tz: int) -> str:
     @returns: one-line command with the real ``--record`` flags
     """
     return (
-        f'python3 scripts/cell_sources.py --cell {tx},{tz} '
+        f'python3 scripts/cell_sources.py {cell_option((tx, tz))} '
         f'--record SOURCE --result found|partial|none|blocked --note "..."'
     )
 

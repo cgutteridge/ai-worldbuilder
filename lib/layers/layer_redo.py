@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from script_env import TOOL_ROOT
+from cellmath import cell_option
 from stage_timing import timed_stage
 
 LAYERS = ('ground', 'trees', 'decor')
@@ -244,7 +245,7 @@ def restore_command(world, cell, layers, *, confirm_deferred=False, allow_empty_
     @param layers: from :func:`restore_layers`
     @returns: command text, layers in apply order
     """
-    return shlex.join(['python3', 'scripts/redo_layer.py', '--world', world, '--cell', f'{cell[0]},{cell[1]}',
+    return shlex.join(['python3', 'scripts/redo_layer.py', '--world', world, *cell_option(cell).split(),
                        '--layers', ','.join(layer for layer in LAYERS if layer in layers), '--apply']
                       + (['--confirm-deferred'] if confirm_deferred else [])
                       + (['--allow-empty-trees'] if allow_empty_trees and 'trees' in layers else []))
@@ -311,7 +312,7 @@ class LayerCommands:
                     SimpleNamespace(plan=f'{cell[0]},{cell[1]} ({",".join(layers)})', pass_='layers'), deferred,
                     confirmed=self.confirm_deferred,
                     command=shlex.join(['python3', 'scripts/redo_layer.py', '--world', self.world,
-                                        '--cell', f'{cell[0]},{cell[1]}', '--layers', ','.join(layers),
+                                        *cell_option(cell).split(), '--layers', ','.join(layers),
                                         '--apply', '--confirm-deferred']
                                        + (['--allow-empty-trees'] if self.allow_empty_trees and 'trees' in layers
                                           else [])),

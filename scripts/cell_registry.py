@@ -1285,7 +1285,7 @@ def _dispatch(args):
                     if identity is not None:
                         kind, home = identity
                         if kind == 'railway':
-                            action = (f'propose-features --cell {home[0]},{home[1]} --record '
+                            action = (f'propose-features {cellmath.cell_option(home)} --record '
                                       '(also records other eligible features in that cell)')
                         else:
                             action = (f'note {home[0]},{home[1]} --kind plan_feature --ref {args.feature} '

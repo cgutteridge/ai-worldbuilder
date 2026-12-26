@@ -661,7 +661,7 @@ def require_feature_ready(plan, *, lock=True, redoing=()):
                              'every way of the row (the spec notes list the ways left out; typology_spec.py --ways) '
                              'and apply the complete spec')
         required = ', '.join(f'{x},{z}' for x, z in sorted(cells)) or 'its named cell'
-        commands = '; '.join(f'cell_registry.py --world <world> prepare --cell {x},{z} --apply'
+        commands = '; '.join(f'cell_registry.py --world <world> prepare {cellmath.cell_option((x, z))} --apply'
                              for x, z in sorted(cells))
         raise SystemExit(f'needs-prep: feature {plan} has no cell plan; prepare {required} first'
                          + (f': {commands}' if commands else ''))

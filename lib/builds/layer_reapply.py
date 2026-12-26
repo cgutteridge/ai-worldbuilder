@@ -19,6 +19,7 @@ from pathlib import Path
 from script_env import TOOL_ROOT
 from build_ownership import PREVIEW_UNDONE_ENV, previewing_undone
 from builder_provenance import FEATURE_BUILDER, HOUSE_BUILDER
+from cellmath import cell_option
 
 STRUCTURE_BUILDER = 'structure_build'
 LAYER_BUILDERS = (HOUSE_BUILDER, FEATURE_BUILDER, STRUCTURE_BUILDER)
@@ -204,7 +205,7 @@ class LayerReapply:
         from layer_redo import restore_command
         upper = [layer for layer in UNDO_ORDER if layer != 'ground' and self._standing(cell, layer)]
         skip = ['--skip-changed'] if args.skip_changed else []
-        undo = '; '.join(self._undo_command(args, f'undo {layer} {_label(cell)}', '--cell', _label(cell),
+        undo = '; '.join(self._undo_command(args, f'undo {layer} {_label(cell)}', *cell_option(cell).split(),
                                             '--pass', layer, *skip) for layer in upper)
         # The landed features leave the ground stale, which refuses trees and decor on their own.
         restore = restore_command(args.world, cell, ['ground', *upper], allow_empty_trees=True)
@@ -418,7 +419,7 @@ class LayerReapply:
             commands.append(relay_line)
         if feature_undone:
             commands += [f'python3 scripts/cell_registry.py --world {shlex.quote(world)} prepare '
-                         f'--cell {_label(cell)} --apply' for cell in owed]
+                         f'{cell_option(cell)} --apply' for cell in owed]
         for cell, layers in owed.items():
             if 'ground' in layers:
                 if self.pending_features.get(cell):

@@ -136,6 +136,16 @@ def cell_id(cell: tuple[int, int] | str) -> str:
     return f'{cell[0]},{cell[1]}'
 
 
+def cell_option(cell: tuple[int, int] | str) -> str:
+    """``--cell x,z`` as a printed command needs it: argparse can read a separate ``-3,4`` as an option.
+
+    @param cell: (tx, tz) or ``"tx,tz"``
+    @returns: ``--cell 3,4``, or ``--cell=-3,4``
+    """
+    c = cell_id(cell)
+    return f'--cell={c}' if c.startswith('-') else f'--cell {c}'
+
+
 def cell_of(x: int, z: int, size: int | None = None) -> tuple[int, int]:
     """Cell key of a block column: (floor(x / size), floor(z / size)).
 

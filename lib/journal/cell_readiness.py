@@ -12,17 +12,13 @@ import shlex
 
 from cell_journal import CANCEL, GHOST_PASSES, Note, Refused, is_stream_water
 from block_store import block_id
+from cellmath import cell_option
 from plan_refs import covered_by_plans, uncovered_candidates
 
 
 POLICY_VERSION = 2
 CLI = 'python3 scripts/cell_registry.py --world <world>'
 
-
-def cell_option(cell) -> str:
-    """``--cell x,z`` as a printed command needs it: argparse reads a separate ``-3,4`` as an option."""
-    c = f'{cell[0]},{cell[1]}'
-    return f'--cell={c}' if c.startswith('-') else f'--cell {c}'
 
 # Evidence a feature kind consumes (task 454). Map query coverage and the lidar cache are
 # always required; the table only says whether aerial coverage is. A kind not listed, and
@@ -652,10 +648,10 @@ class ReadinessPolicy:
         warnings += dirty_warnings
         if neighbour:
             actions = ([] if evidence_validated else
-                       [f'prepare --cell {cell[0]},{cell[1]} --apply --evidence-only'
+                       [f'prepare {cell_option(cell)} --apply --evidence-only'
                         + (f' --feature {feature}' if feature else '')])
         else:
-            actions = ([f'prepare --cell {cell[0]},{cell[1]} --apply' + (f' --feature {feature}' if feature else '')]
+            actions = ([f'prepare {cell_option(cell)} --apply' + (f' --feature {feature}' if feature else '')]
                        if not validated else [])
         if not neighbour and not validated:
             actions.append('Full prepare records feature plans; evidence-only preparation does not. '
@@ -1043,7 +1039,7 @@ class ReadinessPolicy:
                 elif (amendment or build.plan) not in features and not is_stream_water(build):
                     blockers.append(f'feature plan {build.plan} absent from cell plan')
                     clear_with[blockers[-1]] = (
-                        f'{CLI} propose-features --cell {cell[0]},{cell[1]} --record '
+                        f'{CLI} propose-features {cell_option(cell)} --record '
                         f'(or plan_feature for {build.plan})')
             journal = feature_journal_state(self.reg, build.plan, cell)
             if journal.get('recover') and not any(b == 'recovery: unfinished apply' for b in blockers):
@@ -1273,7 +1269,7 @@ def format_readiness(report):
              f"complete={report['complete']} ground={report['ground']}"]
     if report.get('scope') == 'evidence':
         lines.append(f"  scope: evidence only (cross-cell neighbour); records no feature plans; "
-                     f"the cell's own builds still need prepare --cell {report['cell']} --apply")
+                     f"the cell's own builds still need prepare {cell_option(report['cell'])} --apply")
     if 'clip_coverage' in report:
         lines.append(f"  clip_coverage: {report['clip_coverage']:.1%}")
     if 'aerial_coverage' in report:

@@ -63,6 +63,7 @@ import site_lock  # noqa: E402
 from atomic_json import write_json  # noqa: E402
 from block_store import BlockStoreError, tolerance_notes  # noqa: E402
 from cell_journal import JournalError  # noqa: E402
+from cellmath import cell_option  # noqa: E402
 
 OWNER = 'site-recover'
 
@@ -232,7 +233,7 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
     if e.pass_ == 'labels':
         res['action'] = 'unsure'
         say(f'Entity labels need their own readback: retry road_labels.py --world <world> '
-            f'--cell {cell[0]},{cell[1]} --apply under the world lock. '
+            f'{cell_option(cell)} --apply under the world lock. '
             'The retry clears partial labels before replacing the unfinished entry.')
         return res
     ls = lock_state()

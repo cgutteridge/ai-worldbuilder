@@ -157,6 +157,9 @@ class LandmarkApplyGateTest(unittest.TestCase):
 class StreetLevelSourceTest(unittest.TestCase):
     """HAVE on any street-kind checklist family counts."""
 
+    def test_record_command_joins_a_negative_cell(self):
+        self.assertIn('cell_sources.py --cell=-1,2 --record', LG.record_street_level_command(-1, 2))
+
     def test_have_on_street_family(self):
         status = {
             'google-satellite': {'state': 'have'},
