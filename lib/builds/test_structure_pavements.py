@@ -476,6 +476,60 @@ class CombinedTests(unittest.TestCase):
         ends = [(int(math.floor(x + .5)), int(math.floor(z + .5)))
                 for w in ways[1:] for x, z in w['points']]
         self.assertLessEqual(set(ends), walkable(cells, ends[0]))
+        # each pier row is one unbroken diagonal line under the whole width
+        rows = {}
+        for x, y, z in members_of(doc)['1']['supports']:
+            if y < 9 and 31 < (x + z) / 2 < 59:
+                rows.setdefault(x + z, set()).add(x)
+        self.assertTrue(rows)
+        for line, xs in rows.items():
+            self.assertEqual(sorted(xs), list(range(min(xs), max(xs) + 1)), line)
+            self.assertLess(offset(max(xs), line - max(xs)), -9, line)
+            self.assertGreater(offset(min(xs), line - min(xs)), 8, line)
+
+    def test_a_road_bending_away_at_the_abutment_leaves_no_hole_in_the_deck(self):
+        for bend in (30, 40):
+            ways = river()
+            for w in ways:
+                w['tags']['maxheight'] = '5'
+            ways[0]['tags']['name'] = 'High Street'
+            turn = math.radians(bend)
+            ways.append({'osm_id': '8', 'points': [(80, 50), (80 + 60 * math.cos(turn), 50 - 60 * math.sin(turn))],
+                         'tags': {'highway': 'primary', 'name': 'High Street', 'lanes': '4'}})
+            ways.append({'osm_id': '9', 'points': [(50, 20), (50, 80)], 'tags': {'highway': 'residential'}})
+            _spec, plan, doc = combined(ways, flat)
+            self.assertEqual(doc['failures'], [], bend)
+            holes = [(x, z) for x in (81, 82, 83) for z in range(46, 58)
+                     if not any(solid(plan.cells, x, y, z) for y in range(11, 20))]
+            self.assertEqual(holes, [], bend)
+
+    def test_a_footway_end_past_a_crossed_route_is_paved_over_it_with_rails(self):
+        ways = [river()[0], way(2, (20, 43), (86, 43)), way(3, (20, 58.5), (86, 58.5)),
+                {'osm_id': '9', 'points': [(83, 30), (83, 70)], 'tags': {'highway': 'footway'}}]
+        _spec, plan, doc = combined(ways, lambda x, z: 4 if 81 < x < 86 else 10)
+        self.assertEqual(doc['failures'], [])
+        cells = plan.cells
+        self.assertEqual([(y, z) for z in range(30, 71) for y in (5, 6, 7)
+                          if cells.get((83, y, z), 'minecraft:air') != 'minecraft:air'], [])
+        self.assertLessEqual({(86, 43), (86, 59)}, walkable(cells, (20, 43)))
+        for x in (82, 83, 84, 85):
+            for z in (41, 44, 57, 60):
+                self.assertIn((x, 11, z), cells, (x, z))
+                self.assertEqual(cells[(x, 11, z)], BARS, (x, z))
+
+    def test_the_rail_stays_beside_a_footway_end_the_deck_runs_past(self):
+        def valley_ground(x, z):
+            return 4 if 30 < x < 70 else 10
+
+        split = [way(2, (20, 42), (50, 42)), way(3, (50, 42), (80, 42))]
+        for feet in (split, [way(2, (25, 42), (75, 42))]):
+            spec = spec_from(candidate([river()[0], *feet]))
+            spec['params'] = {'pier_spacing': 8}
+            with JournalWorld() as jw:
+                plan, doc = S.build(spec, jw.reg, valley_ground)
+            self.assertEqual(doc['failures'], [])
+            bars = columns_of(plan.cells, BARS)
+            self.assertEqual([x for x in range(20, 81) if (x, 41) not in bars], [], len(feet))
 
     def test_footways_running_past_the_deck_ends_are_paved_to(self):
         ways = [river()[0], way(2, (14, 43), (86, 43))]

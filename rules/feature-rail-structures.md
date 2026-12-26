@@ -305,7 +305,10 @@ and `lib/builds/bridge_parts.py` assigns the columns.
   crossed routes. Pavements add none, and their own footbridge recipe is not built.
 - **Edges.** Outer outline only, open at route ends and approach mouths. Each side takes the
   outermost strip's `parapet_block` / `parapet` read, else the host's, else iron bars.
-- **Ends.** Strips follow the host's approaches; a footway end they do not reach is paved on to.
+- **Ends.** Strips follow the host's approaches, including the outside of a bend at an abutment; a
+  footway end they do not reach is paved on to, level until past every crossed route, with rails beside
+  any drop. Approach sides have no rail, as on a road bridge without pavements. An end the deck runs
+  past opens no gap in the rail.
 - **Parts and gaps.** The plan and the journal entry hold `bridge_parts` rows (`part`, `sources`, and
   `builds` or `gap`). A spec may add its own rows; `builds` takes a part of the closed vocabulary only.
   The dry run prints them.

@@ -269,6 +269,31 @@ class CombinedDeck:
         point, unit = min(self.ends, key=lambda end: math.dist(end[0], col))
         return point, unit, 0.0 if point == self.ends[0][0] else self.length
 
+    def beyond(self, strip: Strip, half_width: int, footway_end) -> tuple | None:
+        """The strip carried straight on past a chain end, as far as a footway end that lies beyond it.
+
+        @returns: ``(chain end, outward unit, {column: surface block})``, or None when the footway
+            end is not past the end of the chain
+        """
+        if self.ends is None:
+            return None
+        point, unit, s = self.end_at(footway_end)
+        reach = (footway_end[0] - point[0]) * unit[0] + (footway_end[1] - point[1]) * unit[1]
+        if reach <= 0.5:
+            return None
+        outer = self.outer(strip, half_width)
+        far = (point[0] + unit[0] * reach, point[1] + unit[1] * reach)
+        columns = {}
+        for col in _around([point, far], outer + 0.5):
+            dx, dz = col[0] - point[0], col[1] - point[1]
+            along = dx * unit[0] + dz * unit[1]
+            # left of the chain direction is positive: the outward unit runs against it at the start
+            left = (dx * unit[1] - dz * unit[0]) * (1 if s else -1)
+            if (0.5 < along <= reach + 0.5 and left * strip.side > 0
+                    and half_width + 0.5 < abs(left) <= outer + 0.5):
+                columns[col] = KERB_BLOCK if abs(left) <= half_width + 1.5 else strip.block
+        return point, unit, columns
+
     def approach(self, host: str, half_width: int, path: list, deck, last: int) -> tuple:
         """The strips carried on along an approach.
 
@@ -280,7 +305,7 @@ class CombinedDeck:
         top = min(last, len(path) - 1)
         line = path[:top + 1]
         segments = [(a, b) for a, b in zip(line, line[1:]) if math.dist(a, b) > 1e-6]
-        _point, unit, s = self.end_at(path[0])
+        point, unit, s = self.end_at(path[0])
         heading = _unit(line[0], line[min(3, top)])
         forward = unit if s else (-unit[0], -unit[1])
         flip = -1 if heading[0] * forward[0] + heading[1] * forward[1] < 0 else 1
@@ -289,20 +314,34 @@ class CombinedDeck:
             if col in deck:
                 continue
             dist, along, side, _n, past = _project(col, segments)
+            side *= flip
             if past and along <= 0:
-                continue
-            cell = self.classify(host, side * flip, dist, s, half_width)
+                # behind a path that turns away at the abutment: the outside of the bend, past the deck
+                if (col[0] - point[0]) * unit[0] + (col[1] - point[1]) * unit[1] <= 0:
+                    continue
+                dist, along = math.dist(col, line[0]), 0.0
+            cell = self.classify(host, side, dist, s, half_width)
             if cell:
                 rows.setdefault(max(1, min(top, int(along + 0.5))), []).append(col)
                 cells[col] = cell
         return rows, cells
 
-    def past_end(self, s: float, col) -> bool:
-        """True when ``col``, beside a deck column at arc length ``s``, is beyond a chain end."""
+    def past_end(self, s: float, col, host: str, half_width: int) -> bool:
+        """True when ``col``, beside a deck column at arc length ``s``, is where the deck would run on.
+
+        Beyond a chain end, and a column the deck would hold if it carried straight on: one off the
+        side of a slanting end is not past it.
+        """
         if self.ends is None:
             return False
-        return any(near and (col[0] - p[0]) * u[0] + (col[1] - p[1]) * u[1] > 0.3
-                   for (p, u), near in zip(self.ends, (s <= 2.5, s >= self.length - 2.5)))
+        for (p, u), end in zip(self.ends, (0.0, self.length)):
+            dx, dz = col[0] - p[0], col[1] - p[1]
+            if abs(s - end) > 2.5 or dx * u[0] + dz * u[1] <= 0.5:
+                continue
+            left = (dx * u[1] - dz * u[0]) * (1 if end else -1)
+            if self.classify(host, 1 if left > 0 else -1, abs(left), end, half_width):
+                return True
+        return False
 
 
 def decks_for(records: dict, pavements: dict) -> dict:
