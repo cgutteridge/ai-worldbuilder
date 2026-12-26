@@ -59,7 +59,8 @@ drafts and must not be added to the tracker without the owner's instruction.
   centre line (so they stay inside the bore when the way bends), over a bridge along the line
   between the recorded ends (#645).
   A tunnel bore has no one-cell holes on a diagonal and no lining on a rail column, and a
-  single track whose recorded end lies inside the way's span starts its rails there (#762).
+  single track whose recorded end lies on the centre line inside the way's span starts its rails
+  there (#762).
   A recorded end that sits a few columns off the bore is joined to it by a staircase, and a diagonal
   first or last step takes the corner the end's direction points along. Powered rails sit on straight
   cells, which a span near 45 degrees barely has, so such a span is mostly unpowered; spans count

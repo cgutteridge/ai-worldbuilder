@@ -1069,16 +1069,23 @@ class SkewedRailTests(unittest.TestCase):
         self.assertEqual(m['status'], 'planned', m['failures'])
         self.assert_rails_in_bore(m, 27)
 
-    def test_a_diagonal_road_bore_has_no_unexcavated_holes(self):
-        ways = [way(1, [(20, 50), (36, 40)], highway='residential', tunnel='yes', layer='-1')]
+    def test_a_diagonal_road_or_water_bore_has_no_unexcavated_holes(self):
         ground = lambda x, z: 10 if (x, z) in ((20, 50), (36, 40)) else 30  # noqa: E731
-        m = only_member(sp.plan_structures(structures(ways).values(), ground,
-                                           params={'portal_len': 2, 'headroom': 4}))
-        self.assertEqual(m['status'], 'planned', m['failures'])
-        floor = {(x, z) for x, y, z in map(tuple, m['bore']) if y == 10}
-        holes = {(x + i, z + j) for x, z in floor for i, j in ((1, 0), (0, 1))} - floor
-        self.assertEqual(sorted((x, z) for x, z in holes
-                                if {(x - 1, z), (x + 1, z)} <= floor or {(x, z - 1), (x, z + 1)} <= floor), [])
+        for tags, params in (({'highway': 'residential', 'tunnel': 'yes'}, {'headroom': 4}),
+                             ({'waterway': 'stream', 'tunnel': 'culvert'}, {'inner_half_width': 1})):
+            with self.subTest(tags=tags):
+                ways = [way(1, [(20, 50), (36, 40)], layer='-1', **tags)]
+                m = only_member(sp.plan_structures(structures(ways).values(), ground,
+                                                   params={'portal_len': 2, **params}))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                floor = {(x, z) for x, y, z in map(tuple, m['bore']) if y == 10}
+                holes = {(x + i, z + j) for x, z in floor for i, j in ((1, 0), (0, 1))} - floor
+                self.assertEqual(sorted(
+                    (x, z) for x, z in holes
+                    if {(x - 1, z), (x + 1, z)} <= floor or {(x, z - 1), (x, z + 1)} <= floor), [])
+                if 'waterway' in tags:
+                    water = {(x, z) for x, y, z, b in m['blocks'] if b == m['params']['water_block']}
+                    self.assertEqual(water, floor)
 
     def test_a_recorded_end_inside_the_span_starts_the_rails_there(self):
         for ends, columns in (([((25, 50), 'east'), ((61, 50), 'west')], range(26, 61)),
@@ -1087,6 +1094,26 @@ class SkewedRailTests(unittest.TestCase):
                 m = only_member(self.tunnel([(20, 50), (60, 50)], ends))
                 self.assertEqual(m['status'], 'planned', m['failures'])
                 self.assertEqual(sorted(self.rail_columns(m)), [(x, 50) for x in columns])
+
+    def test_an_end_on_a_diagonal_centre_line_starts_the_rails_there_inside_the_bore(self):
+        points = [(20, 50), (40, 70)]
+        for ends, gone in (([((25, 55), 'east'), ((41, 70), 'west')], (22, 52)),
+                           ([((19, 50), 'east'), ((35, 65), 'west')], (38, 68))):
+            with self.subTest(ends=ends):
+                m = only_member(self.tunnel(points, ends))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                self.assert_rails_in_bore(m, 25)
+                self.assertNotIn(gone, self.rail_columns(m))
+
+    def test_an_end_beside_a_diagonal_centre_line_is_not_cut_into_the_span(self):
+        points = [(20, 50), (40, 70)]
+        for end in ((17, 55), (18, 53)):
+            with self.subTest(end=end):
+                m = only_member(self.tunnel(points, [(end, 'east'), ((41, 71), 'north')]))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                rails = self.rail_columns(m)
+                # rails run the whole centre line rather than leaving it part way along
+                self.assertLessEqual(set(sp._centre(points)) - {points[0]}, rails)
 
     def test_an_end_recorded_inside_the_span_and_pointing_back_out_is_refused(self):
         out = self.tunnel([(20, 50), (60, 50)], [((25, 50), 'west'), ((61, 50), 'west')])

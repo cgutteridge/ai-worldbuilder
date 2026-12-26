@@ -379,10 +379,10 @@ def _bore_rail_path(cols, pair) -> tuple:
 
     The centre line is the one the lining is built around, so the rails always lie inside the
     bore, which a straight line between the portals does not when the way bends (#645). An end
-    recorded inside the way's span starts the path there: the existing railway already covers the
-    columns behind it, and running out to them and back would double the path (#762). The path
-    runs in the direction of the centre line whichever way round the ends were recorded, and
-    leaves each end along its recorded direction where ``_stairs`` can.
+    recorded on the centre line inside the way's span starts the path there, so the path does not
+    run out to the way's end and back (#762); an end beside the centre line is joined to the way's
+    end. The path runs in the direction of the centre line whichever way round the ends were
+    recorded, and leaves each end along its recorded direction where ``_stairs`` can.
 
     @returns: the path, and the two end records in path order
     """
@@ -393,27 +393,17 @@ def _bore_rail_path(cols, pair) -> tuple:
         return abs(a[0] - b[0]) + abs(a[1] - b[1])
     if gap(head, cols[0]) + gap(tail, cols[-1]) > gap(tail, cols[0]) + gap(head, cols[-1]):
         head, tail, first, last = tail, head, last, first
-    seq = _from_end(_from_end(list(cols), head)[::-1], tail)[::-1]
+    seq = list(cols)
+    # only an exact match: a cut at a merely near column adds a joining leg that can leave the bore
+    if head in seq:
+        seq = seq[seq.index(head):]
+    if tail in seq:
+        seq = seq[:len(seq) - seq[::-1].index(tail)]
     if seq[0] != head:
         seq = _line(head, seq[0])[:-1] + seq
     if seq[-1] != tail:
         seq = seq + _line(seq[-1], tail)[1:]
     return _stairs(seq, first=first.get('direction'), last=last.get('direction')), (first, last)
-
-
-def _from_end(cols: list, end) -> list:
-    """``cols`` without the leading columns behind ``end``, a recorded rail end inside their span.
-
-    An end at or before the first column, judged along the way's first few columns, keeps them all.
-    The cut is at the column nearest ``end``, the furthest along of equals.
-    """
-    if not cols:
-        return cols
-    (x0, z0), (x1, z1) = cols[0], cols[min(2, len(cols) - 1)]
-    if (end[0] - x0) * (x1 - x0) + (end[1] - z0) * (z1 - z0) <= 0:
-        return cols
-    k = min(range(len(cols)), key=lambda i: (abs(cols[i][0] - end[0]) + abs(cols[i][1] - end[1]), -i))
-    return cols[k:]
 
 
 def _sections(cols, half_width, close: bool = False) -> list:
