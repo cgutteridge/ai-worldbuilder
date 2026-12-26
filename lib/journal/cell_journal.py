@@ -413,6 +413,8 @@ class DriftItem:
     @param flowing_water: ``in-flight`` and ``mismatched-undo`` only: flowing-water positions accepted
         where air was written
     @param dirt_grass: ``in-flight`` and ``mismatched-undo`` only: dirt/grass swaps accepted
+    @param newer: ``mismatched-undo`` only: plans built again since the undo, which running it again
+        would also remove
     """
 
     cell: Cell
@@ -427,6 +429,7 @@ class DriftItem:
     owner: Cell | None = None
     flowing_water: int = 0
     dirt_grass: int = 0
+    newer: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1945,7 +1948,8 @@ class CellRegistry:
         @returns: positions changed
         """
         size = self.cell_size if self.cell_size is not None else cellmath.cell_size()
-        undone_at = {t: e.seq for e in self._entries.values()
+        # Dated by the landing line: reconcile can land a mismatched undo after later builds.
+        undone_at = {t: e.finish_seq for e in self._entries.values()
                      if e.kind == 'undo' and e.status == 'landed' and not e.undone for t in e.targets}
         queue: dict[int, list[Pos]] = {}
         for p, seq in taken.items():
@@ -2460,8 +2464,8 @@ class CellRegistry:
         An in-flight or mismatched undo has not voided its targets yet, so the positions it writes or
         keeps as hand-changed are not reported (or repaired) as drift of the plan being undone; the
         positions it writes are judged by its own ``in-flight`` / ``mismatched-undo`` finding. A
-        mismatched undo is no longer live, and is left alone, once its targets are all voided or later
-        builds cover every position it writes.
+        mismatched undo is judged only on the positions no later build has written since; it is no
+        longer live, and is left alone, once its targets are all voided or none of those are left.
 
         Kinds: ``in-flight`` (a ``begun`` entry), ``missing`` / ``foreign`` (a position the fold owns is
         absent / holds another block), ``ghost-missing`` (frontier cell lacks ghost ground or features;
@@ -2473,9 +2477,9 @@ class CellRegistry:
         first when it does not match (an undo that still mismatches stays begun); missing/foreign
         positions are re-written from their current owner (journalled as an informational ``repair``
         line); mismatched builds whose owned blocks now read back are upgraded to ``landed``; a
-        mismatched undo is upgraded, voiding its targets, only when every block it writes reads back
-        (it is never re-written: run the undo again); follow-up
-        Builds are applied. Re-written plans carry journalled signs (always) and entities (when the full
+        mismatched undo is upgraded, voiding its targets, only when every block it writes that no later
+        build has written reads back (it is never re-written: run the undo again); follow-up Builds are
+        applied. Re-written plans carry journalled signs (always) and entities (when the full
         plan is re-committed, not on a partial cell repair).
 
         @param cells: cells in scope (default: every cell the journal mentions)
@@ -2573,7 +2577,7 @@ class CellRegistry:
         held: dict[int, set[Pos]] = {}
         flying = [u for seq in self._begun if (u := self._entries[seq]).kind == 'undo'
                   and (scope is None or set(u.cells) & scope)]
-        for u in flying + self._mismatched_undos(scope):
+        for u in flying + [u for u, _left in self._mismatched_undos(scope)]:
             positions = set(self._blob(u.blob)) | {tuple(p) for p in u.meta.get('kept', ())}
             for t in u.targets:
                 held.setdefault(t, set()).update(positions)
@@ -2633,7 +2637,9 @@ class CellRegistry:
         :meth:`_land_read_back_undos`)."""
         cleared = []
         for seq, e in list(self._entries.items()):
-            if e.kind != 'build' or e.status != 'mismatched' or e.undone or (scope is not None and not set(e.cells) & scope):
+            if e.kind != 'build' or e.status != 'mismatched' or e.undone:
+                continue
+            if scope is not None and not set(e.cells) & scope:
                 continue
             if not self._bad(self._mismatch_mine(seq, e)):
                 self._finish_line(seq, 'landed', 0)
@@ -2665,40 +2671,37 @@ class CellRegistry:
     def _live_targets(self, u: _Entry) -> list[_Entry]:
         return [e for t in u.targets if (e := self._entries.get(t)) is not None and not e.undone]
 
-    def _mismatched_undos(self, scope: set[Cell] | None) -> list[_Entry]:
-        """Undos finished mismatched whose targets still stand, unless later builds (begun ones do not
-        count) cover every position the undo writes."""
+    def _mismatched_undos(self, scope: set[Cell] | None) -> list[tuple[_Entry, dict[Pos, str]]]:
+        """``(undo, {pos: state})`` per undo finished mismatched whose targets still stand: the writes
+        no later build has written since (begun ones do not count). Undos with none left are omitted."""
         out = []
         for u in self._entries.values():
             if u.kind != 'undo' or u.status != 'mismatched' or u.undone or not self._live_targets(u):
                 continue
             if scope is not None and not set(u.cells) & scope:
                 continue
-            left = set(self._blob(u.blob))
+            left = dict(self._blob(u.blob))
             for seq in sorted({s for c in u.cells for s in self._by_cell.get(c, ()) if s > u.seq}):
                 b = self._entries[seq]
                 if b.kind == 'build' and not b.undone and b.status != 'begun':
-                    left.difference_update(self._blob(b.blob))
+                    for p in left.keys() & self._blob(b.blob).keys():
+                        del left[p]
             if left:
-                out.append(u)
+                out.append((u, left))
         return out
-
-    def _undo_readback(self, u: _Entry) -> tuple[dict[Pos, list], int, int]:
-        planned = self._blob(u.blob)
-        return restore_mismatches(planned, self.blocks.read_many(planned))
 
     def _land_read_back_undos(self, scope: set[Cell] | None, on_undo_land: Callable[[EntryView], None] | None
                               ) -> tuple[list[tuple[str, int]], int, int]:
-        """Land each live mismatched undo whose writes now read back by the undo's own rule.
+        """Land each live mismatched undo whose uncovered writes now read back by the undo's own rule.
 
         @returns: ``(cleared (plan, seq), flowing-water accepted, dirt/grass swaps accepted)``
         """
         cleared: list[tuple[str, int]] = []
         flowing = swapped = 0
-        for u in self._mismatched_undos(scope):
+        for u, left in self._mismatched_undos(scope):
             if not self._live_targets(u):                      # an earlier one in this loop voided them
                 continue
-            bad, water, grass = self._undo_readback(u)
+            bad, water, grass = restore_mismatches(left, self.blocks.read_many(left))
             if bad:
                 continue
             if on_undo_land is not None:
@@ -2711,12 +2714,15 @@ class CellRegistry:
     def _mismatched_undo_items(self, scope: set[Cell] | None) -> list[DriftItem]:
         """One finding per live mismatched undo; its ``plans`` are the plans still to be undone."""
         out = []
-        for u in self._mismatched_undos(scope):
-            bad, flowing, swapped = self._undo_readback(u)
+        for u, left in self._mismatched_undos(scope):
+            bad, flowing, swapped = restore_mismatches(left, self.blocks.read_many(left))
             sample = {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:5]}
-            out.append(DriftItem(u.cell or min(u.cells), 'mismatched-undo', u.seq, len(bad), sample,
-                                 tuple(sorted({e.plan for e in self._live_targets(u)})), False,
-                                 tuple(sorted(u.cells)), u.pass_, u.cell, flowing, swapped))
+            plans = tuple(sorted({e.plan for e in self._live_targets(u)}))
+            newer = tuple(plan for plan in plans
+                          if any(seq > u.seq and (b := self._entries[seq]).kind == 'build' and not b.undone
+                                 for seq in self._plans.get(plan, ())))
+            out.append(DriftItem(u.cell or min(u.cells), 'mismatched-undo', u.seq, len(bad), sample, plans,
+                                 False, tuple(sorted(u.cells)), u.pass_, u.cell, flowing, swapped, newer))
         return out
 
     # ---- housekeeping ----------------------------------------------------------------------

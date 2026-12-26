@@ -644,6 +644,7 @@ class TestUndo(Base):
         self.assertEqual(tuple(map(self.blocks.read, (under, open_, late))), (GLASS, AIR, STONE))
         self.assertEqual(self.reg.owned([late]), {late: ('house', STONE)})
         report = format_drift(drift, registry=self.reg, fix=True)
+        self.assertIn('site_lock.py --world <world> run reconcile', report)
         self.assertIn('element_undo.py --world <world> house --apply', report)
 
     def test_fix_lands_a_mismatched_undo_once_its_writes_read_back(self):
@@ -693,10 +694,39 @@ class TestUndo(Base):
         self.assertEqual(self.entry_status(seq), 'mismatched')
         self.assertEqual(self.reg.owned([under, open_, late]), {under: ('base', GLASS)})
 
-    def test_mismatched_undo_is_reported_until_later_builds_cover_all_it_wrote(self):
+    def test_partial_rebuild_leaves_only_the_uncovered_writes_to_read_back(self):
         seq, under, open_, late = self.mismatched_undo()
-        self.build('house', 'feature', {late: STONE}, modifies=('base',))
-        self.assertEqual([i.kind for i in self.reg.reconcile()], ['mismatched-undo'])
+        self.blocks.write(late, AIR)                                 # straggler cleared, then redesigned
+        self.blocks.flush()
+        self.build('house', 'feature', {late: GLASS}, modifies=('base',))
+        self.assertEqual([(i.kind, i.count) for i in self.reg.reconcile()], [('mismatched-undo', 0)])
+        drift = self.reg.reconcile(fix=True, apply=self.apply)
+        self.assertEqual((list(drift), drift.upgraded), ([], 1))
+        self.assertEqual(self.entry_status(seq), 'landed')
+        self.assertEqual(tuple(map(self.blocks.read, (under, open_, late))), (GLASS, AIR, GLASS))
+        self.assertEqual(self.reg.owned([under, open_, late]), {under: ('base', GLASS), late: ('house', GLASS)})
+
+    def test_undoing_a_partial_rebuild_does_not_bring_back_a_straggler_it_covered(self):
+        _seq, under, open_, late = self.mismatched_undo()           # the straggler is still standing
+        self.build('house', 'feature', {late: GLASS}, modifies=('base',))
+        self.assertEqual(self.reg.reconcile(fix=True, apply=self.apply).upgraded, 1)
+        self.reg.change(Undo('house'), self.apply)
+        self.assertEqual(tuple(map(self.blocks.read, (under, open_, late))), (GLASS, AIR, AIR))
+
+    def test_mismatched_undo_names_a_newer_build_that_running_it_again_would_remove(self):
+        from cell_registry import format_drift
+        _seq, _under, open_, _late = self.mismatched_undo()
+        report = format_drift(self.reg.reconcile(), registry=self.reg)
+        self.assertNotIn('newer build', report)
+        self.build('house', 'feature', {open_: GLASS}, modifies=('base',))       # ``late`` still fails
+        drift = self.reg.reconcile(fix=True, apply=self.apply)
+        self.assertEqual([(i.kind, i.count, i.newer) for i in drift], [('mismatched-undo', 1, ('house',))])
+        report = format_drift(drift, registry=self.reg, fix=True)
+        self.assertIn('also removes the newer build of house', report)
+        self.assertIn("run reconcile 'undo house' -- python3 scripts/element_undo.py", report)
+
+    def test_mismatched_undo_is_dropped_once_later_builds_cover_all_it_wrote(self):
+        seq, under, open_, late = self.mismatched_undo()
         self.build('house', 'feature', dict.fromkeys((under, open_, late), STONE), modifies=('base',))
         drift = self.reg.reconcile(fix=True, apply=self.apply)
         self.assertEqual((list(drift), drift.upgraded), ([], 0))

@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -1027,9 +1028,13 @@ def mismatched_undo_next_step(item, fix: bool) -> str:
     if not fix and not item.count:
         cells = ' '.join(cellmath.cell_id(c) for c in item.cells)
         return f'the blocks now read back; land the undo with: reconcile {cells} --fix'
-    again = '; '.join(f'python3 scripts/element_undo.py --world <world> {plan} --apply' for plan in item.plans)
+    again = '; '.join(
+        f'python3 scripts/site_lock.py --world <world> run reconcile {shlex.quote("undo " + plan)} -- '
+        f'python3 scripts/element_undo.py --world <world> {shlex.quote(plan)} --apply' for plan in item.plans)
+    also = (f' (this also removes the newer build of {", ".join(item.newer)}; re-lay it afterwards)'
+            if item.newer else '')
     return (f'{item.count} position(s) do not read back; reconcile never re-writes a mismatched undo. '
-            f'Next: run the undo again: {again}')
+            f'Next: run the undo again{also}: {again}')
 
 
 def format_drift(drift, *, registry, fix: bool = False) -> str:
