@@ -27,26 +27,8 @@
     
     
     
-    {
-      "id": 772,
-      "title": "Rail tunnel planner: end rail inside the way's span may be cleared without relaying; diagonal lining gaps",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-ups from tasks 762 and 766, 2026-12-26. (1) Unverified: where a recorded rail end lies inside the way's span, the clearance can include that end column while rails are laid only strictly between the ends (the 766 review found it only where main already wrote lining over the rail). (2) Some diagonal tunnels have floor columns beside neither bore nor wall (road way (20,50)->(60,62), inner_half_width 1). (3) Lining inside another section's interior is still left on sloped bores. Deliverable: fix or drop each; synthetic test."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/772", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
-    {
-      "id": 773,
-      "title": "Bridge parts: approach walls a crossed footway on bends; strip fallback has no distance limit",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Review nits from task 768, 2026-12-26. (1) Where the approach bends, its fill can wall one side of a recorded crossed footway beyond the outermost crossing point. (2) The nearest-along strip fallback in lib/builds/bridge_parts.py has no distance limit, so a footway covering part of a long host member gets a strip along the whole member and its approaches. Deliverable: fix or drop each; synthetic test."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/773", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
+    
+    
     {
       "id": 774,
       "title": "Regroup cannot declare modifies, and some hints print --cell -x,z",

@@ -7961,5 +7961,27 @@
       "builderTask": false,
       "notes": "Found in the task 765 build, 2026-12-26. A mismatched build that owns no positions (air-only clear, or wholly superseded) is still upgraded to landed by _upgrade_mismatched in lib/journal/cell_journal.py, because the check passes on nothing. Same hole task 765 closed for undos. Deliverable: read back before upgrading, or leave mismatched; synthetic test.\n\nClosed at e388077b498eb54759d855dd961895130a121935: Reconcile reads back cleared positions before landing a position-less mismatched build; a wholly superseded one still lands. Review found two regressions in the first cut; fixed in 711c8d8b and approved.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/771", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
+  ,
+    {
+      "id": 772,
+      "title": "Rail tunnel planner: end rail inside the way's span may be cleared without relaying; diagonal lining gaps",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups from tasks 762 and 766, 2026-12-26. (1) Unverified: where a recorded rail end lies inside the way's span, the clearance can include that end column while rails are laid only strictly between the ends (the 766 review found it only where main already wrote lining over the rail). (2) Some diagonal tunnels have floor columns beside neither bore nor wall (road way (20,50)->(60,62), inner_half_width 1). (3) Lining inside another section's interior is still left on sloped bores. Deliverable: fix or drop each; synthetic test.\n\nClosed at 384b46eecbd79cee4004efb9c6cb0a0e24fba9db: Tunnel planner leaves the line's rails at ends, walls diagonal floor faces above the line's bed, keeps lining out of sloped bores. Review found walls writing into a landed line's bed; fixed in d41e6f2b and approved.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/772", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
+  ,
+    {
+      "id": 773,
+      "title": "Bridge parts: approach walls a crossed footway on bends; strip fallback has no distance limit",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Review nits from task 768, 2026-12-26. (1) Where the approach bends, its fill can wall one side of a recorded crossed footway beyond the outermost crossing point. (2) The nearest-along strip fallback in lib/builds/bridge_parts.py has no distance limit, so a footway covering part of a long host member gets a strip along the whole member and its approaches. Deliverable: fix or drop each; synthetic test.\n\nClosed at c74d3264ad2e29a2404f8ad3cae653ab4967fdce: Approach carries a crossed footway on past its outermost crossing points on bends; the strip fallback stops within OVERRUN of where the footway stops. Approved without blockers.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/773", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
   ]
 }
