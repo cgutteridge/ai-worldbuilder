@@ -29,53 +29,53 @@
     {
       "id": 771,
       "title": "Reconcile --fix upgrades a mismatched build that owns no positions without reading it back",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the task 765 build, 2026-12-26. A mismatched build that owns no positions (air-only clear, or wholly superseded) is still upgraded to landed by _upgrade_mismatched in lib/journal/cell_journal.py, because the check passes on nothing. Same hole task 765 closed for undos. Deliverable: read back before upgrading, or leave mismatched; synthetic test."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/771", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
     {
       "id": 772,
       "title": "Rail tunnel planner: end rail inside the way's span may be cleared without relaying; diagonal lining gaps",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from tasks 762 and 766, 2026-12-26. (1) Unverified: where a recorded rail end lies inside the way's span, the clearance can include that end column while rails are laid only strictly between the ends (the 766 review found it only where main already wrote lining over the rail). (2) Some diagonal tunnels have floor columns beside neither bore nor wall (road way (20,50)->(60,62), inner_half_width 1). (3) Lining inside another section's interior is still left on sloped bores. Deliverable: fix or drop each; synthetic test."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/772", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
     {
       "id": 773,
       "title": "Bridge parts: approach walls a crossed footway on bends; strip fallback has no distance limit",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Review nits from task 768, 2026-12-26. (1) Where the approach bends, its fill can wall one side of a recorded crossed footway beyond the outermost crossing point. (2) The nearest-along strip fallback in lib/builds/bridge_parts.py has no distance limit, so a footway covering part of a long host member gets a strip along the whole member and its approaches. Deliverable: fix or drop each; synthetic test."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/773", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
     {
       "id": 774,
       "title": "Regroup cannot declare modifies, and some hints print --cell -x,z",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from task 769, 2026-12-26. (1) A clash with ground or a later build blocks structure_regroup and the tool has no option to add modifies; this may block the river bridge trial (task 770). (2) Hints in cell_readiness (next_actions, propose-features, evidence-only note), registry_verify, site_recover and layer_reapply still print --cell x,z, which older argparse rejects for negative x; cell_readiness.cell_option exists. Deliverable: fix or drop each; synthetic test where behaviour changes."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/774", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
     {
       "id": 776,
       "title": "Offer roof-only map outlines (awnings, covered entrances) as features",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner-approved 2026-12-26 (chat), from world issue I-127 (covered entrance awnings left black). Map outlines tagged building=roof are in coverage.OUTBUILDINGS, so cell_features never proposes them as features, and settled_footprint_columns holds outbuilding columns from the ground while unbuilt: the outline is left as ghost blocks forever. feature_build can already build a roof way as a cover when a building spec lists it in ways.\nDo: offer every building=roof outline of useful size (not slivers) as planned work - with the touching building where there is one, on its own where there is none - and make sure a cell is not read as complete, or the ground kept off it, without it being visible as outstanding. Generic over place and provider. Synthetic tests for: roof touching a building, free-standing roof, dismissed roof (ground takes the columns).\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/776", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
   
     
   
