@@ -517,6 +517,31 @@ class CombinedTests(unittest.TestCase):
                 self.assertIn((x, 11, z), cells, (x, z))
                 self.assertEqual(cells[(x, 11, z)], BARS, (x, z))
 
+    def test_a_bending_approach_does_not_wall_a_crossed_footway_past_its_crossing_points(self):
+        ways = [river()[0], way(2, (20, 43), (86, 43)), way(3, (20, 58.5), (86, 58.5)),
+                {'osm_id': '7', 'points': [(50, 20), (50, 80)], 'tags': {'highway': 'residential'}},
+                {'osm_id': '9', 'points': [(83, 20), (83, 80)], 'tags': {'highway': 'footway'}}]
+        ways[0]['tags'].update(maxheight='5', name='High Street')
+        turn = math.radians(45)
+        ways.append({'osm_id': '8', 'points': [(80, 50), (80 + 60 * math.cos(turn), 50 - 60 * math.sin(turn))],
+                     'tags': {'highway': 'primary', 'name': 'High Street', 'lanes': '4'}})
+        _spec, plan, doc = combined(ways, flat)
+        self.assertEqual(doc['failures'], [])
+        # the approach runs over the footway well north of the north pavement's crossing at z 43
+        self.assertTrue([p for p in plan.cells if p[0] == 83 and p[2] < 38 and p[1] > 12])
+        self.assertEqual(sorted(p for p, block in plan.cells.items()
+                                if p[0] == 83 and p[1] in (11, 12) and block != 'minecraft:air'), [])
+
+    def test_a_footway_along_part_of_a_long_road_gets_no_strip_far_past_its_ends(self):
+        ways = [way(1, (0, 50), (100, 50), 'primary', lanes='4'), way(2, (60, 43), (80, 43))]
+        spec = spec_from(candidate(ways, overrides={'2': '1'}))
+        with JournalWorld() as jw:
+            plan, doc = S.build(spec, jw.reg, flat)
+        self.assertEqual(doc['failures'], [])
+        strip = sorted(x for x, z in columns_of(plan.cells, PAVING) if z == 41)
+        self.assertLessEqual(set(range(60, 81)), set(strip))
+        self.assertTrue(52 <= strip[0] and strip[-1] <= 88, (strip[0], strip[-1]))
+
     def test_the_rail_stays_beside_a_footway_end_the_deck_runs_past(self):
         def valley_ground(x, z):
             return 4 if 30 < x < 70 else 10

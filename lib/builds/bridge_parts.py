@@ -229,7 +229,8 @@ class CombinedDeck:
 
         Of the strips on that side, those alongside at ``s`` (else the nearest along) count, and the
         narrowest one that reaches the column owns it, so strips side by side nest and footways end
-        to end take turns.
+        to end take turns. A strip runs on at most :data:`pavement_members.OVERRUN` blocks past
+        where its footway stops.
         """
         if distance <= half_width + 0.5:
             return Cell(host, 'carriageway', None, side, s, host)
@@ -237,6 +238,8 @@ class CombinedDeck:
         if not mine:
             return None
         near = min(max(0.0, t.lo - s, s - t.hi) for t in mine)
+        if near > pavement_members.OVERRUN + 0.5:
+            return None
         reaching = [t for t in mine if max(0.0, t.lo - s, s - t.hi) <= near + 0.5
                     and distance <= self.outer(t, half_width) + 0.5]
         if not reaching:
