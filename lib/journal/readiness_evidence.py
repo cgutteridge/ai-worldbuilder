@@ -546,24 +546,36 @@ class LocalEvidence:
 
         With no clip tree there are none to name; the map query coverage blocker reports the gap.
         """
-        from cell_features import has_roof_outline, roof_progress
+        from cell_features import roof_progress
         from cell_registry import candidate_groups, candidate_recorded, plan_ids_for_candidates
         from feature_coverage import FeatureCoverage
-        from osm_footprints import OSMIndex
-        from vector_map_clips import vector_map_clip_root
-        if self._index is None:
-            try:
-                clips = vector_map_clip_root(self.root)
-            except FileNotFoundError:
-                return []
-            self._index = OSMIndex(clips, read_only=True)
-        if not has_roof_outline(self._index, tuple(cell)):
+        if not self._has_roofs(cell):
             return []
         rows = roof_progress(tuple(cell), self._index, FeatureCoverage(reg))[0]
         items = candidate_groups(reg, cell, rows)['eligible']
         ids = plan_ids_for_candidates(reg, cell, items)
         return [{**item, 'id': fid} for item, fid in zip(items, ids)
                 if not candidate_recorded(reg, cell, item, fid)]
+
+    def _has_roofs(self, cell) -> bool:
+        """Whether a mapped roof outline reaches the cell; loads the index on first use."""
+        from cell_features import has_roof_outline
+        from osm_footprints import OSMIndex
+        from vector_map_clips import vector_map_clip_root
+        if self._index is None:
+            try:
+                clips = vector_map_clip_root(self.root)
+            except FileNotFoundError:
+                return False
+            self._index = OSMIndex(clips, read_only=True)
+        return has_roof_outline(self._index, tuple(cell))
+
+    def roof_hints(self, cell, ids) -> dict:
+        """``{id: how to build it}`` for the ids that are roof outlines (#777)."""
+        from cell_features import roof_build_hints
+        if not ids or not self._has_roofs(cell):
+            return {}
+        return roof_build_hints(self._index, tuple(cell), ids)
 
     def waterways(self, cell):
         """Map refs of the open waterway lines whose stream water step reaches this cell (#726).

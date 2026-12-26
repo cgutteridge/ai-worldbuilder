@@ -9,6 +9,7 @@ import numpy as np
 
 from cellmath import DIRS, OPP
 from feature_spec import STOREY_H
+from roof_cover import cover_state as cover_block
 from roof_material import family_variants
 from site_kit import ground_scan_range
 from stoop import FACE
@@ -449,10 +450,8 @@ class DoorPlanning:
             blocked = 0
             raw = f.roof.get('material') or 'smooth_stone'
             material = family_variants(raw)
-            if 'slab' in material:
-                cover_state = f"{material['slab']}[type=bottom]"
-            else:
-                cover_state = material['full']
+            cover_state = cover_block(material)
+            if 'slab' not in material:
                 self._roof_warnings.append(
                     f"roof material {raw!r} has no slab; using full block {material['full']}"
                 )

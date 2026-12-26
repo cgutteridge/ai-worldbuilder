@@ -31,6 +31,8 @@ docstring):
 
 - `name` — plan / cells-record name
 - `ways` — `{osm_way_id: label}` footprints to build
+- `covers` — `{label: {material, height?, post?}}` open roof over `building=roof` ways under that
+  label (porch, awning); no roof or group for the label. See `rules/feature-builds.md`.
 - `roofs` — `{label: roof_material}` (e.g. brick, mud_brick, deepslate_tile).
   The same flat(ish)/pitched rule as features: rise/run up to 1 in 2 may be
   any full block or slab in `config/roof-materials.json`; steeper than that

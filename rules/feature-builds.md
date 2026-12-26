@@ -248,15 +248,24 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   building label and reference its numeric ID string in `awning_like.way`,
   for example `ways: {"99": "A", "100": "A"}` and an entrance on `A` with
   `awning_like: {"kind": "covered_area", "way": "100", "height": 6}`.
-  If that building is already built, add the roof to its spec and reapply it.
-  A free-standing roof has no building for this cover form; `feature_build` cannot
-  build it from a spec of its own.
+  If that building is already built, give the roof a spec of its own (below).
+  A roof with no entrance under it, including a free-standing one, takes a
+  `covers` row instead: `covers: {"A": {"material": "oak_planks", "height": 3}}`
+  over the roof ways labelled `A`, which get no `storeys`, `roofs` or group. It is
+  one roof layer (bottom slab where the material has one) with wall-material posts
+  near the outline's corners, none against a wall (`post`: another block or
+  `"none"`), and the massing under it cleared. A spec of `name` (the roof's plan
+  id), `ways` and `covers` only is a canopy build; `house_build` specs take the
+  same `covers` key for porches. An earlier feature's blocks stay; a decor shed on
+  the outline is refused with its undo command. A roof reads as built only from a
+  build whose refs name it, so a neighbour's eaves never satisfy it.
   The mapped polygon (including holes) supplies the cover footprint; omit
   `depth` and `width` for this form. Kind must be `awning` or `covered_area`;
   mapped roofs do not infer posts. Roof ways add no shell, floor or foundation,
   and do not hide the main building's entrance wall. Building-mass and foreign
   building columns remain protected, and normal journal ownership filtering
-  still applies. A listed roof way without an entrance reference is refused
+  still applies. A listed roof way with neither a `covers` row nor an entrance
+  reference is refused
   with an authoring instruction; unlisted roof ways remain foreign footprints.
   Optional `height` is an integer >= 3 above the highest placed door floor
   (default 3). Optional `width` is an integer >= 1 giving the total lateral

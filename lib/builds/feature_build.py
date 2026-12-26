@@ -77,6 +77,7 @@ import footprint_overlap
 import land_use
 import osm_footprints
 import place_config
+import roof_cover
 import stoop
 
 
@@ -238,7 +239,13 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
                         if not any(b[0] <= c[0] <= b[2] and b[1] <= c[1] <= b[3] for b in boxes)}
                 self.excluded |= by_no[lab] - kept
                 by_no[lab] = kept
-        referenced_covers = set()
+        covers = spec.get('covers') or {}
+        if covers and self.idx is None:
+            raise SystemExit(f'{self.name}: covers need the vector map outlines')
+        self.roof_covers = roof_cover.outlines(self.idx, spec, self.name) if covers else {}
+        declared = {c for row in self.roof_covers.values() for c in row['columns']}
+        self.declared_cover_columns = declared
+        referenced_covers = {way for way, (label, _columns) in self.cover_ways.items() if label in covers}
         for label, body in (spec.get('facade_plan') or {}).items():
             for row in body.get('entrances', []):
                 way = (row.get('awning_like') or {}).get('way')
@@ -250,14 +257,16 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         unused = set(self.cover_ways) - referenced_covers
         if unused:
             raise SystemExit(f'{self.name}: roof ways {sorted(unused)} need an entrance '
-                             'awning_like.way reference; roof ways do not become building masses')
+                             'awning_like.way reference or a covers row; roof ways do not become '
+                             'building masses')
         for way, (label, columns) in self.cover_ways.items():
             boxes = (spec.get('exclude') or {}).get(label, [])
             columns.difference_update({c for c in columns if any(
                 box[0] <= c[0] <= box[2] and box[1] <= c[1] <= box[3] for box in boxes)})
             if not columns:
                 raise SystemExit(f'{self.name}: cover way {way} has no footprint cells after excludes')
-        missing = [lab for lab in spec['ways'].values() if lab not in by_no or not by_no[lab]]
+        missing = [lab for lab in spec['ways'].values()
+                   if lab not in covers and (lab not in by_no or not by_no[lab])]
         if missing:
             raise SystemExit(f'{self.name}: no footprint cells for {missing}')
         self.features = []
@@ -1022,6 +1031,8 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         @param check_roof_jogs: False only for roof lint, which reports jogs itself
         @returns: ``site_kit.Plan``
         """
+        if not self.features:
+            return self._build_covers_only()
         self.foreign = self._foreign_cells()
         self.by_no_all_cells = set(self.owner) | self.foreign
         for f in self.features:
@@ -1084,6 +1095,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         self.details()
         self.pv_rows()
         self.entrance_covers()
+        cover_lines = self._lay_roof_covers()
         for f in self.features:
             if not f.volume_of:
                 self.street_face(f)
@@ -1120,7 +1132,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             print(line)
         for line in self._check_roof_wall_material():
             print(line)
-        for line in self._volume_lines + self._passage_lines:
+        for line in self._volume_lines + self._passage_lines + cover_lines:
             print(line)
         for line in self._roof_warnings:
             print(line)
@@ -1180,11 +1192,31 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         self.p.capture_inputs()
         return self.p
 
+    def _lay_roof_covers(self) -> list[str]:
+        """Roof covers declared in ``covers`` (#777); see :mod:`roof_cover`."""
+        return roof_cover.lay(self, self.roof_covers, grids=self.zone_data, wall=self.wall)
+
+    def _build_covers_only(self) -> Plan:
+        """Plan a free-standing canopy: no walled building, so none of the shell passes.
+
+        @returns: ``site_kit.Plan``
+        """
+        lines = self._lay_roof_covers()
+        self.p.keep = set(self.keep)
+        self._preserve_real_owners()
+        self.p.roof_gaps, self.p.run_split = [], []
+        self.p.evidence_summary = lines
+        for line in lines:
+            print(line)
+        self.p.capture_inputs()
+        return self.p
+
     def _preserve_real_owners(self) -> None:
         """Keep real-build cells intact after shell and late detail placement."""
         from build_ownership import preserve_real_owners
         preserve_real_owners(self.p, keep=self.keep, modifies=self.spec.get('modifies', ()),
-                             optional_columns=self.gap_columns, modifiable_columns=self.owner)
+                             optional_columns=self.gap_columns,
+                             modifiable_columns=set(self.owner) | self.declared_cover_columns)
 
     def footprint_overlap_report(self) -> list[str]:
         """Path / open-lidar / aerial overlap lines for each feature mass (dry-run).
