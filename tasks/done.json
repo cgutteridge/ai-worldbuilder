@@ -7801,5 +7801,27 @@
       "builderTask": false,
       "notes": "Found in the task 749 build and review, 2026-12-25, from reading lib/journal/issue_log.py. log_fix numbers a fix F-{len(fixes)+1} and move_snag removes fixes left with no checks, so a later fix can repeat an existing id (move S-001 off F-1, then the next fix is a second F-2). unfix F-2 would hit the first match, and the per-snag fix id in review_packet and the history detail become ambiguous. Deliverable: ids never reused; synthetic test.\n\nClosed at c83a6c8e2609bd7ee38196bf995e42c8a6b42a14: Fix ids are never reused (optional next_fix mark; no migration). Reviewed f4fdac5a APPROVE; merged c83a6c8e locally.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-761", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
+  ,
+    {
+      "id": 762,
+      "title": "Skewed rail tunnels leave some rail cells unexcavated",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in the task 755 build, 2026-12-25; existing defect, reproduced synthetically. For a way from (20,50) to (36,40) with ends (19,50) and (37,40), 6 of 21 checked rail columns are not in the member's bore. Likely cause (not confirmed): tunnel _sections in lib/builds/structure_plan.py is built without close=True, leaving one-cell holes on diagonals. Related, unreproduced or minor, fix or drop: a recorded end inside the way's span makes _bore_rail_path double back; the parallel-track shared-column check compares counts rather than sets, covers one member only, and has no test of a parallel tunnel that plans with a moved step. Deliverable: every rail column is inside the bore; synthetic test.\n\nClosed at 2b4fa79ad1291c58d4ca6fc57f48028ded8d7c3d: Tunnel sections are closed so rail cells on diagonals are excavated; rail paths are cut only at an end on the centre line. An end beside the centre line still behaves as before. Reviewed 82506aa8 APPROVE; merged locally.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-762", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
+  ,
+    {
+      "id": 763,
+      "title": "Dry-run reconcile reports the plan of an in-flight undo as missing or foreign",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Seen in a test during the task 756 build, 2026-12-25; existing behaviour. With an in-flight undo, a dry-run reconcile also lists the plan being undone as missing or foreign at the restored positions, because the unfinished undo does not yet void that plan's ownership (--fix not exercised). Also from the 756 review: a strict undo failing with Mismatch, or check_restored raising SystemExit, prints no tolerated counts. Deliverable: fix or drop each; synthetic test where behaviour changes.\n\nClosed at b7d0a509cf89de899533dc8278852a01400cde77: Dry-run reconcile no longer reports the in-flight undo's positions; --fix leaves a still-mismatched undo in flight; failures report tolerated counts. Reviewed f13476a5 APPROVE; merged locally.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-763", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
   ]
 }

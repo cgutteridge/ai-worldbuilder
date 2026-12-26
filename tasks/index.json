@@ -44,26 +44,8 @@
       "notes": "Found in task 599 design pass (2026-12-24). The second river footbridge beside the road bridge overlaps the road deck's volume, so yielding columns would sever its walking route and the planner refuses; no step re-routes or narrows it. ACCEPTANCE: a synthetic pair of parallel bridges either plans a continuous footbridge clear of the road deck by a small lateral shift, or refuses naming the overlap length; the road bridge is unchanged."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-760", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
     
-    {
-      "id": 762,
-      "title": "Skewed rail tunnels leave some rail cells unexcavated",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Found in the task 755 build, 2026-12-25; existing defect, reproduced synthetically. For a way from (20,50) to (36,40) with ends (19,50) and (37,40), 6 of 21 checked rail columns are not in the member's bore. Likely cause (not confirmed): tunnel _sections in lib/builds/structure_plan.py is built without close=True, leaving one-cell holes on diagonals. Related, unreproduced or minor, fix or drop: a recorded end inside the way's span makes _bore_rail_path double back; the parallel-track shared-column check compares counts rather than sets, covers one member only, and has no test of a parallel tunnel that plans with a moved step. Deliverable: every rail column is inside the bore; synthetic test."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-762", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
-    {
-      "id": 763,
-      "title": "Dry-run reconcile reports the plan of an in-flight undo as missing or foreign",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Seen in a test during the task 756 build, 2026-12-25; existing behaviour. With an in-flight undo, a dry-run reconcile also lists the plan being undone as missing or foreign at the restored positions, because the unfinished undo does not yet void that plan's ownership (--fix not exercised). Also from the 756 review: a strict undo failing with Mismatch, or check_restored raising SystemExit, prints no tolerated counts. Deliverable: fix or drop each; synthetic test where behaviour changes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-763", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
+    
+    
     {
       "id": 764,
       "title": "Bridges: plan surfaces, supports and edges separately; alongside footways become pavements",
