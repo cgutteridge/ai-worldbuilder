@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 765,
+  "nextTaskId": 767,
   "tasks": [
     {
       "id": 599,
@@ -55,6 +55,26 @@
       "blockedBy": [],
       "builderTask": true,
       "notes": "GOAL. A bridge is planned as three separate things, as roofs are planned by parts: SURFACES (strips across the deck: carriageway, kerb, pavement, cycle lane, each with its own material and level), SUPPORTS (piers, abutments, arches, placed once under the whole deck) and EDGES (railing, parapet, wall or none, only on the outer outline of the combined deck, never between strips). Owner's idea and steer, 2026-12-26, issue I-122 (snag S-214).\n\nSEEN. A road bridge with a pavement each side is one deck with metal railings at the outer edges only. The map draws the pavements as two separate footway bridges, and each was planned as its own stone footbridge with the road railing between them.\n\nPROPOSED RULE (owner to approve in the design). A mapped footway bridge running alongside a road bridge at the same level is a pavement strip of that bridge. A footbridge that stands apart, crosses over or runs at another level stays its own structure.\n\nFIRST STEP. Write the design as an ADR 009 amendment (members keep their own reads; surfaces, supports and edges are combined per complex; a closed vocabulary with stated gaps, like roof parts) and get the owner's approval before code.\n\nSUPERSEDES the sideways shift of task 760 for same-level parallel footways: that shift moves a pavement away from its road. Settle whether the shift stays for any other case.\n\nACCEPTANCE. Synthetic test: road bridge plus two alongside footways plans one deck with pavements and no internal railing. Real dry run of the river road bridge does the same. Owner verdict in game.\n"
+    },
+    {
+      "id": 765,
+      "title": "Reconcile --fix lands a mismatched undo without reading it back",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in the task 763 build and review, 2026-12-25; existing behaviour, reproduced synthetically. An undo finished mismatched (site_kit.py undo --no-strict) is upgraded to landed by the next reconcile --fix: _upgrade_mismatched in lib/journal/cell_journal.py does not filter by entry kind, and an undo owns no positions, so the check passes on nothing. The block stays in the world while the journal shows no owner. Also seen in the code, untested: reconcile --fix landing an in-flight mask undo does not call the mask bookkeeping (finish_undo) that site_recover.py does. Deliverable: upgrade build entries only, or read back the undo's writes first; fix or drop the mask item; synthetic tests."
+    },
+    {
+      "id": 766,
+      "title": "Rail tunnels: rails can still leave the bore beside a portal or on parallel tracks",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Limits left by task 762, 2026-12-26. (1) A recorded end offset sideways from a diagonal way is joined by a straight leg that can run outside the bore beside the portal (way (20,50)->(40,70), end (17,55)). (2) Two or more tracks run straight between recorded ends, so tracks far from the centre line or a bent way can leave the bore. (3) On diagonals one section's wall lining can stand inside another section's interior on non-rail columns. Deliverable: fix or drop each; synthetic test."
     }
   
     
