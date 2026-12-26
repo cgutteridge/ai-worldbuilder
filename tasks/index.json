@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 793,
+  "nextTaskId": 794,
   "tasks": [
     {
       "id": 777,
@@ -162,6 +162,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "CAUSE. World issue I-125, snags S-217 and S-218. Two Honeysuckle house plans initially wrote doors, owned sill/support blocks and exterior approach air. Later plans now own walls in that clearance: houses_violet_road_w207089778 blocks the west-facing door of houses_honeysuckle_road_w207089791; houses_lilac_road_w207089749 blocks the east-facing door of houses_honeysuckle_road_w207089755. build_ownership.preserve_real_owners queries registry-owned positions, but air is not owned. The later result reports preserved the earlier solid positions while the later wall occupied the unowned clearance air. entrance_approach.door_clearance already derives clearance from landed door leaves.\n\nDELIVERABLE. Reproduce two ordered house plans and make a later house plan preserve or refuse before writing when it intersects clearance derived from a landed earlier door owner. Reuse the existing door_clearance definition: HEADROOM=2 voxels above the sill and recorded step treads, across only the recorded approach/step flight. Name the blocking door owner in the refusal or preservation report. Do not make unrelated owned air immutable and do not change already-preserved stoop support behavior. Scope: lib/builds/house_build.py, lib/builds/build_ownership.py, lib/builds/entrance_approach.py only where needed, and colocated tests.\n\nACCEPTANCE. Synthetic plan A lands a door, owned sill/support and derived clearance; plan B attempts a wall through that clearance and either refuses before journal begin or drops those writes while reporting A. Unrelated air remains irrelevant. After separately authorised rebuilds, python3 scripts/site_patrol.py --world southampton-build --cell 50,-48 reports no door_to_wall for the two affected doors.\n\nCheck S-217: the first Honeysuckle Road house door opens into air.\nCheck S-218: the second Honeysuckle Road house door opens into air."
+    },
+    {
+      "id": 793,
+      "title": "Roads tagged sidewalk=no do not gain inferred kerbs",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "CAUSE. World issue I-126, snag S-219. The mapped Thomas Lewis Way segments in cell 53,-33 are primary roads tagged sidewalk=no. OSMGround does not retain that policy for classification, and ground_layer.classify turns tarmac boundary cells beside grass, paving or brick into smooth-stone kerbs without consulting sidewalk=no. This produces the pale pavement-like edge the owner rejected. Explicit mapped footways and other separately evidenced edge features are independent.\n\nDELIVERABLE. Carry sidewalk=no from lib/sources/ground_sources.py into ground classification and suppress only generated kerb edges on that side or way. Keep explicit mapped footways, kerbs or edge features and ordinary road kerb inference unchanged. Scope: lib/sources/ground_sources.py, lib/layers/ground_layer.py and colocated tests.\n\nACCEPTANCE. Synthetic road tagged sidewalk=no gets no inferred kerb edge; an ordinary road still gets inferred kerbs; explicit mapped footway or edge evidence remains. python3 scripts/ground_layer.py --world southampton-build --cell 53,-33 --skip-preview reports no generated kerb columns on the sidewalk=no Thomas Lewis Way segments.\n\nCheck S-219: after a separately authorised ground redo, Thomas Lewis Way has no false pale pavement-like edge."
     }
   
     
