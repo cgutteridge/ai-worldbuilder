@@ -8,16 +8,7 @@
     
     
     
-    {
-      "id": 782,
-      "title": "Site lock claim is atomic and code merges wait during rebuilds",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Two parts of one site lock; merges former 782 and 785 (owner grill, 2026-12-26).\n\n(1) lib/site/site_lock.claim reads the lock file and then writes it, with no exclusive step, so two owners can both claim: one builder overwrote another's claim and an apply did not run.\n(2) reapply_feature passed every layer preflight, then a merge to main (task 776, new roof audit) landed mid-sequence and the trees step refused, leaving a cell with ground and no trees or decor.\n\nDone: a claim is one atomic step, tested with two concurrent claimants. A code merge to main waits (or refuses, naming the lock owner) while a rebuild holds the site lock, and the whole undo-and-relay sequence holds it; synthetic test. Making a half-finished rebuild cope with new code is out of scope.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26)."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/782", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
+    
     
     
     
@@ -75,13 +66,13 @@
     {
       "id": 792,
       "title": "Later house builds preserve landed doorway air",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "CAUSE. World issue I-125, snags S-217 and S-218. Two Honeysuckle house plans initially wrote doors, owned sill/support blocks and exterior approach air. Later plans now own walls in that clearance: houses_violet_road_w207089778 blocks the west-facing door of houses_honeysuckle_road_w207089791; houses_lilac_road_w207089749 blocks the east-facing door of houses_honeysuckle_road_w207089755. build_ownership.preserve_real_owners queries registry-owned positions, but air is not owned. The later result reports preserved the earlier solid positions while the later wall occupied the unowned clearance air. entrance_approach.door_clearance already derives clearance from landed door leaves.\n\nDELIVERABLE. Reproduce two ordered house plans and make a later house plan preserve or refuse before writing when it intersects clearance derived from a landed earlier door owner. Reuse the existing door_clearance definition: HEADROOM=2 voxels above the sill and recorded step treads, across only the recorded approach/step flight. Name the blocking door owner in the refusal or preservation report. Do not make unrelated owned air immutable and do not change already-preserved stoop support behavior. Scope: lib/builds/house_build.py, lib/builds/build_ownership.py, lib/builds/entrance_approach.py only where needed, and colocated tests.\n\nACCEPTANCE. Synthetic plan A lands a door, owned sill/support and derived clearance; plan B attempts a wall through that clearance and either refuses before journal begin or drops those writes while reporting A. Unrelated air remains irrelevant. After separately authorised rebuilds, python3 scripts/site_patrol.py --world southampton-build --cell 50,-48 reports no door_to_wall for the two affected doors.\n\nCheck S-217: the first Honeysuckle Road house door opens into air.\nCheck S-218: the second Honeysuckle Road house door opens into air."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/792", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
     {
       "id": 793,
       "title": "Roads tagged sidewalk=no do not gain inferred kerbs",
