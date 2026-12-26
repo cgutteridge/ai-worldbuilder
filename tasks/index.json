@@ -106,13 +106,13 @@
     },
     {
       "id": 798,
-      "title": "Owner keep verdict for invalid ground, trees and decor layers",
+      "title": "Built layers stay done; rebuild only when agreed or needed for sherlock",
       "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "Owner keep verdict for a built ground, trees or decor layer that reads invalid, instead of redo_layer. Today clear-dirty accepts only dirty layers and approve never affects validity. Case: southampton-build 48,-43 decor stands but reads \"evidence changed after build: source paths were not recorded in this build stamp\".\n\nOverridable: causes about records and inputs, where no block under the layer changed (missing stamp, policy, evidence identity, plan list; for ground, features landed after it, which the owner inspects). Not overridable: no landed build, or ground heights changed under a trees/decor layer's columns.\n\nThe verdict is explicit, per cell and layer, journaled, refused when unattended, and lapses when a later build or undo writes into the layer's columns. Synthetic tests; generic over place and provider; no live world writes.\n"
+      "notes": "Widened by the owner on 2026-12-26 (replaces the per-cell keep verdict): \"stop layers voiding each other and only rebuild when agreed or needed for sherlock and mark all voided but built layers as done.\"\n\nA landed ground, trees, decor or labels layer is never made invalid or queued for redo by another layer, a feature, a plan change or a build stamp gap that came later. It reads done with a warning naming the change. A rebuild happens only when the owner agrees or a sherlock review decides one is needed. Never-built and undone layers still count as not done. Applied at read time: nothing to journal. See docs/adr/011-built-layers-stay-done.md.\n"
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9", "claimedChatId": "1e5b312f-ba94-4966-b2b5-c6e4b5bdfa25"}
   
     
