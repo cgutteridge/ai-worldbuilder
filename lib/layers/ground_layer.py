@@ -598,13 +598,14 @@ def classify(cell: tuple[int, int], live: dict, vmap: OSMGround, rgb: dict,
     kind = denoise(kind, {q for q in kind if vmap.pri.get(q, 0) >= 40 and vmap.kind.get(q) == 'tarmac'}
                    | lawn_by_barrier | route_paved, how, vmap.road, paths, on_path)
     # locked above: a one-wide entrance path is not noise, and a hedge needs its strip of lawn
-    # road furniture: dashed centre line, kerb along the public-road edge (dropped at crossings)
+    # road furniture: dashed centre line, kerb along the public-road edge (dropped at crossings and on
+    # a side the road is tagged as having no sidewalk, #793)
     out = dict(kind)
     for q in free:
         if q in vmap.road and kind.get(q) == 'tarmac' and q in vmap.marks:
             out[q] = 'mark'
     for q in free:
-        if q in vmap.road and kind.get(q) == 'tarmac':
+        if q in vmap.road and kind.get(q) == 'tarmac' and q not in getattr(vmap, 'no_kerb', ()):
             nb = [kind.get((q[0] + a, q[1] + b)) for a, b in cellmath.N4]
             if any(k in ('grass', 'paving', 'brick') for k in nb) and not any(
                     (q[0] + a, q[1] + b) in vmap.kind and vmap.pri[(q[0] + a, q[1] + b)] in (60, 70)

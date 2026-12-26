@@ -294,7 +294,7 @@ def _judge(foot: dict, row: dict, terrain) -> None:
     if row['share'] < MIN_SHARE - 1e-9:
         reasons.append(f'alongside for under {round(MIN_SHARE * 100)}% (gap at most {BESIDE_GAP:g}, bearings '
                        f'within {PARALLEL_DEGREES:g} degrees, between the host ends)')
-    if any(_no_sidewalk(r['record'].get('tags', {}), (r['left'] > 0) != r['reversed']) for r in alongside):
+    if any(no_sidewalk(r['record'].get('tags', {}), (r['left'] > 0) != r['reversed']) for r in alongside):
         reasons.append('the road is tagged as having no sidewalk on that side')
     level_ok, row['level'] = _level(foot, row, list(hosts.values()), terrain)
     if not level_ok:
@@ -302,7 +302,7 @@ def _judge(foot: dict, row: dict, terrain) -> None:
     row['reasons'] = reasons
 
 
-def _no_sidewalk(tags: dict, left: bool) -> bool:
+def no_sidewalk(tags: dict, left: bool) -> bool:
     """Whether a road is tagged as having no sidewalk on its own left (or right) side."""
     side, other = ('left', 'right') if left else ('right', 'left')
     for key in (f'sidewalk:{side}', 'sidewalk:both'):
