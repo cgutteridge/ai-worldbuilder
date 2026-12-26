@@ -7913,5 +7913,18 @@
       "builderTask": false,
       "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 2: combined surfaces, supports and edges, bridge_parts rows and gap report; acceptance items 1 and 2.\n\nClosed at 3a4a2264b02641ad2f891bbf1b00292f264f9073: Road bridge with pavement members plans as one deck: flush strips, shared piers, edges on the outer outline, parts and gap report; synthetic acceptance 1 and 2. Reviewed 79f0e830 APPROVE after two fix rounds; merged locally. Real dry run and verdict are task 770.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-768", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
+  ,
+    {
+      "id": 769,
+      "title": "Bridge parts 3: regroup built bridges, split and pin rules",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [
+        
+      ],
+      "builderTask": false,
+      "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 3: regroup of saved and built specs, split and pin rules.\n\nClosed at 7deb5f268e8c4cbba7625d1f35fd34138fffc268: scripts/structure_regroup.py: dry run by default, --apply writes spec files only and each live step stays an existing command for the owner; split and pin rules. Reviewed afabe617 APPROVE after two fix rounds; merged locally. Not run against a real world with writes; that is task 770.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-769", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
   ]
 }

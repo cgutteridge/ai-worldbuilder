@@ -24,18 +24,7 @@
     
     
     
-    {
-      "id": 769,
-      "title": "Bridge parts 3: regroup built bridges, split and pin rules",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [
-        
-      ],
-      "builderTask": false,
-      "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 3: regroup of saved and built specs, split and pin rules."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-769", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
+    
     {
       "id": 770,
       "title": "Bridge parts 4: river road bridge trial with both pavements",
@@ -43,7 +32,7 @@
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [
-        769
+        
       ],
       "builderTask": true,
       "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 4: dry run of the river road bridge (acceptance 3), then undo and apply only with the owner's go-ahead, and the owner's in-game verdict (acceptance 4). Includes the built stone footbridge and road bridge regroup."
