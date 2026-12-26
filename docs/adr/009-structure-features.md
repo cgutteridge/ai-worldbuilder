@@ -59,9 +59,9 @@ one-feature-per-complex; a lone structure is a complex of one member. The
 three-dimensional ownership, recipe, fallback and railway-join decisions are
 unchanged.
 
-## Amendment (2026-12-26, PROPOSED, awaiting owner approval): bridge parts
+## Amendment (2026-12-26): bridge parts
 
-Proposed under task 764. Not accepted; no code follows until the owner approves.
+Task 764. Accepted by the owner, 2026-12-26.
 Cause (issue I-122): the pavements of a road bridge are mapped as their own
 footway bridges, so each was planned as a separate stone footbridge with the road
 railing between it and the road. The owner: "the real bridge is a single bridge
@@ -143,7 +143,7 @@ by distance from the host centreline, so diagonal bridges have no holes. The
 material follows the footway's `surface` tag (`paving` when untagged). A cycleway
 not open to pedestrians is a `cycle_lane`; a shared one is a `pavement`. The kerb
 is one smooth stone column beside the carriageway, as in the ground layer. Strips
-are flush with the deck (see the open decisions). A pavement member's own
+are flush with the deck (see the owner decisions). A pavement member's own
 footbridge recipe (stairs, piers, parapets) is not built.
 
 **Level.** The combined deck has one level: a measured height beats an inferred
@@ -212,12 +212,12 @@ a reported refusal. The work stays parked on `parked/760-footbridge-shift`; task
 4. River bridge trial: dry run, undo and apply with go-ahead, verdict. Builder,
    after 3.
 
-### Open owner decisions
+### Owner decisions (2026-12-26)
 
-- **Approve the pavement rule?** Recommended: yes.
-- **Pavement flush or raised half a block?** Recommended: flush behind a stone
-  kerb line, matching streets at both ends and keeping the tarmac colour (raising
-  needs slabs, which have no matching grey).
-- **Kerb bollards and lamp posts in the first version?** Recommended: no; list
-  them as gaps. Lamp posts can follow as street furniture from mapped or
-  photographed points.
+- **Pavement rule:** accepted.
+- **Pavement level:** flush with the road, behind a stone kerb line, matching
+  streets at both ends and keeping the tarmac colour (raising needs slabs, which
+  have no matching grey).
+- **Kerb bollards, lamp posts and a continuous top rail:** left out of the first
+  version and listed as gaps. Lamp posts can follow as street furniture from
+  mapped or photographed points.
