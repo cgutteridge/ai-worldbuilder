@@ -231,7 +231,8 @@ def stale_ground(reg, cell):
     """Why the cell's ground is stale: feature entries that changed the cell after its last landed ground.
 
     The ground pass shapes the surface around the features standing when it ran, so a feature
-    built, rebuilt or begun after it leaves the ground stale (task 285). Order is the journal's
+    built, rebuilt or begun after it leaves the ground stale (task 285), unless it still meets
+    that ground the same way (``feature_unchanged``, task 775). Order is the journal's
     begin order (the ``ts`` shown), not landing order: ``reconcile --fix`` can land an old entry
     much later without re-planning it. Every live feature entry touching the cell counts, a
     neighbour's feature included. Undone and abandoned entries do not; mismatched and begun ones
@@ -253,6 +254,8 @@ def stale_ground(reg, cell):
         if (e.pass_ == 'feature' and e.status in STALE_VERB and e.seq > ground.seq
                 and not is_stream_water(e)):    # planned against that ground (#726)
             later[e.plan] = e                               # entries come in seq order: keep the latest
+    later = {plan: e for plan, e in later.items()
+             if not reg.feature_unchanged(plan, cell, ground.seq)}     # task 775
     if not later:
         return None
     causes = [f'ground {ground.ts[:16]} is older than feature {e.plan} {STALE_VERB[e.status]} {e.ts[:16]}'
@@ -721,7 +724,10 @@ class ReadinessPolicy:
             if note['ref'] == layer and body.get('entry_seq') == latest.seq:
                 stamp, stamped_revision, since = body['revision_parts'], body['revision'], note['seq']
         stamp, stamped_revision = self._restated(cell, stamped_revision, stamp, revision, parts)
-        changes = self.reg.layer_changes(cell, latest.seq, since)
+        writes = self.reg.layer_changes(cell, latest.seq, since)
+        # A rebuild that changed nothing the layer met is no change (task 775); a legacy build
+        # without recorded parts keeps every write.
+        changes = [c for c in writes if not c.get('unchanged')] if stamp else writes
         state = {'status': 'invalid', 'entry_seq': latest.seq, 'built_revision': original,
                  'accepted_revision': stamped_revision, 'changes': changes,
                  'causes': [], 'redo': reapply_command(latest.plan, layer, cell, registry=self.reg)}
@@ -736,7 +742,11 @@ class ReadinessPolicy:
             return state
         # Equal combined revisions are sufficient for existing journals with no recoverable parts.
         # A revision mismatch needs a known unchanged evidence identity before softening.
-        if stamped_revision != revision and (not stamp or not changes):
+        relisted = (stamped_revision != revision
+                    and not self._only_relisted(cell, latest.seq, since, stamp, parts))
+        if relisted:
+            changes = writes        # the plan list really changed: report every write
+        if relisted and (not stamp or not changes):
             state['causes'] = [('readiness identity changed; legacy stamp cannot identify which evidence changed'
                                 if not stamp else 'plan identity changed after build')]
             return state
@@ -749,6 +759,22 @@ class ReadinessPolicy:
         else:
             state['status'] = 'current'
         return state
+
+    def _only_relisted(self, cell, layer_seq, since, stamp, parts):
+        """Whether a plan-list change only re-records features the layer already met (task 775).
+
+        True when every feature id added, removed or re-noted stood around the layer and stands
+        unchanged now. A plan not built, or a note naming no feature, changes what a layer may fill.
+        """
+        old, new = (stamp or {}).get('plans'), parts['plans']
+        if old is None:
+            return False
+        notes = {json.dumps(n, sort_keys=True): n.get('ref', '') for n in [*old['notes'], *new['notes']]}
+        kept = ({json.dumps(n, sort_keys=True) for n in old['notes']}
+                & {json.dumps(n, sort_keys=True) for n in new['notes']})
+        ids = set(old['features']) ^ set(new['features'])
+        ids |= {ref for key, ref in notes.items() if key not in kept}
+        return bool(ids) and all(self.reg.feature_unchanged(i, cell, layer_seq, since) for i in ids)
 
     def _restated(self, cell, recorded, stamp, revision, parts):
         """A recorded (stamp, revision) in today's terms when the cell reads the same (task 714).

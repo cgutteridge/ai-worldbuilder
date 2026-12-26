@@ -165,8 +165,11 @@ flag. A cell needs current validated evidence, landed features and fresh trees/d
 and resolved in-flight work. Legacy validation/layers require preparation/review. Ground redo
 preserves trees/decor completion; successful trees generation flags decor for inspection.
 Earlier layer changes reopen labels; re-run them after that work. Newly landed or rebuilt
-features flag trees/decor in their layout cells, invalidate labels, and make those cells'
-ground stale (task 285) until the ground is redone. Stream water does none of this: it is planned
+features invalidate labels, flag trees/decor in their layout cells, and make those cells'
+ground stale (task 285) until the ground is redone. A rebuild that changes nothing the layer
+met (same columns and lowest blocks, doors and steps, no block or clear dropped, none of the
+layer's blocks written over)
+leaves ground, trees and decor current (task 775). Stream water does none of this: it is planned
 against the finished ground, and a later ground, trees or decor redo keeps it.
 
 ## Per task
