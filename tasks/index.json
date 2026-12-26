@@ -16,33 +16,33 @@
     {
       "id": 778,
       "title": "Diagonal rail tunnels refused against their own landed line",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the task 772 review, 2026-12-26. With a real landed railway line, most non-axis rail tunnels are refused by structure_feature.build because the line's bed overlaps the tunnel (84 of 546 one-degree sweep cases build; the rest refuse, on main before and after 772). Deliverable: find which positions clash and let the tunnel coexist with the line's bed, or say why not; synthetic sweep test.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/778", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
     {
       "id": 779,
       "title": "Negative coordinates still break relaunches and some hints",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from task 774, 2026-12-26. Negative coordinates still break on older argparse (pyproject allows 3.10+): scripts/cell_registry.py relaunches under the lock with '--cell', args.cell as two arguments, so the printed prepare --cell=-3,4 --apply hint fails at relaunch; same form in lib/layers/layer_redo.py and lib/site/frontier_ghost.py. Positional negative cells in dismiss-feature and note hints need `--`. Also providers/google-streetview/get/streetview_sample.py, providers/ukdefra-lidar/manage/defra_world.py and the --at/--bbox/--xz hints in cell_sources. Deliverable: fix or drop each; synthetic test.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/779", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
     {
       "id": 780,
       "title": "Mismatched builds: unread clears and preflight gap",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from task 771, 2026-12-26. (1) A mismatched build that owns some positions is still upgraded after reading only those; a cleared position that failed in the same build is never read (widening the check may leave builds blocked by water flowing into cleared space). (2) Preflight (owns_any) does not block on a mismatched air-only build although the cell view shows the feature in progress. Deliverable: fix or drop each; synthetic test.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/780", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
   
     
     
