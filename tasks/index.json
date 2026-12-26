@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 775,
+  "nextTaskId": 776,
   "tasks": [
     
     
@@ -76,6 +76,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from task 769, 2026-12-26. (1) A clash with ground or a later build blocks structure_regroup and the tool has no option to add modifies; this may block the river bridge trial (task 770). (2) Hints in cell_readiness (next_actions, propose-features, evidence-only note), registry_verify, site_recover and layer_reapply still print --cell x,z, which older argparse rejects for negative x; cell_readiness.cell_option exists. Deliverable: fix or drop each; synthetic test where behaviour changes."
+    },
+    {
+      "id": 775,
+      "title": "Mark layers stale only when a feature's floor plan, base or doors change",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Owner-approved 2026-12-26 (chat). Today any feature entry after a cell's ground marks the ground stale (cell_readiness.stale_ground, task 285), and any feature rebuild flags trees/decor (cell_journal layout changes), even when nothing moved. Narrow both, comparing each feature with the version STANDING when the layer was applied (not merely the previous build; a feature absent then, e.g. undone, is still a change - the I-015 case):\n- ground: stale only if the feature's occupied columns in the cell, base height per column, or a door step changed, or it is new/removed.\n- trees/decor: flagged only if the occupied columns changed, or the rebuild overwrote a block that layer placed.\n- apply the same test to the plan-identity trigger where the plan-list change wrote no blocks, if it can be done safely; otherwise report it.\nMismatched and begun entries stay stale. Fail closed: if the standing version cannot be established, keep today's behaviour.\nAcceptance: synthetic journal tests for identical rebuild (current), moved footprint, moved base, moved door, absent-at-ground-time, new feature (all stale). Audit on 2026-12-26: 9 of 49 cells with ground stale, 3 of them only from identical rebuilds.\n"
     }
   
     
