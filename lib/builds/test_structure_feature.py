@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import math
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -17,10 +18,12 @@ import numpy as np
 
 import cellmath
 import layer_common as lc
+import railway_feature as F
 import structure_evidence as se
 import structure_feature as S
 from crossing_feature import NotReady
 from journal_testkit import FakePaced, JournalWorld, LiveApplyCase
+from railway_evidence import Line, RailSpan, TrackSpan
 
 
 def ground(x0=-120, z0=-60, width=420, depth=220, y=10.0, hill=None):
@@ -307,6 +310,28 @@ class ReadinessTests(unittest.TestCase):
             jw.build(spec['name'], 'feature', plan.cells, cell=(0, 0), meta=S.metadata(spec, doc))
             again, _ = S.build(spec, jw.reg, hm)
             self.assertEqual(again.cells, plan.cells)
+
+    def test_a_diagonal_tunnel_leaves_the_landed_lines_bed_beside_its_end_rail(self):
+        ux, uz = math.cos(math.radians(53)), math.sin(math.radians(53))
+
+        def at(s):
+            return int(round(5 + ux * s)), int(round(5 + uz * s))
+
+        x, z = np.meshgrid(np.arange(-40, 200), np.arange(-40, 200), indexing='ij')
+        along = (x - 5) * ux + (z - 5) * uz
+        terrain = np.where((along >= 61) & (along <= 104), 42.0, 30.0)
+        hm = {'x0': -40, 'z0': -40, 'terrain': terrain, 'h': terrain.copy(), 'have': np.ones(x.shape, bool)}
+        span = RailSpan('tunnel', 'fixture-line', None, 'yes', None, None,
+                        (TrackSpan(0, 61, 104, at(61), at(104)),))
+        line = Line('fixture-line', ((at(0), at(150)),), (('w1',),), (), (span,), ())
+        rail_spec = F.plan_feature([line], hm, (0, 0))
+        meta = F.metadata(rail_spec)
+        member = {'structure': record([way(1, [at(61), at(104)], railway='rail', tunnel='yes', layer='-1')], 1)}
+        with JournalWorld() as jw:
+            jw.build(rail_spec['name'], 'feature', dict(F.build(rail_spec).cells), cell=(0, 0), meta=meta)
+            member['abutments'] = S.landed_abutments(member, jw.reg)
+            plan, _doc = S.build(spec_of([member]), jw.reg, hm)
+            self.assertEqual(jw.reg.owned(set(plan.cells), real_only=True), {})
 
     def test_cover_owned_by_another_feature_is_retained_above_the_passage(self):
         spec, hm = passage_fixture()

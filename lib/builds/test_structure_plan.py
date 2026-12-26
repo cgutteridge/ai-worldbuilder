@@ -1185,6 +1185,81 @@ class SkewedRailTests(unittest.TestCase):
                 self.assertNotEqual(m['level']['floor_start'], m['level']['floor_end'])
                 self.assertIn([*step, m['params']['lining_block']], [list(row) for row in m['blocks']])
 
+    def assert_line_rails_untouched(self, out, rails):
+        """The line's own rails and the formation under them are neither cleared nor written."""
+        kept = {(x, y - dy, z) for x, y, z in rails for dy in (0, 1)}
+        for c in out['complexes']:
+            self.assertEqual(sorted({(x, y, z) for x, y, z in c['clear']} & set(rails)), [])
+            for m in c['members']:
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                self.assertEqual(sorted({(x, y, z) for x, y, z, b in m['blocks']} & kept), [])
+
+    def test_the_lines_rails_at_and_behind_a_recorded_end_are_left_standing(self):
+        cases = (([(20, 50), (60, 50)], [((20, 50), 'east'), ((60, 50), 'west')], [(20, 50), (60, 50)]),
+                 ([(20, 50), (60, 50)], [((25, 50), 'east'), ((55, 50), 'west')],
+                  [(x, 50) for x in [*range(20, 26), *range(55, 61)]]),
+                 ([(20, 50), (40, 70)], [((25, 55), 'east'), ((41, 70), 'west')],
+                  [(20 + i, 50 + i) for i in range(6)]))
+        for points, ends, rails in cases:
+            with self.subTest(ends=ends):
+                self.assert_line_rails_untouched(self.tunnel(points, ends), [(x, 10, z) for x, z in rails])
+
+    def test_a_recorded_continuation_is_left_standing(self):
+        samples = [[25 - i, 50 if i < 3 else 49, 10] for i in range(8)]
+        ways = [way(1, [(20, 50), (60, 50)], railway='rail', tunnel='yes', layer='-1')]
+        ends = {'structure-1': [
+            {'track_index': 0, 'at': (25, 50), 'level': 10, 'direction': 'east', 'continuation': samples},
+            {'track_index': 0, 'at': (61, 50), 'level': 10, 'direction': 'west'}]}
+        out = sp.plan_structures(structures(ways).values(), lambda x, z: 22, rail_ends=ends,
+                                 params={'portal_len': 2, 'headroom': 4})
+        self.assert_line_rails_untouched(out, [(x, y, z) for x, z, y in samples])
+
+    def test_one_twin_tracks_interior_leaves_the_other_tracks_line_rails(self):
+        ways, ends, rails = [], {}, []
+        for n, z in enumerate((50, 53), 1):
+            ways.append(way(n, [(20, z), (60, z)], railway='rail', tunnel='yes', layer='-1'))
+            ends[f'structure-{n}'] = [
+                {'track_index': 0, 'at': (20 + 5 * n, z), 'level': 10, 'direction': 'east'},
+                {'track_index': 0, 'at': (60, z), 'level': 10, 'direction': 'west'}]
+            rails += [(x, 10, z) for x in [*range(20, 21 + 5 * n), 60]]
+        out = sp.plan_structures(structures(ways).values(), lambda x, z: 22, rail_ends=ends,
+                                 params={'portal_len': 2, 'headroom': 4, 'inner_half_width': 3})
+        self.assertEqual(len(out['complexes']), 1)
+        self.assert_line_rails_untouched(out, rails)
+
+    def diagonal_road(self, points, far_portal, half_width):
+        ground = {points[0]: 10, points[-1]: far_portal}
+        ways = [way(1, points, highway='residential', tunnel='yes', layer='-1')]
+        m = only_member(sp.plan_structures(structures(ways).values(), lambda x, z: ground.get((x, z), 40),
+                                           params={'portal_len': 1, 'inner_half_width': half_width}))
+        self.assertEqual(m['status'], 'planned', m['failures'])
+        return m
+
+    def test_every_face_of_a_diagonal_floor_is_floor_or_wall(self):
+        points = [(20, 50), (60, 62)]
+        for half_width in (1, 3):
+            with self.subTest(half_width=half_width):
+                m = self.diagonal_road(points, 10, half_width)
+                floor = {(x, z) for x, y, z in map(tuple, m['bore']) if y == 10}
+                walls = {(x, z) for x, y, z, b in m['blocks'] if y == 11 and b == m['params']['lining_block']}
+                # near the portals the road mouths stay open and the walls stop at ground height
+                inner = [c for c in floor if all(math.dist(c, end) > 7 for end in points)]
+                self.assertEqual(sorted({n for c in inner for n in sp._neighbours(c)} - floor - walls), [])
+
+    def test_no_lining_of_a_sloped_bore_stands_in_its_air(self):
+        for points, half_width in (([(20, 50), (60, 62)], 2), ([(20, 50), (31, 73), (40, 64)], 3)):
+            with self.subTest(points=points):
+                m = self.diagonal_road(points, 16, half_width)
+                self.assertNotEqual(m['level']['floor_start'], m['level']['floor_end'])
+                # the bore holds each column's floor and air; lining belongs only outside them
+                bore = {tuple(c) for c in m['bore']}
+                floor: dict = {}
+                for x, y, z in bore:
+                    floor[(x, z)] = min(y, floor.get((x, z), y))
+                self.assertEqual(sorted(
+                    (x, y, z) for x, y, z, b in m['blocks']
+                    if b == m['params']['lining_block'] and (x, y, z) in bore and y > floor[(x, z)]), [])
+
     def test_an_end_recorded_inside_the_span_and_pointing_back_out_is_refused(self):
         out = self.tunnel([(20, 50), (60, 50)], [((25, 50), 'west'), ((61, 50), 'west')])
         self.assertEqual(only_member(out)['blocks'], [])
