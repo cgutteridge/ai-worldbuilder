@@ -1527,8 +1527,11 @@ class CellRegistry:
     def layer_changes(self, cell: Cell, layer_seq: int, since: int) -> list[dict]:
         """Durable layout changes since a layer stamp, including footprint overlap.
 
-        Ground support changes are conservative across the cell; equal-height ground
-        rewrites preserve completion. Feature roof-only fringes keep their existing exemption.
+        A ground build counts when the surface standing after it differs in height from the one
+        standing at ``since`` (task 781): later entries over earlier ones, undone entries gone, so
+        a column a rewrite leaves out keeps its blocks. ``overlap_columns`` of a ground change
+        counts the changed columns that hold layer blocks. Equal-height rewrites preserve
+        completion. Feature roof-only fringes keep their existing exemption.
         A feature change marked ``unchanged`` met :meth:`feature_unchanged` (task 775).
         """
         self._sync()
@@ -1536,14 +1539,42 @@ class CellRegistry:
         layer_blocks = None
         columns = None
         changes = []
-        previous_ground = None
+        previous_ground = before = occupied = None
+        grounds, undone_at = [], {}
+        for seq in self._by_cell.get(cell, ()):
+            e = self._entries[seq]
+            if e.kind == 'undo' and e.status == 'landed' and not e.undone:
+                undone_at.update(dict.fromkeys(e.targets, e.finish_seq))
+            elif e.kind == 'build' and e.pass_ == 'ground' and e.status == 'landed' and e.cell == cell:
+                grounds.append(e)
 
-        def tops(entry):
+        def tops(standing):
+            blocks = {}
+            for entry in standing:
+                blocks.update(self._blob(entry.blob))
             result = {}
-            for (x, y, z), state in self._blob(entry.blob).items():
+            for (x, y, z), state in blocks.items():
                 if not self._is_cancel(state):
                     result[x, z] = max(y, result.get((x, z), y))
             return result
+
+        def surface(at):
+            return tops([g for g in grounds
+                         if g.finish_seq <= at and undone_at.get(g.seq, at + 1) > at])
+
+        def occupied_columns():
+            # Every standing entry of the layer: one applied over another leaves its blocks.
+            return {(x, z) for seq in self._plans.get(layer.plan, ())
+                    if (e := self._entries[seq]).kind == 'build' and e.cell == layer.cell
+                    and e.status == 'landed' and not e.undone
+                    for x, _y, z in self._blob(e.blob)}
+
+        def layer_columns():
+            nonlocal layer_blocks, columns
+            if layer_blocks is None:
+                layer_blocks = self._blob(layer.blob)
+                columns = {(x, z) for x, _y, z in layer_blocks}
+            return columns
 
         entries = sorted((self._entries[seq] for seq in self._by_cell.get(cell, ())
                           if (e := self._entries[seq]).kind == 'build' and e.status == 'landed'
@@ -1551,9 +1582,21 @@ class CellRegistry:
                          key=lambda e: e.finish_seq)
         for e in entries:
             if e.pass_ == 'ground' and e.cell == cell:
-                if e.finish_seq > since and previous_ground is not None and tops(e) != tops(previous_ground):
-                    changes.append({'kind': 'ground', 'cause': f'ground {e.plan} changed heights',
-                                    'seq': e.seq, 'finish_seq': e.finish_seq})
+                if e.finish_seq > since and previous_ground is not None:
+                    if before is None:
+                        # No ground stood at the stamp: the last one built is all there is to compare.
+                        before = surface(since) or tops([previous_ground])
+                    now = surface(e.finish_seq)
+                    changed = {c for c in before.keys() | now.keys() if before.get(c) != now.get(c)}
+                    if changed:
+                        if occupied is None:
+                            occupied = occupied_columns()
+                        under = sorted(changed & occupied)
+                        clear = '' if under else f' in {len(changed)} columns clear of this layer'
+                        changes.append({'kind': 'ground', 'cause': f'ground {e.plan} changed heights{clear}',
+                                        'seq': e.seq, 'finish_seq': e.finish_seq,
+                                        'changed_columns': len(changed), 'overlap_columns': len(under),
+                                        'overlap_sample': under[:8]})
                 previous_ground = e
                 continue
             if e.finish_seq <= since:
@@ -1566,9 +1609,7 @@ class CellRegistry:
                 cause = f'trees {e.plan} regenerated; may have overwritten decor blocks'
             else:
                 continue
-            if layer_blocks is None:
-                layer_blocks = self._blob(layer.blob)
-                columns = {(x, z) for x, _y, z in layer_blocks}
+            layer_columns()
             blocks = self._blob(e.blob)
             overlap = sorted(columns & {(x, z) for x, _y, z in blocks})
             overwritten = sorted(p for p in blocks.keys() & layer_blocks.keys()

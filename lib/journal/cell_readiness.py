@@ -735,7 +735,8 @@ class ReadinessPolicy:
         state = {'status': 'invalid', 'entry_seq': latest.seq, 'built_revision': original,
                  'accepted_revision': stamped_revision, 'changes': changes,
                  'causes': [], 'redo': reapply_command(latest.plan, layer, cell, registry=self.reg)}
-        if any(c['kind'] == 'ground' for c in changes):
+        # A height change under the layer is hard; one clear of it only marks the layer dirty.
+        if any(c['kind'] == 'ground' and c['overlap_columns'] for c in changes):
             state['causes'] = [c['cause'] for c in changes if c['kind'] == 'ground']
             return state
         if stamp and (stamp.get('policy'), stamp.get('evidence')) != (parts['policy'], parts['evidence']):
@@ -750,7 +751,8 @@ class ReadinessPolicy:
                     and not self._only_relisted(cell, latest.seq, since, stamp, parts))
         if relisted:
             changes = writes        # the plan list really changed: report every write
-        if relisted and (not stamp or not changes):
+        # A ground change clear of the layer explains no plan change, so it cannot soften one.
+        if relisted and (not stamp or all(c['kind'] == 'ground' for c in changes)):
             state['causes'] = [('readiness identity changed; legacy stamp cannot identify which evidence changed'
                                 if not stamp else 'plan identity changed after build')]
             return state
@@ -758,7 +760,11 @@ class ReadinessPolicy:
             if not stamp:
                 state['causes'] = ['legacy stamp cannot establish unchanged evidence after later writes']
                 return state
-            state.update(status='dirty', causes=[c['cause'] for c in changes],
+            causes = []
+            for c in changes:       # repeated ground rewrites read the same; one line is enough
+                if c['kind'] != 'ground' or c['cause'] not in causes:
+                    causes.append(c['cause'])
+            state.update(status='dirty', causes=causes,
                          redo=reapply_command(latest.plan, layer, cell, registry=self.reg))
         else:
             state['status'] = 'current'
@@ -1259,8 +1265,9 @@ def dirty_layer_text(layer, state):
                          f"{c.get('overwritten_blocks', 0)} overwritten blocks; "
                          f"columns {c.get('overlap_sample', [])}"
                          for c in state['changes'] if 'plan' in c)
+    footprint = f'{overlaps}; ' if overlaps else ''
     return (f"{layer} dirty (done): {'; '.join(state['causes'])}; built against "
-            f"{state['built_revision']}; {overlaps}; owner redo: {state['redo']}")
+            f"{state['built_revision']}; {footprint}owner redo: {state['redo']}")
 
 
 def invalid_layer_text(layer, state):
