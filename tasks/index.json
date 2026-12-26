@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 798,
+  "nextTaskId": 799,
   "tasks": [
     
     
@@ -103,7 +103,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Review nits from wave w777, 2026-12-26. (1) A covers-only feature spec is kind `other` in lib/builds/spec_edit.py, so `site_spec.py set` refuses it and `show` mislabels it. (2) A roof cover with zero roof columns applies with a warning only and still counts as built. (3) Cover bottom slabs are rewritten to full blocks at apply (entrance covers too), unlike the plan. (4) lib/site/step_log.py `_subcommand` matches only a bare `--clear` / `--stray-clear`, so `--clear=-3,4` logs subcommand null. Deliverable: fix or drop each; synthetic test.\n"
-    }
+    },
+    {
+      "id": 798,
+      "title": "Owner keep verdict for invalid ground, trees and decor layers",
+      "status": "doing",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Owner keep verdict for a built ground, trees or decor layer that reads invalid, instead of redo_layer. Today clear-dirty accepts only dirty layers and approve never affects validity. Case: southampton-build 48,-43 decor stands but reads \"evidence changed after build: source paths were not recorded in this build stamp\".\n\nOverridable: causes about records and inputs, where no block under the layer changed (missing stamp, policy, evidence identity, plan list; for ground, features landed after it, which the owner inspects). Not overridable: no landed build, or ground heights changed under a trees/decor layer's columns.\n\nThe verdict is explicit, per cell and layer, journaled, refused when unattended, and lapses when a later build or undo writes into the layer's columns. Synthetic tests; generic over place and provider; no live world writes.\n"
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9", "claimedChatId": "1e5b312f-ba94-4966-b2b5-c6e4b5bdfa25"}
   
     
     
