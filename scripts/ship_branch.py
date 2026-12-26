@@ -23,6 +23,13 @@ would silently drop it. Main test failures revert the merge
 merge local only.
 Sweep uses the same ``merge_branch`` policy.
 
+A code merge claims the site lock of every world under the main checkout's
+``worlds/`` (owner ``merge-<pid>``), so it is refused, naming the lock owner,
+while a rebuild holds one, and no rebuild can start during it. The claim comes
+before the post-tip merge, or before the first checkout when the branch has no
+worktree. Docs/tracker/skill-only merges claim nothing. A killed merge's claim
+goes stale like any other, or ``site_lock.py release merge-<pid>`` clears it.
+
 ``sweep`` lists local branches not merged into main and leftover linked
 worktrees. Each unmerged branch is labelled tracker/docs-only or code (with
 commit count). Tracker/docs-only strays emit an owner question, or may be merged
@@ -32,15 +39,20 @@ sweep never deletes or merges code on its own.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import os
+import signal
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from functools import partial
 from shared_git import git_output, git_run
 import run_tests as run_tests_mod
 import script_env  # noqa: F401 — shared library import paths
+import active_world
+import site_lock
 from owner_question import owner_question
 
 # Shipping targets explicit repositories, including subprocesses from git hooks.
@@ -613,6 +625,66 @@ def _run_tip_tests(
     return run_unit_tests(tip_checkout, lock_timeout=lock_timeout)
 
 
+class SiteBusy(Exception):
+    """A world's site lock is held, so code must not change."""
+
+
+def world_lock_paths(repo_root: Path) -> list[Path]:
+    """Site lock file of every world that runs tool code from this repository.
+
+    @param repo_root: main checkout or any linked worktree of it
+    @returns: lock paths under the main checkout's ``worlds/``; empty without worlds
+    """
+    worlds = active_world.worlds_root(repo_root)
+    if not worlds.is_dir():
+        return []
+    return [world / 'site' / 'LOCK.json' for world in sorted(worlds.iterdir())
+            if world.is_dir() and not world.name.startswith('.')]
+
+
+@contextlib.contextmanager
+def _site_locks(paths: Sequence[Path], task: str) -> Iterator[tuple[Callable[[], None], Callable[[], None]]]:
+    """Yield ``(hold, release)`` for one merge's claim on ``paths``.
+
+    ``hold`` claims each lock, or refreshes one already claimed, and raises
+    :class:`SiteBusy` naming the holder. ``release`` may be called early and
+    runs again on exit, including Ctrl-C and SIGTERM.
+
+    @param paths: lock files to claim; empty makes both calls do nothing
+    @param task: lock task text
+    """
+    owner = f'merge-{os.getpid()}'
+    held: list[Path] = []
+
+    def hold() -> None:
+        for path in paths:
+            try:
+                site_lock.hold(owner, task, path=path)
+            except SystemExit as exc:
+                raise SiteBusy(f'{path}: {exc}') from exc
+            if path not in held:
+                held.append(path)
+
+    def release() -> None:
+        while held:
+            # A lock another owner has since taken over is theirs to release.
+            with contextlib.suppress(SystemExit):
+                site_lock.release(owner, path=held.pop())
+
+    def terminate(signum: int, _frame: object) -> None:
+        raise SystemExit(128 + signum)
+
+    previous = signal.signal(signal.SIGTERM, terminate) if paths else None
+    try:
+        yield hold, release
+    finally:
+        try:
+            release()
+        finally:
+            if previous is not None:
+                signal.signal(signal.SIGTERM, previous)
+
+
 def merge_branch(
     repo_root: Path,
     branch: str,
@@ -624,7 +696,8 @@ def merge_branch(
 ) -> int:
     """Test ``branch``, merge into main under the full-suite lock, re-test, push.
 
-    Tip tests prefer ``run_tests --only`` from the path map; see module
+    A code merge also holds every world's site lock (module docstring) and is
+    refused while a rebuild holds one. Tip tests prefer ``run_tests --only`` from the path map; see module
     docstring. After tip green, waits for the full-suite flock up to the
     configured timeout. Under the lock: ``--no-ff`` merge (aborted if it
     fails part-way), full suite on main with parent-holds-lock, cleanup. After
@@ -639,6 +712,7 @@ def merge_branch(
     @param push: when True (default), push ``main_branch`` after a green merge
     @param lock_timeout: maximum seconds waiting per full-suite acquisition
     @returns: 0 on success, 1 on failure, 2 when the full-suite wait times out
+        or a site lock is held
     """
     root = repo_root.resolve()
 
@@ -669,10 +743,57 @@ def merge_branch(
         )
         return 1
 
+    changed = changed_files_vs_main(root, branch, main_branch)
+    locks = ([] if plan_tip_tests(changed, root).kind == 'skip'
+             else world_lock_paths(root))
+    with _site_locks(locks, f'code merge of {branch}') as (hold, release):
+        return _test_and_merge(
+            root, branch, main_branch, run_tests=run_tests, push=push,
+            lock_timeout=lock_timeout, hold=hold, release=release,
+        )
+
+
+def _refuse_busy_site(branch: str, exc: SiteBusy) -> int:
+    """Report a merge stopped by a held site lock.
+
+    @param branch: branch left unmerged
+    @param exc: the refusal, naming the lock and its holder
+    @returns: the lock-busy exit status
+    """
+    print(
+        f'ship_branch: merge of {branch!r} refused; code cannot change while the '
+        f'site lock is held. {exc}. Retry after it is released.',
+        file=sys.stderr,
+    )
+    return run_tests_mod.EXIT_LOCKED
+
+
+def _test_and_merge(
+    root: Path,
+    branch: str,
+    main_branch: str,
+    *,
+    run_tests: RunTestsFn | None,
+    push: bool,
+    lock_timeout: float,
+    hold: Callable[[], None],
+    release: Callable[[], None],
+) -> int:
+    """The body of :func:`merge_branch`, after its refusals.
+
+    @param hold: claim or refresh the site locks
+    @param release: drop them once main has settled
+    @returns: the :func:`merge_branch` status
+    """
     tip_checkout = worktree_path_for_branch(root, branch)
     switched_to_tip = False
     if tip_checkout is None:
         tip_checkout = root
+        # Checking the branch out here already changes the code a rebuild runs.
+        try:
+            hold()
+        except SiteBusy as exc:
+            return _refuse_busy_site(branch, exc)
         print(f'ship_branch: checking out {branch!r} to run tip tests…')
         try:
             _checkout(root, branch)
@@ -710,6 +831,9 @@ def merge_branch(
     removed: Path | None = None
     try:
         with run_tests_mod.full_suite_lock(root, wait=True, timeout=lock_timeout, purpose='merge'):
+            # Before any change to main; released below, while this merge
+            # still holds the suite lock, so the next merge finds it free.
+            hold()
             base = git_out(root, 'rev-parse', f'refs/heads/{main_branch}')
             print(
                 f'ship_branch: merging {branch!r} into {main_branch!r} '
@@ -767,6 +891,14 @@ def merge_branch(
                     file=sys.stderr,
                 )
                 return 1
+            release()
+    except SiteBusy as exc:
+        if switched_to_tip:
+            try:
+                _checkout(root, main_branch)
+            except subprocess.CalledProcessError:
+                pass
+        return _refuse_busy_site(branch, exc)
     except run_tests_mod.FullSuiteLocked as exc:
         print(
             f'ship_branch: full-suite lock wait failed; merge of {branch!r} refused. '

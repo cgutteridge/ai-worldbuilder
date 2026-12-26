@@ -25,30 +25,32 @@ TOOL_ROOT: Path = Path(__file__).resolve().parent
 WORLD_ROOT: Path | None = None
 
 
-def worlds_root() -> Path:
+def worlds_root(tool_root: Path | None = None) -> Path:
     """Return the main checkout's ``worlds/``, shared by linked tool worktrees.
 
     A worktree's own ``worlds/`` is ignored so selection and discovery use one
     catalogue. Plain directories and ordinary Git checkouts keep their local
     ``worlds/``. No world is selected by resolving this path.
 
+    @param tool_root: tool checkout to resolve from (default: the one running)
     @returns: absolute directory containing the world checkouts (may be missing)
     @raises RuntimeError: when a Git checkout file cannot be resolved
     """
-    if not (TOOL_ROOT / ".git").is_file():
-        return TOOL_ROOT / "worlds"
+    tool_root = TOOL_ROOT if tool_root is None else Path(tool_root)
+    if not (tool_root / ".git").is_file():
+        return tool_root / "worlds"
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--git-common-dir", "--git-dir"],
-            cwd=TOOL_ROOT, check=True, capture_output=True, text=True, timeout=10,
+            cwd=tool_root, check=True, capture_output=True, text=True, timeout=10,
         )
         common_raw, git_raw = result.stdout.strip().splitlines()
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        raise RuntimeError(f"cannot locate shared worlds/ for {TOOL_ROOT}: {exc}") from exc
-    common_dir = (TOOL_ROOT / common_raw).resolve()
-    git_dir = (TOOL_ROOT / git_raw).resolve()
+        raise RuntimeError(f"cannot locate shared worlds/ for {tool_root}: {exc}") from exc
+    common_dir = (tool_root / common_raw).resolve()
+    git_dir = (tool_root / git_raw).resolve()
     # A separate Git directory (e.g. a submodule) alone is not a linked worktree.
-    root = common_dir.parent if common_dir != git_dir else TOOL_ROOT
+    root = common_dir.parent if common_dir != git_dir else tool_root
     return root / "worlds"
 
 

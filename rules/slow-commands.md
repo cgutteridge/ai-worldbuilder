@@ -22,7 +22,9 @@ python3 scripts/site_lock.py --world <world> run <owner> "<task>" -- <command>
 ```
 
 It claims `site/LOCK.json`, supplies `SITE_OWNER` and the claimed lock file to the child and releases on
-success, failure or interrupt. A fresh lock held by another owner is a stop. A child that selects a different world is told both lock paths instead of a missing file.
+success, failure or interrupt. A fresh lock held by another owner is a stop. A code merge
+(`ship_branch.py merge`) holds it too, as `merge-<pid>`, and is refused while a rebuild holds it:
+a sequence that must not see new tool code runs under one lock. A child that selects a different world is told both lock paths instead of a missing file.
 
 `redo_layer.py --apply` and `reapply_feature.py --apply` own their sequence
 locks: call those wrappers directly, without another outer lock runner.
