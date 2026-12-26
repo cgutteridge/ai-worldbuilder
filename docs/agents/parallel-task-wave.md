@@ -2,9 +2,38 @@
 
 The ai-worldbuilder side of the `parallel-task-wave` skill (installed from the `local-tasks` kit).
 
+## Budget first
+
+For a Codex swarm, read the account's current 300-minute Codex limit before
+checking Git, the tracker, or the rest of preflight. Use the host's usage tool
+(`get_usage_limits` in Codex desktop). Read `rateLimitsByLimitId.codex.primary`
+when available, falling back to the legacy `rateLimits.primary` for the Codex
+bucket. Confirm `windowDurationMins` is 300 and subtract `usedPercent` from
+100. Return only the remaining percentage and reset time. If the reading is
+unavailable, pause dispatch until it can be verified.
+
+Refresh on resume, before claiming a task or merging, before each worker,
+reviewer or fixer dispatch, and after an agent returns or a bounded wait ends. A reading
+below 10% stops the swarm. If a worker is still running, interrupt it and
+preserve its worktree. Record only the handoff and lock state needed for safe
+resumption, release the wave lock if held, and report the remaining allowance
+and next unfinished step.
+
+## Reuse preflight
+
+Keep one concise preflight record in the handoff with the main SHA, ownership
+inventory, relevant policy pointers, reviewer choice, and ledger path. Reuse
+stable findings and instructions already read. On resume or after a task lands,
+check current main, worktree and lock ownership, and the next task's readiness
+and runner eligibility. Re-run only affected checks when state or instructions
+change, preserving the required opening and closing sweeps. Query the ready
+list for the next candidate and read that ticket's full notes when selected.
+
 ## Coordination
 
-Parallelise only independent ready tickets. Before dispatch, record the task,
+Run one ticket at a time. Give each ticket a dedicated worktree and an
+implementation subagent. Finish its checks, independent review, merge and
+tracker close before starting the next ticket. Before dispatch, record the task,
 app, absolute worktree path and owning chat/session with `status doing --app …
 --working-in … --chat-id …`; pair that claim with the branch in the handoff.
 Use the owning user chat for nested workers and record their agent IDs beside it.
@@ -15,6 +44,16 @@ a real block, ownership transfer and close. Reuse task/SHA/test records. Passing
 a focused test, starting a review or an unchanged wait does not create another
 handoff commit. Tracker mutations still commit immediately. Routine progress
 stays in chat; keep any host-required waiting heartbeat to one brief line.
+
+## Subagent briefs
+
+Start workers, reviewers and fixers with fresh context. Give each the ticket
+scope, branch and absolute worktree path, role boundaries, acceptance checks,
+and pointers to relevant files and rules. Workers get the dispatch evidence
+and test rules below. Reviewers get the exact commit, test results, and the
+fixed ship-branch checklist. Fixers get the failing checks or review blockers
+and the SHA they apply to. Leave the wider queue, coordinator history, and
+full logs in the handoff or at their source for targeted lookup.
 
 ## Reviewer selection
 
