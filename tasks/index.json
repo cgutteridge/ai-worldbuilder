@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 785,
+  "nextTaskId": 786,
   "tasks": [
     {
       "id": 777,
@@ -82,6 +82,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "feature_doors._outside_door_floor reads the live top block, so a roof cover built by a neighbouring building reads as ground (live y=58, lidar y=52) and the door is refused; rebuilding Mathematical Sciences would have lost a door under the Annex cover.\nDone: the probe ignores roof covers and other overhead work of any owner; synthetic test.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
+    },
+    {
+      "id": 785,
+      "title": "Code merged during a rebuild does not strand its layers",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "reapply_feature passed every layer preflight, then a merge to main (task 776, new roof audit) landed mid-sequence and the trees step refused, leaving a cell with ground and no trees or decor.\nDone: a running undo-and-relay sequence either finishes under the rules it was preflighted with or puts the removed layers back; synthetic test.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
     }
   
     
