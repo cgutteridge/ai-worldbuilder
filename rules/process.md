@@ -286,6 +286,9 @@ Outcome: each finding → a snag on an issue (`scripts/issues.py` / `snag` skill
    for a layer). A plan's redo or undo may pass its own mismatch; other plans stay
    blocked until it lands. A mismatch wholly superseded by later landed plans blocks
    nothing. Rule: docs/archive/284-preflight-blocker-commands.md.
+ - Mismatched undo (`undo --no-strict`): the plan is not voided. `reconcile --fix`
+   lands it only when every block it writes reads back, and never re-writes it;
+   otherwise run the undo again (`element_undo.py <plan> --apply`).
  - Work selection and dispatch: the cell-orchestrator skill (below).
  - Offline work may run in parallel (design, photo markup, previews of
    region files) but must not apply builds.

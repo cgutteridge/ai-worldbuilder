@@ -851,6 +851,39 @@ class TestUndo(Aborted):
                          ('undo', 'begun', CELL, 'trees'))
         return entry
 
+    def reconcile_fix(self):
+        import cell_registry
+        with mock.patch.object(site_lock, 'check', lambda owner=None: None), \
+                mock.patch('sys.stdout', new_callable=io.StringIO):
+            return cell_registry.run_reconcile(None, [], True)
+
+    def test_reconcile_fix_landing_an_interrupted_mask_undo_archives_the_mask(self):
+        self.trees()
+        FakePaced.abort_on_save = True
+        with self.assertRaises(RuntimeError):
+            self.run_undo((CELL, 'trees'), meta={'undo_plan': 'cell_48_m44_trees_undo'})
+        FakePaced.abort_on_save = False
+        (self.t / 'LOCK.json').unlink(missing_ok=True)
+        self.reconcile_fix()
+        self.assertEqual(self.reg().entries()[-1].status, 'landed')
+        self.assertFalse(self.mpath.exists())
+        self.assertTrue((self.t / 'masks' / 'undone' / 'cell_48_m44_trees_undo.mask.json').exists())
+
+    def test_reconcile_fix_landing_a_mismatched_named_undo_archives_the_mask(self):
+        plan = self.trees()
+        FakePaced.skip_fills = True
+        self.assertEqual(self.run_undo('tp', strict=False).status, 'mismatched')
+        FakePaced.skip_fills = False
+        self.reconcile_fix()
+        self.assertEqual(self.reg().entries()[-1].status, 'mismatched')
+        self.assertTrue(self.mpath.exists())
+        self.blocks.write_many(dict.fromkeys(plan.cells, AIR))
+        self.blocks.flush()
+        self.reconcile_fix()
+        self.assertEqual(self.reg().entries()[-1].status, 'landed')
+        self.assertFalse(self.mpath.exists())
+        self.assertFalse(self.view().trees)
+
     def test_recover_named_undo_archives_mask_and_lands_entry(self):
         plan = self.trees()
         original = self.mpath.read_bytes()

@@ -983,12 +983,13 @@ def note(reg: CellRegistry, cell: tuple[int, int], kind: str, body: str = '', re
             dismiss_feature(active_world.WORLD_ROOT, ref, receipt.seq, body)
 
 
-DRIFT_ORDER = ('in-flight', 'missing', 'foreign', 'mismatched', 'ghost-missing', 'ghost-stale')
+DRIFT_ORDER = ('in-flight', 'missing', 'foreign', 'mismatched', 'mismatched-undo', 'ghost-missing', 'ghost-stale')
 DRIFT_NOTES = {
     'in-flight': 'an apply began and never finished (site_recover.py can also roll it back)',
     'missing': 'journal owns the block, the world has air / nothing',
     'foreign': 'journal owns the block, the world holds another block',
     'mismatched': 'an apply finished mismatched and still blocks preflight for its cell',
+    'mismatched-undo': 'an undo finished mismatched; the plans are not voided until its blocks read back',
     'ghost-missing': 'frontier cell lacks ghost ground / features',
     'ghost-stale': 'ghost features still inside a real feature footprint',
 }
@@ -1014,6 +1015,21 @@ def mismatch_next_step(item, fix: bool, registry) -> str:
     reapply = reapply_command(plan, item.layer, item.owner or item.cell, registry=registry)
     return (f'still mismatched after repair ({item.count} position(s) differ now; cells {cells}). Next: '
             f'reconcile the other cell(s) above if they drifted, or redo the plan past its own mismatch: {reapply}')
+
+
+def mismatched_undo_next_step(item, fix: bool) -> str:
+    """The sanctioned next command for a mismatched undo.
+
+    @param item: a ``mismatched-undo`` DriftItem
+    @param fix: the run was a ``--fix`` run
+    @returns: one line naming the command
+    """
+    if not fix and not item.count:
+        cells = ' '.join(cellmath.cell_id(c) for c in item.cells)
+        return f'the blocks now read back; land the undo with: reconcile {cells} --fix'
+    again = '; '.join(f'python3 scripts/element_undo.py --world <world> {plan} --apply' for plan in item.plans)
+    return (f'{item.count} position(s) do not read back; reconcile never re-writes a mismatched undo. '
+            f'Next: run the undo again: {again}')
 
 
 def format_drift(drift, *, registry, fix: bool = False) -> str:
@@ -1047,10 +1063,13 @@ def format_drift(drift, *, registry, fix: bool = False) -> str:
                 lines.append(f'      {pos}: want {want}, got {got}')
             if i.kind == 'mismatched':
                 lines.append('      ' + mismatch_next_step(i, fix, registry))
+            elif i.kind == 'mismatched-undo':
+                lines.append('      ' + mismatched_undo_next_step(i, fix))
     left = [i for i in drift.items if not i.fixed]
     if drift.upgraded:
         lines.append(f'upgraded {drift.upgraded} mismatched entr{"y" if drift.upgraded == 1 else "ies"} to landed: '
                      + ', '.join(cleared) + ' (preflight no longer blocks on it)')
+        lines.extend(f'  {note}' for note in tolerance_notes(drift.flowing_water, drift.dirt_grass))
     if fix:
         lines.append(f'repaired {len(drift.items) - len(left)} of {len(drift.items)} finding(s)'
                      + ('; journalled signs/entities are re-written with the blocks' if drift.items else ''))
@@ -1073,8 +1092,10 @@ def run_reconcile(root: Path | None, cells: list[str], fix: bool) -> int:
     import site_kit
     scope = [cellmath.parse_cell(c) for c in cells] or None
     if fix:
+        import mask_undo
         reg, writer = site_kit.live_session(root=root)
-        drift = reg.reconcile(scope, fix=True, apply=writer)
+        drift = reg.reconcile(scope, fix=True, apply=writer,
+                              on_undo_land=lambda e: mask_undo.finish_journal_undo(e, registry=reg))
     else:
         reg = open_registry(root, blocks=site_kit.disk_blocks())
         drift = reg.reconcile(scope)

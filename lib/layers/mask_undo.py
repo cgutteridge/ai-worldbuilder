@@ -64,7 +64,21 @@ def archive_path(path: Path, name: str) -> Path:
     return path.parent / 'undone' / f'{name}.mask.json'
 
 
-def finish_plan_undo(seq: int) -> None:
+def finish_journal_undo(entry, *, registry=None) -> None:
+    """Mask bookkeeping of a journal Undo that read back, for recovery and ``reconcile --fix``.
+
+    Call it before the entry is journalled ``landed``, so a failure can be retried.
+
+    @param entry: the undo's :class:`cell_journal.EntryView`
+    @param registry: cell journal holding the entry (default: the active world's)
+    """
+    if entry.meta.get('undo_plan'):
+        finish_undo(entry.cell, entry.pass_, entry.meta['undo_plan'])
+    else:
+        finish_plan_undo(entry.seq, registry=registry)
+
+
+def finish_plan_undo(seq: int, *, registry=None) -> None:
     """Archive masks left stale by a named journal Undo, including during recovery.
 
     Target build entries supply every owning cell/pass, even for a plan spanning
@@ -73,10 +87,12 @@ def finish_plan_undo(seq: int) -> None:
     archive names unique across rebuilds and stable across recovery retries.
 
     @param seq: journal sequence of the named Undo
+    @param registry: cell journal holding the Undo (default: the active world's)
     """
-    import cell_registry
+    if registry is None:
+        import cell_registry
 
-    registry = cell_registry.view_registry()
+        registry = cell_registry.view_registry()
     entries = registry.entries()
     entry = next(e for e in entries if e.seq == seq)
     targets = set(entry.targets)
