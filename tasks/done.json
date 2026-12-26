@@ -8071,5 +8071,49 @@
       "builderTask": false,
       "notes": "Follow-ups from task 774, 2026-12-26. Negative coordinates still break on older argparse (pyproject allows 3.10+): scripts/cell_registry.py relaunches under the lock with '--cell', args.cell as two arguments, so the printed prepare --cell=-3,4 --apply hint fails at relaunch; same form in lib/layers/layer_redo.py and lib/site/frontier_ghost.py. Positional negative cells in dismiss-feature and note hints need `--`. Also providers/google-streetview/get/streetview_sample.py, providers/ukdefra-lidar/manage/defra_world.py and the --at/--bbox/--xz hints in cell_sources. Deliverable: fix or drop each; synthetic test.\n\n\nClosed at cd58359a0cfcd1b5a3b140d855108fb799f893f1: Relaunches and printed hints parse for negative coordinates on older argparse. Approved without blockers; a merge conflict with 780 in clearing_command was resolved in f6fe87b2.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/779", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
+  ,
+    {
+      "id": 785,
+      "title": "Code merged during a rebuild does not strand its layers",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "reapply_feature passed every layer preflight, then a merge to main (task 776, new roof audit) landed mid-sequence and the trees step refused, leaving a cell with ground and no trees or decor.\nDone: a running undo-and-relay sequence either finishes under the rules it was preflighted with or puts the removed layers back; synthetic test.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). \n\nClosed at 5e5768238ff2c1808801c523e69eab6f8921d8af: Closed without delivery: merged into #782 (owner grill, 2026-12-26).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    }
+  ,
+    {
+      "id": 784,
+      "title": "Another building's cover does not refuse a door",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "feature_doors._outside_door_floor reads the live top block, so a roof cover built by a neighbouring building reads as ground (live y=58, lidar y=52) and the door is refused; rebuilding Mathematical Sciences would have lost a door under the Annex cover.\nDone: the probe ignores roof covers and other overhead work of any owner; synthetic test.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). \n\nClosed at 5e5768238ff2c1808801c523e69eab6f8921d8af: Closed without delivery: merged into #795 (owner grill, 2026-12-26).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    }
+  ,
+    {
+      "id": 783,
+      "title": "A building footing does not fill a built culvert or tunnel",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "A builder reported that w146986209's footing (cell 47,-46) replaced 357 underground culvert blocks, 78 of them water (not independently checked).\nDone: footing fill leaves another owner's underground water and bores, or refuses and says so; synthetic test.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). \n\nClosed at 5e5768238ff2c1808801c523e69eab6f8921d8af: Closed without delivery: merged into #786 (owner grill, 2026-12-26).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    }
+  ,
+    {
+      "id": 790,
+      "title": "A cell is not finished ahead of an unprepared neighbour whose buildings reach into it",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Cell 47,-47 was finished before 47,-48 was prepared; three house groups from 47,-48 reach into it, so building them means redoing 47,-47's layers.\nDone: next and check warn or refuse before a cell's layers go in while a neighbour's unrecorded features reach into it.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). \n\nClosed at 5e5768238ff2c1808801c523e69eab6f8921d8af: Closed without delivery: dropped by the owner; one case so far, and redoing the cell's layers fixes it (owner grill, 2026-12-26).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    }
   ]
 }

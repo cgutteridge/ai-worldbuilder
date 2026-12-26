@@ -10,63 +10,36 @@
     
     {
       "id": 782,
-      "title": "Claiming the site lock is atomic",
+      "title": "Site lock claim is atomic and code merges wait during rebuilds",
       "status": "todo",
       "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "lib/site/site_lock.claim reads the lock file and then writes it, with no exclusive step, so two owners can both claim: one builder overwrote another's claim and an apply did not run.\nDone: a claim is one atomic step; test with two concurrent claimants.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
-    },
-    {
-      "id": 783,
-      "title": "A building footing does not fill a built culvert or tunnel",
-      "status": "todo",
-      "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "A builder reported that w146986209's footing (cell 47,-46) replaced 357 underground culvert blocks, 78 of them water (not independently checked).\nDone: footing fill leaves another owner's underground water and bores, or refuses and says so; synthetic test.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
+      "notes": "Two parts of one site lock; merges former 782 and 785 (owner grill, 2026-12-26).\n\n(1) lib/site/site_lock.claim reads the lock file and then writes it, with no exclusive step, so two owners can both claim: one builder overwrote another's claim and an apply did not run.\n(2) reapply_feature passed every layer preflight, then a merge to main (task 776, new roof audit) landed mid-sequence and the trees step refused, leaving a cell with ground and no trees or decor.\n\nDone: a claim is one atomic step, tested with two concurrent claimants. A code merge to main waits (or refuses, naming the lock owner) while a rebuild holds the site lock, and the whole undo-and-relay sequence holds it; synthetic test. Making a half-finished rebuild cope with new code is out of scope.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26)."
     },
-    {
-      "id": 784,
-      "title": "Another building's cover does not refuse a door",
-      "status": "todo",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "feature_doors._outside_door_floor reads the live top block, so a roof cover built by a neighbouring building reads as ground (live y=58, lidar y=52) and the door is refused; rebuilding Mathematical Sciences would have lost a door under the Annex cover.\nDone: the probe ignores roof covers and other overhead work of any owner; synthetic test.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
-    },
-    {
-      "id": 785,
-      "title": "Code merged during a rebuild does not strand its layers",
-      "status": "todo",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "reapply_feature passed every layer preflight, then a merge to main (task 776, new roof audit) landed mid-sequence and the trees step refused, leaving a cell with ground and no trees or decor.\nDone: a running undo-and-relay sequence either finishes under the rules it was preflighted with or puts the removed layers back; synthetic test.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
-    },
+    
+    
+    
     {
       "id": 786,
-      "title": "Footway tunnels and passages can be cut into built cells",
+      "title": "Tunnels, culverts and built work coexist in either order",
       "status": "todo",
       "priority": "medium",
-      "complexity": "m",
+      "complexity": "l",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "Footway tunnels are refused where the cell's ground or a building already owns the blocks (cells 48,-47 and 50,-45), which gates trees, decor and labels.\nDone: a tunnel or building passage can be applied after ground and buildings without an owner-blind overwrite.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
+      "notes": "Tunnels, culverts and built work coexist whichever is built first; merges former 783 and 786 (owner grill, 2026-12-26).\n\n(1) Tunnel after build. Footway tunnels are refused where the cell's ground or a building already owns the blocks (cells 48,-47 and 50,-45), which gates trees, decor and labels.\n(2) Build after culvert. A builder reported that w146986209's footing (cell 47,-46) replaced 357 underground culvert blocks, 78 of them water (not independently checked).\n\nDone: a tunnel or building passage can be applied after ground and buildings without an owner-blind overwrite; footing fill leaves another owner's underground water and bores, or refuses and says so; synthetic tests for both orders.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26)."
     },
     {
       "id": 787,
-      "title": "Indoor and covered footbridges between buildings can be built",
+      "title": "Unbuildable indoor footbridges do not block a cell's ground",
       "status": "todo",
       "priority": "low",
-      "complexity": "m",
+      "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "structure_build refuses indoor corridor footbridges (ways tagged indoor, highway=corridor) in cell 47,-46, so the ground there cannot go in.\nDone: they are built, or recorded as part of a building, without the owner dismissing a real structure.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
+      "notes": "Cut down from building indoor footbridges (owner grill, 2026-12-26).\n\nstructure_build refuses indoor corridor footbridges (ways tagged indoor, highway=corridor) in cell 47,-46, so the ground there cannot go in.\n\nDone: such a bridge is marked \"not built yet\" automatically, with the reason, and no longer blocks the cell's ground or later layers; the owner does not have to dismiss it; synthetic test. Building these bridges is out of scope.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26)."
     },
     {
       "id": 788,
@@ -88,25 +61,16 @@
       "builderTask": false,
       "notes": "Builders hit a street-read refusal where no usable photo exists (a cycle store among them), so the feature stalls.\nDone: a documented path to build from map and aerial evidence with the gap recorded, or a clear dismissal rule.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
     },
+    
     {
-      "id": 790,
-      "title": "A cell is not finished ahead of an unprepared neighbour whose buildings reach into it",
+      "id": 791,
+      "title": "Reconcile accepts grass turned to dirt under a recorded opaque block",
       "status": "todo",
-      "priority": "low",
+      "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "Cell 47,-47 was finished before 47,-48 was prepared; three house groups from 47,-48 reach into it, so building them means redoing 47,-47's layers.\nDone: next and check warn or refuse before a cell's layers go in while a neighbour's unrecorded features reach into it.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
-    },
-    {
-      "id": 791,
-      "title": "Trees record dirt beneath new opaque trunks",
-      "status": "todo",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "CAUSE. World issue I-124, snag S-216. Cell 53,-33 ground landed before trees. The ground journal entry owns grass_block at 46 positions where highfield_53_m33_trees later owns an opaque log at y+1; live reconcile reports 47 grass-to-dirt drifts. The ground planner only converts grass to dirt when cover already exists while ground plans. Task 242 and ground_layer.shades_grass remain the reverse-order path and must not be removed. The cause of the unmatched 47th drift is not established.\n\nDELIVERABLE. When a generated tree places an opaque trunk directly above journal-owned grass, the tree sequence atomically records the dirt conversion plus the trunk, so the standing world and ownership record agree. Preserve or refuse a surface owned by another plan, naming that owner. Do not relax reconcile and do not globally accept arbitrary grass/dirt drift. Scope: lib/layers/trees_layer.py, lib/layers/test_trees_layer.py, and the exact shared apply/journal seam only if the reproduced sequence requires it.\n\nACCEPTANCE. Synthetic ground-then-tree sequence: the ground entry owns grass; the later tree entry records dirt plus trunk; adjacent grass remains grass; undoing the tree restores the prior grass; another owners surface is preserved or refused with its name. Run python3 scripts/cell_registry.py --world southampton-build reconcile 53,-33 after a separately authorised trees redo: no grass-to-dirt drift remains at positions where highfield_53_m33_trees owns an opaque block at y+1. Report the unmatched 47th separately and do not claim the issue closed until it is established.\n\nCheck S-216: ground under the St Denys station-area tree trunks has no unrecorded grass-to-dirt drift."
+      "notes": "Cut down from having the tree sequence record dirt (owner grill, 2026-12-26). This replaces the earlier instruction not to relax reconcile, for this one case only.\n\nCAUSE. World issue I-124, snag S-216. Cell 53,-33 ground landed before trees. The ground journal entry owns grass_block at 46 positions where highfield_53_m33_trees later owns an opaque log at y+1; live reconcile reports 47 grass-to-dirt drifts, because Minecraft turns grass under an opaque block to dirt. The cause of the unmatched 47th drift is not established.\n\nDELIVERABLE. Reconcile treats one case as matching: recorded grass_block, live dirt, with a recorded opaque block directly above. No other grass/dirt drift is accepted. Do not change the tree plan. Keep task 242 and ground_layer.shades_grass. A dirt spot left after a tree is removed is accepted until grass spreads back, but it must not make a ground or tree undo or redo fail.\n\nACCEPTANCE. Synthetic ground-then-tree case: dirt under the owned trunk reconciles clean; dirt with no recorded opaque block above still reports drift; undoing the tree and the ground still works. python3 scripts/cell_registry.py --world southampton-build reconcile 53,-33 (read-only) reports no grass-to-dirt drift under blocks highfield_53_m33_trees owns. Report the unmatched 47th separately and do not claim the issue closed until it is established.\n\nCheck S-216: ground under the St Denys station-area tree trunks has no unrecorded grass-to-dirt drift."
     },
     {
       "id": 792,
@@ -140,13 +104,13 @@
     },
     {
       "id": 795,
-      "title": "Surface ground beneath landed mapped entrance covers",
+      "title": "Real ground under roof covers, for doors and the ground layer",
       "status": "todo",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "World issue I-127, covered Mathematical Sciences entrances (S-220). Both roof ways are built. The owner judged the result not fixed. Live reads found black concrete beneath both roofs. The last ground reports excluded all 83 open columns of way 93742827 as structure build and all 27 of way 154067444 as building footprint, including 12 mapped step columns. Current footprint settlement includes all 110 columns. The old footprint exclusion may clear on a fresh plan. Exact ghost extent and current mapped-step behavior are unverified.\n\nDeliverable. Reuse the bounded overhead terrain probe in lib/layers/ground_layer.py and lib/layers/layer_common.py for open building=roof columns outside building bodies. Require current landed roof ownership over the specific column, or equally conservative evidence tied to that roof feature, plus sufficient terrain evidence and clearance. Footprint settlement alone does not prove ownership. Preserve roofs, other owners, door and sill clearance and owned step treads. Route ordinary mapped steps through the existing steps path. Keep ordinary ground eligibility beneath a dismissed roof on unowned columns. Avoid changes to roof builders or proposal tracking. Related work: #776 discovers roof outlines, #777 adds build paths and tracks false completion, and #576/#655 handle eave fringes.\n\nAcceptance. Colocated synthetic fixtures cover replaceable ghost ground at terrain under a landed cover, missing terrain evidence, an unrelated obstruction, a building body overlap and a mapped step with protected owned treads and headroom. An unrelated eave over an unbuilt or dismissed roof outline does not qualify for the new exception. Unbuilt roof holds and ordinary dismissal behavior remain intact. If a replaceable ghost above terrain is independently verified, cover that case too. Verify with python3 scripts/run_tests.py --only test_ground_layer and any colocated coverage tests touched.\n\nSeparate world check for S-220 after an authorized ground redo: both Mathematical Sciences entrance roofs remain in place, with walkable approaches and no black ghost ground underneath. Use an optional read-only plan of cells 48,-46 and 47,-45 to report eligible and blocked columns by roof way before any redo."
+      "notes": "Find the real ground under roof covers, for both the door check and the ground layer; merges former 784 and 795 (owner grill, 2026-12-26).\n\n(1) Doors. feature_doors._outside_door_floor reads the live top block, so a roof cover built by a neighbouring building reads as ground (live y=58, lidar y=52) and the door is refused; rebuilding Mathematical Sciences would have lost a door under the Annex cover. Done: the probe ignores roof covers and other overhead work of any owner; synthetic test. Source: southampton-build run record site/burn/2026-12-24T1004Z.md.\n\n(2) Ground. World issue I-127, covered Mathematical Sciences entrances (S-220). Both roof ways are built. The owner judged the result not fixed. Live reads found black concrete beneath both roofs. The last ground reports excluded all 83 open columns of way 93742827 as structure build and all 27 of way 154067444 as building footprint, including 12 mapped step columns. Current footprint settlement includes all 110 columns. The old footprint exclusion may clear on a fresh plan. Exact ghost extent and current mapped-step behavior are unverified.\n\nDeliverable. Reuse the bounded overhead terrain probe in lib/layers/ground_layer.py and lib/layers/layer_common.py for open building=roof columns outside building bodies, and give the door probe the same view of the ground. For ground, require current landed roof ownership over the specific column, or equally conservative evidence tied to that roof feature, plus sufficient terrain evidence and clearance. Footprint settlement alone does not prove ownership. Preserve roofs, other owners, door and sill clearance and owned step treads. Route ordinary mapped steps through the existing steps path. Keep ordinary ground eligibility beneath a dismissed roof on unowned columns. Avoid changes to roof builders or proposal tracking. Related work: #776 discovers roof outlines, #777 adds build paths and tracks false completion, and #576/#655 handle eave fringes.\n\nAcceptance. Colocated synthetic fixtures cover a door under another building's cover, replaceable ghost ground at terrain under a landed cover, missing terrain evidence, an unrelated obstruction, a building body overlap and a mapped step with protected owned treads and headroom. An unrelated eave over an unbuilt or dismissed roof outline does not qualify for the new exception. Unbuilt roof holds and ordinary dismissal behavior remain intact. If a replaceable ghost above terrain is independently verified, cover that case too. Verify with python3 scripts/run_tests.py --only test_ground_layer and any colocated coverage tests touched.\n\nSeparate world check for S-220 after an authorized ground redo: both Mathematical Sciences entrance roofs remain in place, with walkable approaches and no black ghost ground underneath. Use an optional read-only plan of cells 48,-46 and 47,-45 to report eligible and blocked columns by roof way before any redo."
     },
     {
       "id": 797,
