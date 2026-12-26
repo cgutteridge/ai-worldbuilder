@@ -37,7 +37,8 @@ def doorway_clearance_owners(cells, exclude=()) -> dict:
     """Voxels of ``cells`` (planned positions to block) inside a landed feature door's clearance.
 
     The journal does not own this air, so ownership alone cannot protect it. The space is
-    :func:`entrance_approach.door_clearance`, derived from one owner's blocks at a time.
+    :func:`entrance_approach.door_clearance` above the sill and treads, derived from one owner's blocks
+    at a time. The foot of a flight is left out: a facing house's own sill or step stands there.
 
     @param cells: ``(x, y, z)`` positions a plan would fill
     @param exclude: plan names whose doors do not count
@@ -59,7 +60,7 @@ def doorway_clearance_owners(cells, exclude=()) -> dict:
     for q, (owner, state) in view_registry().owners(around, exclude=exclude, landed_features_only=True).items():
         by_plan.setdefault(owner, {})[q] = state
     return {q: owner for owner, states in sorted(by_plan.items())
-            for q in door_clearance(states)[0] & cells}
+            for q in door_clearance(states, foot=False)[0] & cells}
 
 
 def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), modifiable_columns=None,
@@ -79,6 +80,14 @@ def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), mod
     Water owned by a neighbour outside ``modifiable_columns`` is never cleared to air,
     even through ``keep`` or ``modifies``. Such margin clears are optional, do not count
     toward the small-fringe limit, and are reported separately from planned writes.
+
+    ``doorways`` also protects the clearance of earlier landed doors
+    (:func:`doorway_clearance_owners`): a planned block there is dropped like an owned cell and
+    counts toward the same limit. Clearing to air stays allowed, as does a door owner that
+    ``modifies`` authorizes. A ``keep`` block at the lower level of the clearance is a step the
+    player can climb, so it stays (facing houses share their approach). A ``keep`` block at head
+    height (a door leaf, jamb or raised sill) refuses the plan, because dropping part of an entrance
+    would break it.
     """
     from cell_registry import view_registry
 
@@ -98,8 +107,12 @@ def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), mod
         # A voxel an earlier build already fills is not open air; ownership above decides it.
         fills = [q for q, state in plan.cells.items()
                  if not is_air(state) and (q not in owned or is_air(owned[q][1]))]
-        blocked = {q: owner for q, owner in doorway_clearance_owners(fills, {plan.name, *preview_undone()}).items()
-                   if not (owner in allowed and (columns is None or (q[0], q[2]) in columns))}
+        # The voxel under each kept block tells a step on the doorway floor from a block at head height.
+        under = {(x, y - 1, z) for x, y, z in fills if (x, y, z) in kept}
+        near = doorway_clearance_owners({*fills, *under}, {plan.name, *preview_undone()})
+        blocked = {q: near[q] for q in fills if q in near
+                   and not (near[q] in allowed and (columns is None or (q[0], q[2]) in columns))
+                   and not (q in kept and (q[0], q[1] - 1, q[2]) not in near)}
         entrance = {q: owner for q, owner in blocked.items() if q in kept}
         if entrance:
             lines = [f'{plan.name}: refusing to put {len(entrance)} door or step cells in the '
@@ -107,6 +120,7 @@ def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), mod
             for owner, count in sorted(Counter(entrance.values()).items()):
                 at = min(q for q in entrance if entrance[q] == owner)
                 lines.append(f'  {owner}: {count} cells, first at {at}; {_undo_hint(owner)}')
+            lines.append('For an intentional overlap, list the owning plan in the spec\'s modifies array.')
             raise SystemExit('\n'.join(lines))
     dropped = {q: owner for q, owner in {**conflicts, **blocked}.items() if (q[0], q[2]) not in optional}
     previous = getattr(plan, '_preserved_owner_cells', {})

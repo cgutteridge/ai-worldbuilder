@@ -151,11 +151,12 @@ class PreserveOwnersTest(unittest.TestCase):
 class BuilderOwnershipTest(unittest.TestCase):
     """Exercise both complete planners against landed synthetic owners."""
 
-    def plan(self, builder, modifies=(), *, name='new_house', x0=10, z0=20, neighbours=()):
+    def plan(self, builder, modifies=(), *, name='new_house', x0=10, z0=20, neighbours=(), front='S',
+             floor=50):
         cells = {(x, z) for x in range(x0, x0 + 7) for z in range(z0, z0 + 7)}
         with ExitStack() as stack:
             stack.enter_context(redirect_stdout(io.StringIO()))
-            stack.enter_context(mock.patch('floor_reference.floor_reference', return_value=50))
+            stack.enter_context(mock.patch('floor_reference.floor_reference', return_value=floor))
             stack.enter_context(mock.patch('floor_reference.outside_ground',
                                            side_effect=lambda ps, *args: dict.fromkeys(ps, 49)))
             if builder == 'feature':
@@ -169,7 +170,7 @@ class BuilderOwnershipTest(unittest.TestCase):
             stack.enter_context(mock.patch.object(H.osm_footprints, 'guard', return_value={'outside': {}}))
             stack.enter_context(mock.patch.object(H, 'fresh_planning_world', return_value=_StoneWorld()))
             spec = {'name': name, 'ways': {'99': 'A'}, 'roofs': {'A': 'brick'},
-                    'groups': [{'nos': ['A'], 'front': 'S'}], 'floor_min': 50,
+                    'groups': [{'nos': ['A'], 'front': front}], 'floor_min': floor,
                     'modifies': list(modifies)}
             temp = stack.enter_context(tempfile.TemporaryDirectory())
             path = Path(temp) / 'house.json'
@@ -195,13 +196,13 @@ class BuilderOwnershipTest(unittest.TestCase):
         with JournalWorld() as world:
             first = self.plan('house', name='first_house')
             world.build(first.name, 'feature', first.cells)
-            clearance, _ = door_clearance(world.reg.owner_states([(0, 0)]))
+            clearance, _ = door_clearance(world.reg.owner_states([(0, 0)]), foot=False)
             journal = world.reg.journal_path.read_bytes()
             output = io.StringIO()
             with mock.patch('house_build.print', create=True,
                             side_effect=lambda *args: output.write(' '.join(map(str, args)) + '\n')):
                 # Its wall crosses the first front door's approach; its own doors stand clear of it.
-                later = self.plan('house', name='later_house', x0=12, z0=29, neighbours=footprint)
+                later = self.plan('house', name='later_house', x0=12, z0=28, neighbours=footprint)
             self.assertEqual([q for q in clearance if later.cells.get(q, 'air').removeprefix('minecraft:') != 'air'],
                              [])
             dropped = [q for q, row in later.preserved_neighbours.items()
@@ -212,6 +213,22 @@ class BuilderOwnershipTest(unittest.TestCase):
             self.assertIn(f'doorway clearance kept: {len(dropped)} planned cells dropped '
                           'for the door of first_house', output.getvalue())
             self.assertEqual(world.reg.journal_path.read_bytes(), journal)
+
+    def test_facing_houses_build_in_either_order_and_reapply(self):
+        def cells(x0):
+            return {(x, z) for x in range(x0, x0 + 7) for z in range(20, 27)}
+
+        # Gaps of one to four columns; at one column the doorsteps are shared and floors may differ.
+        for x0, floor in ((18, 49), (18, 50), (18, 51), (19, 50), (20, 50), (21, 50)):
+            houses = {'east_facing': dict(x0=10, front='E', neighbours=cells(x0)),
+                      'west_facing': dict(x0=x0, front='W', floor=floor, neighbours=cells(10))}
+            for first, second in (tuple(houses), tuple(reversed(houses))):
+                with self.subTest(x0=x0, floor=floor, first=first), JournalWorld() as world:
+                    for name in (first, second, first, second):
+                        plan = self.plan('house', name=name, **houses[name])
+                        self.assertNotIn('doorway clearance', {
+                            row['reason'] for row in getattr(plan, 'preserved_neighbours', {}).values()})
+                        world.build(name, 'feature', plan.cells, modifies=tuple(houses))
 
     def test_both_planners_discount_a_scheduled_ground_undo_and_never_apply_with_it(self):
         for builder, module in (('house', H), ('feature', F)):
@@ -291,6 +308,7 @@ class DoorwayClearanceTest(unittest.TestCase):
     SILL = ((9, 61, 0), (9, 62, 0))
     TREAD = ((8, 60, 0), (8, 61, 0))
     FOOT = ((7, 59, 0), (7, 60, 0))
+    HEAD = (9, 62, 0)
 
     def later(self, *positions, state='minecraft:bricks'):
         return SimpleNamespace(name='house_b', cells=dict.fromkeys(positions, state))
@@ -304,7 +322,7 @@ class DoorwayClearanceTest(unittest.TestCase):
 
     def test_a_small_wall_through_the_sill_or_steps_is_dropped_and_reported(self):
         unrelated = {self.OWNED_AIR, (9, 63, 0), (9, 61, 1)}
-        for positions in (self.SILL, self.TREAD, self.FOOT):
+        for positions in (self.SILL, self.TREAD):
             with self.subTest(positions=positions), self.landed() as world:
                 plan = self.later(*positions, *unrelated)
                 journal = world.reg.journal_path.read_bytes()
@@ -317,23 +335,37 @@ class DoorwayClearanceTest(unittest.TestCase):
 
     def test_a_wall_beyond_the_fringe_limit_is_refused_before_any_write(self):
         with self.landed() as world:
-            plan = self.later(*self.SILL, *self.TREAD, *self.FOOT)
+            world.build('house_c', 'feature', {(x, y, z + 8): state for (x, y, z), state in self.EARLIER.items()})
+            plan = self.later(*self.SILL, *self.TREAD, (9, 61, 8), (9, 62, 8))
             before = dict(plan.cells)
             journal = world.reg.journal_path.read_bytes()
-            with self.assertRaisesRegex(SystemExit, r'doorway clearance(.|\n)*house_a: 6 cells'):
+            with self.assertRaisesRegex(SystemExit, r'doorway clearance(.|\n)*house_a: 4 cells(.|\n)*house_c: 2 cells'):
                 preserve_real_owners(plan, doorways=True)
             self.assertEqual(plan.cells, before)
             self.assertEqual(world.reg.journal_path.read_bytes(), journal)
 
-    def test_a_later_door_or_step_in_the_clearance_refuses_the_plan(self):
-        with self.landed() as world:
-            plan = self.later(*self.SILL)
-            before = dict(plan.cells)
-            journal = world.reg.journal_path.read_bytes()
-            with self.assertRaisesRegex(SystemExit, r'door or step cells(.|\n)*house_a: 1 cells'):
-                preserve_real_owners(plan, keep={self.SILL[0]}, doorways=True)
-            self.assertEqual(plan.cells, before)
-            self.assertEqual(world.reg.journal_path.read_bytes(), journal)
+    def test_a_later_door_or_raised_block_at_head_height_refuses_and_names_modifies(self):
+        for positions in (self.SILL, (self.HEAD,), (self.TREAD[1],)):
+            with self.subTest(positions=positions), self.landed() as world:
+                plan = self.later(*positions)
+                before = dict(plan.cells)
+                journal = world.reg.journal_path.read_bytes()
+                with self.assertRaisesRegex(SystemExit, r'door or step cells(.|\n)*house_a: 1 cells'
+                                                        r'(.|\n)*modifies array'):
+                    preserve_real_owners(plan, keep=positions, doorways=True)
+                self.assertEqual(plan.cells, before)
+                self.assertEqual(world.reg.journal_path.read_bytes(), journal)
+                preserve_real_owners(plan, keep=positions, modifies=['house_a'], doorways=True)
+                self.assertEqual(plan.cells, before)
+
+    def test_a_later_step_on_the_doorway_floor_and_the_foot_of_a_flight_stay(self):
+        for positions, keep in (((self.SILL[0],), True), ((self.TREAD[0],), True),
+                                (self.FOOT, True), (self.FOOT, False)):
+            with self.subTest(positions=positions, keep=keep), self.landed():
+                plan = self.later(*positions)
+                before = dict(plan.cells)
+                preserve_real_owners(plan, keep=before if keep else (), doorways=True)
+                self.assertEqual(plan.cells, before)
 
     def test_stoop_support_exception_is_unchanged(self):
         with self.landed():
