@@ -645,7 +645,8 @@ def building_class(tags: dict) -> tuple[str | None, str | None]:
     return None, 'unlisted'
 
 
-# Outbuildings take their plot's or polygon's class (same list as coverage.OUTBUILDINGS).
+# Outbuildings and roof outlines take their plot's or polygon's class
+# (coverage.OUTBUILDINGS plus coverage.ROOF_OUTLINE).
 OUTBUILDING_VALUES = ('shed', 'garage', 'garages', 'roof', 'carport', 'greenhouse', 'hut')
 
 

@@ -35,7 +35,9 @@ END = '<<< end generated (scripts/coverage.py) <<<'
 
 HOMES = ('house', 'semidetached_house', 'detached', 'terrace', 'residential', 'apartments',
          'bungalow', 'dormitory')
-OUTBUILDINGS = ('shed', 'garage', 'garages', 'roof', 'carport', 'greenhouse', 'hut')
+OUTBUILDINGS = ('shed', 'garage', 'garages', 'carport', 'greenhouse', 'hut')
+# A roof with no walls (awning, covered entrance, canopy): no building mass, planned as feature work.
+ROOF_OUTLINE = 'roof'
 
 
 def scan_polygon(rings, bbox):

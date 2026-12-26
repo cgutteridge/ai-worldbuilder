@@ -106,9 +106,10 @@ class TestMappedOutbuilding(unittest.TestCase):
 
     def test_mapped_footprints_read_from_an_index(self):
         idx = mock.Mock()
-        idx.cells.return_value = {(5, 5): 0, (6, 5): 0, (50, 50): 1, (9, 9): 2}
+        idx.cells.return_value = {(5, 5): 0, (6, 5): 0, (50, 50): 1, (9, 9): 2, (12, 12): 3}
         idx.buildings = [([], {'building': 'shed', 'osm_id': 'a'}), ([], {'building': 'house'}),
-                         ([], {'building': 'garage', 'osm_id': 'c'})]
+                         ([], {'building': 'garage', 'osm_id': 'c'}),
+                         ([], {'building': 'roof', 'osm_id': 'd'})]     # feature work, not a shed (#776)
         rows = ob.mapped_outbuilding_footprints(idx, (0, 0, 20, 20))
         self.assertEqual([(r['ref'], r['building'], r['cells']) for r in rows],
                          [('a', 'shed', [(5, 5), (6, 5)]), ('c', 'garage', [(9, 9)])])

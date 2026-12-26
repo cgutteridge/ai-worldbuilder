@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 import cell_features as CF
-from coverage import HOMES, OUTBUILDINGS, osm_ref
+from coverage import HOMES, OUTBUILDINGS, ROOF_OUTLINE, osm_ref
 
 
 def split_runs(idx, ways: dict) -> list[dict[str, Any]]:
@@ -29,7 +29,7 @@ def split_runs(idx, ways: dict) -> list[dict[str, Any]]:
     members = []
     for rings, props in idx.buildings:
         tag = props.get('building') or 'yes'
-        if tag in HOMES or tag in OUTBUILDINGS:
+        if tag in (*HOMES, *OUTBUILDINGS, ROOF_OUTLINE):
             continue
         xs = [x for x, _ in rings[0]]
         zs = [z for _, z in rings[0]]

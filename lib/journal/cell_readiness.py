@@ -562,10 +562,17 @@ class ReadinessPolicy:
             blockers.append(validation_staleness(accepted, parts) if accepted else 'validation required')
         candidates = []
         deferred = list((accepted or {}).get('deferred', [])) if validated else []
-        if inspect_candidates and (not validated or deferred):
+        audit = None
+        full_audit = not validated or bool(deferred)
+        if inspect_candidates:
+            # A validated cell still answers for its roof outlines (#776): cells validated before
+            # roofs were offered as work must not read as complete over one.
+            audit = self.evidence.candidates if full_audit else getattr(self.evidence, 'roofs', None)
+        if audit is not None:
             try:
-                candidates = self.evidence.candidates(self.reg, cell)
-                deferred = getattr(self.evidence, 'deferred', lambda c: [])(cell)
+                candidates = audit(self.reg, cell)
+                if full_audit:
+                    deferred = getattr(self.evidence, 'deferred', lambda c: [])(cell)
                 accounted = planned_here(self.reg, cell)
                 elsewhere = planned_elsewhere(self.reg, cell)
                 covered = accounted | elsewhere
@@ -581,7 +588,7 @@ class ReadinessPolicy:
             if candidates:
                 blockers.append(f'feature plans: {len(candidates)} eligible groups unaccounted for')
             evidence_warnings = getattr(self.evidence, 'warnings', None)
-            if evidence_warnings is not None:
+            if full_audit and evidence_warnings is not None:
                 warnings += evidence_warnings(cell)
         streams = []
         waterways = getattr(self.evidence, 'waterways', None)

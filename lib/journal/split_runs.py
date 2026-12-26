@@ -168,7 +168,7 @@ def scan_world(cell: tuple[int, int] | None = None) -> dict[str, Any]:
     """
     import active_world
     import cellmath
-    from coverage import OUTBUILDINGS, HOMES, osm_ref
+    from coverage import OUTBUILDINGS, HOMES, ROOF_OUTLINE, osm_ref
     from osm_footprints import OSMIndex
     from plan_specs import built_plans, way_plans
 
@@ -181,7 +181,7 @@ def scan_world(cell: tuple[int, int] | None = None) -> dict[str, Any]:
     items, covered_refs = [], set()
     for rings, p in idx.buildings:
         tag = p.get('building')
-        if tag in OUTBUILDINGS or tag in HOMES:
+        if tag in (*OUTBUILDINGS, ROOF_OUTLINE, *HOMES):
             continue
         spans, area, _home = CF._span_footprint(rings)
         if area < CF.MIN_COLUMNS:
