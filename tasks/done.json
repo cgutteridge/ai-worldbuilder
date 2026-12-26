@@ -8060,5 +8060,16 @@
       "builderTask": false,
       "notes": "Found on a real cell after task 781: finished trees and decor stay hard-invalid with \"plan identity changed after build\" because a neighbouring cell's feature clips one corner column.\n\nCause: `layer_changes` (lib/journal/cell_journal.py) exempts a neighbour's roof-only fringe (task 234), but the cell's feature list still names that feature, so `_only_relisted` (lib/journal/cell_readiness.py) sees an unexplained plan change.\n\nScope: a list change that is only a feature reaching the cell outside its layout cells, sharing no column with the layer's standing blocks and named by no changed plan note, does not invalidate the layer. Synthetic tests; docs/cell-readiness.md. No live world writes.\n\n\nClosed at 0c54835438ecd164c1667eff417af9382282d75e: A neighbour fringe added to the plan list no longer invalidates finished layers. Cell 48,-44 now reads trees and decor dirty, not invalid.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9"}
+  ,
+    {
+      "id": 779,
+      "title": "Negative coordinates still break relaunches and some hints",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups from task 774, 2026-12-26. Negative coordinates still break on older argparse (pyproject allows 3.10+): scripts/cell_registry.py relaunches under the lock with '--cell', args.cell as two arguments, so the printed prepare --cell=-3,4 --apply hint fails at relaunch; same form in lib/layers/layer_redo.py and lib/site/frontier_ghost.py. Positional negative cells in dismiss-feature and note hints need `--`. Also providers/google-streetview/get/streetview_sample.py, providers/ukdefra-lidar/manage/defra_world.py and the --at/--bbox/--xz hints in cell_sources. Deliverable: fix or drop each; synthetic test.\n\n\nClosed at cd58359a0cfcd1b5a3b140d855108fb799f893f1: Relaunches and printed hints parse for negative coordinates on older argparse. Approved without blockers; a merge conflict with 780 in clearing_command was resolved in f6fe87b2.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/779", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
   ]
 }
