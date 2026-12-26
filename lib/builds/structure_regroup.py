@@ -20,10 +20,13 @@ named too.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
+import io
 import json
 import os
 import shlex
+import shutil
 import sys
 from collections import Counter
 from pathlib import Path
@@ -186,7 +189,8 @@ def _holders(reg, names: list, ways: set) -> list:
 
 def _joins_to(value, names: set) -> bool:
     if isinstance(value, dict):
-        return value.get('neighbour') in names or any(_joins_to(v, names) for v in value.values())
+        neighbour = value.get('neighbour')  # a railway track meet records a column here
+        return (isinstance(neighbour, str) and neighbour in names) or any(_joins_to(v, names) for v in value.values())
     return isinstance(value, list) and any(_joins_to(v, names) for v in value)
 
 
@@ -291,9 +295,21 @@ def rebuild_notes(reg, name: str, removed: list) -> list:
         return [f'readiness for undoing {name} could not be checked here: {exc}']
 
 
-def _preview(reg, spec: dict, ground, retiring: list, undo_checks) -> dict:
-    """Plan the combined spec with ``retiring`` treated as undone, and collect what stands in the way."""
-    plan, doc = S.build(spec, reg, ground, retiring=tuple(retiring), check_rails=False)
+def _replan_cells(reg, spec: dict) -> list:
+    """Cells of the landed railways that still have to be planned under the spec's deck levels."""
+    from planned_decks import report_railway_updates
+    from railway_feature import active_railways
+    with contextlib.redirect_stdout(io.StringIO()):
+        behind = {row['railway'] for row in report_railway_updates(spec, reg)}
+    return sorted({tuple(e.cell) for e in active_railways(reg) if e.plan in behind}) if behind else []
+
+
+def _preview(reg, spec: dict, ground, retiring: list, undo_checks, leftover=()) -> dict:
+    """Plan the combined spec with ``retiring`` treated as undone, and collect what stands in the way.
+
+    @param leftover: old spec names still to be moved out of ``site/builds``
+    """
+    plan, doc = S.build(spec, reg, ground, retiring=(*retiring, *leftover), check_rails=False)
     if len(doc['complexes']) != 1:
         parts = ' / '.join(', '.join(m['id'] for m in c['members']) for c in doc['complexes'])
         raise S.StructureRefused(f'refusing: the named specs do not make one structure: {parts}')
@@ -302,7 +318,7 @@ def _preview(reg, spec: dict, ground, retiring: list, undo_checks) -> dict:
         S.require_rails_under(spec, reg)
     except (NotReady, S.StructureRefused) as exc:
         waiting.append(str(exc))
-    return {'spec': spec, 'doc': doc, 'undo': retiring,
+    return {'spec': spec, 'doc': doc, 'undo': retiring, 'replan': _replan_cells(reg, spec) if waiting else [],
             'blockers': _undo_blockers(reg, retiring) + _clashes(reg, spec, plan, retiring),
             'later': _built_over(reg, retiring), 'waiting': waiting,
             'readiness': {name: undo_checks(reg, name, retiring[:i]) for i, name in enumerate(retiring)}}
@@ -314,13 +330,76 @@ def _rebuilt(reg, spec: dict) -> bool:
     return not S.standing_retired(spec, reg) and (_standing(reg, spec['name']) or 0) > newest
 
 
+def _leftovers(root, spec: dict) -> list:
+    """Old spec files an interrupted save left beside the combined spec.
+
+    Only a file named in ``retires`` whose members the combined spec all holds: a name since used for
+    another structure is left alone.
+    """
+    ids = {m['structure']['id'] for m in spec['members']}
+    out = []
+    for row in spec.get('retires', ()):
+        path = _builds(root) / f"{row['feature']}.json"
+        if row['feature'] == spec['name'] or not path.is_file():
+            continue
+        try:
+            members = S.load_spec(path)['members']
+        except (OSError, ValueError):
+            continue  # the registry check reports a malformed spec
+        if {m['structure']['id'] for m in members} <= ids:
+            out.append(path)
+    return out
+
+
+def _saved_combined(root, names: list) -> str | None:
+    """The named spec that already replaces every other name, as after a save or an interrupted one."""
+    for name in names:
+        path = _builds(root) / f'{name}.json'
+        if S.feature_cell(name) is None or not path.is_file():
+            continue
+        try:
+            spec = S.load_spec(path)
+        except (OSError, ValueError):
+            continue
+        retired = {row['feature'] for row in spec.get('retires', ())}
+        leftover = {p.stem for p in _leftovers(root, spec)}
+        others = [n for n in names if n != name]
+        if retired and all(n in retired and (n in leftover or not (_builds(root) / f'{n}.json').exists())
+                           for n in others):
+            return name
+    return None
+
+
+def _dismissals(reg, spec: dict, retiring_files: list) -> list:
+    """``(name, cell)`` for replaced names still on a cell plan.
+
+    A name that has since come to hold another structure is left alone.
+
+    @param retiring_files: old spec files the regroup moves or still has to move
+    """
+    ways = {_way(m) for m in spec['members']}
+    going = {path.stem for path in retiring_files}
+    held = S._held_refs(reg)
+    out = []
+    for row in spec.get('retires', ()):
+        old = row['feature']
+        if old == spec['name'] or (old not in going and (_builds(reg.root) / f'{old}.json').exists()):
+            continue
+        if (held.get(old) and not held[old] <= ways) or (_standing(reg, old) or 0) > (row['entry'] or 0):
+            continue
+        out.extend((old, cell) for cell in _plan_cells(reg, old))
+    return out
+
+
 def _resume(reg, spec: dict, ground, undo_checks) -> dict:
     """The steps left for a combined spec that is already saved."""
     from planned_decks import report_railway_updates
     order = sorted(S.standing_retired(spec, reg), key=lambda n: -_standing(reg, n))
+    leftover = _leftovers(reg.root, spec)
     report_railway_updates(spec, reg)
     ground = S.ground_for_spec(spec) if ground is None else ground
-    return {**_preview(reg, spec, ground, order, undo_checks), 'saved': True, 'added': [], 'retire': []}
+    return {**_preview(reg, spec, ground, order, undo_checks, [p.stem for p in leftover]),
+            'saved': True, 'added': [], 'retire': leftover}
 
 
 def _require_pavements(specs: list, rows: dict, paved: dict) -> None:
@@ -367,6 +446,9 @@ def regroup(reg, names, *, ground=None, frame=None, undo_checks=rebuild_notes) -
     @raises NotReady: when the combined spec waits for a neighbour or line feature
     """
     names = list(dict.fromkeys(names))
+    combined = _saved_combined(reg.root, names)
+    if combined:
+        names = [combined]
     old = _load_named(reg.root, names)
     rebuilt = False
     if len(old) == 1 and old[0][1].get('retires'):
@@ -386,7 +468,8 @@ def regroup(reg, names, *, ground=None, frame=None, undo_checks=rebuild_notes) -
 
     added = _add_pavements(reg.root, rows, records, complexes, terrain)
     if rebuilt and not added:  # regrouped before, and the map shows no further pavement
-        return {'spec': old[0][1], 'done': True, 'blockers': [], 'saved': True}
+        return {'spec': old[0][1], 'done': True, 'blockers': [], 'saved': True,
+                'retire': _leftovers(reg.root, old[0][1])}
     ways = {_way(row) for row in rows.values()}
     dismiss = _holders(reg, names, ways)
     host = min((_id_key(_way(m)), i) for i, old_spec in enumerate(specs) for m in old_spec['members']
@@ -419,32 +502,73 @@ def regroup(reg, names, *, ground=None, frame=None, undo_checks=rebuild_notes) -
             'changed_decks': changed}
 
 
-def save(result: dict, root) -> list:
-    """Move the old specs to ``site/builds/retired/`` and write the combined one. Spec files only.
+def _retired_path(root, path: Path) -> Path:
+    """A free name under ``site/builds/retired/`` for an old spec."""
+    retired = _builds(root) / 'retired'
+    retired.mkdir(exist_ok=True)
+    to, n = retired / path.name, 0
+    while to.exists():
+        n += 1
+        to = retired / f'{path.stem}.{n}.json'
+    return to
 
-    @param result: :func:`regroup` result that is not yet saved
+
+def save(result: dict, root) -> list:
+    """Write the combined spec and move the old specs to ``site/builds/retired/``. Spec files only.
+
+    The old spec under the combined name is copied there first and replaced in one step, so a save
+    stopped anywhere leaves a spec under every standing feature's name or a combined spec whose
+    :func:`regroup` finishes the moves.
+
+    @param result: :func:`regroup` result; a saved one only moves the files still left
     @returns: the retired files' new paths
     @raises StructureRefused: when the regroup has blockers
     """
-    if result['blockers']:
-        raise S.StructureRefused('refusing: ' + '; '.join(result['blockers']))
-    spec = result['spec']
-    builds = _builds(root)
-    target = builds / f"{spec['name']}.json"
-    staged = builds / f".{spec['name']}.json.tmp"
-    staged.write_text(json.dumps(spec, indent=2, sort_keys=True) + '\n', encoding='utf-8')
-    retired = builds / 'retired'
-    retired.mkdir(exist_ok=True)
-    moved = []
-    for path in result['retire']:
-        to, n = retired / path.name, 0
-        while to.exists():
-            n += 1
-            to = retired / f'{path.stem}.{n}.json'
-        os.replace(path, to)
-        moved.append(to)
-    os.replace(staged, target)
+    old, moved = list(result['retire']), []
+    if not result['saved']:
+        if result['blockers']:
+            raise S.StructureRefused('refusing: ' + '; '.join(result['blockers']))
+        spec = result['spec']
+        target = _builds(root) / f"{spec['name']}.json"
+        staged = target.with_name(f'.{target.name}.tmp')
+        staged.write_text(json.dumps(spec, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+        for path in [p for p in old if p.name == target.name]:
+            moved.append(_retired_path(root, path))
+            shutil.copyfile(path, moved[-1])
+            old.remove(path)
+        os.replace(staged, target)
+    for path in old:
+        moved.append(_retired_path(root, path))
+        os.replace(path, moved[-1])
     return moved
+
+
+def _numbered(out: list) -> list:
+    lines = []
+    for n, (title, commands) in enumerate(out, 1):
+        lines.append(f'{n}. {title}')
+        lines.extend(f'     {c}' for c in commands)
+    return lines
+
+
+def _dismiss_steps(result: dict, reg, w: str) -> list:
+    name = result['spec']['name']
+    out = []
+    for old, cell in _dismissals(reg, result['spec'], result['retire']):
+        dash = '-- ' if cell[0] < 0 else ''
+        out.append((f'drop {old} from the cell plan (journal note, no blocks)',
+                    [f"python3 scripts/cell_registry.py --world {w} dismiss-feature --feature {old} "
+                     f"--reason {shlex.quote('regrouped into ' + name)} {dash}{cell[0]},{cell[1]}"]))
+    return out
+
+
+def _railway_commands(cells: list, w: str) -> list:
+    """Plan, review and apply a railway under new deck levels; the capitals are for the operator."""
+    extracts = '--railway-extract RAILWAY_EXTRACT --points-extract POINTS_EXTRACT --roads-extract ROADS_EXTRACT'
+    out = [f'python3 scripts/railway_build.py --world {w} --cell={x},{z} --amend {extracts}' for x, z in cells]
+    out = out or [f'python3 scripts/railway_build.py --world {w} --cell=TX,TZ {extracts}']
+    build = f'python3 scripts/railway_build.py --world {w} site/builds/SAVED_RAILWAY_SPEC.json'
+    return [*out, build, f'{build} --apply']
 
 
 def steps(result: dict, reg, world: str, names: list) -> list:
@@ -460,21 +584,23 @@ def steps(result: dict, reg, world: str, names: list) -> list:
     if not result['saved']:
         out.append(('save the combined spec and retire the old ones (spec files only)',
                     [f"{here} {' '.join(names)} --apply"]))
+    elif result['retire']:
+        out.append((f"move the old specs still beside it: {', '.join(p.stem for p in result['retire'])} "
+                    '(spec files only)', [f'{here} {name} --apply']))
+    if result.get('done'):
+        return _numbered(out + _dismiss_steps(result, reg, w))
     if result['waiting']:
-        out.append(('before any undo, re-plan the railway under the recorded deck levels: '
-                    + '; '.join(result['waiting']) + ' (then check again)', [f'{here} {name}']))
+        out.append(('LIVE, needs the go-ahead: before any undo, plan the railway under the recorded deck levels '
+                    'with its original extracts, apply the saved plan, then check again: '
+                    + '; '.join(result['waiting']),
+                    [*_railway_commands(result['replan'], w), f'{here} {name}']))
     for old in result['undo']:
         command = f'python3 scripts/element_undo.py --world {w} {old}'
         lines = [command, live(f'undo {old}', command)]
-        lines += [f"element_undo will refuse until: {line.replace('<name>', w)}" for line in result['readiness'][old]]
+        lines += [f"element_undo will refuse until: {line.replace('<name>', w).replace('<world>', w)}"
+                  for line in result['readiness'][old]]
         out.append((f'LIVE, needs the go-ahead: undo {old}', lines))
-    for row in spec.get('retires', ()):
-        old = row['feature']
-        for cell in _plan_cells(reg, old) if old != name else ():
-            dash = '-- ' if cell[0] < 0 else ''
-            out.append((f'drop {old} from the cell plan (journal note, no blocks)',
-                        [f"python3 scripts/cell_registry.py --world {w} dismiss-feature --feature {old} "
-                         f"--reason {shlex.quote('regrouped into ' + name)} {dash}{cell[0]},{cell[1]}"]))
+    out += _dismiss_steps(result, reg, w)
     home = tuple(spec['cell'])
     if not any(f.id == name for view in reg.view().values() for f in view.features):
         dash = '-- ' if home[0] < 0 else ''
@@ -487,18 +613,17 @@ def steps(result: dict, reg, world: str, names: list) -> list:
                  + ('' if (x, z) == home else '--evidence-only ') + f'--feature {name}' for x, z in cells]))
     command = f'python3 scripts/structure_build.py --world {w} site/builds/{name}.json'
     out.append(('LIVE, needs the go-ahead: build the combined bridge', [command, live(f'apply {name}', command)]))
-    lines = []
-    for n, (title, commands) in enumerate(out, 1):
-        lines.append(f'{n}. {title}')
-        lines.extend(f'     {c}' for c in commands)
-    return lines
+    return _numbered(out)
 
 
 def report(result: dict, reg, world: str, names: list) -> str:
     """Human summary of a :func:`regroup` result and its steps."""
     spec = result['spec']
     if result.get('done'):
-        return f"{spec['name']}: regrouped and built; nothing left to do"
+        left = steps(result, reg, world, names)
+        if not left:
+            return f"{spec['name']}: regrouped and built; nothing left to do"
+        return '\n'.join([f"{spec['name']}: regrouped and built; still to tidy:", *left])
     lines = [f"regroup as {spec['name']}: {', '.join(m['structure']['id'] for m in spec['members'])}"]
     if result['added']:
         lines.append(f"  from the map, recorded by no spec: {', '.join(result['added'])}")
@@ -533,12 +658,15 @@ def main(argv=None) -> int:
     names = [Path(n).name.removesuffix('.json') for n in args.specs]
     try:
         result = regroup(reg, names)
-        if args.apply and not result['saved'] and not result['blockers']:
+        unsaved = not result['saved']
+        if args.apply and (result['retire'] if not unsaved else not result['blockers']):
             for path in save(result, reg.root):
                 print(f'retired {path}')
-            print(f"saved site/builds/{result['spec']['name']}.json; no blocks or journal entries were written")
-            result = {**result, 'saved': True}
-        elif not result['saved']:
+            if unsaved:
+                print(f"saved site/builds/{result['spec']['name']}.json")
+            print('spec files only: no blocks or journal entries were written')
+            result = {**result, 'saved': True, 'retire': []}
+        elif unsaved or result['retire']:
             print('dry run: nothing written')
         print(report(result, reg, args.world, names))
     except (NotReady, S.StructureRefused, ValueError) as exc:

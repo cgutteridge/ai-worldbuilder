@@ -6,7 +6,9 @@ import contextlib
 import copy
 import io
 import json
+import os
 import shlex
+import shutil
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -16,7 +18,7 @@ import cellmath
 import structure_feature as S
 import structure_regroup as R
 import world_frame
-from cell_journal import Undo
+from cell_journal import Note, Undo
 from journal_testkit import JournalWorld
 from test_structure_pavements import FRAME, candidate, flat, members_of, river, save, spec_from, way
 
@@ -73,6 +75,11 @@ class RegroupCase(unittest.TestCase):
         return R.regroup(jw.reg, names, ground=flat, frame=self.frame, undo_checks=no_checks)
 
     @staticmethod
+    def dismiss(jw, name):
+        for cell in R._plan_cells(jw.reg, name):
+            jw.reg.change(Note(cell, 'plan_feature-dismiss', 'regrouped', ref=name))
+
+    @staticmethod
     def files(jw):
         return {str(p.relative_to(jw.root)): p.read_bytes() for p in jw.root.rglob('*') if p.is_file()}
 
@@ -121,10 +128,122 @@ class RegroupTests(RegroupCase):
             plan, doc = S.build(spec, jw.reg, flat)
             self.assertEqual(len(doc['complexes']), 1)
             jw.build(spec['name'], 'feature', plan.cells, cell=(0, 0), meta=S.metadata(spec, doc))
+            self.dismiss(jw, NORTH)
             done = self.regroup(jw, ROAD)
             self.assertTrue(done['done'])
             self.assertIn('nothing left', R.report(done, jw.reg, 'synthetic', [ROAD]))
             S.build(spec, jw.reg, flat)  # a later rebuild of the same feature is not held back
+
+    def test_a_railway_spec_with_column_neighbours_is_not_a_join(self):
+        with JournalWorld() as jw:
+            self.built_pair(jw)
+            rail = jw.root / 'site' / 'builds' / 'railway_0_0.json'
+            rail.write_text(json.dumps({'name': 'railway_0_0', 'tracks': [
+                {'meets': [{'index': 3, 'neighbour': [10, 43]}, {'index': 4, 'neighbour': None}]}]}))
+            result = self.regroup(jw, ROAD, NORTH)
+        self.assertEqual(result['blockers'], [])
+        self.assertEqual(result['undo'], [NORTH, ROAD])
+
+    def test_a_save_stopped_at_any_step_is_finished_by_a_rerun(self):
+        real_replace, real_copy = os.replace, shutil.copyfile
+
+        def stop_at(number):
+            calls = []
+
+            def replace(src, dst):
+                calls.append(dst)
+                if len(calls) == number:
+                    raise KeyboardInterrupt
+                real_replace(src, dst)
+            return replace
+
+        def half_copy(src, dst):
+            Path(dst).write_bytes(Path(src).read_bytes()[:10])
+            raise KeyboardInterrupt
+
+        stops = {'copy of the host': mock.patch.object(shutil, 'copyfile', half_copy),
+                 'combined spec into place': mock.patch.object(os, 'replace', stop_at(1)),
+                 'move of the footway spec': mock.patch.object(os, 'replace', stop_at(2))}
+        for label, stop in stops.items():
+            with self.subTest(label), JournalWorld() as jw:
+                self.built_pair(jw)
+                builds = jw.root / 'site' / 'builds'
+                originals = {n: (builds / f'{n}.json').read_bytes() for n in (ROAD, NORTH)}
+                with stop, self.assertRaises(KeyboardInterrupt):
+                    R.save(self.regroup(jw, ROAD, NORTH), jw.root)
+                self.assertEqual(sorted(p.stem for p in builds.glob('*.json')), [ROAD, NORTH])
+
+                names = [ROAD] if label == 'move of the footway spec' else [ROAD, NORTH]
+                before = self.files(jw)
+                left = self.regroup(jw, *names)
+                self.assertEqual(self.files(jw), before)
+                self.assertEqual(left['undo'], [NORTH, ROAD])
+                self.assertEqual(left['blockers'], [])
+                text = R.report(left, jw.reg, 'synthetic', names)
+                self.assertIn('--apply', text.split('LIVE')[0])
+                R.save(left, jw.root)
+
+                self.assertEqual([p.stem for p in builds.glob('*.json')], [ROAD])
+                self.assertEqual([r['feature'] for r in S.load_spec(builds / f'{ROAD}.json')['retires']],
+                                 [ROAD, NORTH])
+                retired = [p.read_bytes() for p in (builds / 'retired').glob('*.json')]
+                self.assertTrue(all(v in retired for v in originals.values()))
+                for again in ([ROAD], [ROAD, NORTH]):
+                    finished = self.regroup(jw, *again)
+                    self.assertTrue(finished['saved'])
+                    self.assertEqual(finished['retire'], [])
+
+    def test_a_skipped_dismiss_is_still_listed_once_built(self):
+        with JournalWorld() as jw:
+            self.built_pair(jw)
+            R.save(self.regroup(jw, ROAD, NORTH), jw.root)
+            for name in (NORTH, ROAD):
+                jw.reg.change(Undo(name), jw.apply)
+            spec = S.load_spec(jw.root / 'site' / 'builds' / f'{ROAD}.json')
+            plan, doc = S.build(spec, jw.reg, flat)
+            jw.build(spec['name'], 'feature', plan.cells, cell=(0, 0), meta=S.metadata(spec, doc))
+            self.assertTrue(R._plan_cells(jw.reg, NORTH))
+            done = self.regroup(jw, ROAD)
+            text = R.report(done, jw.reg, 'synthetic', [ROAD])
+            self.assertNotIn('nothing left', text)
+            self.assertIn(f'dismiss-feature --feature {NORTH}', text)
+            self.dismiss(jw, NORTH)
+            self.assertIn('nothing left', R.report(self.regroup(jw, ROAD), jw.reg, 'synthetic', [ROAD]))
+
+    def test_a_waiting_railway_gets_plan_and_apply_commands_that_parse(self):
+        import planned_decks
+        import railway_feature
+
+        class Parsed(Exception):
+            pass
+
+        real = argparse.ArgumentParser.parse_args
+
+        def spy(parser, args=None, namespace=None):
+            raise Parsed(real(parser, args, namespace))
+
+        behind = [{'railway': 'railway_-3_4', 'deck': '1'}]
+        landed = [argparse.Namespace(plan='railway_-3_4', cell=(-3, 4))]
+        with JournalWorld() as jw:
+            self.built_pair(jw)
+            with mock.patch.object(S, 'require_rails_under', side_effect=S.StructureRefused('rails wait')), \
+                    mock.patch.object(planned_decks, 'report_railway_updates', return_value=behind), \
+                    mock.patch.object(railway_feature, 'active_railways', return_value=landed):
+                result = self.regroup(jw, ROAD, NORTH)
+                text = R.report(result, jw.reg, 'synthetic', [ROAD, NORTH])
+        commands = [line.strip() for line in text.splitlines() if 'scripts/railway_build.py' in line]
+        self.assertEqual(len(commands), 3)
+        self.assertIn('--cell=-3,4 --amend', commands[0])
+        for command in commands:
+            with mock.patch.object(argparse.ArgumentParser, 'parse_args', spy), self.assertRaises(Parsed):
+                railway_feature.main(shlex.split(command)[2:])
+
+    def test_cell_options_parse_when_negative(self):
+        from cell_readiness import cell_option
+        parser = argparse.ArgumentParser()
+        parser.add_argument('--cell')
+        for cell in ((-3, 4), (3, -4)):
+            self.assertEqual(parser.parse_args(shlex.split(cell_option(cell))).cell, f'{cell[0]},{cell[1]}')
 
     def test_printed_commands_are_accepted_by_their_parsers(self):
         import element_undo

@@ -333,8 +333,11 @@ it: a dependent or unfinished build that stops an undo, or a later build holding
 plan would write. `--apply` writes the combined spec under the road bridge's name and moves the old
 specs to `site/builds/retired/`; it writes no blocks or journal entries, and `registry_verify` reports
 the retired features' specs missing until they are undone. To abandon before any undo, move the old
-files back. The tool prints the remaining commands (undo newest first, dismiss retired plan names,
-prepare, apply). Each live write needs the owner's go-ahead. The combined spec refuses to build while
+files back. A stopped `--apply` is finished by running the tool again: the road bridge's old spec
+stays in place until the combined one replaces it, and any old spec still beside the combined one is
+listed and moved by `--apply`. The tool prints the remaining commands (undo newest first, dismiss
+retired plan names, prepare, apply); a dismissal that was skipped stays listed after the combined
+bridge is built. Each live write needs the owner's go-ahead. The combined spec refuses to build while
 a feature it replaces still stands (`retires`). A widened deck over rails records its planned decks
 again, so re-plan the railway before the first undo when the dry run says so.
 

@@ -18,6 +18,12 @@ from plan_refs import covered_by_plans, uncovered_candidates
 POLICY_VERSION = 2
 CLI = 'python3 scripts/cell_registry.py --world <world>'
 
+
+def cell_option(cell) -> str:
+    """``--cell x,z`` as a printed command needs it: argparse reads a separate ``-3,4`` as an option."""
+    c = f'{cell[0]},{cell[1]}'
+    return f'--cell={c}' if c.startswith('-') else f'--cell {c}'
+
 # Evidence a feature kind consumes (task 454). Map query coverage and the lidar cache are
 # always required; the table only says whether aerial coverage is. A kind not listed, and
 # every non-feature pass, needs all three. The railway planner reads railway lines, map
@@ -146,7 +152,7 @@ def stream_command(cell):
     """The command that runs a cell's stream water step under the site lock."""
     c = f'{cell[0]},{cell[1]}'
     return (f'python3 scripts/site_apply.py --world <world> run --owner <owner> --task "stream {c}" -- '
-            f'python3 scripts/stream_water.py --world <world> --cell {c} --apply')
+            f'python3 scripts/stream_water.py --world <world> {cell_option(cell)} --apply')
 
 
 def stream_text(step):
@@ -212,9 +218,9 @@ def reapply_command(plan, layer, cell, *, registry):
                     f'reapply not offered: {exc}')
         return f'python3 scripts/reapply_feature.py --world <world> {plan} --apply'
     if layer in ('ground', 'trees', 'decor'):
-        return f'python3 scripts/redo_layer.py --world <world> --cell {cell[0]},{cell[1]} --layers {layer} --apply'
+        return f'python3 scripts/redo_layer.py --world <world> {cell_option(cell)} --layers {layer} --apply'
     if layer == 'labels':
-        return f'python3 scripts/road_labels.py --world <world> --cell {cell[0]},{cell[1]} --apply'
+        return f'python3 scripts/road_labels.py --world <world> {cell_option(cell)} --apply'
     return f'python3 scripts/element_undo.py --world <world> {plan} --apply, then rebuild it'
 
 
@@ -267,7 +273,7 @@ def ground_redo_command(cell, stale):
     @returns: command text
     """
     layers = ['ground'] + [layer for layer in ('trees', 'decor') if stale.get(layer)]
-    return f'python3 scripts/redo_layer.py --world <world> --cell {cell[0]},{cell[1]} --layers {",".join(layers)} --apply'
+    return f'python3 scripts/redo_layer.py --world <world> {cell_option(cell)} --layers {",".join(layers)} --apply'
 
 
 def planned_elsewhere(reg, cell):
@@ -320,6 +326,7 @@ def clearing_command(cell, blocker, *, registry, plan=None, layer=None, ref=None
     @returns: command text
     """
     c = f'{cell[0]},{cell[1]}'
+    at = cell_option(cell)
     scope = f' --feature {feature}' if feature else ''
     if blocker.startswith('ground stale:'):
         return ground_redo_command(cell, stale or {})
@@ -336,22 +343,22 @@ def clearing_command(cell, blocker, *, registry, plan=None, layer=None, ref=None
     if blocker.startswith(('map query coverage', 'map coverage dismissal stale')):
         return f'{CLI} dismiss-clip-coverage {c} --reason "<why>" (or fix the map extract, then prepare)'
     if blocker.startswith('evidence validation'):
-        return f'{CLI} prepare --cell {c} --apply --evidence-only{scope} (records no feature plans)'
+        return f'{CLI} prepare {at} --apply --evidence-only{scope} (records no feature plans)'
     if blocker.startswith('feature plans:'):
-        return f'{CLI} propose-features --cell {c} --record, then dismiss-feature {c} --feature <id> --reason "<why>" for any you reject'
+        return f'{CLI} propose-features {at} --record, then dismiss-feature {c} --feature <id> --reason "<why>" for any you reject'
     if blocker.startswith('map read error'):
-        return f'{CLI} check --cell {c} (fix the named map or lidar input first; no command applies)'
+        return f'{CLI} check {at} (fix the named map or lidar input first; no command applies)'
     if blocker.startswith(('validation', 'terrain:', 'candidate evidence error')):
-        return f'{CLI} prepare --cell {c} --apply{scope}'
+        return f'{CLI} prepare {at} --apply{scope}'
     if blocker.startswith('aerial coverage'):
-        return aerial_download_action(cell, registry=registry) + f', then {CLI} prepare --cell {c} --apply{scope}'
+        return aerial_download_action(cell, registry=registry) + f', then {CLI} prepare {at} --apply{scope}'
     if blocker.startswith('lidar cache'):
-        return f'acquire the listed missing local lidar files, then {CLI} prepare --cell {c} --apply{scope}'
+        return f'acquire the listed missing local lidar files, then {CLI} prepare {at} --apply{scope}'
     if blocker == 'generated ground required':
-        return f'python3 scripts/ground_layer.py --world <world> --cell {c} --apply'
+        return f'python3 scripts/ground_layer.py --world <world> {at} --apply'
     if blocker.startswith('planned features must land'):
-        return f'{CLI} next --cell {c} (builds the planned features of the cell)'
-    return f'{CLI} check --cell {c} (read the blocker; none of the known commands applies)'
+        return f'{CLI} next {at} (builds the planned features of the cell)'
+    return f'{CLI} check {at} (read the blocker; none of the known commands applies)'
 
 
 def describe_blockers(report):
@@ -521,7 +528,7 @@ class ReadinessPolicy:
             return {'world': str(self.reg.root), 'cell': f'{cell[0]},{cell[1]}',
                     'operation': operation, 'ground': v.ground, 'revision': None,
                     'blockers': [f'evidence error: {exc}'], 'warnings': [],
-                    'clear_with': {f'evidence error: {exc}': f'{CLI} check --cell {cell[0]},{cell[1]} '
+                    'clear_with': {f'evidence error: {exc}': f'{CLI} check {cell_option(cell)} '
                                    '(fix the named input; no command applies)'},
                     'ready': False, 'complete': False, 'validated': False}
         parts = {'policy': POLICY_VERSION, 'evidence': facts['revision'], 'plans': self.plan_identity(cell)}
