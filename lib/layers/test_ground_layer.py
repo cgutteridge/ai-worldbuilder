@@ -552,6 +552,100 @@ class TestGroundDecisions(unittest.TestCase):
         self.assertIn((0, 1), got)                                             # no land-use class at all
         self.assertEqual(gl.pale_ground_columns((0, 0), object(), classes), got)
 
+    # tan concrete (reads brick, too dim for pale warm) and neutral paving around it
+    TAN, NEUTRAL, BARE_HOW = (0.66, 0.56, 0.50), (0.60, 0.60, 0.60), \
+        'aerial brick with no vegetation around on unclassed ground -> paving'
+
+    def _tan_yard(self, size=12, veg=None):
+        """A tan patch in neutral paving, the aerial reaching past the vegetation window; ``veg`` columns are green."""
+        import ground_sources as gs
+        cell, osm, live, _, _ = self._yard(self.TAN, size)
+        reach = gs.BARE_REACH
+        aerial = {(6144 + i, -5632 + j): self.NEUTRAL
+                  for i in range(-reach, size + reach) for j in range(-reach, size + reach)}
+        aerial.update({q: self.TAN for q in live})
+        aerial.update({q: self.GREEN for q in veg or ()})
+        return cell, osm, live, aerial
+
+    def test_brick_colour_with_no_vegetation_around_is_a_yard_on_unclassed_ground(self):
+        """Tan concrete off a mapped way has no hedge or tree near it; a lawn does (#758)."""
+        cell, osm, live, aerial = self._tan_yard()
+        self.assertEqual(gl.ground_class(self.TAN), 'brick')
+        guessed = set()
+        kind, how = gl.classify(cell, live, osm, aerial, pale_ground=set(live), guessed_out=guessed)
+        self.assertEqual(set(kind.values()), {'paving'})
+        self.assertEqual(how[self.BARE_HOW], len(live) - 4)        # the majority filter rounds the corners off
+        self.assertEqual(guessed, set())
+        self.assertEqual(set(gl.classify(cell, live, osm, aerial)[0].values()), {'grass'})        # named class
+        kind, _ = gl.classify(cell, live, osm, aerial, pale_ground=set(live), private_frontage=set(live))
+        self.assertEqual(set(kind.values()), {'grass'})
+        osm.kind, osm.pri = {q: 'grass' for q in live}, {q: 10 for q in live}
+        self.assertEqual(set(gl.classify(cell, live, osm, aerial, pale_ground=set(live))[0].values()), {'grass'})
+
+    def test_brick_colour_beside_vegetation_or_without_paving_stays_lawn(self):
+        garden = {(6144 + i, -5632 - j) for i in range(-4, 16) for j in range(2, 6)}     # a hedge beside the patch
+        cell, osm, live, aerial = self._tan_yard(veg=garden)
+        self.assertEqual(gl.classify(cell, live, osm, aerial, pale_ground=set(live))[1][self.BARE_HOW], 0)
+        cell, osm, live, aerial = self._tan_yard()
+        no_paving = {q: self.TAN for q in aerial}
+        self.assertEqual(gl.classify(cell, live, osm, no_paving, pale_ground=set(live))[1][self.BARE_HOW], 0)
+
+    def test_shaded_greenery_and_dark_water_are_not_paving(self):
+        """A clearing or a shaded garden with bare earth is not a yard (#758)."""
+        # weak bluish-green canopy, blue-green canopy, weak olive canopy, blue-grey and brown dark water
+        dim = ((0.33, 0.374, 0.352), (0.308, 0.365, 0.377), (0.355, 0.366, 0.329), (0.32, 0.34, 0.38),
+               (0.40, 0.38, 0.36))
+        for around in dim:
+            cell, osm, live, aerial = self._tan_yard()
+            aerial.update({q: around for q in aerial if q not in live})
+            kind, how = gl.classify(cell, live, osm, aerial, pale_ground=set(live))
+            self.assertEqual(how[self.BARE_HOW], 0, around)
+            self.assertEqual(kind[(6149, -5627)], 'grass', around)
+
+    def test_shaded_greenery_counts_as_vegetation_beside_paving(self):
+        for canopy in ((0.33, 0.374, 0.352), (0.308, 0.365, 0.377), (0.355, 0.366, 0.329)):
+            hedge = {(6144 + i, -5632 - j) for i in range(-4, 16) for j in range(2, 6)}
+            cell, osm, live, aerial = self._tan_yard()
+            aerial.update({q: canopy for q in hedge})
+            self.assertEqual(gl.classify(cell, live, osm, aerial, pale_ground=set(live))[1][self.BARE_HOW], 0, canopy)
+
+    def test_bare_surround_thresholds(self):
+        """One column each side of the vegetation hue and saturation, both shares and the sampled share."""
+        import colorsys
+        import ground_sources as gs
+        def colour(hue, sat, value=0.7):
+            return colorsys.hsv_to_rgb(hue / 360, sat, value)
+        offsets = [(a, b) for a in range(-gs.BARE_REACH, gs.BARE_REACH + 1)
+                   for b in range(-gs.BARE_REACH, gs.BARE_REACH + 1)]
+        near = [q for q in offsets if max(map(abs, q)) <= gs.BARE_PAVING_REACH and q != (0, 0)]
+        far = [q for q in offsets if max(map(abs, q)) > gs.BARE_PAVING_REACH]
+        def counts(paving=100, green=0, leaf=colour(80, 0.3), seen=len(offsets)):
+            rgb = {q: self.TAN for q in offsets}
+            rgb.update({q: self.NEUTRAL for q in near[:paving]})
+            rgb.update({q: leaf for q in far[:green]})
+            for q in far[len(far) - (len(offsets) - seen):]:
+                del rgb[q]
+            return gs.bare_surround_columns(rgb, [(0, 0)]) == {(0, 0)}
+        self.assertTrue(counts(paving=73))                           # 25% of 289 is 72.25
+        self.assertFalse(counts(paving=72))
+        self.assertTrue(counts(green=21))                            # 2% of 1089 is 21.78
+        self.assertFalse(counts(green=22))
+        self.assertTrue(counts(seen=981))                            # 90% of 1089 is 980.1
+        self.assertFalse(counts(seen=980))
+        for leaf, vegetation in ((colour(46, 0.3), True), (colour(44, 0.3), False), (colour(199, 0.3), True),
+                                 (colour(201, 0.3), False), (colour(80, 0.14), True), (colour(80, 0.12), False)):
+            self.assertEqual(counts(green=22, leaf=leaf), not vegetation, leaf)
+
+    def test_surroundings_come_from_the_wider_aerial_and_must_be_seen(self):
+        import ground_sources as gs
+        cell, osm, live, aerial = self._tan_yard()
+        near = {q: c for q, c in aerial.items() if 6140 <= q[0] < 6160 and -5636 <= q[1] < -5616}
+        self.assertEqual(gl.classify(cell, live, osm, near, pale_ground=set(live))[1][self.BARE_HOW], 0)
+        self.assertEqual(gl.classify(cell, live, osm, near, pale_ground=set(live), surround=aerial)[1][self.BARE_HOW],
+                         len(live) - 4)
+        registered = {q: gs.RegRGB(c) if q in live else c for q, c in aerial.items()}
+        self.assertEqual(gs.bare_surround_columns(registered, live), set())
+
     def test_public_pavement_strip_paves_guessed_lawn(self):
         cell = (48, -44)
         x0, z0 = 6144, -5632
@@ -1752,6 +1846,29 @@ class TestPaleGroundPlan(SyntheticGroundBox, unittest.TestCase):
                     mock.patch.object(gl, 'stitch_seams', return_value=0):
                 _, _, kind, _ = gl.plan_cell((0, 0), {}, set(), Plan('pale'), self.world(), evidence=evidence)
             self.assertEqual(set(kind.values()), {want})
+
+    def test_plan_reads_a_wider_aerial_for_the_surroundings_of_pale_ground(self):
+        from types import SimpleNamespace
+        from site_kit import Plan
+        import ground_sources as gs
+        x0, z0, x1, z1 = self.BOX
+        evidence = self.ground_evidence(self.Osm())
+        evidence['pale_ground'] = {(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)}
+        del evidence['rgb']
+        reads = []
+
+        def aerial(cell, margin=gs.MARGIN):
+            reads.append(margin)
+            return {(x, z): (0.66, 0.56, 0.50) if x0 <= x <= x1 and z0 <= z <= z1 else (0.6, 0.6, 0.6)
+                    for x in range(x0 - margin, x1 + margin + 1) for z in range(z0 - margin, z1 + margin + 1)}
+
+        with mock.patch('osm_footprints.OSMIndex', return_value=SimpleNamespace(cells=lambda: set())), \
+                mock.patch.object(gl, 'aerial_rgb', side_effect=aerial), \
+                mock.patch.object(gl.cellmath, 'bounds', side_effect=self.box), \
+                mock.patch.object(gl, 'stitch_seams', return_value=0):
+            _, _, kind, _ = gl.plan_cell((0, 0), {}, set(), Plan('bare'), self.world(), evidence=evidence)
+        self.assertEqual(reads, [gs.MARGIN, gs.MARGIN + gs.BARE_REACH])
+        self.assertEqual(set(kind.values()), {'paving'})
 
 
 class TestGroundOverStream(SyntheticGroundBox, unittest.TestCase):
