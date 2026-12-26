@@ -7867,5 +7867,16 @@
       "builderTask": false,
       "notes": "Found in the task 763 build and review, 2026-12-25; existing behaviour, reproduced synthetically. An undo finished mismatched (site_kit.py undo --no-strict) is upgraded to landed by the next reconcile --fix: _upgrade_mismatched in lib/journal/cell_journal.py does not filter by entry kind, and an undo owns no positions, so the check passes on nothing. The block stays in the world while the journal shows no owner. Also seen in the code, untested: reconcile --fix landing an in-flight mask undo does not call the mask bookkeeping (finish_undo) that site_recover.py does. Deliverable: upgrade build entries only, or read back the undo's writes first; fix or drop the mask item; synthetic tests.\n\nClosed at a5ea61fa321175f58473b0f35f58e6d46948fee5: A mismatched undo is landed only after reading back the positions no later build has written; reconcile no longer re-writes it and reports the way out. Reviewed c9e6ccd9 APPROVE; merged locally.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-765", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
+  ,
+    {
+      "id": 766,
+      "title": "Rail tunnels: rails can still leave the bore beside a portal or on parallel tracks",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Limits left by task 762, 2026-12-26. (1) A recorded end offset sideways from a diagonal way is joined by a straight leg that can run outside the bore beside the portal (way (20,50)->(40,70), end (17,55)). (2) Two or more tracks run straight between recorded ends, so tracks far from the centre line or a bent way can leave the bore. (3) On diagonals one section's wall lining can stand inside another section's interior on non-rail columns. Deliverable: fix or drop each; synthetic test.\n\nClosed at 01d34a94ab1814c86e82f35dcb304320af2d29bb: Rails leaving the section interior get floor, headroom and lining; lining inside another section is moved only where the floor is level (sloped bores keep their walls, so item 3 is unfixed on slopes). Reviewed a3287c49 APPROVE; merged locally.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-766", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
   ]
 }
