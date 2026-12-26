@@ -541,6 +541,30 @@ class LocalEvidence:
         return [{**item, 'id': fid} for item, fid in zip(items, ids)
                 if not candidate_recorded(reg, cell, item, fid)]
 
+    def roofs(self, reg, cell):
+        """Unaccounted mapped roof outlines of a cell (#776), the one audit a validated cell repeats.
+
+        With no clip tree there are none to name; the map query coverage blocker reports the gap.
+        """
+        from cell_features import has_roof_outline, roof_progress
+        from cell_registry import candidate_groups, candidate_recorded, plan_ids_for_candidates
+        from feature_coverage import FeatureCoverage
+        from osm_footprints import OSMIndex
+        from vector_map_clips import vector_map_clip_root
+        if self._index is None:
+            try:
+                clips = vector_map_clip_root(self.root)
+            except FileNotFoundError:
+                return []
+            self._index = OSMIndex(clips, read_only=True)
+        if not has_roof_outline(self._index, tuple(cell)):
+            return []
+        rows = roof_progress(tuple(cell), self._index, FeatureCoverage(reg))[0]
+        items = candidate_groups(reg, cell, rows)['eligible']
+        ids = plan_ids_for_candidates(reg, cell, items)
+        return [{**item, 'id': fid} for item, fid in zip(items, ids)
+                if not candidate_recorded(reg, cell, item, fid)]
+
     def waterways(self, cell):
         """Map refs of the open waterway lines whose stream water step reaches this cell (#726).
 

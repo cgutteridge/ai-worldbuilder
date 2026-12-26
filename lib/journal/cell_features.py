@@ -14,7 +14,10 @@ Packaging: ordinary non-home buildings across ``building=`` tags whose footprint
 refs; an ungrouped single stays ``kind: building``. Homes that overlap the cell and
 are not yet in a feature are grouped by street, then split where the gap between
 neighbouring footprints exceeds JOIN_GAP, so one terrace or run of houses becomes one
-feature. Outbuildings (sheds, garages) are left to their house plot. Connected
+feature. Outbuildings (sheds, garages) are left to their house plot. A roof-only
+outline (``building=roof``: awning, covered entrance, canopy) of useful size is its own
+``kind: roof`` candidate, listed with the building it touches and built in that building's
+feature when there is one (#776). Connected
 polygon water columns become ``kind: water_body`` candidates (streams stay off the
 pond list; #163).
 
@@ -40,6 +43,7 @@ from script_env import ROOT  # noqa: E402
 from coverage import (  # noqa: E402
     HOMES,
     OUTBUILDINGS,
+    ROOF_OUTLINE,
     osm_ref,
     property_label,
     scan_polygon,
@@ -64,6 +68,7 @@ TOUCH_GAP = 1         # blocks between non-house footprints that still count as 
 MAX_NONHOUSE_BUILDINGS = 20
 STREET_REACH = 40     # nearest named street for homes with no addr:street
 MIN_COLUMNS = 12      # ignore slivers (kiosks, bin stores)
+MIN_ROOF_COLUMNS = 4  # open columns of a roof outline; less is a sliver and the ground's
 
 LAYER_BUILD = re.compile(
     r'(_ground|_trees|_decor|_foliage|_canopy|_undo|_grounds_\w+)$|^cell_marker_|^clear_floating|'
@@ -219,7 +224,7 @@ def joins_nonhouse_run(tags: dict) -> bool:
     from landmark_gate import landmark_class
     cls, _reason = land_use.building_class(tags)
     building_cls, _reason = land_use.building_class({'building': tags.get('building')})
-    return (tags.get('building') not in (*HOMES, *OUTBUILDINGS)
+    return (tags.get('building') not in (*HOMES, *OUTBUILDINGS, ROOF_OUTLINE)
             and cls not in ('civic', 'transport') and building_cls not in ('civic', 'transport')
             and not tags.get('government') and landmark_class(tags) is None)
 
@@ -415,7 +420,7 @@ def _expand_touching_nonhouses(seeds: list, idx: OSMIndex, covered: set) -> list
     by_ref = {s['ref']: s for s in seeds}
     pool = []
     for rings, p in idx.buildings:
-        if p.get('building') in OUTBUILDINGS or p.get('building') in HOMES:
+        if p.get('building') in (*OUTBUILDINGS, ROOF_OUTLINE, *HOMES):
             continue
         ref = osm_ref(p)
         if ref in by_ref:
@@ -585,6 +590,137 @@ def _big_home(rings, cell: tuple[int, int], in_cell: int) -> tuple[int, int]:
     return sorted(counts, key=lambda c: (-counts[c], c))[0]
 
 
+def _ring_box(rings) -> tuple[int, int, int, int]:
+    """Integer bounding box of an outer ring."""
+    xs, zs = [x for x, _ in rings[0]], [z for _, z in rings[0]]
+    return math.floor(min(xs)), math.floor(min(zs)), math.ceil(max(xs)), math.ceil(max(zs))
+
+
+def _within(column, box) -> bool:
+    return box[0] <= column[0] <= box[2] and box[1] <= column[1] <= box[3]
+
+
+def _overlapping_roofs(idx, bbox):
+    """``(rings, props)`` of roof outlines whose bounding box meets ``bbox``."""
+    for rings, p in idx.buildings:
+        if p.get('building') == ROOF_OUTLINE and _gap(_ring_box(rings), bbox) == 0:
+            yield rings, p
+
+
+def roof_outlines(idx, bbox):
+    """Roof outlines with columns in ``bbox``, their open columns and what they touch (#776).
+
+    Open columns are those of the whole outline outside every walled building outline: the part
+    only a roof build can fill. Proposal and ground hold both judge a roof on them.
+
+    @param idx: OSMIndex
+    @param bbox: ``(x0, z0, x1, z1)`` inclusive
+    @returns: iterator of ``(rings, props, open columns, [(contact columns, rings, props)])``
+    """
+    roofs = list(_overlapping_roofs(idx, bbox))
+    if not roofs:
+        return
+    walled = [(_ring_box(rings), rings, p) for rings, p in idx.buildings
+              if p.get('building') != ROOF_OUTLINE]
+    reach = TOUCH_GAP + 1                         # column distance across a gap of TOUCH_GAP blocks
+    for rings, p in roofs:
+        columns = set(scan_polygon(rings, _WHOLE))
+        if not any(_within(c, bbox) for c in columns):
+            continue
+        box = _ring_box(rings)
+        around = (box[0] - reach, box[1] - reach, box[2] + reach, box[3] + reach)
+        halo = {(x + dx, z + dz) for x, z in columns
+                for dx in range(-reach, reach + 1) for dz in range(-reach, reach + 1)}
+        open_columns, contacts = set(columns), []
+        for other_box, other, props in walled:
+            if _gap(other_box, around) > 0:
+                continue
+            near = set(scan_polygon(other, around))
+            open_columns -= near
+            if near & halo:
+                contacts.append((len(near & halo), other, props))
+        yield rings, p, open_columns, contacts
+
+
+def _roof_built(open_columns, covered) -> bool:
+    return sum(c in covered for c in open_columns) >= COVERED_FRAC * len(open_columns)
+
+
+def has_roof_outline(idx, cell: tuple[int, int]) -> bool:
+    """Whether any roof outline may reach the cell (cheap test before loading build coverage)."""
+    return next(_overlapping_roofs(idx, cell_bbox(*cell, *cell)), None) is not None
+
+
+def roof_progress(cell: tuple[int, int], idx, covered) -> tuple[list, int]:
+    """Unbuilt roof-only outlines this cell plans, and the built roof area in it (#776).
+
+    A roof is planned once: in the home cell of the building it touches when the roof reaches
+    that cell, else in the cell with most of its open columns.
+
+    @param cell: ``(tx, tz)``
+    @param idx: OSMIndex
+    @param covered: feature-build columns
+    @returns: ``(rows, built_area)``; rows are ``kind: roof`` candidates whose ``touches`` names
+        the building (most contact first, ties lowest ref) or is empty for a free-standing roof
+    """
+    cb = cell_bbox(*cell, *cell)
+    rows, built_area = [], 0
+    for rings, p, open_columns, contacts in roof_outlines(idx, cb):
+        in_cell = sum(_within(c, cb) for c in open_columns)
+        if len(open_columns) < MIN_ROOF_COLUMNS or not in_cell:
+            continue
+        if _roof_built(open_columns, covered):
+            built_area += in_cell
+            continue
+        home = touched = None
+        for _contact, other, props in sorted(contacts, key=lambda c: (-c[0], osm_ref(c[2]))):
+            if props.get('building') in OUTBUILDINGS:
+                continue
+            columns = list(scan_polygon(other, _WHOLE))
+            if len(columns) < MIN_COLUMNS:
+                continue
+            touched = props
+            shared = home_cell(columns)
+            if any(_within(c, cell_bbox(*shared, *shared)) for c in open_columns):
+                home = shared
+            break
+        home = home or home_cell(open_columns)
+        if home != tuple(cell):
+            continue
+        ref = osm_ref(p)
+        if touched is not None:
+            label = f'roof at {property_label(touched)} (build with {osm_ref(touched)})'
+        else:
+            name = property_label(p)
+            label = f'free-standing roof {ref if name.startswith("building=") else name}'
+        rows.append({
+            'kind': 'roof', 'building': ROOF_OUTLINE, 'street': None, 'label': label,
+            'refs': [ref], 'touches': [osm_ref(touched)] if touched is not None else [],
+            'bbox': _ring_box(rings), 'area': in_cell, 'portals': [], 'pictures': [],
+            'home': [int(home[0]), int(home[1])],
+        })
+    return rows, built_area
+
+
+def _with_roofs(rows: list, roofs: list) -> list:
+    """List each roof straight after the unbuilt building row it touches, and name it there.
+
+    Each roof stays its own row, so its plan, dismissal and completion are tracked alone; a
+    build whose ``ways`` include both satisfies both.
+    """
+    out = list(rows)
+    for roof in roofs:
+        at = next((i for i, row in enumerate(out)
+                   if set(roof['touches']) & set(row.get('refs') or ())), None)
+        if at is None:
+            out.append(roof)
+            continue
+        named = out[at].get('roofs', [])
+        out[at] = {**out[at], 'roofs': [*named, *roof['refs']]}
+        out.insert(at + 1 + len(named), roof)
+    return out
+
+
 ORPHAN_PORTAL_PAD = 2  # columns held around an uncovered portal in a built outline (#154 house box)
 
 
@@ -599,6 +735,8 @@ def settled_footprint_columns(bbox, idx: OSMIndex | None = None, covered: set | 
     Still held: columns of unbuilt, undismissed buildings (also where outlines overlap), outbuildings
     and slivers (never proposed as features), and a box round each portal left uncovered inside a
     built outline (#154: those houses are still to be built).
+    A roof outline (#776) is judged on its open columns (:func:`roof_outlines`): held while unbuilt
+    and undismissed, when it is also listed as work by :func:`roof_progress`; a sliver is the ground's.
 
     @param bbox: ``(x0, z0, x1, z1)`` inclusive
     @param idx: optional shared OSMIndex
@@ -611,12 +749,22 @@ def settled_footprint_columns(bbox, idx: OSMIndex | None = None, covered: set | 
     covered = feature_columns() if covered is None else covered
     dismissed = dismissed_feature_ids() if dismissed is None else set(dismissed)
     settled, held = set(), set()
+
+    def refused(ref):
+        return any(f == ref or f.endswith('_' + ref) for f in dismissed)
+
+    for _rings, p, open_columns, _contacts in roof_outlines(idx, bbox):
+        cols = {c for c in open_columns if _within(c, bbox)}
+        outstanding = (len(open_columns) >= MIN_ROOF_COLUMNS and not refused(osm_ref(p))
+                       and not _roof_built(open_columns, covered))
+        (held if outstanding else settled).update(cols)
     for rings, p in idx.buildings:
+        if p.get('building') == ROOF_OUTLINE:
+            continue
         cols = set(scan_polygon(rings, bbox))
         if not cols:
             continue
-        ref = osm_ref(p)
-        is_dismissed = any(f == ref or f.endswith('_' + ref) for f in dismissed)
+        is_dismissed = refused(osm_ref(p))
         if p.get('building') in OUTBUILDINGS or (len(cols) < MIN_COLUMNS and not is_dismissed):
             held |= cols
             continue
@@ -653,7 +801,7 @@ def footprint_progress(tx: int, tz: int, idx: OSMIndex | None = None, covered: s
     counted here. Touching same-tag neighbours group only when they share that home
     (task 288 / #328 / #433). A building is unbuilt when fewer than
     COVERED_FRAC of its full footprint columns are touched by a feature build — the
-    same rule as :func:`missing_features`.
+    same rule as :func:`missing_features`. Roof-only outlines follow :func:`roof_progress` (#776).
 
     When a footprint is judged built, portals on it whose entrance columns are still
     untouched (and lie in this cell) are still emitted as unbuilt homes (#154): a
@@ -674,7 +822,7 @@ def footprint_progress(tx: int, tz: int, idx: OSMIndex | None = None, covered: s
     singles, homes = [], []
     orphan_houses: list = []
     for rings, p in idx.buildings:
-        if p.get('building') in OUTBUILDINGS:
+        if p.get('building') in (*OUTBUILDINGS, ROOF_OUTLINE):
             continue
         cols = list(scan_polygon(rings, cb))
         if len(cols) < MIN_COLUMNS:
@@ -699,9 +847,10 @@ def footprint_progress(tx: int, tz: int, idx: OSMIndex | None = None, covered: s
         # Non-houses: keep every overlap for grouping; home filter runs after the cluster.
         singles.append(_building_item(rings, p, area=area, home=hc))
     singles = _expand_touching_nonhouses(singles, idx, covered)
-    unbuilt = _package_unbuilt(singles, homes, idx.streets, cell=cell) + orphan_houses
+    roofs, built_roof_area = roof_progress(cell, idx, covered)
+    unbuilt = _with_roofs(_package_unbuilt(singles, homes, idx.streets, cell=cell) + orphan_houses, roofs)
     return {
-        'built_area': built_area,
+        'built_area': built_area + built_roof_area,
         'unbuilt_area': sum(u['area'] for u in unbuilt),
         'unbuilt': unbuilt,
         'unbuilt_names': [u['label'] for u in unbuilt],
@@ -792,7 +941,7 @@ def missing_features(
     @param idx: optional shared OSMIndex
     @param covered: optional precomputed feature_columns()
     @param water_columns: optional water columns for tests; default loads ``OSMGround``
-    @returns: [{'kind': 'building'|'group'|'houses'|'water_body', 'label': str,
+    @returns: [{'kind': 'building'|'group'|'houses'|'roof'|'water_body', 'label': str,
                 'street': str|None, 'refs': [map ref], 'bbox': (x0, z0, x1, z1), 'area': int,
                 'portals': [portal],
                 'pictures': [registered building (building_register provider: photo + outline)]}],
@@ -813,6 +962,8 @@ def main(argv=None) -> int:
         if f['kind'] == 'water_body':
             print(f"          outline {f.get('area')} columns  water_level={f.get('water_level')}")
             continue
+        if f.get('roofs'):
+            print(f"          roof outlines to build with it: {','.join(f['roofs'])}")
         for q in f['portals']:
             print(f'          entrance {describe(q)}')
         for q in f['pictures']:

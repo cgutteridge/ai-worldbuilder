@@ -239,11 +239,18 @@ This file is the spec reference; `lib/builds/feature_spec.py` validates these ke
   wall-material posts at the two outer front corners, from step-out ground
   to the slab underside. Building-mass columns are skipped; the door approach
   stays walkable. Kind `none` and unresolved/unplaced entrances add no cover.
-  Mapped entrance roofs belong to the building's feature, rather than separate
-  proposed features. Add the `building=roof` way to `ways` under the owning
+  Mapped entrance roofs are built in the building's feature. Each `building=roof`
+  outline of useful size (4 or more columns outside walled buildings) is listed as
+  its own `kind: roof` candidate and plan id, straight after the building it
+  touches; one build whose `ways` include both satisfies both plans, and a roof
+  not wanted is dismissed alone (the ground then takes its columns). Add the
+  `building=roof` way to `ways` under the owning
   building label and reference its numeric ID string in `awning_like.way`,
   for example `ways: {"99": "A", "100": "A"}` and an entrance on `A` with
   `awning_like: {"kind": "covered_area", "way": "100", "height": 6}`.
+  If that building is already built, add the roof to its spec and reapply it.
+  A free-standing roof has no building for this cover form; `feature_build` cannot
+  build it from a spec of its own.
   The mapped polygon (including holes) supplies the cover footprint; omit
   `depth` and `width` for this form. Kind must be `awning` or `covered_area`;
   mapped roofs do not infer posts. Roof ways add no shell, floor or foundation,
