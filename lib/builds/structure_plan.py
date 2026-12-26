@@ -2468,9 +2468,13 @@ def _combined_edges(plans: dict, comb: _Combination, joins: list, terrain: Terra
             return True
         if others.get(m, set()) & {y - 1, y, y + 1}:
             return True
-        ground, step = terrain(*m), max(1, plans[info['host']]['params']['accept_step'])
-        if (ground is None or ground >= y - step) and (not info['deck'] or past_end(info, m)):
-            return True
+        if info['deck']:
+            if past_end(info, m):  # a road end stays open whatever the ground does there
+                return True
+        else:  # paved on past the deck: open only where the ground meets it
+            ground, step = terrain(*m), max(1, plans[info['host']]['params']['accept_step'])
+            if ground is None or ground >= y - step:
+                return True
         # a footway end that turns off the deck: its route carries on that way
         return any(math.dist(col, end) <= 2.5 and (m[0] - col[0]) * ux + (m[1] - col[1]) * uz > 0.7
                    for end, ux, uz in openings)

@@ -531,6 +531,18 @@ class CombinedTests(unittest.TestCase):
             bars = columns_of(plan.cells, BARS)
             self.assertEqual([x for x in range(20, 81) if (x, 41) not in bars], [], len(feet))
 
+    def test_a_drop_just_past_a_road_end_puts_no_rail_across_it(self):
+        for ground in (lambda x, z: 8 if x > 80 else 10, lambda x, z: 8 if x < 20 else 10):
+            spec = spec_from(candidate())
+            spec['params'] = {'pier_spacing': 8}
+            with JournalWorld() as jw:
+                plan, doc = S.build(spec, jw.reg, ground)
+            self.assertEqual(doc['failures'], [])
+            bars = columns_of(plan.cells, BARS)
+            self.assertEqual([c for c in sorted(bars) if c[0] in (20, 80) and 45 <= c[1] <= 55], [])
+            self.assertLessEqual({(20, 50), (80, 50), (20, 43), (80, 43), (20, 59), (80, 59)},
+                                 walkable(plan.cells, (50, 50)))
+
     def test_footways_running_past_the_deck_ends_are_paved_to(self):
         ways = [river()[0], way(2, (14, 43), (86, 43))]
         _spec, plan, doc = combined(ways, flat)
