@@ -150,7 +150,8 @@ rebuilt across the layer's layout cells, trees regenerated over decor, ground he
 changed under or beside the layer, a changed plan list, evidence or policy, and a build
 with no readiness stamp. A rebuild that leaves what the layer met as it was, and a roof-only
 neighbour overhang clear of the layer's columns, are no cause at all. A feature landed after
-the ground makes the ground stale, shown the same way (`ground_stale`).
+the ground makes the ground stale, shown under `ground_stale`; that is the only warning a ground
+layer gets.
 
 `check` and `status` show the original build revision, the causes, the overlapping
 footprint columns and overwritten-block counts (samples are bounded to eight; counts cover

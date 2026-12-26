@@ -13,7 +13,8 @@ right in the world, and rebuilding and reviewing them cost the owner time and to
 
 1. A ground, trees, decor or labels layer that stands in the world stays done. Nothing that lands,
    fails or changes later makes it invalid, blocks another layer or queues it for redo. It reads
-   done with a warning that says what changed.
+   done with a warning that says what changed. For ground the only warning is for features landed
+   after it.
 2. A built layer is rebuilt only when the owner agrees or a sherlock review decides it is needed.
 3. A layer that was never built, was undone, or whose latest apply is unfinished or mismatched is
    not done.

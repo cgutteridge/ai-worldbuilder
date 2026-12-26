@@ -26,7 +26,7 @@ Follow `rules/slow-commands.md#execution` for every live step: `python3 scripts/
 
 - **Element:** one pass or plan — `element_undo.py --world <name> --cell tx,tz --pass decor|trees|ground --apply`, or `element_undo.py --world <name> <plan> --apply` for a feature.
 - **Cell:** one command undoes everything above ghost in fixed order (decor → trees → features → ground); it stops at the first refusal and reports what is left (#134):
-  `element_undo.py --world <name> --cell tx,tz` then `--apply` under the lock. Do not hand-run the four passes out of order.
+  `element_undo.py --world <name> --cell tx,tz` then `--apply` under the lock. Do not hand-run the four passes out of order. Road-name labels are not part of this undo and stay done: clear them first with `road_labels.py --world <name> --cell tx,tz --undo` under the lock, and run `--apply` again after the rebuild.
 - **Above-ghost:** keep the ghost baseline. Count once with `cell_registry.py above-ghost`, then for each listed cell run the whole-cell undo (#134) under the lock — dry run the cell, then `--apply`. Stop the chain on the first cell refusal; re-run `above-ghost` to see what is left. Do not call `dryrun_reset.py` (that is project scope and wipes ghost).
 
 **Project scope** uses `dryrun_reset.py --dry-run`, then `--confirm-logged-out` (wipes regions and registry, keeps world-frame, providers and reference downloads).
