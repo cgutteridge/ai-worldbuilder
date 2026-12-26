@@ -174,8 +174,8 @@ readiness revision. It is an owner verdict, so agents require that explicit verd
 before running it. The append-only `layer_inspected` journal note preserves the prior
 causes and build revision; no existing journal entry or schema version changes.
 Subsequent feature/tree changes dirty the layer again. Changed evidence, policy,
-changed ground heights, missing legacy input identity and interrupted/mismatched
-layer attempts remain hard-invalid and cannot be accepted with `clear-dirty`.
+ground heights under the layer's blocks, missing legacy input identity and
+interrupted/mismatched layer attempts remain hard-invalid and cannot be accepted with `clear-dirty`.
 Existing stamped entries recover their evidence identity from the matching readiness
 validation when available; identity-free legacy entries require regeneration.
 

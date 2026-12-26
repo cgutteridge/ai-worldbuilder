@@ -1533,7 +1533,7 @@ class CellRegistry:
         layer_blocks = None
         columns = None
         changes = []
-        previous_ground = before = None
+        previous_ground = before = occupied = None
         grounds, undone_at = [], {}
         for seq in self._by_cell.get(cell, ()):
             e = self._entries[seq]
@@ -1556,6 +1556,13 @@ class CellRegistry:
             return tops([g for g in grounds
                          if g.finish_seq <= at and undone_at.get(g.seq, at + 1) > at])
 
+        def occupied_columns():
+            # Every standing entry of the layer: one applied over another leaves its blocks.
+            return {(x, z) for seq in self._plans.get(layer.plan, ())
+                    if (e := self._entries[seq]).kind == 'build' and e.cell == layer.cell
+                    and e.status == 'landed' and not e.undone
+                    for x, _y, z in self._blob(e.blob)}
+
         def layer_columns():
             nonlocal layer_blocks, columns
             if layer_blocks is None:
@@ -1576,7 +1583,9 @@ class CellRegistry:
                     now = surface(e.finish_seq)
                     changed = {c for c in before.keys() | now.keys() if before.get(c) != now.get(c)}
                     if changed:
-                        under = sorted(changed & layer_columns())
+                        if occupied is None:
+                            occupied = occupied_columns()
+                        under = sorted(changed & occupied)
                         clear = '' if under else f' in {len(changed)} columns clear of this layer'
                         changes.append({'kind': 'ground', 'cause': f'ground {e.plan} changed heights{clear}',
                                         'seq': e.seq, 'finish_seq': e.finish_seq,

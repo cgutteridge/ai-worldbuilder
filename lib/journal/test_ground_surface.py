@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from cell_journal import Undo
+from cell_journal import Note, Undo
 from cell_readiness import ReadinessPolicy, format_readiness
 from journal_testkit import JournalWorld
 from test_cell_readiness import Evidence
@@ -80,6 +80,25 @@ class GroundSurfaceTest(unittest.TestCase):
         self.world.reg.change(Undo('ground'), self.world.apply)
         self.ground(surface({UNDER_TREE: 60, CLEAR: 60}))
         self.assertStatus(trees='dirty', decor='invalid')
+
+    def test_clear_change_does_not_soften_a_changed_plan_list(self):
+        self.world.reg.change(Note((0, 0), 'plan_feature', 'hall', 'hall'))
+        self.world.reg.build_policy = None          # the gate would refuse ground before the plan is built
+        self.ground(surface({**BASE, CLEAR: 61}))
+        self.policy.validate((0, 0))
+        report = self.assertStatus(trees='invalid', decor='invalid')
+        self.assertIn('plan identity changed', report['layer_states']['trees']['causes'][0])
+
+    def test_blocks_left_standing_by_an_earlier_layer_entry_still_count(self):
+        self.world.build('seed_0_0_trees', 'trees', {(7, 61, 7): 'minecraft:oak_log'}, cell=(0, 0))
+        self.ground(surface({**BASE, UNDER_TREE: 61}))
+        self.assertStatus(trees='invalid', decor='dirty')
+
+    def test_one_cause_for_repeated_clear_rewrites(self):
+        for _ in range(2):
+            self.ground(surface({**BASE, CLEAR: 61}))
+        report = self.assertStatus(trees='dirty')
+        self.assertEqual(len(report['dirty_layers']['trees']['causes']), 1)
 
 
 if __name__ == '__main__':

@@ -750,7 +750,8 @@ class ReadinessPolicy:
                     and not self._only_relisted(cell, latest.seq, since, stamp, parts))
         if relisted:
             changes = writes        # the plan list really changed: report every write
-        if relisted and (not stamp or not changes):
+        # A ground change clear of the layer explains no plan change, so it cannot soften one.
+        if relisted and (not stamp or all(c['kind'] == 'ground' for c in changes)):
             state['causes'] = [('readiness identity changed; legacy stamp cannot identify which evidence changed'
                                 if not stamp else 'plan identity changed after build')]
             return state
@@ -758,7 +759,11 @@ class ReadinessPolicy:
             if not stamp:
                 state['causes'] = ['legacy stamp cannot establish unchanged evidence after later writes']
                 return state
-            state.update(status='dirty', causes=[c['cause'] for c in changes],
+            causes = []
+            for c in changes:       # repeated ground rewrites read the same; one line is enough
+                if c['kind'] != 'ground' or c['cause'] not in causes:
+                    causes.append(c['cause'])
+            state.update(status='dirty', causes=causes,
                          redo=reapply_command(latest.plan, layer, cell, registry=self.reg))
         else:
             state['status'] = 'current'
