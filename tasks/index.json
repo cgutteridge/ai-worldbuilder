@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 773,
+  "nextTaskId": 775,
   "tasks": [
     
     
@@ -56,6 +56,26 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from tasks 762 and 766, 2026-12-26. (1) Unverified: where a recorded rail end lies inside the way's span, the clearance can include that end column while rails are laid only strictly between the ends (the 766 review found it only where main already wrote lining over the rail). (2) Some diagonal tunnels have floor columns beside neither bore nor wall (road way (20,50)->(60,62), inner_half_width 1). (3) Lining inside another section's interior is still left on sloped bores. Deliverable: fix or drop each; synthetic test."
+    },
+    {
+      "id": 773,
+      "title": "Bridge parts: approach walls a crossed footway on bends; strip fallback has no distance limit",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Review nits from task 768, 2026-12-26. (1) Where the approach bends, its fill can wall one side of a recorded crossed footway beyond the outermost crossing point. (2) The nearest-along strip fallback in lib/builds/bridge_parts.py has no distance limit, so a footway covering part of a long host member gets a strip along the whole member and its approaches. Deliverable: fix or drop each; synthetic test."
+    },
+    {
+      "id": 774,
+      "title": "Regroup cannot declare modifies, and some hints print --cell -x,z",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups from task 769, 2026-12-26. (1) A clash with ground or a later build blocks structure_regroup and the tool has no option to add modifies; this may block the river bridge trial (task 770). (2) Hints in cell_readiness (next_actions, propose-features, evidence-only note), registry_verify, site_recover and layer_reapply still print --cell x,z, which older argparse rejects for negative x; cell_readiness.cell_option exists. Deliverable: fix or drop each; synthetic test where behaviour changes."
     }
   
     
