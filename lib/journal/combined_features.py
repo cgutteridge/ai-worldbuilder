@@ -1,7 +1,9 @@
 """Resolve member claims before registry coverage can split or hide proposals."""
 from __future__ import annotations
 
-from feature_kinds import combined, member_refs, rail_span_refs
+from importlib import import_module
+
+from feature_kinds import FEATURE_KINDS, combined, member_refs, rail_span_refs
 from plan_refs import norm_ref, plan_ref_sources, spec_refs
 
 
@@ -10,9 +12,10 @@ def proposal_claims(items, *, root=None):
 
     Larger combined proposals win. Equal-size ties use the stable proposal id;
     input order never chooses ownership. Standalone proposals cannot claim a group.
+    A merged pavement proposal (``apart``) that loses a member is offered as the
+    proposals it was made of, so the unclaimed ones stay visible.
     """
-    prepared = []
-    for item in items:
+    def prepare(item):
         item = dict(item)
         refs = member_refs(item)
         if refs is not None and root is not None and item.get('id'):
@@ -23,8 +26,10 @@ def proposal_claims(items, *, root=None):
                 if 'claims' in item:
                     item['claims'] = sorted(refs)
         refs = refs if refs is not None else {norm_ref(r) for r in item.get('refs', [])}
-        prepared.append((item, refs))
-    owners, withheld, keep = {}, [], set()
+        return item, refs
+
+    prepared = [prepare(item) for item in items]
+    owners, withheld, keep = {}, [], []
     # A railway proposal may hold the ways of a rail-carrying structure span it sits beside: the
     # line keeps them and the structure builds the span (#643). Only the kept structure that
     # owns the way earns this; a group or station that owns it still withholds the railway.
@@ -32,21 +37,26 @@ def proposal_claims(items, *, root=None):
     order = sorted(range(len(prepared)), key=lambda i: (
         not combined(prepared[i][0]), -len(prepared[i][1]),
         str(prepared[i][0].get('id') or prepared[i][0].get('name') or min(prepared[i][1], default=''))))
-    for i in order:
-        item, refs = prepared[i]
+    pending = [(i, *prepared[i]) for i in order]
+    while pending:
+        i, item, refs = pending.pop(0)
         free = {ref for ref in refs if item.get('kind') == 'railway' and ref in owners
                 and rail_owned.get(ref) == owners[ref]}
         hits = sorted({owners[ref] for ref in refs if ref in owners and ref not in free})
         name = str(item.get('id') or item.get('name') or min(refs, default=item.get('label', 'feature')))
         if hits:
+            if item.get('apart'):
+                module = import_module(FEATURE_KINDS[item['kind']]['module'])
+                pending[0:0] = [(i, *prepare(part)) for part in module.ungroup(item)]
+                continue
             withheld.append({'id': name, 'refs': sorted((refs & owners.keys()) - free), 'claimed_by': hits,
                              'reason': f'{name} withheld: members claimed by ' + ', '.join(hits)})
             continue
-        keep.add(i)
+        keep.append((i, item))
         if combined(item):
             owners.update({ref: name for ref in refs})
             rail_owned.update({ref: name for ref in map(norm_ref, rail_span_refs(item)) if ref in refs})
-    return [item for i, (item, _refs) in enumerate(prepared) if i in keep], withheld
+    return [item for _i, item in sorted(keep, key=lambda row: row[0])], withheld
 
 
 def landed_members(reg, candidates):

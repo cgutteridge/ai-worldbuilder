@@ -8,9 +8,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import cell_registry as registry
+import cellmath
 import structure_feature as S
 import structure_evidence as se
 import world_frame
+from cell_journal import Undo
 from journal_testkit import JournalWorld
 
 
@@ -126,6 +129,141 @@ class GroupingTests(unittest.TestCase):
             change(bad)
             with self.assertRaisesRegex(ValueError, 'pavement'):
                 S.load_spec_dict(bad)
+
+
+FRAME = {'crs': 'EPSG:3857', 'offsets': {'easting': 0, 'northing': 0}, 'y_offset': 0}
+
+
+class RegistryTests(unittest.TestCase):
+    """Grouped proposals run through ``candidate_groups`` against existing specs."""
+
+    def setUp(self):
+        cellmath.reload_grid({'cell': {'size': 128, 'home': [0, 0]}})
+        self.addCleanup(cellmath.reload_grid)
+        self.frame = world_frame.WorldFrame(FRAME)
+
+    def clip(self, jw, ways):
+        features = [{'type': 'Feature', 'properties': {'osm_id': w['osm_id'], **w['tags']},
+                     'geometry': {'type': 'LineString', 'coordinates': [
+                         list(reversed(world_frame.mc_to_wgs84(x, z, self.frame))) for x, z in w['points']]}}
+                    for w in ways]
+        clip = jw.root / 'reference/vector_map/place/highways.geojson'
+        clip.parent.mkdir(parents=True, exist_ok=True)
+        clip.write_text(json.dumps({'type': 'FeatureCollection', 'features': features}))
+
+    def groups(self, jw, *, lidar=flat):
+        with mock.patch.object(S, '_cached_terrain', return_value=lidar):
+            items = S.proposal((0, 0), jw.reg, frame=self.frame)
+            out = registry.candidate_groups(jw.reg, (0, 0), items)
+        self.proposed = {item['name']: item['refs'] for item in items}
+        return {state: {row['id']: row for row in rows} for state, rows in out.items()}
+
+    def save_alone(self, jw, ways, osm_id, *, build=False):
+        """Save (and build) one way's spec under the name it has ungrouped."""
+        found = S.proposals_from_evidence(ways)
+        item = next(f for f in found if f['refs'] == ['w' + osm_id])
+        spec = {k: copy.deepcopy(item[k]) for k in ('kind', 'name', 'cell', 'n', 'members', 'evidence')}
+        spec['members'][0].pop('pavement_test', None)
+        save(jw.root, spec)
+        if build:
+            doc = S.plan_complex(spec, flat, jw.reg)
+            cells = {(x, y, z): b for c in doc['complexes'] for m in c['members'] for x, y, z, b in m['blocks']}
+            jw.build(spec['name'], 'feature', cells, cell=(0, 0), meta=S.metadata(spec, doc))
+        return spec['name']
+
+    def test_footways_of_a_built_road_only_host_are_deferred_with_the_regroup_reason(self):
+        with JournalWorld() as jw:
+            self.clip(jw, river())
+            host = self.save_alone(jw, river(), '1', build=True)
+            out = self.groups(jw)
+        self.assertEqual(sorted(out['deferred']), ['structure_0_0_2', 'structure_0_0_3'])
+        for name, ref in (('structure_0_0_2', 'w2'), ('structure_0_0_3', 'w3')):
+            row = out['deferred'][name]
+            self.assertEqual(row['refs'], [ref])
+            self.assertIn('already built as ' + host, row['reason'])
+            self.assertIn('Regroup', row['reason'])
+        self.assertNotIn(host, out['eligible'])
+
+    def test_footways_beside_a_saved_or_planned_road_only_host_stay_eligible(self):
+        for how in ('spec', 'note'):
+            with self.subTest(how=how), JournalWorld() as jw:
+                self.clip(jw, river())
+                if how == 'spec':
+                    self.save_alone(jw, river(), '1')
+                else:
+                    registry.note(jw.reg, (0, 0), 'plan_feature', 'road bridge\nrefs: w1', 'structure_0_0_1')
+                out = self.groups(jw)
+                eligible = {ref for row in out['eligible'].values() for ref in row['refs']}
+                self.assertEqual(eligible - {'w1'}, {'w2', 'w3'}, out)
+
+    def test_grouping_never_renames_another_bridge(self):
+        ways = river()[:2] + [way(9, (20, 100), (80, 100), 'primary')]
+        for lidar in (flat, lambda x, z: None):
+            with self.subTest(lidar=lidar), JournalWorld() as jw:
+                self.clip(jw, ways)
+                footway = self.save_alone(jw, ways, '2', build=True)
+                other = self.save_alone(jw, ways, '9')
+                out = self.groups(jw, lidar=lidar)
+                self.assertEqual((footway, other), ('structure_0_0_2', 'structure_0_0_3'))
+                self.assertEqual(self.proposed, {'structure_0_0_1': ['w1'], footway: ['w2'], other: ['w9']})
+                self.assertEqual(sorted(out['eligible']), ['structure_0_0_1', other])
+                self.assertNotIn('claimed', out)
+
+    def test_an_unrecorded_group_takes_the_host_name_and_leaves_other_numbers(self):
+        ways = river() + [way(9, (20, 100), (80, 100), 'primary')]
+        with JournalWorld() as jw:
+            self.clip(jw, ways)
+            other = self.save_alone(jw, ways, '9')
+            out = self.groups(jw)
+            self.assertEqual(other, 'structure_0_0_4')
+            self.assertEqual(out['eligible']['structure_0_0_1']['refs'], ['w1', 'w2', 'w3'])
+            self.assertEqual(sorted(out['eligible']), ['structure_0_0_1', other])
+            with mock.patch.object(S, '_cached_terrain', return_value=flat):
+                items = S.proposal((0, 0), jw.reg, frame=self.frame)
+                registry.record_feature_candidates(jw.reg, '0,0', items)
+            # once recorded as one, it stays one: by its note, and by its saved spec
+            self.assertEqual(self.groups(jw)['eligible'], {})
+            self.assertEqual(self.proposed['structure_0_0_1'], ['w1', 'w2', 'w3'])
+            S.write_candidate_spec(next(i for i in items if i['name'] == 'structure_0_0_1'), jw.root, flat)
+            self.groups(jw)
+            self.assertEqual(self.proposed['structure_0_0_1'], ['w1', 'w2', 'w3'])
+
+    def test_a_group_losing_a_member_to_another_proposal_offers_the_rest_apart(self):
+        item = candidate()
+        station = {'kind': 'station', 'id': 'station_0_0_1', 'cell': [0, 0], 'n': 1, 'refs': ['w1', 'w7', 'w8', 'w9'],
+                   'structures': [{'structure': {'osm_id': r}} for r in ('1', '7', '8', '9')]}
+        with JournalWorld() as jw:
+            out = registry.candidate_groups(jw.reg, (0, 0), [item, station])
+        self.assertEqual({r['id']: r['refs'] for r in out['eligible'] if r['kind'] == 'structure'},
+                         {'structure_0_0_2': ['w2'], 'structure_0_0_3': ['w3']})
+        self.assertEqual([row['id'] for row in out['claimed']], ['structure_0_0_1'])
+        self.assertEqual(S.ungroup(item)[0]['refs'], ['w1'])
+
+    def test_an_undone_footway_elsewhere_does_not_count_as_built(self):
+        with JournalWorld() as jw:
+            self.save_alone(jw, river(), '1', build=True)
+            foot = S.load_spec_dict(spec_from(candidate(), rows=[1], n=7))
+            jw.build('structure_0_0_8', 'feature', {(0, 20, 0): 'minecraft:stone'}, cell=(0, 0),
+                     meta={'kind': 'structure', 'members': [{'osm_id': '2'}]})
+            self.assertEqual(S.built_host_refusal(foot, jw.reg, flat), '')
+            jw.reg.change(Undo('structure_0_0_8'), jw.apply)
+            self.assertIn('Regroup', S.built_host_refusal(foot, jw.reg, flat))
+            own = {**foot, 'name': 'structure_0_0_8'}
+            self.assertEqual(S.built_host_refusal(own, jw.reg, flat), '')
+
+    def test_a_spec_saved_without_sidewalk_tags_is_still_the_same_spec(self):
+        item = candidate()
+        spec = spec_from(item)
+        del spec['members'][0]['structure']['tags']['sidewalk']
+        for member in spec['members']:
+            member.pop('pavement_test', None)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = save(tmp, spec)
+            self.assertEqual(S.write_candidate_spec(item, tmp, flat), path)
+            spec['members'][0]['structure']['tags']['sidewalk'] = 'no'
+            save(tmp, spec)
+            with self.assertRaisesRegex(ValueError, 'spec differs'):
+                S.write_candidate_spec(item, tmp, flat)
 
 
 class PlanTests(unittest.TestCase):

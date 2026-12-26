@@ -140,8 +140,14 @@ def _grouped_evidence(ways, ground, cell_size) -> tuple:
     return connected_complexes(build_structures(ways, ground, cell_size=cell_size)), mapped
 
 
-def _proposals(evidence, *, frames, cell_size, terrain, overrides, split_out) -> list:
-    """Candidates from :func:`_grouped_evidence`, pavements merged into their host's complex."""
+def _proposals(evidence, *, frames, cell_size, terrain, overrides, split_out, held=None) -> list:
+    """Candidates from :func:`_grouped_evidence`, pavements merged into their host's complex.
+
+    Numbers come from the complexes before any merge, and a merged one takes its host's name, so
+    a grouping (which depends on cached lidar) never renames another candidate.
+
+    @param held: :func:`_held_refs`; complexes it records apart are not merged
+    """
     from collections import Counter
     from structure_evidence import _id_key, to_dict
     complexes, mapped = evidence
@@ -150,6 +156,15 @@ def _proposals(evidence, *, frames, cell_size, terrain, overrides, split_out) ->
     tests = pavement_members.judge_pavements(
         records.values(), None if terrain is None else structure_plan.Terrain(terrain),
         overrides=overrides, split_out=split_out)
+    counts, parts = {}, []
+    for members in complexes:
+        coverage = Counter(cellmath.cell_of(x, z, size=cell_size)
+                           for x, z in set().union(*(s.deck for s in members)))
+        home = min(coverage, key=lambda c: (-coverage[c], c))
+        counts[home] = counts.get(home, 0) + 1
+        parts.append({'member_ids': [s.id for s in members], 'home': list(home), 'n': counts[home],
+                      'cells': [list(c) for c in sorted(coverage)]})
+    ways = [{s.osm_id for s in members} for members in complexes]
     parent = list(range(len(complexes)))
 
     def find(i):
@@ -158,46 +173,102 @@ def _proposals(evidence, *, frames, cell_size, terrain, overrides, split_out) ->
             i = parent[i]
         return i
 
-    group_of = {s.osm_id: i for i, group in enumerate(complexes) for s in group}
+    group_of = {osm_id: i for i, group in enumerate(ways) for osm_id in group}
     for osm_id, test in tests.items():
         if test['pavement']:
             for host in test['host']:
                 parent[find(group_of[osm_id])] = find(group_of[host])
     merged: dict = {}
-    for i, group in enumerate(complexes):
-        merged.setdefault(find(i), []).extend(group)
-    counts, out = {}, []
-    for members in sorted((sorted(g, key=lambda s: _id_key(s.osm_id)) for g in merged.values()),
-                          key=lambda g: _id_key(g[0].osm_id)):
-        columns = set().union(*(s.deck for s in members))
-        coverage = Counter(cellmath.cell_of(x, z, size=cell_size) for x, z in columns)
-        home = min(coverage, key=lambda c: (-coverage[c], c))
-        n = counts.get(home, 0) + 1
-        counts[home] = n
-        name = structure_name(home, n)
-        refs = [s.osm_id for s in members]
-        evidence_ids = set(refs) | {c.osm_id for s in members for c in s.crosses}
+    for i in range(len(complexes)):
+        merged.setdefault(find(i), []).append(i)
+    found = []
+    for group in merged.values():
+        roads = [i for i in group if any(pavement_members.is_host(records[w]) for w in ways[i])]
+        primary = roads[0] if len(group) > 1 else group[0]
+        taken, kept = [primary], set(ways[primary])
+        for i in sorted((i for i in group if i != primary), key=lambda i: (i not in roads, i)):
+            hosted = i in roads or any(set(tests[w]['host']) & kept for w in ways[i]
+                                       if tests.get(w, {}).get('pavement'))
+            if hosted and _may_merge(held or {}, parts, ways, primary, i):
+                taken.append(i)
+                kept |= ways[i]
+        for one in [sorted(taken), *([i] for i in group if i not in taken)]:
+            found.append((min(one), one, primary if len(one) > 1 else one[0]))
+    out = []
+    for _first, one, named in sorted(found):
         rows = []
-        for s in members:
-            row = {'structure': records[s.osm_id]}
-            if s.osm_id in overrides:
-                row['params'] = {'pavement_of': overrides[s.osm_id]}
-            if s.osm_id in tests:
-                row['pavement_test'] = tests[s.osm_id]
+        for osm_id in sorted((w for i in one for w in ways[i]), key=_id_key):
+            row = {'structure': records[osm_id]}
+            if osm_id in overrides:
+                row['params'] = {'pavement_of': overrides[osm_id]}
+            if osm_id in tests:
+                row['pavement_test'] = tests[osm_id]
             rows.append(row)
-        hosted = any(tests.get(r, {}).get('pavement') for r in refs)
-        lead = next((s for s in members if hosted and s.form == 'road_bridge'), members[0])
-        out.append({'id': name, 'kind': KIND, 'name': name, 'cell': list(home),
-                    'home': list(home), 'n': n, 'cells': [list(c) for c in sorted(coverage)],
-                    'member_ids': [s.id for s in members], 'refs': ['w' + r for r in refs],
-                    'label': f'{lead.form.replace("_", " ")} ({len(members)} members)',
-                    'bbox': [min(x for x, z in columns), min(z for x, z in columns),
-                             max(x for x, z in columns), max(z for x, z in columns)],
-                    'area': len(columns),
-                    'members': rows,
-                    'evidence': {'osm': {r: mapped[r] for r in sorted(evidence_ids) if r in mapped},
-                                 'frames': sorted(set(frames))}})
+        cells = sorted({tuple(c) for i in one for c in parts[i]['cells']})
+        item = _candidate(rows, parts[named]['home'], parts[named]['n'], cells, mapped, frames)
+        if len(one) > 1:
+            item['apart'] = [parts[i] for i in one]
+        out.append(item)
     return out
+
+
+def _may_merge(held, parts, ways, primary, other) -> bool:
+    """Whether what is already planned, saved or built lets ``other`` join the host's complex.
+
+    A record under the host's name must hold both. Without one, no other record may hold part of
+    them: merging would hide the rest behind that record, or claim its ways twice.
+    """
+    union = ways[primary] | ways[other]
+    host, own = (structure_name(parts[i]['home'], parts[i]['n']) for i in (primary, other))
+    if host in held:
+        return union <= (held[host] or set())
+    if own in held and not held[own]:
+        return False  # recorded without its ways: it means the complex of that name
+    return all(refs is None or not refs & union or union <= refs for refs in held.values())
+
+
+def _candidate(rows, home, n, cells, mapped, frames) -> dict:
+    """One proposal over member rows (in member-id order)."""
+    records = [row['structure'] for row in rows]
+    columns = {tuple(q) for st in records for q in st['deck']}
+    refs = [st['osm_id'] for st in records]
+    evidence_ids = set(refs) | {c['osm_id'] for st in records for c in st['crosses']}
+    hosted = any(row.get('pavement_test', {}).get('pavement') for row in rows)
+    lead = next((st for st in records if hosted and st['form'] == 'road_bridge'), records[0])
+    name = structure_name(home, n)
+    return {'id': name, 'kind': KIND, 'name': name, 'cell': list(home), 'home': list(home), 'n': n,
+            'cells': [list(c) for c in cells],
+            'member_ids': [st['id'] for st in records], 'refs': ['w' + r for r in refs],
+            'label': f'{lead["form"].replace("_", " ")} ({len(rows)} members)',
+            'bbox': [min(x for x, z in columns), min(z for x, z in columns),
+                     max(x for x, z in columns), max(z for x, z in columns)],
+            'area': len(columns),
+            'members': rows,
+            'evidence': {'osm': {r: mapped[r] for r in sorted(evidence_ids) if r in mapped},
+                         'frames': sorted(set(frames))}}
+
+
+def ungroup(item) -> list:
+    """The candidates a merged pavement proposal was made of, or nothing for any other."""
+    rows = {row['structure']['id']: row for row in item['members']} if item.get('apart') else {}
+    return [_candidate([rows[i] for i in part['member_ids']], part['home'], part['n'], part['cells'],
+                       item['evidence']['osm'], item['evidence']['frames'])
+            for part in item.get('apart', ())]
+
+
+def _held_refs(reg) -> dict:
+    """``{feature name: way ids}`` for every structure or station planned, dismissed, saved or built.
+
+    The value is None when the record names no ways.
+    """
+    from plan_refs import plan_ref_sources
+    names = {e.plan for e in reg.entries() if e.kind == 'build' and e.pass_ == 'feature' and not e.undone}
+    for cell, view in reg.view().items():
+        names |= {f.id for f in view.features} | set(reg.plan_dismissed_ids(cell))
+    names |= {path.stem for path in (Path(reg.root) / 'site' / 'builds').glob('*.json')}
+    names = {n for n in names if n.startswith((KIND + '_', 'station_'))}
+    return {name: {ref[1:] for ref in refs if ref.startswith('w')} or None
+            for name, (refs, _source) in plan_ref_sources(reg.root, names, registry=reg).items()}
 
 
 def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> list:
@@ -208,7 +279,9 @@ def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> l
     geometry, with deterministic content tie breaks. Explicit source/frame inputs
     provide the fixture seam. Missing clips yield no proposals.
     The map evidence is reused within a process while the clips are unchanged. Pavement grouping
-    also reads cached lidar ground and the ``pavement_of`` / ``split_out`` of saved specs.
+    also reads cached lidar ground, the ``pavement_of`` / ``split_out`` of saved specs and what is
+    already planned or built: ways recorded apart stay separate candidates, and a footway whose host
+    is built without it carries a ``refusal`` (deferred, with the regroup reason).
     """
     from vector_map_clips import memo_over_clips
     from world_frame import load_frame
@@ -234,8 +307,23 @@ def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> l
     overrides, split_out = _saved_pavement_params(reg.root)
     found = _proposals(evidence, frames=tuple(frames), cell_size=None,
                        terrain=ground if ground is not None else _cached_terrain(),
-                       overrides=overrides, split_out=split_out)
-    return [item for item in found if list(cell) in item['cells']]
+                       overrides=overrides, split_out=split_out, held=_held_refs(reg))
+    found = [item for item in found if list(cell) in item['cells']]
+    _refuse_beside_built_hosts(found, reg, ground)
+    return found
+
+
+def _refuse_beside_built_hosts(items, reg, ground) -> None:
+    """Mark proposals of a pavement whose host is already built without it (:func:`built_host_refusal`)."""
+    dismissed = {name for c in reg.view() for name in reg.plan_dismissed_ids(c)}
+    for item in items:
+        hosted = any(row.get('pavement_test', {}).get('pavement') for row in item['members'])
+        rail = any(row['structure']['carrier'] == 'rail' for row in item['members'])
+        if not hosted or rail or item['name'] in dismissed:
+            continue
+        reason = built_host_refusal(load_spec_dict(item), reg, ground)
+        if reason:
+            item['refusal'] = reason
 
 
 def _saved_pavement_params(root) -> tuple:
@@ -368,8 +456,8 @@ def write_candidate_spec(candidate, root, ground=None, *, abutments=None, reg=No
     spec = record_planned_decks(spec, ground, reg, refresh_pins=False)
     target = Path(root) / 'site' / 'builds' / (spec['name'] + '.json')
     if target.exists():
-        # a spec saved before the pavement test lacks its record; that alone is no difference
-        if _without_tests(load_spec(target)) == _without_tests(spec):
+        saved = load_spec(target)
+        if _comparable(saved, saved) == _comparable(spec, saved):
             return target
         raise ValueError(f'saved structure spec differs: {target}')
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -378,8 +466,23 @@ def write_candidate_spec(candidate, root, ground=None, *, abutments=None, reg=No
     return target
 
 
-def _without_tests(spec) -> dict:
-    return {**spec, 'members': [{k: v for k, v in m.items() if k != 'pavement_test'} for m in spec['members']]}
+def _comparable(spec, saved) -> dict:
+    """``spec`` without what a spec saved before the pavement test could not record.
+
+    That is each member's ``pavement_test``, and the ``sidewalk`` tags of a member whose saved
+    record has none; alone they are no difference.
+    """
+    had = {m['structure']['id']: m['structure'].get('tags', {}) for m in saved['members']}
+    members = []
+    for member in spec['members']:
+        member = {k: v for k, v in member.items() if k != 'pavement_test'}
+        st = dict(member['structure'])
+        tags = st.pop('tags', {})
+        if not any(k.startswith('sidewalk') for k in had.get(st['id'], {})):
+            tags = {k: v for k, v in tags.items() if not k.startswith('sidewalk')}
+        member['structure'] = {**st, **({'tags': tags} if tags else {})}
+        members.append(member)
+    return {**spec, 'members': members}
 
 
 # ---------------------------------------------------------------- spec
@@ -866,8 +969,8 @@ def _report_pavements(spec, doc, paved) -> None:
 def built_host_refusal(spec, reg, ground=None) -> str:
     """Why a footway cannot be built beside a host already built without it, or an empty string.
 
-    A footway that a structure entry built, or that this spec's own entry recorded (left out or
-    not), may be rebuilt as recorded. Otherwise it is tested against the road bridges of each landed structure.
+    A footway that a standing structure entry built, or that this spec's own entry recorded (left
+    out or undone or not), may be rebuilt as recorded. Otherwise it is tested against the road bridges of each landed structure.
 
     @param spec: validated spec
     @param reg: cell journal
@@ -879,7 +982,8 @@ def built_host_refusal(spec, reg, ground=None) -> str:
         return ''
     built = {str(row.get('osm_id')) for e in reg.entries()
              if e.kind == 'build' and e.pass_ == 'feature' and e.status == 'landed' and e.meta.get('kind') == KIND
-             for row in e.meta.get('members', ()) if e.plan == spec['name'] or not row.get('omitted')}
+             for row in e.meta.get('members', ())
+             if e.plan == spec['name'] or not (e.undone or row.get('omitted'))}
     footways = [m for m in footways if m['structure']['osm_id'] not in built]
     if not footways:
         return ''
