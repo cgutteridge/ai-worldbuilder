@@ -771,10 +771,12 @@ class ReadinessPolicy:
         return state
 
     def _only_relisted(self, cell, layer_seq, since, stamp, parts):
-        """Whether a plan-list change only re-records features the layer already met (task 775).
+        """Whether a plan-list change leaves the layer's inputs as they were (tasks 775, 796).
 
-        True when every feature id added, removed or re-noted stood around the layer and stands
-        unchanged now. A plan not built, or a note naming no feature, changes what a layer may fill.
+        True when every feature id added, removed or re-noted either stood around the layer and
+        stands unchanged now, or is named by no changed note and only clips the cell as a fringe
+        (:meth:`CellRegistry.feature_only_clips`). Any other plan not built, or a note naming no
+        feature, changes what a layer may fill.
         """
         old, new = (stamp or {}).get('plans'), parts['plans']
         if old is None:
@@ -783,8 +785,11 @@ class ReadinessPolicy:
         kept = ({json.dumps(n, sort_keys=True) for n in old['notes']}
                 & {json.dumps(n, sort_keys=True) for n in new['notes']})
         ids = set(old['features']) ^ set(new['features'])
-        ids |= {ref for key, ref in notes.items() if key not in kept}
-        return bool(ids) and all(self.reg.feature_unchanged(i, cell, layer_seq, since) for i in ids)
+        noted = {ref for key, ref in notes.items() if key not in kept}
+        ids |= noted
+        return bool(ids) and all(self.reg.feature_unchanged(i, cell, layer_seq, since)
+                                 or (i not in noted and self.reg.feature_only_clips(i, cell, layer_seq))
+                                 for i in ids)
 
     def _restated(self, cell, recorded, stamp, revision, parts):
         """A recorded (stamp, revision) in today's terms when the cell reads the same (task 714).

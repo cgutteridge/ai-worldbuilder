@@ -1524,6 +1524,34 @@ class CellRegistry:
         return all(pos in now and same_state(placed[pos], now[pos])
                    for pos in placed.keys() & (then.keys() | now.keys()) - sills)
 
+    def _layer_columns(self, layer: _Entry) -> set[tuple[int, int]]:
+        """Columns holding a layer's blocks: every standing entry, as one applied over another leaves them."""
+        return {(x, z) for seq in self._plans.get(layer.plan, ())
+                if (e := self._entries[seq]).kind == 'build' and e.cell == layer.cell
+                and e.status == 'landed' and not e.undone
+                for x, _y, z in self._blob(e.blob)}
+
+    def feature_only_clips(self, plan: str, cell: Cell, layer_seq: int) -> bool:
+        """Whether a feature only ever reached a cell as a fringe, clear of a layer (task 796).
+
+        True when no entry of the feature has the cell among its layout cells, none is unfinished,
+        and none writes a column holding the layer's blocks.
+
+        @param plan: feature plan id
+        @param layer_seq: the trees or decor entry
+        @returns: False when the feature has no entry, so nothing shows it is a fringe
+        """
+        self._sync()
+        cell = tuple(cell)
+        entries = [e for seq in self._plans.get(plan, ())
+                   if (e := self._entries[seq]).kind == 'build' and e.pass_ == 'feature'
+                   and e.status != 'abandoned']
+        if not entries or any(cell in set(self._layout_cells_of(e)) | set(e.reopened)
+                              or (e.status != 'landed' and not e.undone) for e in entries):
+            return False
+        columns = self._layer_columns(self._entries[layer_seq])
+        return not any((x, z) in columns for e in entries for x, _y, z in self._blob(e.blob))
+
     def layer_changes(self, cell: Cell, layer_seq: int, since: int) -> list[dict]:
         """Durable layout changes since a layer stamp, including footprint overlap.
 
@@ -1562,13 +1590,6 @@ class CellRegistry:
             return tops([g for g in grounds
                          if g.finish_seq <= at and undone_at.get(g.seq, at + 1) > at])
 
-        def occupied_columns():
-            # Every standing entry of the layer: one applied over another leaves its blocks.
-            return {(x, z) for seq in self._plans.get(layer.plan, ())
-                    if (e := self._entries[seq]).kind == 'build' and e.cell == layer.cell
-                    and e.status == 'landed' and not e.undone
-                    for x, _y, z in self._blob(e.blob)}
-
         def layer_columns():
             nonlocal layer_blocks, columns
             if layer_blocks is None:
@@ -1590,7 +1611,7 @@ class CellRegistry:
                     changed = {c for c in before.keys() | now.keys() if before.get(c) != now.get(c)}
                     if changed:
                         if occupied is None:
-                            occupied = occupied_columns()
+                            occupied = self._layer_columns(layer)
                         under = sorted(changed & occupied)
                         clear = '' if under else f' in {len(changed)} columns clear of this layer'
                         changes.append({'kind': 'ground', 'cause': f'ground {e.plan} changed heights{clear}',
