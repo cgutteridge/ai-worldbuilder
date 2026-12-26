@@ -1117,6 +1117,99 @@ class SkewedRailTests(unittest.TestCase):
         self.assertEqual(m['status'], 'planned', out['failures'])
         self.assertGreater(len(self.rail_columns(m)), 120)
 
+    def assert_rails_in_bore(self, m, count):
+        rails = self.rail_columns(m)
+        self.assertGreaterEqual(len(rails), count)
+        bore = {tuple(c) for c in m['bore']}
+        self.assertEqual(sorted((x, z) for x, z in rails if (x, 10, z) not in bore), [])
+        lining = m['params']['lining_block']
+        walled = [(x, y, z) for x, y, z, b in m['blocks'] if (x, z) in rails and y > 10 and y < 14 and b == lining]
+        self.assertEqual(walled, [])
+
+    def test_every_rail_column_of_a_diagonal_tunnel_is_inside_the_bore(self):
+        m = only_member(self.tunnel([(20, 50), (36, 40)], [((19, 50), 'east'), ((37, 40), 'west')]))
+        self.assertEqual(m['status'], 'planned', m['failures'])
+        self.assert_rails_in_bore(m, 27)
+
+    def test_no_wall_of_a_sharp_bend_stands_on_a_rail_column(self):
+        m = only_member(self.tunnel([(20, 50), (36, 42), (34, 72)],
+                                    [((19, 50), 'east'), ((35, 72), 'west')]))
+        self.assertEqual(m['status'], 'planned', m['failures'])
+        self.assert_rails_in_bore(m, 40)
+
+    def test_a_one_column_bore_still_excavates_its_staircase(self):
+        m = only_member(self.tunnel([(20, 50), (36, 40)], [((19, 50), 'east'), ((37, 40), 'west')],
+                                    inner_half_width=0))
+        self.assertEqual(m['status'], 'planned', m['failures'])
+        self.assert_rails_in_bore(m, 27)
+
+    def test_a_diagonal_road_or_water_bore_has_no_unexcavated_holes(self):
+        ground = lambda x, z: 10 if (x, z) in ((20, 50), (36, 40)) else 30  # noqa: E731
+        for tags, params in (({'highway': 'residential', 'tunnel': 'yes'}, {'headroom': 4}),
+                             ({'waterway': 'stream', 'tunnel': 'culvert'}, {'inner_half_width': 1})):
+            with self.subTest(tags=tags):
+                ways = [way(1, [(20, 50), (36, 40)], layer='-1', **tags)]
+                m = only_member(sp.plan_structures(structures(ways).values(), ground,
+                                                   params={'portal_len': 2, **params}))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                floor = {(x, z) for x, y, z in map(tuple, m['bore']) if y == 10}
+                holes = {(x + i, z + j) for x, z in floor for i, j in ((1, 0), (0, 1))} - floor
+                self.assertEqual(sorted(
+                    (x, z) for x, z in holes
+                    if {(x - 1, z), (x + 1, z)} <= floor or {(x, z - 1), (x, z + 1)} <= floor), [])
+                if 'waterway' in tags:
+                    water = {(x, z) for x, y, z, b in m['blocks'] if b == m['params']['water_block']}
+                    self.assertEqual(water, floor)
+
+    def test_a_recorded_end_inside_the_span_starts_the_rails_there(self):
+        for ends, columns in (([((25, 50), 'east'), ((61, 50), 'west')], range(26, 61)),
+                              ([((19, 50), 'east'), ((55, 50), 'west')], range(20, 55))):
+            with self.subTest(ends=ends):
+                m = only_member(self.tunnel([(20, 50), (60, 50)], ends))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                self.assertEqual(sorted(self.rail_columns(m)), [(x, 50) for x in columns])
+
+    def test_an_end_on_a_diagonal_centre_line_starts_the_rails_there_inside_the_bore(self):
+        points = [(20, 50), (40, 70)]
+        for ends, gone in (([((25, 55), 'east'), ((41, 70), 'west')], (22, 52)),
+                           ([((19, 50), 'east'), ((35, 65), 'west')], (38, 68))):
+            with self.subTest(ends=ends):
+                m = only_member(self.tunnel(points, ends))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                self.assert_rails_in_bore(m, 25)
+                self.assertNotIn(gone, self.rail_columns(m))
+
+    def test_an_end_beside_a_diagonal_centre_line_is_not_cut_into_the_span(self):
+        points = [(20, 50), (40, 70)]
+        for end in ((17, 55), (18, 53)):
+            with self.subTest(end=end):
+                m = only_member(self.tunnel(points, [(end, 'east'), ((41, 71), 'north')]))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                rails = self.rail_columns(m)
+                # rails run the whole centre line rather than leaving it part way along
+                self.assertLessEqual(set(sp._centre(points)) - {points[0]}, rails)
+
+    def test_an_end_recorded_inside_the_span_and_pointing_back_out_is_refused(self):
+        out = self.tunnel([(20, 50), (60, 50)], [((25, 50), 'west'), ((61, 50), 'west')])
+        self.assertEqual(only_member(out)['blocks'], [])
+        self.assertIn('direction disagrees', out['failures'][0]['conflict'])
+
+    def test_parallel_tracks_plan_when_a_step_moves_without_meeting(self):
+        tracks = (((20, 50), (28, 39)), ((20, 58), (28, 47)))
+        self.assertNotEqual(sp._stairs(sp._line(*tracks[0])),
+                            sp._stairs(sp._line(*tracks[0]), first='east', last='west'))
+        ways = [way(1, list(tracks[0]), railway='rail', tunnel='yes', layer='-1')]
+        ends = {'structure-1': [{'track_index': t, 'at': at, 'level': 10, 'direction': d}
+                                for t, pair in enumerate(tracks) for at, d in zip(pair, ('east', 'west'))]}
+        out = sp.plan_structures(structures(ways).values(), lambda x, z: 30, rail_ends=ends,
+                                 params={'portal_len': 2, 'headroom': 4})
+        m = only_member(out)
+        self.assertEqual(m['status'], 'planned', out['failures'])
+        rails = self.rail_columns(m)
+        for pair in tracks:
+            path = sp._stairs(sp._line(*pair), first='east', last='west')[1:-1]
+            self.assertLessEqual(set(path), rails)
+
     def test_an_axis_aligned_span_keeps_its_straight_rails(self):
         out = self.tunnel([(20, 50), (40, 50)], [((20, 50), 'east'), ((40, 50), 'west')])
         m = only_member(out)
