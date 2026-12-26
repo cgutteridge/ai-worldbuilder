@@ -435,6 +435,96 @@ class ShipBranchMergeTest(unittest.TestCase):
         )
 
 
+class ShipBranchSiteLockTest(unittest.TestCase):
+    """A code merge and a rebuild exclude each other through a synthetic world's site lock."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve() / 'repo'
+        self.root.mkdir()
+        _init_repo(self.root)
+        self.lock = self.root / 'worlds' / 'synthetic' / 'site' / 'LOCK.json'
+        self.lock.parent.mkdir(parents=True)
+
+    def _merge(self, run_tests=lambda _repo: 0) -> tuple[int, str]:
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            code = sb.merge_branch(self.root, 'task/x', run_tests=run_tests, push=False)
+        return code, err.getvalue()
+
+    def test_code_merge_refuses_while_a_rebuild_holds_the_lock_then_holds_it(self) -> None:
+        _add_branch_commit(self.root, 'task/x', 'feature.py', 'x = 1\n')
+        worktree = self.root.parent / 'wt'
+        _git(self.root, 'worktree', 'add', str(worktree), 'task/x')
+        before = _git(self.root, 'rev-parse', 'main')
+        sb.site_lock.claim('rebuild-7', 'reapply shop', path=self.lock)
+
+        code, err = self._merge()
+
+        self.assertEqual(code, sb.run_tests_mod.EXIT_LOCKED)
+        self.assertIn('Held by rebuild-7 ', err)
+        self.assertIn('reapply shop', err)
+        self.assertEqual(_git(self.root, 'rev-parse', 'main'), before)
+        self.assertTrue(sb.branch_exists(self.root, 'task/x'))
+        self.assertEqual(sb.site_lock.read(self.lock)['owner'], 'rebuild-7')
+
+        sb.site_lock.release('rebuild-7', path=self.lock)
+        refused: list[str] = []
+
+        def tests_on(repo: Path) -> int:
+            if repo == self.root:       # the run on main, after the merge
+                try:
+                    sb.site_lock.claim('rebuild-8', 'reapply shop', path=self.lock)
+                except SystemExit as exc:
+                    refused.append(str(exc))
+            return 0
+
+        self.assertEqual(self._merge(tests_on)[0], 0)
+        self.assertEqual(len(refused), 1)
+        self.assertIn('Held by merge-', refused[0])
+        self.assertFalse(self.lock.exists())
+
+    def test_branch_without_worktree_is_not_checked_out_under_a_rebuild(self) -> None:
+        _add_branch_commit(self.root, 'task/x', 'feature.py', 'x = 1\n')
+        sb.site_lock.claim('rebuild-7', 'reapply shop', path=self.lock)
+        ran: list[Path] = []
+
+        code, _err = self._merge(lambda repo: ran.append(repo) or 0)
+
+        self.assertEqual(code, sb.run_tests_mod.EXIT_LOCKED)
+        self.assertEqual(ran, [])
+        self.assertFalse((self.root / 'feature.py').exists())
+
+    def test_rebuild_starting_during_tip_tests_stops_the_merge(self) -> None:
+        _add_branch_commit(self.root, 'task/x', 'feature.py', 'x = 1\n')
+        _git(self.root, 'worktree', 'add', str(self.root.parent / 'wt'), 'task/x')
+
+        def claim_during_tip(_repo: Path) -> int:
+            sb.site_lock.claim('rebuild-7', 'reapply shop', path=self.lock)
+            return 0
+
+        self.assertEqual(self._merge(claim_during_tip)[0], sb.run_tests_mod.EXIT_LOCKED)
+        self.assertTrue(sb.branch_exists(self.root, 'task/x'))
+        self.assertEqual(sb.site_lock.read(self.lock)['owner'], 'rebuild-7')
+
+    def test_failed_merge_releases_the_lock(self) -> None:
+        _add_branch_commit(self.root, 'task/x', 'feature.py', 'x = 1\n')
+        self.assertEqual(self._merge(lambda repo: int(repo == self.root and (repo / 'feature.py').exists()))[0], 1)
+        self.assertFalse(self.lock.exists())
+
+    def test_docs_only_merge_ignores_the_lock(self) -> None:
+        _add_branch_commit(self.root, 'task/x', 'docs/note.md', 'note\n')
+        sb.site_lock.claim('rebuild-7', 'reapply shop', path=self.lock)
+        self.assertEqual(self._merge()[0], 0)
+        self.assertEqual(sb.site_lock.read(self.lock)['owner'], 'rebuild-7')
+
+    def test_a_linked_worktree_finds_the_main_checkouts_world_locks(self) -> None:
+        worktree = self.root.parent / 'wt'
+        _git(self.root, 'worktree', 'add', str(worktree), '-b', 'task/x')
+        self.assertEqual(sb.world_lock_paths(worktree), [self.lock])
+
+
 class TipTestPlanMappingTest(unittest.TestCase):
     """Map changed paths to --only modules; needs a scripts/ tree, not Git."""
 

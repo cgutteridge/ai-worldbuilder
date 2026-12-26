@@ -5,6 +5,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -261,6 +263,62 @@ class RunTest(unittest.TestCase):
             self.assertEqual(site_lock.main(), 2)
         self.assertFalse(self.lock.exists())
         self.assertFalse(self.budget.exists())
+
+
+class AtomicClaimTest(unittest.TestCase):
+    """Two claimants at once, and a run nested inside another, with LOCK in a temp directory."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.lock = Path(t.name) / 'LOCK.json'
+        p = mock.patch.object(site_lock, 'LOCK', self.lock)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_two_concurrent_claimants_get_one_winner(self):
+        write = site_lock.write_json
+
+        def slow_write(path, value):
+            time.sleep(0.2)     # holds open the gap between the read and the write
+            write(path, value)
+
+        start = threading.Barrier(2)
+        won, refused = [], []
+
+        def claimant(owner):
+            start.wait()
+            try:
+                site_lock.claim(owner, 'task')
+                won.append(owner)
+            except SystemExit as exc:
+                refused.append(str(exc))
+
+        with mock.patch.object(site_lock, 'write_json', slow_write):
+            threads = [threading.Thread(target=claimant, args=(name,)) for name in ('a', 'b')]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+        self.assertEqual(len(won), 1, won)
+        self.assertEqual(len(refused), 1, refused)
+        self.assertIn(f'Held by {won[0]} ', refused[0])
+        self.assertEqual(site_lock.read()['owner'], won[0])
+
+    def test_nested_run_of_the_same_owner_leaves_the_outer_lock_held(self):
+        site_lock.claim('me', 'sequence')
+        inherited = {'SITE_OWNER': 'me', 'SITE_LOCK_FILE': str(self.lock.resolve())}
+        with mock.patch.dict(os.environ, inherited):
+            self.assertEqual(site_lock.run('me', 'step', [PY, '-c', 'pass']), 0)
+        self.assertEqual(site_lock.read()['task'], 'sequence')
+
+    def test_clear_stale_keeps_a_fresh_claim(self):
+        site_lock.claim('me', 'task')
+        site_lock.clear_stale()
+        self.assertEqual(site_lock.read()['owner'], 'me')
+        with mock.patch.object(site_lock, 'STALE_MIN', 0):
+            site_lock.clear_stale()
+        self.assertIsNone(site_lock.read())
 
 
 if __name__ == '__main__':

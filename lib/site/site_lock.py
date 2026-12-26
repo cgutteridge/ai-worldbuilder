@@ -3,7 +3,9 @@
 
 Only the thread holding a fresh lock may change the live world. apply()
 checks it (env SITE_OWNER must match) and refreshes the heartbeat. A lock
-with no heartbeat for STALE_MIN minutes may be taken over.
+with no heartbeat for STALE_MIN minutes may be taken over. Each read-then-write of the lock is
+one exclusive step, so two owners cannot both claim it. A code merge (``scripts/ship_branch.py
+merge``) claims every world's lock as ``merge-<pid>``, so a merge and a rebuild exclude each other.
 
   python3 scripts/site_lock.py status
   python3 scripts/site_lock.py claim <owner> "<queue item / task>"
@@ -21,8 +23,12 @@ appends a verdict to site/run-budget.jsonl. Without ``--budget-min`` nothing
 about the wait, the status or the lock changes, and no verdict is written.
 Owner names are the whole identity: two sessions that both use one name share a lock, so one
 session's release (or claim) removes or replaces the other's. Give a long sequence its own name.
+The one exception: a ``run`` nested inside a ``run`` of the same owner uses the outer lock and
+leaves it held.
 By hand instead:  SITE_OWNER=<owner> python3 scripts/<build>.py --apply
 """
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -69,13 +75,33 @@ def _lock_path():
     return chosen
 
 
-def read():
+@contextlib.contextmanager
+def _exclusive(path):
+    """Make one read-then-write of the lock file exclusive between processes (#782).
+
+    The flock is taken on the lock file's directory, so no extra file appears in the world. It
+    lasts for the one step, not for the life of the claim, and the system drops it if the
+    process dies. Not reentrant.
+
+    @param path: lock file
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def read(path=None):
     """Return the lock dict, or None if unlocked.
 
+    @param path: lock file (default: this process's world)
     @returns: lock dict or None
     @raises SystemExit: ``SITE_LOCK_FILE`` does not match this world's lock file
     """
-    path = Path(_lock_path())
+    path = Path(path if path is not None else _lock_path())
     return json.loads(path.read_text()) if path.exists() else None
 
 
@@ -88,25 +114,27 @@ def fresh(lk):
     return lk and time.time() - lk['heartbeat'] < STALE_MIN * 60
 
 
-def check(owner=None):
+def check(owner=None, path=None):
     """Raise unless ``owner`` (default env SITE_OWNER) holds a fresh lock; refresh heartbeat.
 
     @param owner: lock owner id (defaults to SITE_OWNER)
+    @param path: lock file (default: this process's world)
     """
     owner = owner or os.environ.get('SITE_OWNER')
-    path = _lock_path()
-    lk = read()
     if not owner:
         raise SystemExit('Set SITE_OWNER=<owner> (claim first: scripts/site_lock.py claim <owner> "<task>")')
-    if not fresh(lk) or lk['owner'] != owner:
-        detail = lk if lk is not None else f'None (no file at {path})'
-        raise SystemExit(f'World lock not held by {owner}: {detail}')
-    lk['heartbeat'] = time.time()
-    lk['heartbeat_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
-    write_json(path, lk)
+    path = Path(path if path is not None else _lock_path())
+    with _exclusive(path):
+        lk = read(path)
+        if not fresh(lk) or lk['owner'] != owner:
+            detail = lk if lk is not None else f'None (no file at {path})'
+            raise SystemExit(f'World lock not held by {owner}: {detail}')
+        lk['heartbeat'] = time.time()
+        lk['heartbeat_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
+        write_json(path, lk)
 
 
-def hold(owner, task):
+def hold(owner, task, path=None):
     """Make sure ``owner`` holds a fresh lock, re-claiming one that lapsed (#458).
 
     A long sequence (undo then rebuild) calls this between steps. A lock that is still ours has
@@ -115,43 +143,71 @@ def hold(owner, task):
 
     @param owner: lock owner id
     @param task: what the lock is for (used only when the lock is claimed again)
+    @param path: lock file (default: this process's world)
     @returns: ``'held'`` when the lock was still ours, ``'reclaimed'`` when it had lapsed
     @raises SystemExit: another owner holds a fresh lock
     """
-    lk = read()
+    lk = read(path)
     if fresh(lk) and lk['owner'] == owner:
-        check(owner)
+        check(owner, path)
         return 'held'
-    claim(owner, task)
+    claim(owner, task, path)
     return 'reclaimed'
 
 
-def claim(owner, task):
+def claim(owner, task, path=None):
     """Write the lock for ``owner``; refuses while another owner's lock is fresh.
 
     @param owner: lock owner id
     @param task: what the lock is for
+    @param path: lock file (default: this process's world)
+    @raises SystemExit: another owner holds a fresh lock
     """
-    lk = read()
-    if fresh(lk) and lk['owner'] != owner:
-        raise SystemExit(f'Held by {lk["owner"]} since {lk["claimed_at"]} for: {lk["task"]}')
-    now = time.time()
-    write_json(LOCK, {
-        'owner': owner, 'task': task, 'claimed': now, 'heartbeat': now,
-        'claimed_at': time.strftime('%Y-%m-%d %H:%M:%S'),
-        'heartbeat_at': time.strftime('%Y-%m-%d %H:%M:%S'),
-    })
+    path = Path(path if path is not None else _lock_path())
+    with _exclusive(path):
+        lk = read(path)
+        if fresh(lk) and lk['owner'] != owner:
+            raise SystemExit(f'Held by {lk["owner"]} since {lk["claimed_at"]} for: {lk["task"]}')
+        now = time.time()
+        write_json(path, {
+            'owner': owner, 'task': task, 'claimed': now, 'heartbeat': now,
+            'claimed_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+            'heartbeat_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+        })
 
 
-def release(owner):
+def release(owner, path=None):
     """Remove the lock; refuses while another owner's lock is fresh.
 
     @param owner: lock owner id
+    @param path: lock file (default: this process's world)
     """
+    path = Path(path if path is not None else _lock_path())
+    with _exclusive(path):
+        lk = read(path)
+        if lk and lk['owner'] != owner and fresh(lk):
+            raise SystemExit(f'Not yours: {lk}')
+        path.unlink(missing_ok=True)
+
+
+def clear_stale():
+    """Remove this world's lock only while it is still stale, so a claim made meanwhile survives."""
+    path = Path(LOCK)
+    with _exclusive(path):
+        if not fresh(read(path)):
+            path.unlink(missing_ok=True)
+
+
+def _runner_holds(owner):
+    """True inside a ``run`` child whose parent holds this world's lock as ``owner``.
+
+    @param owner: lock owner id
+    @returns: whether a nested run must leave the lock held
+    """
+    if os.environ.get('SITE_OWNER') != owner or not os.environ.get('SITE_LOCK_FILE'):
+        return False
     lk = read()
-    if lk and lk['owner'] != owner and fresh(lk):
-        raise SystemExit(f'Not yours: {lk}')
-    LOCK.unlink(missing_ok=True)
+    return bool(fresh(lk) and lk['owner'] == owner)
 
 
 def over_budget_line(owner, task, elapsed):
@@ -272,7 +328,8 @@ def run(owner, task, cmd, *, budget_min=None, kill_factor=DEFAULT_KILL_FACTOR, c
     """Claim the lock, run ``cmd`` with SITE_OWNER=owner, and always release.
 
     Release happens on success, failure, Ctrl-C and SIGTERM. A refused claim runs nothing and
-    releases nothing (the lock is not ours). The child receives ``SITE_LOCK_FILE`` so it
+    releases nothing (the lock is not ours). Inside an outer run of the same owner, the outer lock
+    is refreshed and left held, so one step cannot release it part way through a sequence. The child receives ``SITE_LOCK_FILE`` so it
     refreshes the file this process claimed. With ``log_path``, the child's output goes
     to that file, opened only after the claim succeeds. With ``budget_min``, one OVER-BUDGET
     line is printed when that many minutes have elapsed, the process group is killed at
@@ -297,7 +354,11 @@ def run(owner, task, cmd, *, budget_min=None, kill_factor=DEFAULT_KILL_FACTOR, c
         raise SystemExit('run: --budget-min must be greater than 0')
     if float(kill_factor) < 1:
         raise SystemExit('run: --kill-factor must be at least 1')
-    claim(owner, task)
+    nested = _runner_holds(owner)
+    if nested:
+        check(owner)
+    else:
+        claim(owner, task)
 
     def _term(signum, _frame):
         raise SystemExit(128 + signum)
@@ -352,7 +413,8 @@ def run(owner, task, cmd, *, budget_min=None, kill_factor=DEFAULT_KILL_FACTOR, c
                                 record['cell'] = cell
                             append_budget_record(record)
                     finally:
-                        release(owner)
+                        if not nested:
+                            release(owner)
 
 
 def run_command(cmd, *, env=None, log_path=None, log_append=False) -> int:

@@ -15,6 +15,8 @@ clear merge ritual so “committed on a branch” is not mistaken for “on main
    an equivalent task branch). They go through the **ship-branch** gate
    (`.agents/skills/ship-branch/SKILL.md`): tests, independent review,
    blocker fixes (cap 3), then `python3 scripts/ship_branch.py merge <branch>`.
+   A code merge is refused while any world's site lock is held, naming the
+   owner; retry once the rebuild releases it.
    The owner may opt out with `no review` / `skip review`, `leave on branch` /
    `don't merge`, or ticket field `review: skip`.
 2. **Tracker and docs on main.** Tracker-only and docs-only edits commit

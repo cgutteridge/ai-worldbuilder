@@ -272,7 +272,7 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
 
     def release_stale():
         if original_lock is not None:
-            site_lock.LOCK.unlink(missing_ok=True)
+            site_lock.clear_stale()
             say('stale lock released (same owner as the in-flight entry)')
 
     if mismatches == 0:
