@@ -13,7 +13,9 @@ road name are in the task. All figures are numerical; no image was looked at.
 
 - Width tags cannot calibrate or correct the rule. Two-way `primary`, `lanes=2` ways with a
   `width` tag in the Hampshire extract: 7, all `width=4`.
-- `area:highway` polygons: 21 in the county extract, none tagged as a carriageway of a road class.
+- `area:highway` polygons: 21 in the county extract. 4 are tagged `unclassified` (ways
+  16504897, 16504898, 16504899, 16504902), all in one place about 30 km from the stretch; none
+  is tagged for the stretch's class.
 - Class convention (for example "primary two-lane is N m"): rejected. It is inference, not an
   observation, and measured primary two-lane widths span 7.5 to 11.1 m (p10 to p90, below).
 - Taking a neighbour's width along the same road, beyond #634's short stretches: rejected. A
@@ -38,19 +40,36 @@ differs from the centre colour by more than t (RGB 0..1). "Edge": strongest lumi
   independent says which is right.
 - False positives on the ordinary two-lane controls, share of stations at 9 or more: colour
   0.12 gives 9% and 21%; edge gives 70% and 74%.
+- False negatives, if the owner's report is right: at colour 0.12 only 19 of 66 stretch
+  stations (29%) reach 9 blocks or more, and 23 of 133 (17%) on the `width=4` segments.
 - At colour 0.12 the stretch is 1.2 to 1.8 above the controls, less than the spread within one road.
 - Walking to the first vegetation or shade instead gives 7.5 for the stretch against 18.8 and
   23.5 for the residential controls (pavements and drives are not separated from carriageway).
 
 Shoulders, parking and shadow were not separated by any variant.
 
+Lidar was not tested. Assumption, not measured: a kerb upstand of about 0.1 m cannot be
+resolved in the cached 1 m DTM and DSM. No lidar intensity is cached.
+
 ## Kerb-to-kerb on mapped crossings
 
-Read from the cached Hampshire `.pbf`: a `footway=crossing` or `cycleway=crossing` way, the
-nearest `barrier=kerb` node on each side of one road-class way, no other road between them,
-span projected across the road (kept: 2 to 30 m, crossing within 45 degrees of
-perpendicular). 6,973 crossing ways and 6,985 kerb nodes give 1,399 spans.
-Metres, two-way ways:
+Method, to reproduce from the cached Hampshire `.pbf`:
+
+- Extract with `ogr2ogr`, `OSM_CONFIG_FILE=config/osmconf.ini`: `points` where
+  `barrier = 'kerb'`; `lines` where `highway` is a road class or its `_link`, or `other_tags`
+  has `footway=crossing` or `cycleway=crossing`. Local metres: x = longitude x 111320 x
+  cos(50.95 degrees), y = latitude x 111320.
+- A kerb node belongs to a crossing way when within 0.3 m of one of its segments.
+- Where a crossing way intersects a road-class way, take the nearest kerb node more than 0.5 m
+  along the crossing on each side, with no other road-class intersection between them.
+- Span is the distance along the crossing times the sine of the crossing angle. Kept: 2 to
+  30 m, sine at least 0.7 (within about 45 degrees of perpendicular). One span per
+  intersection point, rounded to 1 m.
+- A junction is a point (rounded to 0.1 m) with 3 or more road-class segment ends: a way's
+  end vertex counts 1, an inner vertex 2. Service roads and drives do not count. Junction
+  distance is the straight line from the intersection to the nearest such point.
+
+6,973 crossing ways and 6,985 kerb nodes give 1,399 spans. Metres, two-way ways:
 
 | class, lanes | all: n, median | over 20 m from a junction: n, p10 / median / p90 |
 |---|---|---|
@@ -81,7 +100,17 @@ It is Great Britain only, so it would be one vector-map provider's attribute, ne
 assumption in tool code. It needs an OS Data Hub key and a licence check by the owner
 (`evaluate-data-source`); no data was fetched here.
 
-Bound: fetch links for the stretch and for the 24 two-way primary kerb sites over 20 m from a
-junction, compare `roadwidth_average` with the kerb spans, and accept only if the median
-absolute difference is within 1.5 m and the ordinary two-lane controls do not widen by more
-than 1.5 m. Otherwise close without adoption.
+Bound: fetch links for the stretch, for the 24 two-way primary `lanes=2` kerb sites over
+20 m from a junction, and for four ordinary two-lane controls, the nearest residential
+`lanes=2` kerb sites to the stretch:
+
+| control way | kerb span, m |
+|---|---|
+| The Triangle (way 5217169) | 9.2 |
+| Anderson's Road (way 208692652) | 10.8 |
+| Bracken Place (way 1128435587) | 5.8 |
+| Old Redbridge Road (way 28835740) | 5.7 |
+
+Compare `roadwidth_average` with each site's own kerb span, not with the built width. Accept
+only if the median absolute difference over the primary sites is within 1.5 m and each control
+is within 1.5 m of its own span. Otherwise close without adoption.
