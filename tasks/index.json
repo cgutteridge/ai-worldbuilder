@@ -103,17 +103,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Review nits from wave w777, 2026-12-26. (1) A covers-only feature spec is kind `other` in lib/builds/spec_edit.py, so `site_spec.py set` refuses it and `show` mislabels it. (2) A roof cover with zero roof columns applies with a warning only and still counts as built. (3) Cover bottom slabs are rewritten to full blocks at apply (entrance covers too), unlike the plan. (4) lib/site/step_log.py `_subcommand` matches only a bare `--clear` / `--stray-clear`, so `--clear=-3,4` logs subcommand null. Deliverable: fix or drop each; synthetic test.\n"
-    },
-    {
-      "id": 798,
-      "title": "Built layers stay done; rebuild only when agreed or needed for sherlock",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Widened by the owner on 2026-12-26 (replaces the per-cell keep verdict): \"stop layers voiding each other and only rebuild when agreed or needed for sherlock and mark all voided but built layers as done.\"\n\nA landed ground, trees, decor or labels layer is never made invalid or queued for redo by another layer, a feature, a plan change or a build stamp gap that came later. It reads done with a warning naming the change. A rebuild happens only when the owner agrees or a sherlock review decides one is needed. Never-built and undone layers still count as not done. Applied at read time: nothing to journal. See docs/adr/011-built-layers-stay-done.md.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9", "claimedChatId": "1e5b312f-ba94-4966-b2b5-c6e4b5bdfa25"}
+    }
   
     
     
