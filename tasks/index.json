@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 776,
+  "nextTaskId": 777,
   "tasks": [
     
     
@@ -65,6 +65,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from task 769, 2026-12-26. (1) A clash with ground or a later build blocks structure_regroup and the tool has no option to add modifies; this may block the river bridge trial (task 770). (2) Hints in cell_readiness (next_actions, propose-features, evidence-only note), registry_verify, site_recover and layer_reapply still print --cell x,z, which older argparse rejects for negative x; cell_readiness.cell_option exists. Deliverable: fix or drop each; synthetic test where behaviour changes."
+    },
+    {
+      "id": 776,
+      "title": "Offer roof-only map outlines (awnings, covered entrances) as features",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Owner-approved 2026-12-26 (chat), from world issue I-127 (covered entrance awnings left black). Map outlines tagged building=roof are in coverage.OUTBUILDINGS, so cell_features never proposes them as features, and settled_footprint_columns holds outbuilding columns from the ground while unbuilt: the outline is left as ghost blocks forever. feature_build can already build a roof way as a cover when a building spec lists it in ways.\nDo: offer every building=roof outline of useful size (not slivers) as planned work - with the touching building where there is one, on its own where there is none - and make sure a cell is not read as complete, or the ground kept off it, without it being visible as outstanding. Generic over place and provider. Synthetic tests for: roof touching a building, free-standing roof, dismissed roof (ground takes the columns).\n"
     }
   
     
