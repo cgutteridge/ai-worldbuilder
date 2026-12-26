@@ -8016,5 +8016,16 @@
       "builderTask": false,
       "notes": "Follow-ups from task 771, 2026-12-26. (1) A mismatched build that owns some positions is still upgraded after reading only those; a cleared position that failed in the same build is never read (widening the check may leave builds blocked by water flowing into cleared space). (2) Preflight (owns_any) does not block on a mismatched air-only build although the cell view shows the feature in progress. Deliverable: fix or drop each; synthetic test.\n\n\nClosed at da7273ba96baebcb5af376a5ba51ecc1d9a4e2d2: reconcile --fix reads a mismatched build's cleared positions as well as owned ones, accepting water or lava that flowed back; a mismatched air-only build blocks preflight. Review found a refill loop that could never clear; fixed in 4bc9262f and approved.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/780", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
+  ,
+    {
+      "id": 778,
+      "title": "Diagonal rail tunnels refused against their own landed line",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in the task 772 review, 2026-12-26. With a real landed railway line, most non-axis rail tunnels are refused by structure_feature.build because the line's bed overlaps the tunnel (84 of 546 one-degree sweep cases build; the rest refuse, on main before and after 772). Deliverable: find which positions clash and let the tunnel coexist with the line's bed, or say why not; synthetic sweep test.\n\n\nClosed at a1d1521e9edc4a88cbf5540bacee95ca790af16c: A rail tunnel leaves its own line's bed in place and requires that line while it stands, so sweep cases that were refused now build (546 of 546 synthetic). Review found line undo would punch holes; fixed in 20bb76b8 and approved.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/778", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
   ]
 }
