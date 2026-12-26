@@ -36,13 +36,13 @@
     {
       "id": 760,
       "title": "Footbridge refused when yielding to a parallel road bridge would cut its route",
-      "status": "doing",
+      "status": "todo",
       "priority": "low",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
-      "notes": "Found in task 599 design pass (2026-12-24). The second river footbridge beside the road bridge overlaps the road deck's volume, so yielding columns would sever its walking route and the planner refuses; no step re-routes or narrows it. ACCEPTANCE: a synthetic pair of parallel bridges either plans a continuous footbridge clear of the road deck by a small lateral shift, or refuses naming the overlap length; the road bridge is unchanged."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-760", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
+      "notes": "REJECTED APPROACH (owner, 2026-12-26): do not move a footbridge sideways off the road bridge; the real bridge is a single bridge for foot and road. See task 764. The 760 shift was merged (a38e0b59), then reverted (7c0e8c43); its work is on parked/760-footbridge-shift.\n\nFound in task 599 design pass (2026-12-24). The second river footbridge beside the road bridge overlaps the road deck's volume, so yielding columns would sever its walking route and the planner refuses.\n\nReturned to todo: Reverted: owner rejected the sideways shift; awaits the task 764 design Half-done on branch parked/760-footbridge-shift.\n\n[tasks CLI] Status update recorded; subject to human review."
+    },
     
     
     
