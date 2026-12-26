@@ -273,7 +273,9 @@ python3 scripts/structure_build.py --world WORLD site/builds/structure_0_0_1.jso
 - **Split out.** `structure_feature.split_member(raw, member_id, n, ground)` returns the remaining spec
   and a split-out spec. Both record `join_pins` (neighbour, kind, cell, direction as a facing word,
   level for route joins). A route join builds at exactly the recorded level; a recorded level the
-  clearance would exceed refuses ("cannot be lowered").
+  clearance would exceed refuses ("cannot be lowered"). A road bridge takes its pavement members (and
+  the road members sharing them) with it, keeping the pins recorded on them; a pavement member cannot
+  be split out alone, having no supports.
 - **Ownership.** Solid blocks are owned in three dimensions by the journal. Clear air (headroom,
   cuttings, bores) is written, and the air over a crossed route (`clear_under`) is protected but never
   written, because the crossed route's blocks live there. Air writes never own positions in the journal,
@@ -312,6 +314,32 @@ and `lib/builds/bridge_parts.py` assigns the columns.
 - **Parts and gaps.** The plan and the journal entry hold `bridge_parts` rows (`part`, `sources`, and
   `builds` or `gap`). A spec may add its own rows; `builds` takes a part of the closed vocabulary only.
   The dry run prints them.
+- **Pins.** A pinned road level holds for its strips. A footway with `split_out`, or a route pin at
+  another level than the road deck (and its own paved ends), is its own footbridge.
+
+#### Regrouping built bridges
+
+Built bridges do not change by themselves. To combine one with its footway bridges:
+
+```bash
+python3 scripts/structure_regroup.py --world WORLD structure_0_0_1 structure_0_0_2            # dry run
+python3 scripts/structure_regroup.py --world WORLD structure_0_0_1 structure_0_0_2 --apply    # spec files only
+python3 scripts/structure_regroup.py --world WORLD structure_0_0_1                            # steps left
+```
+
+Name every saved spec that records one of the ways; unrecorded pavements join from the cached map
+clips. The dry run plans the combined deck as if the old features were undone and reports what blocks
+it: a dependent or unfinished build that stops an undo, or a later build holding blocks the combined
+plan would write. `--apply` writes the combined spec under the road bridge's name and moves the old
+specs to `site/builds/retired/`; it writes no blocks or journal entries, and `registry_verify` reports
+the retired features' specs missing until they are undone. To abandon before any undo, move the old
+files back. A stopped `--apply` is finished by running the tool again: the road bridge's old spec
+stays in place until the combined one replaces it, and any old spec still beside the combined one is
+listed and moved by `--apply`. The tool prints the remaining commands (undo newest first, dismiss
+retired plan names, prepare, apply); a dismissal that was skipped stays listed after the combined
+bridge is built. Each live write needs the owner's go-ahead. The combined spec refuses to build while
+a feature it replaces still stands (`retires`). A widened deck over rails records its planned decks
+again, so re-plan the railway before the first undo when the dry run says so.
 
 ## Building floor and door join pins
 
