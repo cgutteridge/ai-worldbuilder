@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 800,
+  "nextTaskId": 801,
   "tasks": [
     
     
@@ -104,6 +104,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from the review of task 782 (atomic site lock, code merges claim every world's lock). None blocked the merge; checked on synthetic fixtures only.\n(1) A code merge takes over and deletes a stale lock left by a crashed rebuild, losing the evidence site_recover reads.\n(2) site_recover.recover's except path rewrites or unlinks the lock without the flock.\n(3) Every non-hidden directory under worlds/ gets a site/ directory created.\n(4) A corrupt LOCK.json raises a raw JSONDecodeError (fails safe).\n(5) Two concurrent code merges can refuse each other instead of queueing.\n(6) No tests for partial acquisition or release on SIGTERM.\n(7) Multi-step skills such as purge run separate site_lock.py steps, so a merge can land between them.\n"
+    },
+    {
+      "id": 800,
+      "title": "Doorway protection gaps left after 792",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups from the review of task 792 (later house builds keep clear the headroom over a landed door's sill and treads). Checked on synthetic fixtures only; the site_patrol acceptance needs an authorised rebuild and was not run.\n(1) feature_build does not protect landed doorways.\n(2) With floors 1-2 apart, reapplying the first house needs the second undone first.\n(3) Dropping 4 or fewer cells can leave a hole in the later house's wall.\n"
     }
   
     
