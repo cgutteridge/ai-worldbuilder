@@ -989,7 +989,7 @@ DRIFT_NOTES = {
     'in-flight': 'an apply began and never finished (site_recover.py can also roll it back)',
     'missing': 'journal owns the block, the world has air / nothing',
     'foreign': 'journal owns the block, the world holds another block',
-    'mismatched': 'an apply finished mismatched and still blocks preflight for its cell',
+    'mismatched': 'an apply finished mismatched; preflight blocks its cell while it owns a position',
     'mismatched-undo': 'an undo finished mismatched; the plans are not voided until its blocks read back',
     'ghost-missing': 'frontier cell lacks ghost ground / features',
     'ghost-stale': 'ghost features still inside a real feature footprint',

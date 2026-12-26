@@ -285,7 +285,9 @@ Outcome: each finding → a snag on an issue (`scripts/issues.py` / `snag` skill
    mismatched, re-apply the plan (`reapply_feature.py <plan> --apply`, or `redo_layer.py`
    for a layer). A plan's redo or undo may pass its own mismatch; other plans stay
    blocked until it lands. A mismatch wholly superseded by later landed plans blocks
-   nothing. Rule: docs/archive/284-preflight-blocker-commands.md.
+   nothing, and `reconcile --fix` marks it landed. One that only cleared space owns no position:
+   `reconcile --fix` lands it once the cleared positions read back.
+   Rule: docs/archive/284-preflight-blocker-commands.md.
  - Mismatched undo (`undo --no-strict`): the plan is not voided. `reconcile --fix`
    lands it only when every block it writes (and no later build has written) reads
    back, and never re-writes it; otherwise run the undo again under the site lock

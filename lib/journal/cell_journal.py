@@ -2567,10 +2567,10 @@ class CellRegistry:
         With ``fix`` (needs ``apply``): begun entries are read back and landed, re-writing the recorded plan
         first when it does not match (an undo that still mismatches stays begun); missing/foreign
         positions are re-written from their current owner (journalled as an informational ``repair``
-        line); mismatched builds whose owned blocks now read back are upgraded to ``landed``; a
-        mismatched undo is upgraded, voiding its targets, only when every block it writes that no later
-        build has written reads back (it is never re-written: run the undo again); follow-up Builds are
-        applied. Re-written plans carry journalled signs (always) and entities (when the full
+        line); mismatched builds whose owned blocks (or, owning none, cleared positions) now read back
+        are upgraded to ``landed``; a mismatched undo is upgraded, voiding its targets, only when every
+        block it writes that no later build has written reads back (it is never re-written: run the undo
+        again); follow-up Builds are applied. Re-written plans carry journalled signs (always) and entities (when the full
         plan is re-committed, not on a partial cell repair).
 
         @param cells: cells in scope (default: every cell the journal mentions)
@@ -2697,6 +2697,11 @@ class CellRegistry:
             mine.update({p: o.state for p, o in self._cell_owners(cell).items() if o.seq == seq})
         return mine
 
+    def _mismatch_read(self, seq: int, e: _Entry) -> dict[Pos, str]:
+        """What a mismatched build is read back on: the positions it still owns or, when it owns none
+        (#771), the cleared ones no later build has written. Empty: wholly superseded."""
+        return self._mismatch_mine(seq, e) or self._cleared_by([e])
+
     def owned_count(self, seq: int) -> int:
         """Positions the entry ``seq`` still owns after later landed entries (0: fully superseded).
 
@@ -2724,22 +2729,24 @@ class CellRegistry:
         return any(o.seq == seq for c in cells for o in self._cell_owners(c).values())
 
     def _upgrade_mismatched(self, scope: set[Cell] | None) -> list[tuple[str, int]]:
-        """Land mismatched builds whose owned blocks read back (an undo owns none: see
-        :meth:`_land_read_back_undos`)."""
+        """Land mismatched builds whose :meth:`_mismatch_read` positions read back. A wholly superseded
+        one has none and lands: left mismatched it would keep its feature in-progress or its footing
+        unknown (undos: see :meth:`_land_read_back_undos`)."""
         cleared = []
         for seq, e in list(self._entries.items()):
             if e.kind != 'build' or e.status != 'mismatched' or e.undone:
                 continue
             if scope is not None and not set(e.cells) & scope:
                 continue
-            if not self._bad(self._mismatch_mine(seq, e)):
+            read = self._mismatch_read(seq, e)
+            if not self._bad(read):
                 self._finish_line(seq, 'landed', 0)
                 cleared.append((e.plan, seq))
         return cleared
 
     def _mismatched_items(self, scope: set[Cell] | None) -> list[DriftItem]:
-        """One finding per mismatched entry that blocks preflight: the latest live build of its plan
-        that still owns a position (a wholly superseded one blocks nothing, #284)."""
+        """One finding per mismatched latest live build of a plan that still owns a position or cleared
+        space (a wholly superseded one has neither and blocks nothing, #284)."""
         latest: dict[str, int] = {}
         for seq, e in self._entries.items():
             if e.kind == 'build' and not e.undone:
@@ -2750,10 +2757,10 @@ class CellRegistry:
                 continue
             if scope is not None and not set(e.cells) & scope:
                 continue
-            mine = self._mismatch_mine(seq, e)
-            if not mine:
+            read = self._mismatch_read(seq, e)
+            if not read:
                 continue
-            bad = self._bad(mine)
+            bad = self._bad(read)
             sample = {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:5]}
             out.append(DriftItem(e.cell or min(e.cells), 'mismatched', seq, len(bad), sample,
                                  (e.plan,), False, tuple(sorted(e.cells)), e.pass_, e.cell))
