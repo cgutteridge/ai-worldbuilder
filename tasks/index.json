@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 794,
+  "nextTaskId": 795,
   "tasks": [
     {
       "id": 777,
@@ -172,6 +172,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "CAUSE. World issue I-126, snag S-219. The mapped Thomas Lewis Way segments in cell 53,-33 are primary roads tagged sidewalk=no. OSMGround does not retain that policy for classification, and ground_layer.classify turns tarmac boundary cells beside grass, paving or brick into smooth-stone kerbs without consulting sidewalk=no. This produces the pale pavement-like edge the owner rejected. Explicit mapped footways and other separately evidenced edge features are independent.\n\nDELIVERABLE. Carry sidewalk=no from lib/sources/ground_sources.py into ground classification and suppress only generated kerb edges on that side or way. Keep explicit mapped footways, kerbs or edge features and ordinary road kerb inference unchanged. Scope: lib/sources/ground_sources.py, lib/layers/ground_layer.py and colocated tests.\n\nACCEPTANCE. Synthetic road tagged sidewalk=no gets no inferred kerb edge; an ordinary road still gets inferred kerbs; explicit mapped footway or edge evidence remains. python3 scripts/ground_layer.py --world southampton-build --cell 53,-33 --skip-preview reports no generated kerb columns on the sidewalk=no Thomas Lewis Way segments.\n\nCheck S-219: after a separately authorised ground redo, Thomas Lewis Way has no false pale pavement-like edge."
+    },
+    {
+      "id": 794,
+      "title": "Find a source-backed width signal for untagged wide carriageways",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "QUESTION. World issue I-126, snag S-219. In cell 53,-33 the Thomas Lewis Way map segments are highway=primary, lanes=2, no width tag, so ground_sources.road_width correctly returns 6 blocks under the current map rule. The owner says the real paved carriageway is nearly twice the built width. No generic source-backed width signal has been established. Done task 634 widened another A335 stretch from explicit and connected map evidence; it is related precedent, not a blocker and does not establish this stretch.\n\nDELIVERABLE. Define admissible generic evidence for a mapped road whose lane tags understate the visibly paved carriageway, with controls that distinguish carriageway from paved shoulders, junction flare, parking and shadow. Run a numerical/source-research spike without model interpretation. If a reliable signal exists, implement it generically in lib/sources/ground_sources.py and tests, printing evidence provenance and selected width. If none exists, close with measured negative findings and a bounded next proposal. No Southampton or place special case; no sidewalk/kerb work, which is task 793. Keep builderTask false only while no model interprets imagery or judges a representative build.\n\nACCEPTANCE. Synthetic or measured controls include ordinary two-lane roads and explicit width tags, both unchanged. python3 scripts/ground_layer.py --world southampton-build --cell 53,-33 --skip-preview prints the width evidence provenance and selected Thomas Lewis Way width if a signal is accepted. Record false-positive/negative controls and why the rule is safe, or record that no reliable generic rule was found.\n\nCheck S-219: after any later separately authorised ground redo, Thomas Lewis Way reads close to its real carriageway width."
     }
   
     
