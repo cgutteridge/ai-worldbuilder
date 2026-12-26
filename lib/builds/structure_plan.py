@@ -1756,6 +1756,8 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
     footprint = {c for row in secs for c in row}
     interiors = {c for row in secs for c in (row[1:-1] if len(row) > 2 else row)}
     mouths = _end_planes(cols)
+    # on a slope a wall also covers the floor or roof step between two sections, so it stays there
+    level_floor = len(set(f)) == 1
 
     def interior(x, z, fl, top_y, covered):
         d.put(x, fl, z, p['deck_block'])
@@ -1783,13 +1785,20 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
         # no lining stands on a rail column: at a bend one section's wall crosses another's track
         inner = [*inner, *(c for c in edges if c in rail_cols)]
         edges = [c for c in edges if c not in rail_cols]
-        # a wall inside another section's interior moves out to any open ground it touched (#766)
-        edges = [w for c in edges for w in (_beyond(c, i, footprint, mouths) if c in interiors else (c,))]
         for x, z in inner:
             interior(x, z, fl, top_y, covered)
-        for x, z in edges:
-            if (x, z) not in line_cols:
-                wall(x, z, fl, top_y, covered, t[i])
+        for c in edges:
+            if not (level_floor and c in interiors):
+                if c not in line_cols:
+                    wall(*c, fl, top_y, covered, t[i])
+                continue
+            # inside another section's interior: the roof course stays, and the wall below it
+            # moves out to any open ground it touched (#766)
+            if covered or t[i] is None or t[i] >= top_y:
+                d.put(c[0], top_y, c[1], p['lining_block'])
+            for n in _beyond(c, i, footprint, mouths):
+                if n not in line_cols:
+                    wall(*n, fl, top_y, covered, t[i])
     # a track that leaves the interior (an end beside the centre line, or a parallel track that
     # runs straight where the way bends or lies far from it) gets a walled passage of its own (#766)
     if rail:

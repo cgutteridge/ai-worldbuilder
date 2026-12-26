@@ -1168,6 +1168,23 @@ class SkewedRailTests(unittest.TestCase):
                 self.assertEqual([(x, y, z) for x, y, z, b in m['blocks']
                                   if b == lining and y == floor + 1 and (x, y, z) in bore], [])
 
+    def test_a_sloped_diagonal_bore_keeps_the_walls_over_its_floor_steps(self):
+        road = {'highway': 'residential', 'tunnel': 'yes'}
+        culvert = {'waterway': 'stream', 'tunnel': 'culvert'}
+        cases = ((road, [(20, 50), (31, 73), (40, 64)], (10, 16), {'portal_len': 1, 'inner_half_width': 3},
+                  (33, 14, 67)),
+                 (culvert, [(20, 50), (30, 46)], (11, 6), {'portal_len': 2, 'inner_half_width': 1},
+                  (26, 11, 46)))
+        for tags, points, portals, params, step in cases:
+            with self.subTest(points=points):
+                ground = dict(zip((points[0], points[-1]), portals))
+                ways = [way(1, points, layer='-1', **tags)]
+                m = only_member(sp.plan_structures(structures(ways).values(),
+                                                   lambda x, z: ground.get((x, z), 40), params=params))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                self.assertNotEqual(m['level']['floor_start'], m['level']['floor_end'])
+                self.assertIn([*step, m['params']['lining_block']], [list(row) for row in m['blocks']])
+
     def test_an_end_recorded_inside_the_span_and_pointing_back_out_is_refused(self):
         out = self.tunnel([(20, 50), (60, 50)], [((25, 50), 'west'), ((61, 50), 'west')])
         self.assertEqual(only_member(out)['blocks'], [])
