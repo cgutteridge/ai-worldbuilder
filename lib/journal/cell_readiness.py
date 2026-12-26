@@ -618,7 +618,7 @@ class ReadinessPolicy:
             if entry.kind == 'build' and not entry.undone:
                 latest[entry.plan] = entry
         stuck = [e for e in latest.values() if e.status == 'mismatched' and e.plan not in redoing
-                 and self.reg.owns_any(e.seq, first=cell)]
+                 and self.reg.mismatch_open(e.seq, first=cell)]
         blockers += [f'recovery: mismatched apply {e.plan}' for e in stuck]
         blockers += [f'coverage warning {n.ref}: {n.body}' for n in v.notes if n.kind == 'coverage']
         if operation in ('ground', 'trees', 'decor', 'labels'):

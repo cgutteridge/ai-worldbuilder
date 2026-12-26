@@ -209,7 +209,8 @@ def _flowing_water(state: str) -> bool:
 
 def restore_mismatches(planned: Mapping[Pos, str],
                        actual: Mapping[Pos, str | None]) -> tuple[dict[Pos, list], int, int]:
-    """Readback of an undo or a restore from backup. Never for a build apply.
+    """Readback of an undo or a restore from backup. Never for a build apply; ``reconcile`` also uses
+    it on the cleared positions of a mismatched build (#780).
 
     As :func:`same_state`, plus two changes the game makes by itself after the write (#751):
     ``dirt`` and ``grass_block`` stand for each other (grass dies or spreads), and flowing water
