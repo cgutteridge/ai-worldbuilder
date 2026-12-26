@@ -80,13 +80,13 @@
     {
       "id": 775,
       "title": "Mark layers stale only when a feature's floor plan, base or doors change",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Owner-approved 2026-12-26 (chat). Today any feature entry after a cell's ground marks the ground stale (cell_readiness.stale_ground, task 285), and any feature rebuild flags trees/decor (cell_journal layout changes), even when nothing moved. Narrow both, comparing each feature with the version STANDING when the layer was applied (not merely the previous build; a feature absent then, e.g. undone, is still a change - the I-015 case):\n- ground: stale only if the feature's occupied columns in the cell, base height per column, or a door step changed, or it is new/removed.\n- trees/decor: flagged only if the occupied columns changed, or the rebuild overwrote a block that layer placed.\n- apply the same test to the plan-identity trigger where the plan-list change wrote no blocks, if it can be done safely; otherwise report it.\nMismatched and begun entries stay stale. Fail closed: if the standing version cannot be established, keep today's behaviour.\nAcceptance: synthetic journal tests for identical rebuild (current), moved footprint, moved base, moved door, absent-at-ground-time, new feature (all stale). Audit on 2026-12-26: 9 of 49 cells with ground stale, 3 of them only from identical rebuilds.\n"
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-775"}
   
     
   
