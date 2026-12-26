@@ -7926,5 +7926,16 @@
       "builderTask": false,
       "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 3: regroup of saved and built specs, split and pin rules.\n\nClosed at 7deb5f268e8c4cbba7625d1f35fd34138fffc268: scripts/structure_regroup.py: dry run by default, --apply writes spec files only and each live step stays an existing command for the owner; split and pin rules. Reviewed afabe617 APPROVE after two fix rounds; merged locally. Not run against a real world with writes; that is task 770.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-769", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
+  ,
+    {
+      "id": 775,
+      "title": "Mark layers stale only when a feature's floor plan, base or doors change",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Owner-approved 2026-12-26 (chat). Today any feature entry after a cell's ground marks the ground stale (cell_readiness.stale_ground, task 285), and any feature rebuild flags trees/decor (cell_journal layout changes), even when nothing moved. Narrow both, comparing each feature with the version STANDING when the layer was applied (not merely the previous build; a feature absent then, e.g. undone, is still a change - the I-015 case):\n- ground: stale only if the feature's occupied columns in the cell, base height per column, or a door step changed, or it is new/removed.\n- trees/decor: flagged only if the occupied columns changed, or the rebuild overwrote a block that layer placed.\n- apply the same test to the plan-identity trigger where the plan-list change wrote no blocks, if it can be done safely; otherwise report it.\nMismatched and begun entries stay stale. Fail closed: if the standing version cannot be established, keep today's behaviour.\nAcceptance: synthetic journal tests for identical rebuild (current), moved footprint, moved base, moved door, absent-at-ground-time, new feature (all stale). Audit on 2026-12-26: 9 of 49 cells with ground stale, 3 of them only from identical rebuilds.\n\n\nClosed at 1878b62443397c7c5afa7b6688ff876a81710e92: Merged locally, not pushed. Real-world recount: clears 1 of 9 stale cells (53,-42), not the 3 first estimated; the others wrote over ground blocks or changed footing.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-775"}
   ]
 }
