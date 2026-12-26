@@ -378,7 +378,9 @@ def _bore_rail_path(cols, pair) -> tuple:
     """Rail columns for a tunnel track: the two recorded ends joined through the bore centre line.
 
     The centre line is the one the lining is built around, so the rails always lie inside the
-    bore, which a straight line between the portals does not when the way bends (#645). The path
+    bore, which a straight line between the portals does not when the way bends (#645). An end
+    recorded inside the way's span starts the path there: the existing railway already covers the
+    columns behind it, and running out to them and back would double the path (#762). The path
     runs in the direction of the centre line whichever way round the ends were recorded, and
     leaves each end along its recorded direction where ``_stairs`` can.
 
@@ -391,12 +393,27 @@ def _bore_rail_path(cols, pair) -> tuple:
         return abs(a[0] - b[0]) + abs(a[1] - b[1])
     if gap(head, cols[0]) + gap(tail, cols[-1]) > gap(tail, cols[0]) + gap(head, cols[-1]):
         head, tail, first, last = tail, head, last, first
-    seq = list(cols)
+    seq = _from_end(_from_end(list(cols), head)[::-1], tail)[::-1]
     if seq[0] != head:
         seq = _line(head, seq[0])[:-1] + seq
     if seq[-1] != tail:
         seq = seq + _line(seq[-1], tail)[1:]
     return _stairs(seq, first=first.get('direction'), last=last.get('direction')), (first, last)
+
+
+def _from_end(cols: list, end) -> list:
+    """``cols`` without the leading columns behind ``end``, a recorded rail end inside their span.
+
+    An end at or before the first column, judged along the way's first few columns, keeps them all.
+    The cut is at the column nearest ``end``, the furthest along of equals.
+    """
+    if not cols:
+        return cols
+    (x0, z0), (x1, z1) = cols[0], cols[min(2, len(cols) - 1)]
+    if (end[0] - x0) * (x1 - x0) + (end[1] - z0) * (z1 - z0) <= 0:
+        return cols
+    k = min(range(len(cols)), key=lambda i: (abs(cols[i][0] - end[0]) + abs(cols[i][1] - end[1]), -i))
+    return cols[k:]
 
 
 def _sections(cols, half_width, close: bool = False) -> list:
@@ -1725,13 +1742,18 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
         d.level['rail'] = f[0] + 1
     if not rail:
         d.inferences.append('bore level is inferred from portal ground: lidar cannot see a bore')
-    secs = _sections(cols, iw + 1)
+    # a diagonal bore has one-cell holes between its sections unless they are closed (#762)
+    secs = _sections(cols, iw + 1, close=True)
+    rail_cols = {c for path in paths for c in path[1:-1]} if rail else set()
     for i, row in enumerate(secs):
         fl, top_y = f[i], ceiling(f[i])
         height = terrain.cover_at(*cols[i])
         covered = height is not None and height >= top_y
         inner = row[1:-1] if len(row) > 2 else row
         edges = (row[0], row[-1]) if len(row) > 2 else ()
+        # no lining stands on a rail column: at a bend one section's wall crosses another's track
+        inner = [*inner, *(c for c in edges if c in rail_cols)]
+        edges = [c for c in edges if c not in rail_cols]
         for x, z in inner:
             d.put(x, fl, z, p['deck_block'])
             d.bore.add((x, fl, z))
