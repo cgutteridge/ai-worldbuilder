@@ -252,7 +252,7 @@ def check_readiness(reg, *, policy=None):
         if view.ground == 'generated' and view.trees and view.decor and not view.labels:
             out.append(_issue(f'needs-labels:{cellmath.cell_id(cell)}', SEVERITY_ERROR,
                               f'cell {cellmath.cell_id(cell)} needs labels; run road_labels.py --world <world> '
-                              f'--cell {cellmath.cell_id(cell)} --apply (zero labels is valid)'))
+                              f'{cellmath.cell_option(cell)} --apply (zero labels is valid)'))
         for step in report.get('streams', ()):
             from cell_readiness import stream_text
             out.append(_issue(f"stream:{cellmath.cell_id(cell)}:{step['way']}", SEVERITY_WARN,

@@ -359,6 +359,57 @@ class RegroupTests(RegroupCase):
         self.assertTrue(any('owned by shed_w77' in t for t in result['blockers']), result['blockers'])
         self.assertTrue(any(t.startswith('shed_w77 has since written') for t in result['later']), result['later'])
 
+    def shed_in_the_way(self, jw):
+        """A later build holding one position the combined plan writes and the old features did not."""
+        clean = self.regroup(jw, ROAD, NORTH)
+        plan, _doc = S.build(clean['spec'], jw.reg, flat, retiring=(ROAD, NORTH))
+        taken = set(jw.reg.recorded(ROAD)) | set(jw.reg.recorded(NORTH))
+        free = min(p for p, block in plan.cells.items() if block != 'minecraft:air' and p not in taken)
+        jw.build('shed_w77', 'feature', {free: 'minecraft:bricks'}, cell=(0, 0))
+
+    def test_declared_modifies_clears_a_clash_and_is_saved(self):
+        with JournalWorld() as jw:
+            self.built_pair(jw)
+            self.shed_in_the_way(jw)
+            blocked = self.regroup(jw, ROAD, NORTH)
+            result = R.regroup(jw.reg, [ROAD, NORTH], ground=flat, frame=self.frame, undo_checks=no_checks,
+                               modifies=['shed_w77'])
+            text = R.report(result, jw.reg, 'synthetic', [ROAD, NORTH])
+            R.save(result, jw.root)
+            saved = S.load_spec(jw.root / 'site' / 'builds' / f'{ROAD}.json')
+        self.assertTrue(any('--modifies shed_w77' in t for t in blocked['blockers']), blocked['blockers'])
+        self.assertEqual(result['blockers'], [])
+        self.assertEqual(saved['modifies'], ['shed_w77'])
+        self.assertIn(f'{ROAD} {NORTH} --modifies shed_w77 --apply', text)
+        self.assertIn('may overwrite (modifies): shed_w77', text)
+
+    def test_modifies_is_added_to_an_already_saved_spec_only_with_apply(self):
+        import script_env
+        with JournalWorld() as jw:
+            self.built_pair(jw)
+            R.save(self.regroup(jw, ROAD, NORTH), jw.root)
+            self.shed_in_the_way(jw)
+            path = jw.root / 'site' / 'builds' / f'{ROAD}.json'
+            with mock.patch.object(script_env, 'activate_world_from_args'), \
+                    mock.patch.object(registry, 'view_registry', return_value=jw.reg), \
+                    mock.patch.object(R, '_map_evidence', wraps=lambda root, _f: real(root, self.frame)), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(R.main(['--world', 'synthetic', ROAD]), 1)
+                self.assertEqual(R.main(['--world', 'synthetic', ROAD, '--modifies', 'shed_w77']), 0)
+                self.assertNotIn('modifies', S.load_spec(path))
+                self.assertEqual(R.main(['--world', 'synthetic', ROAD, '--modifies', 'shed_w77', '--apply']), 0)
+            self.assertEqual(S.load_spec(path)['modifies'], ['shed_w77'])
+            self.assertEqual(self.regroup(jw, ROAD)['blockers'], [])
+        self.assertIn(f'{ROAD} --modifies shed_w77 --apply', out.getvalue())
+
+    def test_modifies_refuses_an_unbuilt_or_regrouped_name(self):
+        with JournalWorld() as jw:
+            self.built_pair(jw)
+            for name, why in (('typo_w1', 'holds no build'), (NORTH, 'part of this regroup')):
+                with self.assertRaisesRegex(S.StructureRefused, why):
+                    R.regroup(jw.reg, [ROAD, NORTH], ground=flat, frame=self.frame, undo_checks=no_checks,
+                              modifies=[name])
+
     def test_main_saves_only_with_apply(self):
         import script_env
         with JournalWorld() as jw:

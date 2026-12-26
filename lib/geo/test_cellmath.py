@@ -148,6 +148,13 @@ def _legacy_components_4(cells):
     return out
 
 
+class CellOptionTest(unittest.TestCase):
+    def test_a_negative_first_index_is_joined_with_equals(self):
+        self.assertEqual(C.cell_option((3, -4)), '--cell 3,-4')
+        self.assertEqual(C.cell_option((-3, 4)), '--cell=-3,4')
+        self.assertEqual(C.cell_option('-3,4'), '--cell=-3,4')
+
+
 class ComponentsTest(unittest.TestCase):
     def _samples(self):
         import random

@@ -337,7 +337,9 @@ files back. A stopped `--apply` is finished by running the tool again: the road 
 stays in place until the combined one replaces it, and any old spec still beside the combined one is
 listed and moved by `--apply`. The tool prints the remaining commands (undo newest first, dismiss
 retired plan names, prepare, apply); a dismissal that was skipped stays listed after the combined
-bridge is built. Each live write needs the owner's go-ahead. The combined spec refuses to build while
+bridge is built. A clash with ground or a later build blocks the regroup; where the overlap is intended,
+rerun with `--modifies PLAN` (repeatable) for the plan the report names. It is recorded in the combined
+spec, also in one already saved. Each live write needs the owner's go-ahead. The combined spec refuses to build while
 a feature it replaces still stands (`retires`). A widened deck over rails records its planned decks
 again, so re-plan the railway before the first undo when the dry run says so.
 

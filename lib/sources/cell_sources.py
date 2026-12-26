@@ -31,7 +31,7 @@ from script_env import (  # noqa: E402
 )
 
 from coverage import registry_rollup_rows  # noqa: E402
-from cellmath import cell_bbox, cell_of, mc_tile_for_cell  # noqa: E402
+from cellmath import cell_bbox, cell_of, cell_option, mc_tile_for_cell  # noqa: E402
 from geo import tiles_for_bbox  # noqa: E402
 from ground_sources import cell_coverage, references_for_cell  # noqa: E402
 from osgb import to_osgb  # noqa: E402
@@ -672,7 +672,7 @@ def source_checklist(tx: int, tz: int, *, today: date | None = None) -> list[str
             )
     lines += [
         '  Record each attempt, hit or miss, once:',
-        f'    python3 scripts/cell_sources.py --cell {tx},{tz} --record SOURCE --result found|partial|none|blocked --note "..."',
+        f'    python3 scripts/cell_sources.py {cell_option((tx, tz))} --record SOURCE --result found|partial|none|blocked --note "..."',
         '  A second attempt on the same source needs --retry-reason (new area, new date, tool fixed),',
         f'  unless the prior evidence is stale (≥{STALE_DAYS} days) — then refresh freely.',
     ]
@@ -693,7 +693,7 @@ def fetch_commands(tx: int, tz: int) -> list[str]:
     e, n = to_osgb(cx, cz)
     vm = vmc.project_status()
     return [
-        f'python3 shims/google_aerial.py sheet --cell {tx},{tz} --dry-run   # state source, filename and size; '
+        f'python3 shims/google_aerial.py sheet {cell_option((tx, tz))} --dry-run   # state source, filename and size; '
         'then rerun without --dry-run, Read and --record google-satellite',
         f'python3 scripts/ref_manifest.py find --xz {cx},{cz}',
         f'python3 scripts/geo.py tiles --bbox {bbox} --zoom 18 --mosaic 3',
@@ -708,7 +708,7 @@ def fetch_commands(tx: int, tz: int) -> list[str]:
         f'(buildings+highways+landuse+water+waterway+barrier+furniture+pedestrian+natural+leisure); '
         f'writes reference/{vmc.REFERENCE_DIRNAME}/',
         f'python3 scripts/osm_footprints.py frontage --bbox {x0},{z0},{x1},{z1}',
-        f'python3 scripts/coverage.py --world {ROOT.name} status --cell {tx},{tz}',
+        f'python3 scripts/coverage.py --world {ROOT.name} status {cell_option((tx, tz))}',
     ]
 
 
@@ -746,7 +746,7 @@ def render_guide(tx: int, tz: int, *, idx: OSMIndex | None = None) -> str:
     x0, z0, x1, z1 = osm['bbox_mc']
     parts = [
         f'CELL SOURCES — tx={tx} tz={tz}',
-        f'Updated: {date.today().isoformat()}  (regenerate: python3 scripts/cell_sources.py --cell {tx},{tz} --write)',
+        f'Updated: {date.today().isoformat()}  (regenerate: python3 scripts/cell_sources.py {cell_option((tx, tz))} --write)',
         '',
         'Purpose: one-time prep when this cell opens. Build chats read THIS file + manifest ids;',
         'do not re-research the whole cell each queue item. Per build step: still at most one',

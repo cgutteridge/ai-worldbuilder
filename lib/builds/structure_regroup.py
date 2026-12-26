@@ -13,6 +13,9 @@ own checks, and needs the owner's go-ahead.
   python3 scripts/structure_regroup.py --world WORLD structure_0_0_1 structure_0_0_2 --apply
   python3 scripts/structure_regroup.py --world WORLD structure_0_0_1       # the steps still left
 
+``--modifies PLAN`` (repeatable) lets the combined spec overwrite an earlier build the report names as
+a clash, such as a ground layer or a later build. Only name one when the overlap is intended.
+
 Map ways that are pavements of the named road bridges and are not recorded anywhere join from the
 cached map clips. A way recorded by another saved or built feature refuses until that feature is
 named too.
@@ -208,7 +211,17 @@ def _refuse_outside_joins(root, names: list, retired: set) -> None:
                                      f"({', '.join(sorted(retired))}); re-save that spec first")
 
 
-def _combine(specs: list, rows: dict, host: dict, retired: set) -> dict:
+def _check_modifies(reg, extra: set, regrouped: set) -> None:
+    """Each newly declared plan must own something and not be one of the regrouped features."""
+    for name in sorted(extra):
+        if name in regrouped:
+            raise S.StructureRefused(f'refusing: --modifies {name} is part of this regroup, which needs no '
+                                     'modifies for it')
+        if not any(e.kind == 'build' and not e.undone for e in reg.entries(plan=name)):
+            raise S.StructureRefused(f'refusing: --modifies {name}: the journal holds no build of it')
+
+
+def _combine(specs: list, rows: dict, host: dict, retired: set, extra: set) -> dict:
     """The combined spec under the host's name, everything but its planned decks and ``retires``."""
     name = host['name']
     spec = {'kind': S.KIND, 'name': name, 'cell': list(host['cell']), 'n': host['n'],
@@ -239,7 +252,7 @@ def _combine(specs: list, rows: dict, host: dict, retired: set) -> dict:
             if row['neighbour'] not in retired | {name}]
     if pins:
         spec['join_pins'] = sorted(pins, key=lambda r: (r['member'], r['with']))
-    modifies = sorted({m for old in specs for m in old.get('modifies', ())} - retired - {name})
+    modifies = sorted(({m for old in specs for m in old.get('modifies', ())} | extra) - retired - {name})
     if modifies:
         spec['modifies'] = modifies
     reasons = list(dict.fromkeys(old['build_alone'] for old in specs if old.get('build_alone')))
@@ -282,7 +295,8 @@ def _clashes(reg, spec: dict, plan, retiring: list) -> list:
         if state != plan.cells[pos]:
             found.setdefault(owner, []).append(pos)
     return [f'the combined plan would write {len(at)} block(s) owned by {owner}, first at {list(at[0])}; '
-            'the apply would refuse' for owner, at in sorted(found.items())]
+            f'the apply would refuse (if the overlap is intended, rerun with --modifies {shlex.quote(owner)})'
+            for owner, at in sorted(found.items())]
 
 
 def rebuild_notes(reg, name: str, removed: list) -> list:
@@ -391,15 +405,19 @@ def _dismissals(reg, spec: dict, retiring_files: list) -> list:
     return out
 
 
-def _resume(reg, spec: dict, ground, undo_checks) -> dict:
-    """The steps left for a combined spec that is already saved."""
+def _resume(reg, spec: dict, ground, undo_checks, extra: set) -> dict:
+    """The steps left for a combined spec that is already saved, with any newly declared ``modifies``."""
     from planned_decks import report_railway_updates
+    extra = extra - set(spec.get('modifies', ()))
+    _check_modifies(reg, extra, {spec['name'], *(row['feature'] for row in spec.get('retires', ()))})
+    if extra:
+        spec = S.load_spec_dict({**spec, 'modifies': sorted({*spec.get('modifies', ()), *extra})})
     order = sorted(S.standing_retired(spec, reg), key=lambda n: -_standing(reg, n))
     leftover = _leftovers(reg.root, spec)
     report_railway_updates(spec, reg)
     ground = S.ground_for_spec(spec) if ground is None else ground
     return {**_preview(reg, spec, ground, order, undo_checks, [p.stem for p in leftover]),
-            'saved': True, 'added': [], 'retire': leftover}
+            'saved': True, 'added': [], 'retire': leftover, 'amended': sorted(extra)}
 
 
 def _require_pavements(specs: list, rows: dict, paved: dict) -> None:
@@ -431,7 +449,7 @@ def _require_level_pins(specs: list, doc: dict, paved: dict) -> None:
                                          "road deck's, so it is not a pavement")
 
 
-def regroup(reg, names, *, ground=None, frame=None, undo_checks=rebuild_notes) -> dict:
+def regroup(reg, names, *, ground=None, frame=None, undo_checks=rebuild_notes, modifies=()) -> dict:
     """Plan a regroup. Reads only; :func:`save` writes its specs.
 
     @param reg: cell journal of the world
@@ -440,8 +458,10 @@ def regroup(reg, names, *, ground=None, frame=None, undo_checks=rebuild_notes) -
     @param ground: lidar arrays or ``(x, z) -> y``; cached lidar when omitted
     @param frame: world frame for the cached map clips
     @param undo_checks: ``(reg, name, removed) -> lines`` naming preparation an undo will need
+    @param modifies: earlier plans the combined spec may also overwrite
     @returns: ``spec``, ``doc``, ``undo`` (newest first), ``retire`` (old spec files), ``added`` (map
-        ways joining), ``blockers``, ``later``, ``waiting``, ``readiness`` and ``saved``
+        ways joining), ``blockers``, ``later``, ``waiting``, ``readiness``, ``saved`` and, for a saved
+        spec, ``amended`` (``modifies`` it does not record yet)
     @raises StructureRefused: when the named specs cannot be combined
     @raises NotReady: when the combined spec waits for a neighbour or line feature
     """
@@ -454,7 +474,7 @@ def regroup(reg, names, *, ground=None, frame=None, undo_checks=rebuild_notes) -
     if len(old) == 1 and old[0][1].get('retires'):
         rebuilt = _rebuilt(reg, old[0][1])
         if not rebuilt:
-            return _resume(reg, old[0][1], ground, undo_checks)
+            return _resume(reg, old[0][1], ground, undo_checks, set(modifies))
     specs = [spec for _path, spec in old]
     records, complexes, mapped = _map_evidence(reg.root, frame)
     rows = _member_rows(specs)
@@ -468,6 +488,10 @@ def regroup(reg, names, *, ground=None, frame=None, undo_checks=rebuild_notes) -
 
     added = _add_pavements(reg.root, rows, records, complexes, terrain)
     if rebuilt and not added:  # regrouped before, and the map shows no further pavement
+        new = sorted(set(modifies) - set(old[0][1].get('modifies', ())))
+        if new:
+            raise S.StructureRefused(f"refusing: {old[0][1]['name']} is already built and nothing is left to "
+                                     f"regroup, so --modifies {', '.join(new)} has no use")
         return {'spec': old[0][1], 'done': True, 'blockers': [], 'saved': True,
                 'retire': _leftovers(reg.root, old[0][1])}
     ways = {_way(row) for row in rows.values()}
@@ -478,7 +502,9 @@ def regroup(reg, names, *, ground=None, frame=None, undo_checks=rebuild_notes) -
     built = {n: seq for n in names if (seq := _standing(reg, n)) is not None}
     retired = (set(names) | set(dismiss)) - {host['name']}
     _refuse_outside_joins(reg.root, names, retired)
-    spec = _combine(specs, rows, host, retired)
+    extra = set(modifies) - {m for old_spec in specs for m in old_spec.get('modifies', ())}
+    _check_modifies(reg, extra, retired | {host['name']})
+    spec = _combine(specs, rows, host, retired, extra)
     carried = {row['feature']: row['entry'] for old_spec in specs for row in old_spec.get('retires', ())
                if row['entry'] is not None}
     entries = {**carried, **{n: None for n in retired}, **built}
@@ -499,7 +525,7 @@ def regroup(reg, names, *, ground=None, frame=None, undo_checks=rebuild_notes) -
     decks = {k: v for old_spec in specs for k, v in old_spec.get('planned_decks', {}).items()}
     changed = sorted(k for k, v in spec.get('planned_decks', {}).items() if decks.get(k) != v)
     return {**result, 'saved': False, 'added': added, 'retire': [path for path, _spec in old],
-            'changed_decks': changed}
+            'changed_decks': changed, 'modifies': sorted(extra)}
 
 
 def _retired_path(root, path: Path) -> Path:
@@ -516,28 +542,33 @@ def _retired_path(root, path: Path) -> Path:
 def save(result: dict, root) -> list:
     """Write the combined spec and move the old specs to ``site/builds/retired/``. Spec files only.
 
+    An already saved spec is rewritten only to add ``modifies``.
+
     The old spec under the combined name is copied there first and replaced in one step, so a save
     stopped anywhere leaves a spec under every standing feature's name or a combined spec whose
     :func:`regroup` finishes the moves.
 
-    @param result: :func:`regroup` result; a saved one only moves the files still left
+    @param result: :func:`regroup` result; a saved one moves the files still left and records ``amended``
     @returns: the retired files' new paths
     @raises StructureRefused: when the regroup has blockers
     """
     old, moved = list(result['retire']), []
-    if not result['saved']:
+    write = not result['saved'] or bool(result.get('amended'))
+    if write:
         if result['blockers']:
             raise S.StructureRefused('refusing: ' + '; '.join(result['blockers']))
         spec = result['spec']
         target = _builds(root) / f"{spec['name']}.json"
         staged = target.with_name(f'.{target.name}.tmp')
         staged.write_text(json.dumps(spec, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    if not result['saved']:
         for path in [p for p in old if p.name == target.name]:
             moved.append(_retired_path(root, path))
             copying = moved[-1].with_name(f'.{moved[-1].name}.tmp')
             shutil.copyfile(path, copying)
             os.replace(copying, moved[-1])  # no partial spec under a retired name
             old.remove(path)
+    if write:
         os.replace(staged, target)
     for path in old:
         moved.append(_retired_path(root, path))
@@ -584,8 +615,12 @@ def steps(result: dict, reg, world: str, names: list) -> list:
 
     out = []
     if not result['saved']:
+        flags = ''.join(f' --modifies {shlex.quote(m)}' for m in result.get('modifies', ()))
         out.append(('save the combined spec and retire the old ones (spec files only)',
-                    [f"{here} {' '.join(names)} --apply"]))
+                    [f"{here} {' '.join(names)}{flags} --apply"]))
+    elif result.get('amended'):
+        flags = ''.join(f' --modifies {shlex.quote(m)}' for m in result['amended'])
+        out.append(('add modifies to the saved spec (spec files only)', [f'{here} {name}{flags} --apply']))
     elif result['retire']:
         out.append((f"move the old specs still beside it: {', '.join(p.stem for p in result['retire'])} "
                     '(spec files only)', [f'{here} {name} --apply']))
@@ -630,6 +665,8 @@ def report(result: dict, reg, world: str, names: list) -> str:
     if result['added']:
         lines.append(f"  from the map, recorded by no spec: {', '.join(result['added'])}")
     lines.append(S.report(result['doc']))
+    if spec.get('modifies'):
+        lines.append(f"may overwrite (modifies): {', '.join(spec['modifies'])}")
     if result.get('changed_decks'):
         lines.append(f"planned decks over rails change for way(s) {', '.join(result['changed_decks'])}")
     lines.extend(f'note: {t}' for t in result['later'])
@@ -653,22 +690,24 @@ def main(argv=None) -> int:
     ap.add_argument('specs', nargs='+', help='saved structure spec names, e.g. structure_0_0_1')
     ap.add_argument('--apply', action='store_true',
                     help='save the combined spec and retire the old ones: files only, no blocks or journal')
+    ap.add_argument('--modifies', action='append', default=[], metavar='PLAN',
+                    help='earlier build the combined spec may overwrite, for an intended overlap; repeatable')
     args = ap.parse_args(argv)
     script_env.activate_world_from_args(args)
     from cell_registry import view_registry
     reg = view_registry()
     names = [Path(n).name.removesuffix('.json') for n in args.specs]
     try:
-        result = regroup(reg, names)
-        unsaved = not result['saved']
-        if args.apply and (result['retire'] if not unsaved else not result['blockers']):
+        result = regroup(reg, names, modifies=args.modifies)
+        unsaved, amended = not result['saved'], bool(result.get('amended'))
+        if args.apply and (not result['blockers'] if unsaved or amended else result['retire']):
             for path in save(result, reg.root):
                 print(f'retired {path}')
-            if unsaved:
+            if unsaved or amended:
                 print(f"saved site/builds/{result['spec']['name']}.json")
             print('spec files only: no blocks or journal entries were written')
-            result = {**result, 'saved': True, 'retire': []}
-        elif unsaved or result['retire']:
+            result = {**result, 'saved': True, 'retire': [], 'amended': []}
+        elif unsaved or amended or result['retire']:
             print('dry run: nothing written')
         print(report(result, reg, args.world, names))
     except (NotReady, S.StructureRefused, ValueError) as exc:

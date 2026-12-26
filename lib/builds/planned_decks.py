@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import structure_evidence as se
+from cellmath import cell_option
 
 
 def deck_record(top, underside, reason):
@@ -75,7 +76,7 @@ def report_railway_updates(spec, reg=None, *, root=None):
                 continue
             updates.append({'railway': entry.plan, 'deck': key})
             print(f"{spec['name']}: {entry.plan} needs deck {key} at top {row['top']}, "
-                  f"underside {row['underside']}; plan railway_build.py --cell "
-                  f"{entry.cell[0]},{entry.cell[1]} --amend with the original extracts; "
+                  f"underside {row['underside']}; plan railway_build.py "
+                  f"{cell_option(entry.cell)} --amend with the original extracts; "
                   "review and apply the saved amendment before building this feature")
     return updates

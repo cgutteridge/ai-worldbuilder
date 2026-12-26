@@ -167,8 +167,7 @@ def rebuild_refusals(target, registry, policy, *, removed=()):
                   if evidence_feature else policy.check(cell, 'build', redoing=undoing))
         if not report['ready']:
             label = f'{cell[0]},{cell[1]}'
-            flag = '--cell=' if label.startswith('-') else '--cell '  # as cell_readiness.cell_option
-            preparation = f'python3 scripts/cell_registry.py --world <name> prepare {flag}{label} --apply'
+            preparation = f'python3 scripts/cell_registry.py --world <name> prepare {cellmath.cell_option(cell)} --apply'
             preparation += (f' --evidence-only --feature {evidence_target}' if evidence_feature else
                             ' (resolve listed aerial coverage/cache steps first)')
             refused.append((cell, report, f'{label}: {describe_blockers(report)}; run {preparation}'))

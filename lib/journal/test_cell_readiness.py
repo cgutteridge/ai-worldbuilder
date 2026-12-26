@@ -2701,7 +2701,7 @@ class RailwayEvidenceTest(unittest.TestCase):
             code = cell_registry.main(['--world', 'unit-test', 'prepare', '--cell', '1,0',
                                        '--evidence-only', '--feature', 'railway_m2_3'])
         self.assertEqual(code, 2)
-        self.assertIn('cell_registry.py --world unit-test propose-features --cell -2,3 --record', out.getvalue())
+        self.assertIn('cell_registry.py --world unit-test propose-features --cell=-2,3 --record', out.getvalue())
         self.assertIn('also records other eligible features', out.getvalue())
         self.assertEqual(self.world.reg.journal_path.read_bytes(), before)
 
