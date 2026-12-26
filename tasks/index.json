@@ -28,15 +28,15 @@
     {
       "id": 770,
       "title": "Bridge parts 4: river road bridge trial with both pavements",
-      "status": "doing",
+      "status": "todo",
       "priority": "medium",
       "complexity": "m",
       "blockedBy": [
         
       ],
       "builderTask": true,
-      "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 4: dry run of the river road bridge (acceptance 3), then undo and apply only with the owner's go-ahead, and the owner's in-game verdict (acceptance 4). Includes the built stone footbridge and road bridge regroup."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
+      "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 4: dry run of the river road bridge (acceptance 3), then undo and apply only with the owner's go-ahead, and the owner's in-game verdict (acceptance 4). Includes the built stone footbridge and road bridge regroup.\n\nReturned to todo: Dry run done; live rebuild waits for the owner's go-ahead\n\n[tasks CLI] Status update recorded; subject to human review."
+    },
     {
       "id": 771,
       "title": "Reconcile --fix upgrades a mismatched build that owns no positions without reading it back",
