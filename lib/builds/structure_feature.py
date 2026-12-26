@@ -16,7 +16,8 @@ Header:
 * ``members``: one row per structure: ``structure`` (a :func:`structure_evidence.to_dict`
   record), optional ``recipe`` and ``params`` (see :func:`structure_plan.resolve_params`),
   optional ``material_hint`` (block parameters read from the evidence frames, under ``params``),
-  optional ``split_out``. A rail-carrying member also needs ``abutments``, exactly two, in the
+  optional ``split_out``, and for a path bridge near a road bridge ``pavement_test`` (the recorded
+  verdict of :mod:`pavement_members`; ``params.pavement_of``, a way id or false, overrides it). A rail-carrying member also needs ``abutments``, exactly two, in the
   crossing form (``feature``, ``line_id``, ``source``, ``ends``): the landed railway features
   whose recorded gap ends the structure must fit.
 * ``generated_building_join_pins``: optional provenance for the generated portion of
@@ -36,6 +37,12 @@ Header:
 * ``surface``: optional ``[[x, z, y], ...]`` ground levels that replace lidar terrain at those
   columns. A bridge split out of a station (#605) records the station's platform tops and track
   formation here. Current journal-owned built levels take precedence over these planned levels.
+
+**Pavements (ADR 009, bridge parts).** A road bridge and the footway bridges that are its pavements
+are proposed as one spec. Surfaces, supports and edges are not combined yet: the road members are
+planned as alone, then each pavement as its own footbridge yielding to them, and the plan says so.
+A pavement that cannot be planned that way is left out with its reason, and the road bridge still
+builds. A footway whose host is already built without it is refused: it needs a regroup.
 
 **Readiness.** A rail-carrying member refuses (:class:`NotReady`, nothing written) until both
 abutting line features are landed and their recorded ends match. A member with ``join_pins``
@@ -71,6 +78,7 @@ import sys
 from pathlib import Path
 
 import cellmath
+import pavement_members
 import structure_plan
 from crossing_feature import NotReady, _parse_abutment, feature_name, require_ready as _require_line
 from site_kit import Plan
@@ -107,18 +115,60 @@ def structure_name(cell, n: int) -> str:
     return feature_name(KIND, cell, n)
 
 
-def proposals_from_evidence(ways, ground=None, *, frames=(), cell_size=None) -> list:
+def proposals_from_evidence(ways, ground=None, *, frames=(), cell_size=None, settled=None,
+                            overrides=None, split_out=()) -> list:
     """Propose complete connected complexes from explicit map and lidar evidence.
 
+    A road bridge and its pavement members (:mod:`pavement_members`) are one complex.
     Home is the cell with most distinct deck columns (cell order breaks ties).
     Number complexes per home in numeric member-id order before filtering by cell.
     Source tags and frame ids travel with the candidate into its saved spec.
+
+    @param settled: terrain lookup ``(x, z) -> y`` for the pavement level test; ``ground`` when omitted
+    @param overrides: ``{way id: pavement_of value}`` from saved specs
+    @param split_out: way ids saved as split out, never pavements
     """
-    from collections import Counter
-    from structure_evidence import build_structures, connected_complexes, to_dict
+    return _proposals(_grouped_evidence(ways, ground, cell_size), frames=frames, cell_size=cell_size,
+                      terrain=settled if settled is not None else ground,
+                      overrides=overrides, split_out=split_out)
+
+
+def _grouped_evidence(ways, ground, cell_size) -> tuple:
+    """``(connected complexes, mapped tags by way id)``: all that depends on the ways alone."""
+    from structure_evidence import build_structures, connected_complexes
     mapped = {str(w['osm_id']): copy.deepcopy(w.get('tags') or {}) for w in ways}
+    return connected_complexes(build_structures(ways, ground, cell_size=cell_size)), mapped
+
+
+def _proposals(evidence, *, frames, cell_size, terrain, overrides, split_out) -> list:
+    """Candidates from :func:`_grouped_evidence`, pavements merged into their host's complex."""
+    from collections import Counter
+    from structure_evidence import _id_key, to_dict
+    complexes, mapped = evidence
+    records = {s.osm_id: to_dict(s) for group in complexes for s in group}
+    overrides = {k: v for k, v in (overrides or {}).items() if k in records}
+    tests = pavement_members.judge_pavements(
+        records.values(), None if terrain is None else structure_plan.Terrain(terrain),
+        overrides=overrides, split_out=split_out)
+    parent = list(range(len(complexes)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    group_of = {s.osm_id: i for i, group in enumerate(complexes) for s in group}
+    for osm_id, test in tests.items():
+        if test['pavement']:
+            for host in test['host']:
+                parent[find(group_of[osm_id])] = find(group_of[host])
+    merged: dict = {}
+    for i, group in enumerate(complexes):
+        merged.setdefault(find(i), []).extend(group)
     counts, out = {}, []
-    for members in connected_complexes(build_structures(ways, ground, cell_size=cell_size)):
+    for members in sorted((sorted(g, key=lambda s: _id_key(s.osm_id)) for g in merged.values()),
+                          key=lambda g: _id_key(g[0].osm_id)):
         columns = set().union(*(s.deck for s in members))
         coverage = Counter(cellmath.cell_of(x, z, size=cell_size) for x, z in columns)
         home = min(coverage, key=lambda c: (-coverage[c], c))
@@ -127,14 +177,24 @@ def proposals_from_evidence(ways, ground=None, *, frames=(), cell_size=None) -> 
         name = structure_name(home, n)
         refs = [s.osm_id for s in members]
         evidence_ids = set(refs) | {c.osm_id for s in members for c in s.crosses}
+        rows = []
+        for s in members:
+            row = {'structure': records[s.osm_id]}
+            if s.osm_id in overrides:
+                row['params'] = {'pavement_of': overrides[s.osm_id]}
+            if s.osm_id in tests:
+                row['pavement_test'] = tests[s.osm_id]
+            rows.append(row)
+        hosted = any(tests.get(r, {}).get('pavement') for r in refs)
+        lead = next((s for s in members if hosted and s.form == 'road_bridge'), members[0])
         out.append({'id': name, 'kind': KIND, 'name': name, 'cell': list(home),
                     'home': list(home), 'n': n, 'cells': [list(c) for c in sorted(coverage)],
                     'member_ids': [s.id for s in members], 'refs': ['w' + r for r in refs],
-                    'label': f'{members[0].form.replace("_", " ")} ({len(members)} members)',
+                    'label': f'{lead.form.replace("_", " ")} ({len(members)} members)',
                     'bbox': [min(x for x, z in columns), min(z for x, z in columns),
                              max(x for x, z in columns), max(z for x, z in columns)],
                     'area': len(columns),
-                    'members': [{'structure': to_dict(s)} for s in members],
+                    'members': rows,
                     'evidence': {'osm': {r: mapped[r] for r in sorted(evidence_ids) if r in mapped},
                                  'frames': sorted(set(frames))}})
     return out
@@ -147,7 +207,8 @@ def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> l
     a connected complex into independent proposals. Duplicate ways use the longest
     geometry, with deterministic content tie breaks. Explicit source/frame inputs
     provide the fixture seam. Missing clips yield no proposals.
-    The cell-independent complexes are reused within a process while the clips are unchanged.
+    The map evidence is reused within a process while the clips are unchanged. Pavement grouping
+    also reads cached lidar ground and the ``pavement_of`` / ``split_out`` of saved specs.
     """
     from vector_map_clips import memo_over_clips
     from world_frame import load_frame
@@ -162,17 +223,54 @@ def proposal(cell, reg, *, source=None, frame=None, frames=(), ground=None) -> l
     if not sources:
         return []
     frame = frame or load_frame(Path(reg.root) / 'config/world-frame.json')
-    frames = tuple(frames)
-
-    def build():
-        return proposals_from_evidence(_ways_from_clips(sources, frame), ground, frames=frames)
-
-    def touches(item):
-        return list(cell) in item['cells']
 
     if ground is not None:
-        return [p for p in build() if touches(p)]
-    return memo_over_clips(('structure', frames), sources, frame, build, touches)
+        evidence = _grouped_evidence(_ways_from_clips(sources, frame), ground, None)
+    else:
+        evidence = tuple(memo_over_clips(
+            ('structure',), sources, frame,
+            lambda: list(_grouped_evidence(_ways_from_clips(sources, frame), None, None)),
+            lambda _row: True))
+    overrides, split_out = _saved_pavement_params(reg.root)
+    found = _proposals(evidence, frames=tuple(frames), cell_size=None,
+                       terrain=ground if ground is not None else _cached_terrain(),
+                       overrides=overrides, split_out=split_out)
+    return [item for item in found if list(cell) in item['cells']]
+
+
+def _saved_pavement_params(root) -> tuple:
+    """``({way id: pavement_of}, split-out way ids)`` recorded on saved structure specs."""
+    overrides, split_out = {}, set()
+    for path in sorted((Path(root) / 'site' / 'builds').glob('structure_*.json')):
+        try:
+            members = load_spec(path)['members']
+        except (OSError, ValueError):
+            continue  # the registry check reports a malformed spec
+        for member in members:
+            osm_id = member['structure']['osm_id']
+            value = member.get('params', {}).get('pavement_of')
+            if value is not None:
+                overrides[osm_id] = value
+            if member.get('split_out'):
+                split_out.add(osm_id)
+    return overrides, split_out
+
+
+def _cached_terrain():
+    """Terrain lookup over cached lidar, loaded per cell; None where there is no usable lidar."""
+    held: dict = {}
+
+    def at(x, z):
+        cell = cellmath.cell_of(x, z)
+        if cell not in held:
+            try:
+                from railway_feature import ground_for_box
+                held[cell] = structure_plan.Terrain(ground_for_box(cellmath.bounds(cell)))
+            except Exception:  # no usable lidar: the level stays unknown and the inference line says so
+                held[cell] = None
+        return None if held[cell] is None else held[cell](x, z)
+
+    return at
 
 
 def _ways_from_clips(sources, frame) -> list:
@@ -261,18 +359,27 @@ def write_candidate_spec(candidate, root, ground=None, *, abutments=None, reg=No
         if joins is not None:
             member['abutments'] = copy.deepcopy(joins)
     spec = load_spec_dict(spec)
+    if reg is not None:
+        refused = built_host_refusal(spec, reg, ground)
+        if refused:
+            raise ValueError(refused)
     if spec.get('building_landings') and ground is None:
         raise ValueError('recording building landings needs ground to plan their door pins')
     spec = record_planned_decks(spec, ground, reg, refresh_pins=False)
     target = Path(root) / 'site' / 'builds' / (spec['name'] + '.json')
     if target.exists():
-        if load_spec(target) == spec:
+        # a spec saved before the pavement test lacks its record; that alone is no difference
+        if _without_tests(load_spec(target)) == _without_tests(spec):
             return target
         raise ValueError(f'saved structure spec differs: {target}')
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open('x', encoding='utf-8') as fh:
         fh.write(json.dumps(spec, indent=2, sort_keys=True) + '\n')
     return target
+
+
+def _without_tests(spec) -> dict:
+    return {**spec, 'members': [{k: v for k, v in m.items() if k != 'pavement_test'} for m in spec['members']]}
 
 
 # ---------------------------------------------------------------- spec
@@ -344,6 +451,19 @@ def _check_member(raw, seen: set) -> dict:
                                   {**hint, **params})
     if not isinstance(raw.get('split_out', False), bool):
         raise ValueError('split_out must be true or false')
+    footway = pavement_members.is_footway(st)
+    if params.get('pavement_of') is not None:
+        if not footway:
+            raise ValueError(f"member {st['id']} is not a path bridge and takes no pavement_of")
+        if type(params['pavement_of']) is int:
+            params['pavement_of'] = str(params['pavement_of'])
+    test = raw.get('pavement_test')
+    if test is not None and (not footway or not isinstance(test, dict) or not isinstance(test.get('pavement'), bool)
+                             or not isinstance(test.get('text'), str)
+                             or not (test.get('host') is None or (isinstance(test['host'], list)
+                                     and all(isinstance(h, str) for h in test['host'])))
+                             or (test['pavement'] and not test.get('host'))):
+        raise ValueError(f"member {st['id']}: pavement_test needs a path bridge, pavement, host and text")
     abutments = raw.get('abutments') or []
     if st['carrier'] == 'rail':
         if not isinstance(abutments, list) or len(abutments) != 2:
@@ -398,6 +518,8 @@ def load_spec_dict(raw) -> dict:
     if not isinstance(spec.get('params', {}), dict):
         raise ValueError('params must be an object')
     structure_plan.resolve_params(structure_plan.BEAM_BRIDGE, 'road', spec.get('params', {}))
+    if 'pavement_of' in spec.get('params', {}):
+        raise ValueError('pavement_of is a member parameter')
     for row in spec.get('join_pins', []):
         _check_pin(row, seen)
     from building_joins import validate as validate_building_pins
@@ -539,16 +661,17 @@ def require_ready(spec, reg) -> None:
                            + ', '.join(missing) + '); build them first or set build_alone with a reason')
 
 
-def require_rails_under(spec, reg) -> None:
+def require_rails_under(spec, reg, skip=()) -> None:
     """Require current landed rails along every crossed track at the saved ceiling.
 
     Railway metadata preserves paths through overhead gaps, so an absent rail is
     distinguishable from a track that does not pass under this span. Old entries
     lacking those paths must be re-planned, rather than accepting nearby rails.
+    ``skip`` names members the plan leaves out.
     """
     from railway_feature import active_railways, railway_owners
     from railway_plan import RAIL_CLEARANCE
-    members = rail_crossing_members(spec)
+    members = [m for m in rail_crossing_members(spec) if m['structure']['id'] not in skip]
     if not members:
         return
     if reg is None:
@@ -641,17 +764,160 @@ def terrain_for(spec, ground, reg=None):
 
 
 def plan_complex(spec, ground, reg=None) -> dict:
-    """Run the planner over current built ground, with lidar fallback and owner provenance."""
+    """Run the planner over current built ground, with lidar fallback and owner provenance.
+
+    With pavement members, the path bridges are planned after the others and yield to them, as
+    separate specs would; surfaces, supports and edges are not combined yet.
+    """
     members = [{'structure': m['structure'], 'recipe': m.get('recipe'), 'params': m.get('params', {}),
                 'material_hint': m.get('material_hint'),
                 'split_out': m.get('split_out', False)} for m in spec['members']]
     terrain = terrain_for(spec, ground, reg)
-    doc = structure_plan.plan_structures(
-        members, terrain, rail_ends=rail_ends(spec),
-        params=spec.get('params'), pins=pins(spec),
-        occupied=neighbour_structure_volume(spec, ground, reg, terrain))
+    occupied = neighbour_structure_volume(spec, ground, reg, terrain)
+    paved = pavement_hosts(spec)
+
+    def run(rows, volume):
+        return structure_plan.plan_structures(rows, terrain, rail_ends=rail_ends(spec),
+                                              params=spec.get('params'), pins=pins(spec), occupied=volume)
+
+    if not paved:
+        doc = run(members, occupied)
+    else:
+        doc = run([m for m in members if m['structure']['carrier'] != 'path'], occupied)
+        volume = dict(occupied)
+        for c in doc['complexes']:
+            for m in c['members']:
+                for key in ('blocks', 'clear'):
+                    volume.update((tuple(row[:3]), m['id']) for row in m[key])
+        paths = run([m for m in members if m['structure']['carrier'] == 'path'], volume)
+        _omit_failed_pavements(spec, paths, paved)
+        doc['complexes'] += paths['complexes']
+        doc['failures'] = [f for c in doc['complexes'] for f in c['failures']]
+    _report_pavements(spec, doc, paved)
     doc['built_surface'] = terrain.provenance()
     return doc
+
+
+def pavement_hosts(spec) -> dict:
+    """``{member id: host way ids}`` for members this spec plans as pavements.
+
+    The member's ``pavement_of`` overrides its recorded test; a split-out member is never one,
+    and the host has to be in the spec.
+    """
+    roads = {m['structure']['osm_id'] for m in spec['members'] if pavement_members.is_host(m['structure'])}
+    out = {}
+    for member in spec['members']:
+        st, override = member['structure'], member.get('params', {}).get('pavement_of')
+        if not pavement_members.is_footway(st) or member.get('split_out') or override is False:
+            continue
+        test = member.get('pavement_test') or {}
+        hosts = [str(override)] if override is not None else (test['host'] if test.get('pavement') else [])
+        hosts = [h for h in hosts if h in roads]
+        if hosts:
+            out[st['id']] = hosts
+    return out
+
+
+def _omit_failed_pavements(spec, doc, paved) -> None:
+    """Leave out a pavement's complex that cannot be planned, so that it does not stop the road bridge.
+
+    Planned separately, the footway would be refused and the road bridge built. A member a
+    building or join pin depends on keeps its failure.
+    """
+    needed = {row.get('member') for key in ('building_landings', 'building_join_pins', 'join_pins')
+              for row in spec.get(key, ())}
+    for c in doc['complexes']:
+        ids = {m['id'] for m in c['members']}
+        if not c['failures'] or not ids & set(paved) or ids & needed:
+            continue
+        why = '; '.join(f"{f['member']}: {f['conflict']}" for f in c['failures'])
+        for m in c['members']:
+            m.update(status='omitted', blocks=[], clear=[], clear_under=[], supports=[], joins=[], failures=[])
+            m.pop('bore', None)
+            m['fallbacks'].append({'what': 'pavement not built',
+                                   'reason': f'left out, the road bridge is planned without it: {why}'})
+        c.update(status='omitted', joins=[], shared=[], clear=[], footprint=[], cells=[], failures=[])
+
+
+def _report_pavements(spec, doc, paved) -> None:
+    """Add each footway's pavement test line, and say what is not combined yet."""
+    plans = {m['id']: m for c in doc['complexes'] for m in c['members']}
+    for member in spec['members']:
+        mid = member['structure']['id']
+        plan, test = plans[mid], member.get('pavement_test')
+        override = member.get('params', {}).get('pavement_of')
+        if test:
+            plan['inferences'].append(test['text'])
+        if override is not None:
+            plan['inferences'].append(
+                'pavement_of is false: not a pavement' if override is False else
+                f'pavement_of names road bridge way {override}: ' + ('a pavement of it' if mid in paved else
+                'not planned as its pavement (the way is not in this spec, or the member is split out)'))
+        if mid in paved:
+            plan['fallbacks'].append({'what': 'pavement not combined yet', 'reason':
+                                      f"pavement of way {'+'.join(paved[mid])}: surfaces (carriageway, kerb, "
+                                      'pavement strips), supports and edges are not combined; planned as its own '
+                                      'footbridge that yields to the road bridge, so the railing between them stays'})
+    for c in doc['complexes']:
+        c['fallbacks'] = [dict(f, member=p['id']) for p in c['members'] for f in p['fallbacks']]
+        c['inferences'] = [dict(text=t, member=p['id']) for p in c['members'] for t in p['inferences']]
+
+
+def built_host_refusal(spec, reg, ground=None) -> str:
+    """Why a footway cannot be built beside a host already built without it, or an empty string.
+
+    A footway that a structure entry built, or that this spec's own entry recorded (left out or
+    not), may be rebuilt as recorded. Otherwise it is tested against the road bridges of each landed structure.
+
+    @param spec: validated spec
+    @param reg: cell journal
+    @param ground: lidar arrays for the settled-ground test; cached lidar fills what they lack
+    """
+    footways = [m for m in spec['members'] if pavement_members.is_footway(m['structure'])
+                and not m.get('split_out') and m.get('params', {}).get('pavement_of') is not False]
+    if reg is None or not footways:
+        return ''
+    built = {str(row.get('osm_id')) for e in reg.entries()
+             if e.kind == 'build' and e.pass_ == 'feature' and e.status == 'landed' and e.meta.get('kind') == KIND
+             for row in e.meta.get('members', ()) if e.plan == spec['name'] or not row.get('omitted')}
+    footways = [m for m in footways if m['structure']['osm_id'] not in built]
+    if not footways:
+        return ''
+    hosts = []
+    for entry in active_structures(reg):
+        path = Path(reg.root) / 'site' / 'builds' / f'{entry.plan}.json'
+        if entry.meta.get('kind') != KIND or not path.exists():
+            continue
+        held = {str(row.get('osm_id')) for row in entry.meta.get('members', ())}
+        try:
+            roads = [m['structure'] for m in load_spec(path)['members']
+                     if pavement_members.is_host(m['structure']) and m['structure']['osm_id'] in held]
+        except (OSError, ValueError):
+            continue  # the registry check reports a malformed spec
+        if roads:
+            hosts.append((entry.plan, roads))
+    if not hosts:
+        return ''
+    supplied = None if ground is None else structure_plan.Terrain(ground)
+    cached = _cached_terrain()
+
+    def terrain(x, z):
+        y = None if supplied is None else supplied(x, z)
+        return cached(x, z) if y is None else y
+
+    for member in footways:
+        st = member['structure']
+        override = member.get('params', {}).get('pavement_of')
+        for plan, roads in hosts:
+            test = pavement_members.judge_pavements(
+                [st, *roads], terrain, overrides={} if override is None else {st['osm_id']: override}
+            ).get(st['osm_id'])
+            if test and test['pavement']:
+                return (f"refusing: {st['id']} is a pavement of the road bridge already built as {plan} "
+                        'without it, so it is not built beside it. Regroup: one spec for both, retire the old '
+                        f"specs, undo the old features newest first, then apply; each live write needs the "
+                        f"owner's go-ahead. ({test['text']})")
+    return ''
 
 
 def neighbour_structure_volume(spec, ground, reg, terrain) -> dict:
@@ -733,6 +999,9 @@ def build(raw, reg, ground, *, preview_modifies=()) -> tuple:
     """
     spec = load_spec_dict(raw)
     require_ready(spec, reg)
+    refused = built_host_refusal(spec, reg, ground)
+    if refused:
+        raise StructureRefused(refused)
     doc = plan_complex(spec, ground, reg)
     if doc['failures']:
         raise StructureRefused('refusing: ' + refusal(doc))
@@ -741,7 +1010,8 @@ def build(raw, reg, ground, *, preview_modifies=()) -> tuple:
     if got != want:
         raise StructureRefused(f'refusing: bridge decks plan at {got}, but the railway handoff records {want}; '
                                're-save the structure spec and re-plan the railway')
-    require_rails_under(spec, reg)
+    require_rails_under(spec, reg, skip={m['id'] for c in doc['complexes'] for m in c['members']
+                                          if m['status'] == 'omitted'})
     # An air clear cancels a journal owner, so the normal solid-write clash check is insufficient.
     # Refuse the whole passage before any writes rather than leave an obstructed, partial bore.
     tunnel_positions = {tuple(p[:3]) for c in doc['complexes'] for m in c['members']
@@ -859,12 +1129,15 @@ def metadata(spec, doc) -> dict:
     """
     from water_supports import column_bases
     members = [m for c in doc['complexes'] for m in c['members']]
+    paved = pavement_hosts(spec)
     return {
         'kind': KIND,
         'tiled_backup': True,
         'cell': list(spec['cell']),
         'members': [{'id': m['id'], 'osm_id': m['osm_id'], 'kind': m['kind'], 'form': m['form'],
-                     'recipe': m['recipe'], 'split_out': m['split_out'], 'level': m['level']}
+                     'recipe': m['recipe'], 'split_out': m['split_out'], 'level': m['level'],
+                     **({'pavement_of': paved[m['id']]} if m['id'] in paved else {}),
+                     **({'omitted': True} if m['status'] == 'omitted' else {})}
                     for m in members],
         'complexes': [{'id': c['id'], 'members': [m['id'] for m in c['members']], 'joins': c['joins'],
                        'cells': c['cells']} for c in doc['complexes']],
@@ -1038,6 +1311,9 @@ def landed_bridge_columns(reg, bounds, block_at, exclude=()) -> set:
         if not touched or entry.plan in exclude or entry.meta.get('kind') != KIND:
             continue
         members = entry.meta.get('members')
+        if isinstance(members, (list, tuple)):
+            # pavements share their host's level: the host alone gives the hint
+            members = [m for m in members if not (isinstance(m, dict) and m.get('pavement_of'))]
         if not isinstance(members, (list, tuple)) or len(members) != 1:
             continue
         member = members[0]

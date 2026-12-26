@@ -34,7 +34,7 @@ less :data:`DECK_THICKNESS` blocks plus one. Lidar sees tops, so the thickness
 is an assumption and the record says so.
 
 **What a way is.** A record carries the map tags that say what the way is (:data:`TRAIT_TAGS`: highway,
-ramp, incline, step_count, covered, surface, material, handrail, railing and their ``:material``; lanes, width, name and ref say how wide a road is and which road it continues) as ``tags``, only those tagged.
+ramp, incline, step_count, covered, surface, material, handrail, railing and their ``:material``; lanes, width, name and ref say how wide a road is and which road it continues; the ``sidewalk`` tags say which sides of a road have no pavement) as ``tags``, only those tagged.
 The recipe planner reads them to build stairs, graded ramps and covered decks.
 
 **Layers.** A bridge's layer defaults to 1 and a tunnel's to -1 when untagged
@@ -82,7 +82,8 @@ DEFAULT_TUNNEL_LAYER = -1
 # Map tags that say what a bridge or tunnel way is made of; copied to the record only when tagged.
 TRAIT_TAGS = ('highway', 'ramp', 'incline', 'step_count', 'covered', 'surface', 'material',
               'handrail', 'handrail:material', 'railing', 'railing:material',
-              'lanes', 'width', 'name', 'ref')
+              'lanes', 'width', 'name', 'ref',
+              'sidewalk', 'sidewalk:left', 'sidewalk:right', 'sidewalk:both')
 # ``railway`` values on ways that are places, not routes: a deck over a platform does not clear rail over it.
 NOT_RAIL_ROUTES = ('platform', 'platform_edge', 'station', 'halt', 'stop', 'turntable', 'traverser',
                    'wash', 'roundhouse', 'signal_box', 'buffer_stop')

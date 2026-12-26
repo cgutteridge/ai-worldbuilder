@@ -150,7 +150,9 @@ _RECIPE = {
 # Parameters read only by sloping or covered footbridge members (#602). They are left out of a plan's
 # ``params`` unless set, so a member without the tags plans and records exactly as before.
 _OPTIONAL = {'landing_every': 4, 'landing_len': 2, 'roof_form': None, 'start_level': None, 'end_level': None,
-             'roof_block': 'minecraft:stone_bricks', 'wall_block': 'minecraft:stone_bricks'}
+             'roof_block': 'minecraft:stone_bricks', 'wall_block': 'minecraft:stone_bricks',
+             # not read by the recipes: the pavement override of :mod:`pavement_members`
+             'pavement_of': None}
 ROOF_FORMS = (None, 'flat')
 KNOWN_PARAMS = (frozenset({'half_width', 'headroom', 'deck_block'}) | set(_BLOCKS) | set(_GENERAL)
                 | set(_OPTIONAL))
@@ -237,6 +239,10 @@ def resolve_params(recipe: str, carrier: str, overrides=None) -> dict:
             raise ValueError(f'{key}: unknown block id {p[key]!r}')
     if p['approach'] not in ('stairs', 'ramp', 'none'):
         raise ValueError(f"approach must be stairs, ramp or none, not {p['approach']!r}")
+    host = p.get('pavement_of')
+    if host is not None and host is not False and not (
+            (isinstance(host, str) and host) or (type(host) is int and host > 0)):
+        raise ValueError('pavement_of must be a road bridge way id or false')
     if p.get('roof_form') not in ROOF_FORMS:
         raise ValueError(f"roof_form must be one of {ROOF_FORMS}, not {p['roof_form']!r}")
     for key in ('landing_every', 'landing_len'):

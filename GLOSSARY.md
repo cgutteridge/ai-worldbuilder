@@ -88,6 +88,10 @@ _Avoid_: bridge layer, tunnel layer, per-cell structure fragment
 One structure feature made of members that share three-dimensional volume or a carried route: a deck with its supports, approaches, towers, shared abutments, parallel structures. Each member is read on its own; the plan sets the shared levels, approaches and clearance. A lone structure is a complex of one member. The route or water passing under a member is not a member.
 _Avoid_: bridge group, structure run
 
+**Pavement member**:
+A path bridge that runs beside a road bridge at the same level and is planned in one complex with it, as that bridge's pavement. The road bridge, or chain of road bridges joined end to end, is its **host**. The test and the `pavement_of` override are in ADR 009 (bridge parts).
+_Avoid_: pavement bridge, footway twin
+
 **Bridge**:
 A structure feature carrying a road, path, railway or waterway above terrain or another route. Its deck and the space underneath belong to the same structure.
 _Avoid_: ground deck, railway-only bridge
