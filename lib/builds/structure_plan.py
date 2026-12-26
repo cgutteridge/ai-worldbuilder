@@ -1919,10 +1919,11 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
             elif c not in line_cols:
                 wall(*c, fl, top_y, covered, t[i])
         # the edge columns of a diagonal bore only meet at their corners, so every face of the
-        # floor is walled too (#772)
+        # floor is walled too, above floor level: the abutting line's gravel bed lies beside its end
+        # rail (#772)
         for n in sorted({n for c in inner for n in _neighbours(c)} - interiors - loose - line_cols):
             if not _past_end(n, i, mouths):
-                wall(*n, fl, top_y, covered, t[i])
+                wall(*n, fl, top_y, covered, t[i], keep={fl})
     # a track that leaves the interior (an end beside the centre line, or a parallel track that
     # runs straight where the way bends or lies far from it) gets a walled passage of its own (#766)
     if rail:
