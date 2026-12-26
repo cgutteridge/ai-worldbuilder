@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 764,
+  "nextTaskId": 765,
   "tasks": [
     {
       "id": 599,
@@ -63,7 +63,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Seen in a test during the task 756 build, 2026-12-25; existing behaviour. With an in-flight undo, a dry-run reconcile also lists the plan being undone as missing or foreign at the restored positions, because the unfinished undo does not yet void that plan's ownership (--fix not exercised). Also from the 756 review: a strict undo failing with Mismatch, or check_restored raising SystemExit, prints no tolerated counts. Deliverable: fix or drop each; synthetic test where behaviour changes."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-763", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-763", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
+    {
+      "id": 764,
+      "title": "Bridges: plan surfaces, supports and edges separately; alongside footways become pavements",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "l",
+      "blockedBy": [],
+      "builderTask": true,
+      "notes": "GOAL. A bridge is planned as three separate things, as roofs are planned by parts: SURFACES (strips across the deck: carriageway, kerb, pavement, cycle lane, each with its own material and level), SUPPORTS (piers, abutments, arches, placed once under the whole deck) and EDGES (railing, parapet, wall or none, only on the outer outline of the combined deck, never between strips). Owner's idea and steer, 2026-12-26, issue I-122 (snag S-214).\n\nSEEN. A road bridge with a pavement each side is one deck with metal railings at the outer edges only. The map draws the pavements as two separate footway bridges, and each was planned as its own stone footbridge with the road railing between them.\n\nPROPOSED RULE (owner to approve in the design). A mapped footway bridge running alongside a road bridge at the same level is a pavement strip of that bridge. A footbridge that stands apart, crosses over or runs at another level stays its own structure.\n\nFIRST STEP. Write the design as an ADR 009 amendment (members keep their own reads; surfaces, supports and edges are combined per complex; a closed vocabulary with stated gaps, like roof parts) and get the owner's approval before code.\n\nSUPERSEDES the sideways shift of task 760 for same-level parallel footways: that shift moves a pavement away from its road. Settle whether the shift stays for any other case.\n\nACCEPTANCE. Synthetic test: road bridge plus two alongside footways plans one deck with pavements and no internal railing. Real dry run of the river road bridge does the same. Owner verdict in game.\n"
+    }
   
     
   
