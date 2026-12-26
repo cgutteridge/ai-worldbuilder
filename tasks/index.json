@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 799,
+  "nextTaskId": 800,
   "tasks": [
     
     
@@ -94,6 +94,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Review nits from wave w777, 2026-12-26. (1) A covers-only feature spec is kind `other` in lib/builds/spec_edit.py, so `site_spec.py set` refuses it and `show` mislabels it. (2) A roof cover with zero roof columns applies with a warning only and still counts as built. (3) Cover bottom slabs are rewritten to full blocks at apply (entrance covers too), unlike the plan. (4) lib/site/step_log.py `_subcommand` matches only a bare `--clear` / `--stray-clear`, so `--clear=-3,4` logs subcommand null. Deliverable: fix or drop each; synthetic test.\n"
+    },
+    {
+      "id": 799,
+      "title": "Site lock and merge gate gaps left after 782",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups from the review of task 782 (atomic site lock, code merges claim every world's lock). None blocked the merge; checked on synthetic fixtures only.\n(1) A code merge takes over and deletes a stale lock left by a crashed rebuild, losing the evidence site_recover reads.\n(2) site_recover.recover's except path rewrites or unlinks the lock without the flock.\n(3) Every non-hidden directory under worlds/ gets a site/ directory created.\n(4) A corrupt LOCK.json raises a raw JSONDecodeError (fails safe).\n(5) Two concurrent code merges can refuse each other instead of queueing.\n(6) No tests for partial acquisition or release on SIGTERM.\n(7) Multi-step skills such as purge run separate site_lock.py steps, so a merge can land between them.\n"
     }
   
     
