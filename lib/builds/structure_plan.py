@@ -55,6 +55,14 @@ roof over the headroom, which stays clear air. Each tag or default used is liste
 member's ``material_hint`` (block parameters read from the evidence frames) sits between the defaults and
 every explicit ``params`` (global and member); it is recorded in the plan only when given.
 
+**Pavements (ADR 009, bridge parts).** ``plan_structures`` takes ``pavements``, the path bridges that
+are a road bridge's pavements. Surfaces, supports and edges are then combined per complex
+(:mod:`bridge_parts`): the road members carry one wider deck of carriageway, kerb and pavement
+strips at one level, with their own piers across the whole width clear of every member's crossed
+routes, and edges on the outer outline only. A pavement member builds no recipe of its own; its
+plan holds its strip and a paved connection to each mapped footway end. A road bridge planned
+without pavements is planned exactly as before.
+
 **Levels.** Deck height comes from the evidence record: ``measured`` and
 ``inferred`` heights are used (inferred ones are labelled), ``unknown`` heights
 are set from the ground at the abutments and the clearance needed over each
@@ -92,8 +100,10 @@ import math
 from dataclasses import is_dataclass
 
 import block_reference
+import bridge_parts
 import cellmath
 import lidar_heightmap
+import pavement_members
 import railway_plan
 import structure_evidence as se
 from ground_palette import MATERIAL as GROUND_MATERIAL
@@ -573,6 +583,8 @@ class _Draft:
         self.level: dict = {}
         self.hint: dict = {}
         self.joined_levels: dict = {}
+        self.section = None  # bridge_parts.CombinedDeck for a road member with pavements
+        self.columns: dict = {}
 
     @property
     def failed(self) -> bool:
@@ -997,6 +1009,44 @@ def _roof_form(d: '_Draft'):
     return form
 
 
+def _nearest_sections(spine: list, deck: list) -> list:
+    """``deck`` columns grouped under their nearest spine column (the first of equals)."""
+    rows = [[] for _ in spine]
+    for col in deck:
+        rows[min(range(len(spine)),
+                 key=lambda i: ((spine[i][0] - col[0]) ** 2 + (spine[i][1] - col[1]) ** 2, i))].append(col)
+    return rows
+
+
+def _combined_path(section, col, reach: int) -> list:
+    """Straight on from a chain end along its own heading, so strips on a diagonal stay aligned."""
+    _point, unit, _s = section.end_at(col)
+    return _walk([(col[0], col[1]), (col[0] + unit[0] * reach, col[1] + unit[1] * reach)], reach)
+
+
+def _corridor_radius(p: dict, crossed: dict) -> int:
+    """Half width kept clear around a crossed route."""
+    return p['corridor_radius'] or CORRIDOR_RADIUS.get(crossed['carrier'], 3)
+
+
+def _over_pavement_route(crosses: list, p: dict, col) -> bool:
+    """Whether ``col`` is over a crossed route that a pavement member records (it has ``across``)."""
+    for c in crosses:
+        line = c.get('across')
+        if not line:
+            continue
+        r = _corridor_radius(p, c)
+        if (any(math.dist(col, q) <= r for q in (c['at'], *line))
+                or any(cellmath.segment_distance(col, a, b)[0] <= r for a, b in zip(line, line[1:]))):
+            return True
+    return False
+
+
+def _column_record(cell, y: int, deck: bool) -> dict:
+    """What a combined member plan records of one column until the parts are shared out."""
+    return {'owner': cell.owner, 'host': cell.host, 'side': cell.side, 's': cell.s, 'y': y, 'deck': deck}
+
+
 def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: int,
                  closed=(), ceiling=None) -> int:
     """Plan one bridge member; return its longest unsupported run in columns.
@@ -1041,8 +1091,15 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         if len(spine) < 2:
             d.fail(st['start'], 'centre line has fewer than two columns')
             return 0
-        sections = _sections(spine, hw, close=True)
-        deck = sorted({c for row in sections for c in row})
+        if d.section:
+            cells = d.section.columns(st['id'], hw)
+            for c in spine:
+                cells.setdefault(c, bridge_parts.Cell(st['id'], 'carriageway', None, 0, 0.0, st['id']))
+            deck = sorted(cells)
+            sections = _nearest_sections(spine, deck)
+        else:
+            sections = _sections(spine, hw, close=True)
+            deck = sorted({c for row in sections for c in row})
     n = len(spine)
     end_cols = (spine[0], spine[-1])
     t_ends = [terrain(*c) for c in end_cols]
@@ -1098,9 +1155,12 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         level = _crossed_level(c, terrain, levels, d)
         if level is None:
             continue
-        r = p['corridor_radius'] or CORRIDOR_RADIUS.get(c['carrier'], 3)
+        r = _corridor_radius(p, c)
         at_x, at_z = c['at'][0], c['at'][1]
         cols = {col for col in deck if (col[0] - at_x) ** 2 + (col[1] - at_z) ** 2 <= r * r}
+        for a, b in zip(c.get('across') or (), (c.get('across') or ())[1:]):
+            # the crossed route runs under the whole combined width, between the members that record it
+            cols |= {col for col in deck if cellmath.segment_distance(col, a, b)[0] <= r}
         corridors.append((c, level, cols))
         clr = _clearance(p, c)
         # the clearance holds over every column of the corridor: the lowest deck there decides
@@ -1203,7 +1263,7 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         for row in sections:
             for col in {row[0], row[-1]}:
                 edge.add(col)
-    elif p['parapet']:
+    elif p['parapet'] and not d.section:  # a combined deck takes its edges once, over the whole complex
         edge = _side_cells(deck_set, spine, at)
     stairs = set()
     if slope:
@@ -1224,6 +1284,11 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
         y_top = lv_col((x, z))
         for y in range(y_top - thickness + 1, y_top + 1):
             d.put(x, y, z, p['deck_block'])
+        if d.section:
+            cell = cells[(x, z)]
+            if cell.block:
+                d.put(x, y_top, z, cell.block)
+            d.columns[(x, z)] = _column_record(cell, y_top, True)
         for y in range(y_top + 1, y_top + headroom + 1):
             d.clear.add((x, y, z))
         if roof:
@@ -1335,12 +1400,18 @@ def _plan_bridge(d: _Draft, terrain, rail_ends, levels: dict, floor, thickness: 
             if target is not None:
                 join['target'] = target
             if end_level > t_ends[which] or (target is not None and target > end_level):
+                strips, over = None, None
+                if d.section and road:
+                    over = lambda cell: _over_pavement_route(st['crosses'], p, cell)  # noqa: E731
+                if d.section and road and d.section.ends:
+                    path = centreline or _combined_path(d.section, col, p['approach_max'] + 2)
+                    strips = (path, *d.section.approach(st['id'], hw, path, deck_set, p['approach_max']))
                 _approach(d, terrain, col, out, end_level, join, target, landing_surfaces[which],
-                          centreline if st['carrier'] == 'road' else None, deck_set)
+                          centreline if st['carrier'] == 'road' else None, deck_set, strips, over)
             elif st['carrier'] == 'path':
                 _audit_landing(d, landing_surfaces[which], col, out, 0, end_level, target, join)
         d.joins.append(join)
-    if st['carrier'] == 'road' and not slope:
+    if st['carrier'] == 'road' and not slope and not d.section:
         _close_seams(d, terrain)
     if edge and not roof:
         _tie_rail(d, edge, deck_set, lv_col, at, spine)
@@ -1496,7 +1567,8 @@ def _landing_target(terrain, col, out, centreline=None) -> int | None:
     return known[len(known) // 2] if len(known) >= 3 else None
 
 
-def _audit_landing(d: _Draft, terrain, col, out, i, y, target, join, *, continuation=None, centreline=None) -> None:
+def _audit_landing(d: _Draft, terrain, col, out, i, y, target, join, *, continuation=None, centreline=None,
+                   continuing=True) -> None:
     """Record the step and any dip where an approach meets the ground, and say so when they are bad (#636)."""
     cell = _ray(col, out, centreline)
     ground_i = i
@@ -1519,7 +1591,7 @@ def _audit_landing(d: _Draft, terrain, col, out, i, y, target, join, *, continua
                        'at': at, 'ground_at': ground_at, 'dip_at': dip_at}
     line = (f"landing at {at}: surface {y} meets ground {here} at {ground_at} (column {ground_i})"
             + (f', target surface {target}' if target is not None else '')
-            + (', laid along the road it continues into' if centreline is not None else ''))
+            + (', laid along the road it continues into' if centreline is not None and continuing else ''))
     block = d.blocks.get((at[0], y, at[1]), '').split('[', 1)[0]
     # Full path landing blocks must be flush; a stair/slab may finish a one-block step.
     accept_step = 0 if d.st['carrier'] == 'rail' or (
@@ -1566,7 +1638,7 @@ def _end_stair(d: _Draft, terrain, col, out, c, y, hw: int) -> None:
 
 
 def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surface=None,
-              centreline=None, deck=frozenset()) -> None:
+              centreline=None, deck=frozenset(), strips=None, over=None) -> None:
     """Stairs or ramp from the deck end to the ground, appended to ``d``.
 
     With a ``target`` (the continuing path/platform or road level) the approach runs from the deck end
@@ -1578,6 +1650,9 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
     With a ``centreline`` (the road the bridge continues into) the strip is swept along it, as wide as
     the road, so the join meets the road's own line; without one it is the squared strip along the
     world axis, which is right where there is nothing to align with (#639).
+    ``strips`` is ``(path, rows, cells)`` of :meth:`bridge_parts.CombinedDeck.approach`: the approach
+    of a combined deck is swept along ``path`` with the same strips as the deck. Columns ``over``
+    selects stand above a crossed route: nothing is filled under them, and their edges are guarded.
     """
     p = d.p
     hw = p['half_width']
@@ -1590,8 +1665,12 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
             d.fail(col, f"deck end is {step} blocks above the ground at {list(col)} and the recipe has no "
                         f"approach (accept_step {p['accept_step']})")
         return
-    cell = _ray(col, out, centreline)
-    rows = _road_rows(centreline, hw, deck, p['approach_max']) if centreline is not None else None
+    sweep, cells = centreline, {}
+    if strips:
+        sweep, rows, cells = strips
+    else:
+        rows = _road_rows(centreline, hw, deck, p['approach_max']) if centreline is not None else None
+    cell = _ray(col, out, sweep)
     prev = top
     rising = kind != 'stairs' and target is not None and target > top
     rising_stairs = path and kind == 'stairs' and target is not None and target > top
@@ -1619,7 +1698,7 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
             not rising_stairs or i > target - top)
         stair = kind == 'stairs' and not landing
         row = ([(c[0] + _across(out, k)[0], c[1] + _across(out, k)[1]) for k in range(-hw, hw + 1)]
-               if centreline is None else rows.get(i, []))
+               if sweep is None else rows.get(i, []))
         for x, z in row:
             g = terrain(x, z)
             if g is None:
@@ -1629,9 +1708,16 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
                 facing = FACING[out if rising_stairs else OPPOSITE[out]]
                 d.put(x, y, z, f"{p['step_block']}[facing={facing},half=bottom]")
             else:
-                d.put(x, y, z, p['deck_block'])
+                part = cells.get((x, z))
+                d.put(x, y, z, (part.block if part else None) or p['deck_block'])
+            crossed = over is not None and over((x, z))
+            if (x, z) in cells:
+                d.columns[(x, z)] = {**_column_record(cells[(x, z)], y, False), **({'guard': True} if crossed else {})}
             for yy in range(g + 1, y):
-                d.support(x, yy, z, p['fill_block'], override=False)
+                if crossed:
+                    d.under.add((x, yy, z))
+                else:
+                    d.support(x, yy, z, p['fill_block'], override=False)
             for yy in range(y + 1, y + p['headroom'] + 1):
                 d.clear.add((x, yy, z))
             for yy in range(y + 1, g + 1):
@@ -1657,7 +1743,8 @@ def _approach(d: _Draft, terrain, col, out, top, join, target=None, landing_surf
                     y, i = y + 1, i + 1
                     _end_stair(d, terrain, col, out, cell(i), y, hw)
                     join['approach'], join['meets'] = i, list(cell(i))
-                _audit_landing(d, audit_surface, col, out, i, y, target, join, centreline=centreline)
+                _audit_landing(d, audit_surface, col, out, i, y, target, join, centreline=sweep,
+                               continuing=centreline is not None)
                 if not on_surface:
                     d.inferences[-1] += '; platform ends before the landing: ground at the same level is used'
             return
@@ -1914,7 +2001,8 @@ def _road_defaults(st: dict, recipe: str):
 
 
 def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
-                levels=None, floor=None, closed=(), ceiling=None, material_hint=None, joined_levels=None) -> dict:
+                levels=None, floor=None, closed=(), ceiling=None, material_hint=None, joined_levels=None,
+                section=None) -> dict:
     """Plan one structure on its own (a complex of one member).
 
     @param structure: a :class:`structure_evidence.Structure` or its ``to_dict`` form
@@ -1928,6 +2016,8 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
     @param ceiling: highest acceptable deck top (an exact recorded join level, with ``floor``)
     @param joined_levels: inferred ``start_level`` / ``end_level`` from complex neighbours; unlike
         explicit stair anchors these may describe a level landing
+    @param section: :class:`bridge_parts.CombinedDeck` of a road bridge with pavements; its plan
+        then holds ``_columns`` for :func:`plan_structures` to share out, and no edges
     @param material_hint: ``{block parameter: block id}`` read from the evidence frames; it sits
         under ``params`` and above the defaults, and the plan records it
     @returns: the member plan (see the module docstring); its joins carry no ``cell``, which
@@ -1946,6 +2036,7 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
         draft = _Draft(st, name, q)
         draft.hint = hint
         draft.joined_levels = joined_levels or {}
+        draft.section = section
         # a width note is dropped once a hairpin has narrowed the deck: the fallback says the real width
         draft.inferences.extend(t for (k, t) in kept if not (k == 'half_width' and q['half_width'] != derived.get('half_width')))
         return draft
@@ -1982,7 +2073,7 @@ def plan_member(structure, terrain, *, recipe=None, params=None, rail_ends=None,
                       f"unsupported span of {longest} columns exceeds {SPAN_LIMIT} x max_span ({p['max_span']})")
             result = plan_member(st, terr, recipe=VIADUCT, params=params, rail_ends=rail_ends,
                                  levels=levels, floor=floor, closed=closed, ceiling=ceiling,
-                                 material_hint=hint, joined_levels=joined_levels)
+                                 material_hint=hint, joined_levels=joined_levels, section=section)
             result['fallbacks'].insert(0, {'what': 'beam_bridge to viaduct', 'reason': reason})
             return result
     return _finish(d)
@@ -2011,6 +2102,8 @@ def _finish(d: _Draft) -> dict:
         out['material_hint'] = dict(sorted(d.hint.items()))
     if d.bore and not d.failed:
         out['bore'] = [list(c) for c in sorted(d.bore)]
+    if d.section and not d.failed:
+        out['_columns'] = d.columns
     return out
 
 
@@ -2111,21 +2204,359 @@ def _fit_ramps(plans, structures, joins, fits, nofit, pins) -> bool:
     return changed
 
 
-def _plan_all(items, terrain, rail_ends, params, floors, closed, ceilings, fits=None) -> dict:
+# ---------------------------------------------------------------- pavements (ADR 009, bridge parts)
+
+# How well a deck height is known: a better one sets the combined level, and the host wins a tie.
+_HEIGHT_RANK = {se.MEASURED: 2, se.INFERRED: 1}
+# Crossing points of one way this close, recorded by different members, are one passage under the deck.
+_SAME_PASSAGE = 48
+
+
+class _Combination:
+    """The road members that share a cross-section with their pavements, and those pavements."""
+
+    def __init__(self, items: list, pavements: dict, params):
+        self.items = {m['structure']['id']: m for m in items}
+        records = {i: m['structure'] for i, m in self.items.items()}
+        self.decks = bridge_parts.decks_for(records, pavements)
+        self.explicit = {i: {**m['material_hint'], **(params or {}), **m['params']} for i, m in self.items.items()}
+        self.pavements: dict = {}  # footway id -> (host ids, strip or None)
+        for foot, ways in sorted(pavements.items()):
+            if foot not in records:
+                continue
+            named = {'structure-' + str(w) for w in ways}
+            deck = next((self.decks[h] for h in sorted(named) if h in self.decks), None)
+            if deck is None:
+                continue
+            strip = deck.add(records[foot], self.explicit[foot].get('deck_block'))
+            hosts = sorted(h for h in deck.spans if strip is None or h in strip.hosts)
+            self.pavements[foot] = (hosts, strip)
+        self.notes = {host: [] for host in self.decks}
+        self.edge_blocks: set = set()
+        self.records = {host: self._record(host, records) for host in self.decks}
+
+    def beside(self, host: str) -> list:
+        """Ids of the pavement members running beside a road member."""
+        return [f for f, (hosts, strip) in self.pavements.items() if strip and host in hosts]
+
+    def _record(self, host: str, records: dict) -> dict:
+        """The host's evidence with the combined deck height and every member's crossed routes."""
+        st = records[host]
+
+        def rank(height):
+            return _HEIGHT_RANK.get(height['status'], 0) if height.get('top') is not None else 0
+
+        out = {**st, 'crosses': [dict(c) for c in st['crosses']]}
+        for foot in self.beside(host):
+            other = records[foot]
+            if rank(other['height']) > rank(out['height']):
+                out['height'] = other['height']
+                self.notes[host] = [f"deck height ({other['height']['status']} {other['height']['top']}) is taken "
+                                    f"from pavement way {other['osm_id']}: it is better known than the road's"]
+            for c in other['crosses']:
+                if _lands_on(other, c) or c.get('structure_id') in self.decks or c.get('structure_id') in self.pavements:
+                    continue
+                same = min((o for o in out['crosses'] if (o['carrier'], o['osm_id']) == (c['carrier'], c['osm_id'])
+                            and math.dist(o['at'], c['at']) <= _SAME_PASSAGE),
+                           key=lambda o: math.dist(o['at'], c['at']), default=None)
+                if same is None:
+                    out['crosses'].append({**c, 'across': [c['at']]})
+                elif not _continues(st, same):
+                    same['across'] = [*same.get('across', [same['at']]), c['at']]
+        run = (st['end'][0] - st['start'][0], st['end'][1] - st['start'][1])
+        for c in out['crosses']:
+            if 'across' in c:  # from one side of the road to the other
+                c['across'] = sorted((tuple(p) for p in c['across']), key=lambda p: run[0] * p[1] - run[1] * p[0])
+        return out
+
+
+def _pavement_plans(plans: dict, comb: _Combination, terrain: Terrain) -> None:
+    """Share the combined decks out: each pavement member takes its strip and its footway connections.
+
+    Supports stay with the road member that holds the column: pavements add none.
+    """
+    taken = {f: {'blocks': [], 'clear': [], 'clear_under': [], '_columns': {}} for f in comb.pavements}
+    for host in sorted(comb.decks):
+        plan = plans[host]
+        columns = plan.get('_columns', {})
+        moved = {col: info['owner'] for col, info in columns.items() if info['owner'] != host}
+        supports = {tuple(s) for s in plan['supports']}
+        for key in ('blocks', 'clear', 'clear_under'):
+            kept = []
+            for row in plan[key]:
+                owner = moved.get((row[0], row[2]))
+                if owner is None or (row[0], row[1], row[2]) in supports:
+                    kept.append(row)
+                else:
+                    taken[owner][key].append(row)
+            plan[key] = kept
+        for col, owner in moved.items():
+            taken[owner]['_columns'][col] = columns.pop(col)
+    surface = {col: info['y'] for host in comb.decks for col, info in plans[host].get('_columns', {}).items()}
+    for part in taken.values():
+        surface.update((col, info['y']) for col, info in part['_columns'].items())
+    crosses = [c for host in sorted(comb.decks) for c in comb.records[host]['crosses']]
+    for foot, (hosts, strip) in comb.pavements.items():
+        m = comb.items[foot]
+        st, part = m['structure'], taken[foot]
+        d = _Draft(st, recipe_name(st, m['recipe']), None)
+        d.p = resolve_params(d.recipe, st['carrier'], comb.explicit[foot])
+        d.hint = m['material_hint']
+        bad = [h for h in hosts if plans[h]['status'] != 'planned']
+        if strip is None:
+            d.fail(st['start'], 'no part of the footway runs beside the road bridge, so it cannot be its pavement')
+        elif bad:
+            d.fail(st['start'], f"its road bridge ({', '.join(bad)}) cannot be planned")
+        elif not part['_columns']:
+            d.fail(st['start'], 'the road bridge deck leaves it no pavement column')
+        if not d.failed:
+            host = max(hosts, key=lambda h: sum(i['host'] == h for i in part['_columns'].values()))
+            _connect(d, plans[host], part, surface, comb.decks[host], strip, terrain, crosses)
+        plan = _finish(d)
+        if not d.failed:
+            level = plans[host]['level']
+            plan['level'] = {k: level[k] for k in ('top', 'underside', 'source', 'status')}
+            plan['blocks'] = sorted(part['blocks'])
+            plan['clear'] = sorted(part['clear'])
+            plan['clear_under'] = sorted(part['clear_under'])
+            plan['_columns'] = part['_columns']
+            plan['joins'] = _footway_joins(st, surface, terrain)
+            way = '+'.join(h.removeprefix('structure-') for h in hosts)
+            plan['inferences'].append(
+                f"pavement of way {way}: a {strip.part} strip of {strip.block} out to column "
+                f"{max(comb.decks[h].outer(strip, plans[h]['params']['half_width']) for h in hosts)} "
+                "from the road centreline, flush with the road; its own footbridge recipe is not built")
+        plans[foot] = plan
+    for host, notes in comb.notes.items():
+        plans[host]['inferences'].extend(notes)
+
+
+def _connect(d: _Draft, host: dict, part: dict, surface: dict, deck, strip, terrain: Terrain,
+             crosses: list) -> None:
+    """Pave on from the strip to each mapped footway end that the deck and approaches do not reach.
+
+    Past the end of the road the strip carries straight on; a line of paving reaches an end off it.
+    The paving stays at the strip's level until it is over every crossed route, with nothing filled
+    under it there, then steps a block a column to the ground at the footway end.
+    """
+    st = d.st
+    p = host['params']
+    headroom, thickness = p['headroom'], p['deck_thickness']
+    half = max(1, int((pavement_members.positive_number((st.get('tags') or {}).get('width'),
+                                                        pavement_members.FOOT_WIDTH) - 1) // 2))
+    for end in _ends(st):
+        if end in surface:
+            continue
+        near = min(part['_columns'], key=lambda c: ((c[0] - end[0]) ** 2 + (c[1] - end[1]) ** 2, c))
+        line = _line(near, end)
+        if len(line) - 1 > p['approach_max']:
+            d.fail(end, f'the footway end {list(end)} is {len(line) - 1} columns beyond the pavement')
+            return
+        straight = deck.beyond(strip, p['half_width'], end)
+        if straight:
+            origin, heading, blocks = straight
+        else:
+            length = math.dist(near, end) or 1.0
+            origin, heading, blocks = near, ((end[0] - near[0]) / length, (end[1] - near[1]) / length), {}
+
+        def along(col):
+            return (col[0] - origin[0]) * heading[0] + (col[1] - origin[1]) * heading[1]
+
+        reach = along(end)
+        cells = sorted({c for q in line for c in _dilate(q, half)} | set(blocks))
+        cells = [c for c in cells if c not in surface and along(c) <= reach + 0.5]
+        crossed = {c for c in cells if _over_pavement_route(crosses, p, c)}
+        flat = max((along(c) for c in crossed), default=0.0)
+        start, begun = surface[near], max(flat, along(near))
+        ground = terrain(*end)
+        target = start if ground is None else ground
+
+        def level(col):
+            run, left = int(max(0.0, along(col) - begun)), int(max(0.0, reach - along(col)))
+            y = target - max(-left, min(left, target - start))
+            return max(start - run, min(start + run, y))
+
+        for x, z in cells:
+            y, g = level((x, z)), terrain(x, z)
+            surface[(x, z)] = y
+            part['_columns'][(x, z)] = {'owner': st['id'], 'host': host['id'], 'side': strip.side,
+                                        's': 0.0, 'y': y, 'deck': False, 'guard': True}
+            for yy in range(y - thickness + 1, y):
+                part['blocks'].append([x, yy, z, p['deck_block']])
+            part['blocks'].append([x, y, z, blocks.get((x, z), strip.block)])
+            if g is not None:
+                for yy in range(g + 1, y - thickness + 1):
+                    if (x, z) in crossed:
+                        part['clear_under'].append([x, yy, z])
+                    else:
+                        host['blocks'].append([x, yy, z, p['fill_block']])
+                        host['supports'].append([x, yy, z])
+            for yy in range(y + 1, max(y + headroom, -10 ** 9 if g is None else g) + 1):
+                part['clear'].append([x, yy, z])
+        d.inferences.append(f'paved on from the strip to the footway end at {list(end)} (level {surface[end]})')
+        if abs(surface[end] - target) > 1:
+            d.inferences.append(f'JOIN AUDIT: a {abs(surface[end] - target)} block step at the footway end '
+                                f'{list(end)}: the paving cannot come down past the route it crosses')
+    host['blocks'].sort()
+    host['supports'].sort()
+
+
+def _footway_joins(st: dict, surface: dict, terrain: Terrain) -> list:
+    """A pavement member's two ends, at the level of the paving there."""
+    joins = []
+    ends, points = _ends(st), [(_floor(x), _floor(z)) for x, z in st['points']]
+    for which, col in enumerate(ends):
+        order = points if which == 0 else points[::-1]
+        inner = next((q for q in order if q != col), col)
+        joins.append({'at': list(col), 'level': surface[col], 'ground_level': terrain(*col),
+                      'direction': FACING[OPPOSITE[_axis(col[0] - inner[0], col[1] - inner[1])]],
+                      'approach': 0, 'meets': list(col)})
+    return joins
+
+
+def _combined_edges(plans: dict, comb: _Combination, joins: list, terrain: Terrain) -> None:
+    """Edges on the outer outline only: none toward deck of the same complex at the same level.
+
+    Route ends and approach mouths stay open. The deck is edged all along its outline; paving past
+    it (footway connections, and approaches over a crossed route) only beside a drop. Each side
+    takes the outermost strip's edge read, else the host's, else the road's default.
+    """
+    surface, columns, holder = {}, {}, {}
+    for mid, plan in plans.items():
+        for col, info in plan.get('_columns', {}).items():
+            surface[col] = info['y']
+            columns[col] = info
+            holder[col] = mid
+    deck = {col for col, info in columns.items() if info['deck']}
+    others: dict = {}  # walking surface of a member that carries on from a pavement or road end
+    for a, b, kind, _met in joins:
+        for mine, other in ((a, b), (b, a)):
+            if kind == 'route' and '_columns' in plans[mine] and '_columns' not in plans[other]:
+                plan, q = plans[other], plans[other]['params']
+                for x, y, z, block in plan['blocks']:
+                    if block.split('[', 1)[0] in (q['deck_block'], q['step_block']):
+                        others.setdefault((x, z), set()).add(y)
+                # its own parapet does not stand on the combined deck either
+                plan['blocks'] = [r for r in plan['blocks'] if not (
+                    r[3] == q['parapet_block'] and surface.get((r[0], r[2])) == r[1] - 1)]
+    openings, mouths = [], []  # where a footway leaves the deck: its end, and the column there
+    for foot in comb.pavements:
+        st = comb.items[foot]['structure']
+        points = [tuple(q) for q in st['points']]
+        for column, (end, inner) in zip(_ends(st), ((points[0], points[1]), (points[-1], points[-2]))):
+            length = math.dist(end, inner) or 1.0
+            ux, uz = (end[0] - inner[0]) / length, (end[1] - inner[1]) / length
+            if (_floor(end[0] + 2 * ux), _floor(end[1] + 2 * uz)) in deck:
+                continue  # the deck carries on past this end: nothing leaves it here
+            openings.append((end, ux, uz))
+            mouths.append((column, ux, uz))
+
+    ends_at = {m for m, _ux, _uz in mouths}
+
+    def ahead(col):  # on a footway's end, or straight on from it
+        return col in ends_at or any(
+            math.dist(col, m) <= 2 and (col[0] - m[0]) * ux + (col[1] - m[1]) * uz > 0.3
+            and abs((col[0] - m[0]) * uz - (col[1] - m[1]) * ux) < 0.7 for m, ux, uz in mouths)
+
+    def past_end(info, col):
+        host = info['host']
+        return comb.decks[host].past_end(info['s'], col, host, plans[host]['params']['half_width'])
+
+    def is_open(col, m, info):
+        y = info['y']
+        if m in surface and abs(surface[m] - y) <= 1:
+            return True
+        if others.get(m, set()) & {y - 1, y, y + 1}:
+            return True
+        if info['deck']:
+            if past_end(info, m):  # a road end stays open whatever the ground does there
+                return True
+        else:  # paved on past the deck: open only where the ground meets it
+            ground, step = terrain(*m), max(1, plans[info['host']]['params']['accept_step'])
+            if ground is None or ground >= y - step:
+                return True
+        # a footway end that turns off the deck: its route carries on that way
+        return any(math.dist(col, end) <= 2.5 and (m[0] - col[0]) * ux + (m[1] - col[1]) * uz > 0.7
+                   for end, ux, uz in openings)
+
+    def edge_block(info):
+        host = comb.decks[info['host']]
+        p = plans[info['host']]['params']
+        strip = host.outermost(info['host'], info['side'])
+        read = comb.explicit.get(strip.member, {}) if strip else {}
+        if not read.get('parapet', p['parapet']):
+            return None
+        return read.get('parapet_block') or p['parapet_block']
+
+    edges, beside = {}, {}  # beside: a footway's end stays clear, so its rail stands just off it
+    for col, info in columns.items():
+        if not (info['deck'] or info.get('guard')):
+            continue
+        shut = [m for m in _neighbours(col) if not is_open(col, m, info)]
+        block = shut and edge_block(info)
+        if not block:
+            continue
+        comb.edge_blocks.add(block)
+        if col in ends_at:
+            beside.update((m, (col, block)) for m in shut if m not in surface)
+        else:
+            edges[col] = block
+    added: dict = {}
+
+    def rail(col, y, block, mid):
+        added.setdefault(mid, []).append([col[0], y + 1, col[1], block])
+
+    for col, block in edges.items():
+        rail(col, surface[col], block, holder[col])
+    taken = set(surface)
+
+    def outside(col, a, y, block):
+        """A column added off the outline to carry a rail beside ``a``."""
+        added.setdefault(holder[a], []).append([col[0], y, col[1], plans[columns[a]['host']]['params']['deck_block']])
+        rail(col, y, block, holder[a])
+
+    anchor = {col: col for col in edges}  # the walking column each rail belongs to
+    for col, (a, block) in sorted(beside.items()):
+        outside(col, a, surface[a], block)
+        taken.add(col)
+        surface[col], edges[col], anchor[col] = surface[a], block, a
+
+    def skip(a, c):
+        info = columns[anchor[a]]
+        return c in taken or ahead(c) or (info['deck'] and past_end(info, c))
+
+    for col, y in sorted(_rail_links(set(edges), taken, surface.__getitem__, skip).items()):
+        a = next(e for e in _neighbours(col) if e in edges and surface[e] == y)
+        outside(col, anchor[a], y, edges[a])
+    for mid, rows in added.items():
+        positions = {tuple(row[:3]) for row in rows}
+        plan = plans[mid]
+        plan['blocks'] = sorted([r for r in plan['blocks'] if tuple(r[:3]) not in positions] + rows)
+        plan['clear'] = [c for c in plan['clear'] if tuple(c) not in positions]
+
+
+def _plan_all(items, terrain, rail_ends, params, floors, closed, ceilings, fits=None, comb=None) -> dict:
     order = sorted(items, key=lambda m: (m['structure']['layer'], _id_key(m['structure']['osm_id'])))
     plans, levels = {}, {}
     for m in order:
         st = m['structure']
+        if comb and st['id'] in comb.pavements:
+            continue
         plan = plan_member(st, terrain, recipe=m['recipe'], material_hint=m['material_hint'],
                            params={**(params or {}), **m['params']},
                            joined_levels=(fits or {}).get(st['id']),
                            rail_ends=(rail_ends or {}).get(st['id']), levels=levels,
                            floor=floors.get(st['id']), closed=closed.get(st['id'], ()),
-                           ceiling=ceilings.get(st['id']))
+                           ceiling=ceilings.get(st['id']), section=comb and comb.decks.get(st['id']))
         plan['split_out'] = m['split_out']
         plans[st['id']] = plan
         if plan['status'] == 'planned' and st['kind'] == 'bridge':
             levels[st['id']] = plan['level']['top']
+    if comb:
+        _pavement_plans(plans, comb, terrain)
+        for m in order:
+            plan = plans[m['structure']['id']]
+            plan['split_out'] = m['split_out']
     return plans
 
 
@@ -2193,7 +2624,7 @@ def _end_level(plan: dict, end: int):
     return plan['level'].get('top')
 
 
-def _equalise(plans, structures, joins, floors) -> tuple:
+def _equalise(plans, structures, joins, floors, hosts=None) -> tuple:
     """Raise the lower end of each end-to-end route join; returns (changed, failures).
 
     A level deck meets a join at its deck top. A stair or ramp meets it at the level of that end, and
@@ -2217,10 +2648,11 @@ def _equalise(plans, structures, joins, floors) -> tuple:
                                              f'{lo} is pinned by its rail join, so it cannot be raised'})
             continue
         target = max(la, lb)
-        raised = plans[lo]['level']['top'] + target - min(la, lb)
-        if floors.get(lo, -10 ** 9) < raised:
-            floors[lo] = raised
-            changed = True
+        for member in (hosts or {}).get(lo, (lo,)):  # a pavement is raised by raising its road bridge
+            raised = plans[member]['level']['top'] + target - min(la, lb)
+            if floors.get(member, -10 ** 9) < raised:
+                floors[member] = raised
+                changed = True
     return changed, failures
 
 
@@ -2262,7 +2694,7 @@ def _dedupe(complex_plans) -> tuple:
     return sorted(shared), notes
 
 
-def _yield_footbridge_columns(plans, structures, occupied):
+def _yield_footbridge_columns(plans, structures, occupied, pavements=(), joins=()):
     """Yield colliding footbridge columns, including their supports and air writes.
 
     Three-dimensional collisions trigger the yield, so a deck above or below another
@@ -2270,17 +2702,27 @@ def _yield_footbridge_columns(plans, structures, occupied):
     The evidence centre line and the approaches through their landings must survive: even
     a support-only collision must refuse the member if yielding its column would cut that
     route. No alternative walking route or support relocation is inferred here.
+    ``pavements`` are parts of a combined deck: they yield only to ``occupied``, and other
+    footbridges yield to them as to the road, unless a route join in ``joins`` carries one on
+    from a pavement.
     """
     owners = dict(occupied or {})
+    paved: dict = {}
     for plan in plans.values():
-        if plan['status'] == 'planned' and plan['kind'] == 'bridge' and plan['carrier'] != 'path':
+        if plan['status'] == 'planned' and plan['kind'] == 'bridge' and (
+                plan['carrier'] != 'path' or plan['id'] in pavements):
+            into = paved if plan['id'] in pavements else owners
             for key in ('blocks', 'clear'):
-                owners.update((tuple(row[:3]), plan['id']) for row in plan[key])
+                into.update((tuple(row[:3]), plan['id']) for row in plan[key])
     for plan in plans.values():
         if plan['status'] != 'planned' or plan['kind'] != 'bridge' or plan['carrier'] != 'path':
             continue
-        clashes = {(row[0], row[2]): owners[tuple(row[:3])]
-                   for key in ('blocks', 'clear') for row in plan[key] if tuple(row[:3]) in owners}
+        carried_on = {pid for a, b, kind, _met in joins if kind == 'route' and plan['id'] in (a, b)
+                      for pid in (a, b) if pid in pavements}
+        taken = (occupied or {}) if plan['id'] in pavements else {
+            **{pos: pid for pos, pid in paved.items() if pid not in carried_on}, **owners}
+        clashes = {(row[0], row[2]): taken[tuple(row[:3])]
+                   for key in ('blocks', 'clear') for row in plan[key] if tuple(row[:3]) in taken}
         if not clashes:
             continue
         route = set(_centre(structures[plan['id']]['points']))
@@ -2303,7 +2745,7 @@ def _yield_footbridge_columns(plans, structures, occupied):
 
 
 def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=None, pins=None,
-                    occupied=None) -> dict:
+                    occupied=None, pavements=None) -> dict:
     """Plan structures as complexes.
 
     @param members: structure records (:class:`structure_evidence.Structure`, its dict
@@ -2317,6 +2759,9 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
         or to be built apart (a split-out member); the deck is built at exactly that level
     @param occupied: ``{(x, y, z): structure name}`` landed or sibling structure volume
         that path bridges yield, including protected air
+    @param pavements: ``{footway structure id: [host way ids]}`` for the path bridges that are
+        pavements of a road bridge among ``members``; a complex holding them also has
+        ``bridge_parts`` rows, built parts and gaps
     @returns: ``{'schema', 'complexes', 'failures'}``; each complex has ``id``, ``status``,
         ``members``, ``joins``, ``shared``, ``clear``, ``footprint``, ``cells``,
         ``fallbacks``, ``inferences`` and ``failures``; a tunnel member also has ``bore``,
@@ -2326,6 +2771,11 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
     structures = {m['structure']['id']: m['structure'] for m in items}
     terr = terrain if isinstance(terrain, Terrain) else Terrain(terrain)
     pins = pins or {}
+    comb = _Combination(items, pavements, params) if pavements else None
+    if comb:
+        structures.update(comb.records)
+        items = [{**m, 'structure': structures[m['structure']['id']]} for m in items]
+    hosts_of = {f: hosts for f, (hosts, _strip) in comb.pavements.items()} if comb else {}
     floors: dict = dict(pins)
     ceilings: dict = dict(pins)
     closed = _closed_ends(structures)
@@ -2333,7 +2783,7 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
     fits: dict = {}
     nofit: dict = {}
     for _ in range(2 * len(items) + 4):
-        plans = _plan_all(items, terr, rail_ends, params, floors, closed, ceilings, fits)
+        plans = _plan_all(items, terr, rail_ends, params, floors, closed, ceilings, fits, comb)
         # a ramp that cannot reach the joined levels at its grade goes back to its default rise
         unfit = [m for m in fits if plans[m]['status'] == 'failed']
         for mid in unfit:
@@ -2353,7 +2803,8 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
                     and all(plans[n]['status'] == 'planned' and not plans[n]['level'].get('mode')
                             and not _firm(plans[n], pins) for n in lower)):
                 for neighbour in lower:
-                    floors[neighbour] = max(floors.get(neighbour, -10 ** 9), target)
+                    for member in hosts_of.get(neighbour, (neighbour,)):
+                        floors[member] = max(floors.get(member, -10 ** 9), target)
                 fits[mid] = {'start_level': target, 'end_level': target}
                 continue
             nofit[mid] = '; '.join(f['conflict'] for f in plans[mid]['failures'])
@@ -2361,7 +2812,7 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
         joins = _find_joins(plans, structures)
         if unfit or _fit_ramps(plans, structures, joins, fits, nofit, pins):
             continue
-        changed, level_failures = _equalise(plans, structures, joins, floors)
+        changed, level_failures = _equalise(plans, structures, joins, floors, hosts_of)
         if not changed:
             break
     else:
@@ -2380,7 +2831,15 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
                                             'built at its own rise and the joined levels moved to meet it'})
     for f in level_failures:
         _fail_member(plans[f['member']], f)
-    _yield_footbridge_columns(plans, structures, occupied)
+    if comb:
+        for foot, hosts in hosts_of.items():
+            for host in hosts:
+                a, b = sorted((foot, host))
+                if (plans[a]['status'] == plans[b]['status'] == 'planned'
+                        and not any(j[:2] == (a, b) for j in joins)):
+                    joins.append((a, b, 'volume', None))
+        _combined_edges(plans, comb, joins, terr)
+    _yield_footbridge_columns(plans, structures, occupied, hosts_of, joins)
     failed = sorted(i for i, p in plans.items() if p['status'] == 'failed')
     groups = _groups(sorted(structures), joins) if joins else [[i] for i in sorted(structures)]
     complexes = []
@@ -2414,8 +2873,55 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
             'inferences': [dict(text=t, member=p['id']) for p in mine for t in p['inferences']],
             'failures': failures,
         })
+        if comb and any(i in comb.decks for i in ids):
+            complexes[-1]['bridge_parts'] = _part_rows(mine, comb)
+    for plan in plans.values():
+        plan.pop('_columns', None)
     return {'schema': SCHEMA, 'complexes': complexes,
             'failures': [f for c in complexes for f in c['failures']]}
+
+
+def _part_rows(members: list, comb: _Combination) -> list:
+    """``bridge_parts`` rows of a combined complex: the parts built, and the gaps with their reasons."""
+    rows, planned = [], {p['id']: p for p in members if p['status'] == 'planned'}
+
+    def built(part, sources, text):
+        rows.append({'part': part, 'sources': sources, 'builds': text})
+
+    def gap(part, sources, text):
+        rows.append({'part': part, 'sources': sources, 'gap': text})
+
+    hosts = [i for i in planned if i in comb.decks]
+    if not hosts:
+        return rows
+    ways = [f"way {planned[h]['osm_id']}" for h in hosts]
+    for h in hosts:
+        p, level = planned[h]['params'], planned[h]['level']
+        way = [f"way {planned[h]['osm_id']}"]
+        built('carriageway', way, f"{2 * p['half_width'] + 1} columns of {p['deck_block']} at level {level['top']}")
+        tags = comb.records[h].get('tags') or {}
+        for side in sorted(comb.decks[h].bare_sidewalks(h, tags)):
+            gap('pavement known only from sidewalk tags', way,
+                f'a sidewalk is tagged on the {side} of the road and no footway bridge maps it: not built')
+        spacing = p['pier_spacing']
+        if spacing:
+            built('pier', way, f'a row every {spacing} columns across the whole deck, clear of crossed routes')
+        built('abutment', way, 'end fill under the whole deck width')
+    for foot, (_hosts, strip) in comb.pavements.items():
+        if foot not in planned:
+            continue
+        way = [f"way {planned[foot]['osm_id']}"]
+        built(strip.part, way, f'a strip of {strip.block} beside the carriageway, flush with it')
+        built('kerb', way, f'one column of {bridge_parts.KERB_BLOCK} between the carriageway and the strip')
+        if strip.varies:
+            gap('strip width varying along the deck', way, 'the strip is built at the median width')
+    for block in sorted(comb.edge_blocks):
+        built('parapet' if block.endswith('_wall') else 'railing', ways, f'{block} on the outer outline only')
+    if not comb.edge_blocks:
+        built('none', ways, 'no edge blocks')
+    for part in bridge_parts.FIRST_VERSION_GAPS:
+        gap(part, ['ADR 009'], 'left out of the first version')
+    return rows
 
 
 def _join_levels(join: dict, plans: dict, met=None) -> None:

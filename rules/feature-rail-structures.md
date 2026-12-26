@@ -290,6 +290,29 @@ python3 scripts/structure_build.py --world WORLD site/builds/structure_0_0_1.jso
 - **Registered everywhere builders are.** `structure_build` is a builder name (provenance and reapply),
   and `registry_verify` validates `structure_*` specs.
 
+### Road bridges with pavements
+
+A road bridge and its pavement members (ADR 009, bridge parts) are one deck: `plan_structures`
+takes `pavements` (`{footway structure id: [host way ids]}`, from `structure_feature.pavement_hosts`),
+and `lib/builds/bridge_parts.py` assigns the columns.
+
+- **Surfaces.** By distance from the host centreline: carriageway to the road's half width, one
+  `smooth_stone` kerb column, then the footway's strip out to its median outer offset (at least two
+  walkable columns). The block follows the footway `surface` tag (paving when untagged); a `deck_block`
+  on the member replaces it. Flush with the road. A cycleway tagged `foot=no` is a `cycle_lane`.
+- **One level.** A measured height beats an inferred one, which beats unknown; the host wins a tie.
+- **Supports.** The host's pier spacing, each row across the whole width and clear of every member's
+  crossed routes. Pavements add none, and their own footbridge recipe is not built.
+- **Edges.** Outer outline only, open at route ends and approach mouths. Each side takes the
+  outermost strip's `parapet_block` / `parapet` read, else the host's, else iron bars.
+- **Ends.** Strips follow the host's approaches, including the outside of a bend at an abutment; a
+  footway end they do not reach is paved on to, level until past every crossed route, with rails beside
+  any drop. Approach sides have no rail, as on a road bridge without pavements. An end the deck runs
+  past opens no gap in the rail.
+- **Parts and gaps.** The plan and the journal entry hold `bridge_parts` rows (`part`, `sources`, and
+  `builds` or `gap`). A spec may add its own rows; `builds` takes a part of the closed vocabulary only.
+  The dry run prints them.
+
 ## Building floor and door join pins
 
 Any neighbouring feature can publish `building_join_pins` in its saved spec and

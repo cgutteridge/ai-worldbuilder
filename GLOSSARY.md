@@ -92,6 +92,10 @@ _Avoid_: bridge group, structure run
 A path bridge that runs beside a road bridge at the same level and is planned in one complex with it, as that bridge's pavement. The road bridge, or chain of road bridges joined end to end, is its **host**. The test and the `pavement_of` override are in ADR 009 (bridge parts).
 _Avoid_: pavement bridge, footway twin
 
+**Bridge part**:
+One of the three kinds a bridge is planned as: a **surface** strip along the deck (carriageway, kerb, pavement, cycle lane), a **support** under the whole deck (pier, abutment) or an **edge** on the outer outline (railing, parapet, wall, none). The vocabulary is closed; anything else is a stated gap. The rules are in ADR 009 (bridge parts).
+_Avoid_: bridge component, deck feature
+
 **Bridge**:
 A structure feature carrying a road, path, railway or waterway above terrain or another route. Its deck and the space underneath belong to the same structure.
 _Avoid_: ground deck, railway-only bridge
