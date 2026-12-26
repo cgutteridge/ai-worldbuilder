@@ -8049,5 +8049,16 @@
       "builderTask": false,
       "notes": "Follow-up from task 776 (worker and review), 2026-12-26. roof outlines are now offered as `kind: roof` features, but a free-standing roof cannot be built by feature_build (a spec with only the roof way is refused) and house_build has no roof-cover form for porches. The cell stays incomplete until a one-off builder script named after the plan id builds it, or it is dismissed; `next` and the ground blocker do not say either. Deliverable: a canopy build path for a free-standing roof, a roof-cover path for house/terrace builds, and next-action text that names what actually works. Also check: an awning can read as built from a neighbour's eaves, and a shed the decor pass already placed on a roof outline is dropped on decor redo. Generic; synthetic tests.\n\n\nClosed at d5377c5132072047926ebc296568e7825c5a460e: Free-standing and house porch roofs build from a 'covers' spec, next actions say how, and only builds naming a roof count it as built. Review found modifies ignored; fixed in bc1518ae and approved.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/777", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
+  ,
+    {
+      "id": 796,
+      "title": "Neighbour fringe features must not invalidate finished trees and decor",
+      "status": "done",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found on a real cell after task 781: finished trees and decor stay hard-invalid with \"plan identity changed after build\" because a neighbouring cell's feature clips one corner column.\n\nCause: `layer_changes` (lib/journal/cell_journal.py) exempts a neighbour's roof-only fringe (task 234), but the cell's feature list still names that feature, so `_only_relisted` (lib/journal/cell_readiness.py) sees an unexplained plan change.\n\nScope: a list change that is only a feature reaching the cell outside its layout cells, sharing no column with the layer's standing blocks and named by no changed plan note, does not invalidate the layer. Synthetic tests; docs/cell-readiness.md. No live world writes.\n\n\nClosed at 0c54835438ecd164c1667eff417af9382282d75e: A neighbour fringe added to the plan list no longer invalidates finished layers. Cell 48,-44 now reads trees and decor dirty, not invalid.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9"}
   ]
 }

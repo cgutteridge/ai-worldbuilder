@@ -156,17 +156,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "World issue I-127, covered Mathematical Sciences entrances (S-220). Both roof ways are built. The owner judged the result not fixed. Live reads found black concrete beneath both roofs. The last ground reports excluded all 83 open columns of way 93742827 as structure build and all 27 of way 154067444 as building footprint, including 12 mapped step columns. Current footprint settlement includes all 110 columns. The old footprint exclusion may clear on a fresh plan. Exact ghost extent and current mapped-step behavior are unverified.\n\nDeliverable. Reuse the bounded overhead terrain probe in lib/layers/ground_layer.py and lib/layers/layer_common.py for open building=roof columns outside building bodies. Require current landed roof ownership over the specific column, or equally conservative evidence tied to that roof feature, plus sufficient terrain evidence and clearance. Footprint settlement alone does not prove ownership. Preserve roofs, other owners, door and sill clearance and owned step treads. Route ordinary mapped steps through the existing steps path. Keep ordinary ground eligibility beneath a dismissed roof on unowned columns. Avoid changes to roof builders or proposal tracking. Related work: #776 discovers roof outlines, #777 adds build paths and tracks false completion, and #576/#655 handle eave fringes.\n\nAcceptance. Colocated synthetic fixtures cover replaceable ghost ground at terrain under a landed cover, missing terrain evidence, an unrelated obstruction, a building body overlap and a mapped step with protected owned treads and headroom. An unrelated eave over an unbuilt or dismissed roof outline does not qualify for the new exception. Unbuilt roof holds and ordinary dismissal behavior remain intact. If a replaceable ghost above terrain is independently verified, cover that case too. Verify with python3 scripts/run_tests.py --only test_ground_layer and any colocated coverage tests touched.\n\nSeparate world check for S-220 after an authorized ground redo: both Mathematical Sciences entrance roofs remain in place, with walkable approaches and no black ghost ground underneath. Use an optional read-only plan of cells 48,-46 and 47,-45 to report eligible and blocked columns by roof way before any redo."
-    },
-    {
-      "id": 796,
-      "title": "Neighbour fringe features must not invalidate finished trees and decor",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Found on a real cell after task 781: finished trees and decor stay hard-invalid with \"plan identity changed after build\" because a neighbouring cell's feature clips one corner column.\n\nCause: `layer_changes` (lib/journal/cell_journal.py) exempts a neighbour's roof-only fringe (task 234), but the cell's feature list still names that feature, so `_only_relisted` (lib/journal/cell_readiness.py) sees an unexplained plan change.\n\nScope: a list change that is only a feature reaching the cell outside its layout cells, sharing no column with the layer's standing blocks and named by no changed plan note, does not invalidate the layer. Synthetic tests; docs/cell-readiness.md. No live world writes.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9"}
+    }
   
     
     
