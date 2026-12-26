@@ -2122,6 +2122,19 @@ class MismatchedApplyTest(unittest.TestCase):
                                     modifies=('house',), cell=(0, 0)), self.world.apply)
         self.assertIn('recovery: mismatched apply house', self.check()['blockers'])
 
+    def test_mismatched_air_only_build_blocks_until_reconcile_lands_it(self):
+        clear = {pos: 'minecraft:air' for pos in self.HOUSE}
+        self.world.blocks.write_many(self.HOUSE)                    # standing blocks the clear misses
+        self.world.blocks.flush()
+        self.mismatch(cells=clear)
+        report = self.check()
+        self.assertEqual(report['blockers'], ['recovery: mismatched apply house'])
+        self.assertIn('reconcile 0,0 --fix', report['clear_with']['recovery: mismatched apply house'])
+        self.world.blocks.write_many({pos: 'minecraft:water[level=1]' for pos in clear})
+        self.world.blocks.flush()
+        self.assertEqual(len(self.world.reg.reconcile(fix=True, apply=self.world.apply).cleared), 1)
+        self.assertTrue(self.check()['ready'])
+
     def test_reconcile_fix_clears_it_and_says_so(self):
         from cell_registry import format_drift
         self.mismatch()
