@@ -152,7 +152,7 @@ def step_flight(states: Mapping[tuple[int, int, int], str], door: tuple[int, int
 
 
 def door_clearance(states: Mapping[tuple[int, int, int], str],
-                   lidar_hm=None) -> tuple[set[tuple[int, int, int]], set[tuple[int, int]]]:
+                   lidar_hm=None, *, foot=True) -> tuple[set[tuple[int, int, int]], set[tuple[int, int]]]:
     """Space that stays empty so every landed door and its steps can be walked.
 
     Every lower door leaf counts, at any height, on both sides along its axis (shop door states face
@@ -162,6 +162,8 @@ def door_clearance(states: Mapping[tuple[int, int, int], str],
 
     @param states: ``{(x, y, z): block state}`` of landed features (``neighbour_owned_states``)
     @param lidar_hm: lidar height map for the flight and its foot
+    @param foot: False leaves out the ground at the foot of the flight, keeping only the space above
+        the sill and treads
     @returns: ``(voxels, doorsteps)``: clear ``(x, y, z)`` positions, and the ``(x, z)`` columns directly
         beside each door
     """
@@ -182,7 +184,7 @@ def door_clearance(states: Mapping[tuple[int, int, int], str],
             columns, tops = _flight(states, (x, y, z), way, lidar_hm)
             for (a, b), top in zip(columns, tops):
                 voxels.update((a, top + dy, b) for dy in range(1, HEADROOM + 1))
-            for a, b in columns[len(tops):]:      # the foot: from the ground to head height off the last step
+            for a, b in columns[len(tops):] if foot else ():   # the foot: from the ground to head height off the last step
                 terrain = terrain_y(lidar_hm, a, b)
                 low = tops[-1] if terrain is None else min(terrain + 1, tops[-1])
                 voxels.update((a, by, b) for by in range(low, tops[-1] + HEADROOM))

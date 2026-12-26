@@ -1330,7 +1330,11 @@ class Build:
             self.p, {c: h.b for h in self.houses for c in h.inner}))
         self.p.keep = set(self.keep)   # #243: stoop cells may overwrite earlier ground at apply, as in feature_build
         from build_ownership import preserve_real_owners
-        preserve_real_owners(self.p, keep=self.keep, modifies=self.spec.get('modifies', ()))
+        preserve_real_owners(self.p, keep=self.keep, modifies=self.spec.get('modifies', ()), doorways=True)
+        doorways = Counter(row['owner'] for row in getattr(self.p, 'preserved_neighbours', {}).values()
+                           if row['reason'] == 'doorway clearance')
+        for owner, count in sorted(doorways.items()):
+            print(f'doorway clearance kept: {count} planned cells dropped for the door of {owner}')
         # Every stair, roof or step, takes the shape the game gives it from the stairs beside it in
         # the plan and in the world, whatever their material (#415).
         aligned = align_stair_shapes(self.p.cells, self.live.block, getattr(self.live, 'prefetch', None))
