@@ -582,6 +582,8 @@ def plan_station(station, ground, *, params=None, skip=(), decks=None, landed=No
     if bridge is not None:
         out['inferences'].extend(f"{i['member']}: {i['text']}" for c in bridge['complexes']
                                  for i in c['inferences'] if i['text'].startswith('landing at'))
+        out['inferences'].extend(f"{f['member']}: {f['what']}: {f['reason']}" for c in bridge['complexes']
+                                 for f in c['fallbacks'] if f['what'] == 'footbridge shifted')
         out['failures'].extend(dict(f, stage='bridge') for f in bridge['failures'])
         out['failures'].extend(_clashes(rails, bridge))
         out['joins'].extend(_bridge_joins(bridge, anchored, surface, platform_levels))
@@ -676,7 +678,9 @@ def _bridge_joins(bridge, anchored, surface: _Surface, platform_levels: dict) ->
                 if j.get('joined'):
                     continue  # this end meets another member, not the platform under it
                 landing = tuple(j.get('meets') or j['at'])
-                col = landing if landing in owner else _end_col(by_id[m['id']], which)
+                # a shifted member has left its mapped end: only the planned end says where it is
+                end = tuple(j['at']) if m.get('shift') else _end_col(by_id[m['id']], which)
+                col = landing if landing in owner else end
                 if col not in owner:
                     continue
                 level = j.get('landing', {}).get('surface', j['level'])

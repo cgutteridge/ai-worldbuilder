@@ -244,6 +244,15 @@ plan = structure_plan.plan_structures(structures, terrain, rail_ends=ends, param
   reported. Otherwise the member fails with a location and conflict (no terrain, deck buried, approach
   longer than `approach_max`, no cover, rail ends disagreeing), carries no blocks, and independent
   members still plan.
+- **Footbridge beside a structure.** A path bridge yields the columns it shares with another
+  structure's blocks or air. Where that would cut its walking route from one side, it is replanned
+  up to `half_width + 1` whole blocks to the other side of its mapped line, ends and landings with
+  it, and the move is reported as the fallback `footbridge shifted`. A member joined at a recorded
+  point is not moved: an end-to-end route join, a `route` join pin, a building landing, or a
+  building join pin naming it (one naming no member holds the member whose end it is at). A
+  `volume` join pin holds nothing. Nor is a member moved that the other structure cuts across its
+  full width. Refusals name how many route columns overlap. The other structure is
+  unchanged.
 - **Split out.** A member given `split_out: True` keeps every block it would own (the other members drop
   the duplicates), lists the members it `requires`, and its `joins` record level and direction.
   `shared` lists the positions each non-split member dropped.
