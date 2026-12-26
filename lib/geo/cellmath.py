@@ -136,14 +136,29 @@ def cell_id(cell: tuple[int, int] | str) -> str:
     return f'{cell[0]},{cell[1]}'
 
 
-def cell_option(cell: tuple[int, int] | str) -> str:
-    """``--cell x,z`` as a printed command needs it: argparse can read a separate ``-3,4`` as an option.
+def cell_option(cell: tuple[int, int] | str, flag: str = '--cell') -> str:
+    """``--cell x,z`` as a command needs it: older argparse reads a separate ``-3,4`` as an option.
 
     @param cell: (tx, tz) or ``"tx,tz"``
+    @param flag: option name
     @returns: ``--cell 3,4``, or ``--cell=-3,4``
     """
     c = cell_id(cell)
-    return f'--cell={c}' if c.startswith('-') else f'--cell {c}'
+    return f'{flag}={c}' if c.startswith('-') else f'{flag} {c}'
+
+
+def cell_command(command: str, *cells: tuple[int, int] | str, options: str = '') -> str:
+    """``command`` with positional cells; older argparse reads a leading ``-3,4`` as an option.
+
+    @param command: text up to the cells
+    @param cells: (tx, tz) or ``"tx,tz"``
+    @param options: option text for the same command
+    @returns: ``command 3,4 options``, or ``command options -- -3,4``
+    """
+    ids = [cell_id(c) for c in cells]
+    negative = any(c.startswith('-') for c in ids)
+    parts = [command, options, '--', *ids] if negative else [command, *ids, options]
+    return ' '.join(part for part in parts if part)
 
 
 def cell_of(x: int, z: int, size: int | None = None) -> tuple[int, int]:

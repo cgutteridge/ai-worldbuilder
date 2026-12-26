@@ -705,7 +705,8 @@ def plan_name(ref: str, cell, reg) -> str | None:
 
 def restore_command(cell: str, ref: str) -> str:
     """The command that takes back a declined way in a ``tx,tz`` cell, as printed to the user."""
-    return f'cell_registry.py --world <world> restore-stream {cell} --way {ref} --reason R'
+    return cellmath.cell_command('cell_registry.py --world <world> restore-stream', cell,
+                                 options=f'--way {ref} --reason R')
 
 
 def way_plan(ref: str, tags: dict, pts, cell, world, reg, *, search=SEARCH, half=None) -> WayPlan | None:

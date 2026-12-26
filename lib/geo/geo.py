@@ -368,11 +368,11 @@ def survey_bbox(x: int, z: int, preset: str) -> dict:
         'bbox_mc': bbox,
         'commands': {
             'osm_extract': (
-                f'python3 shims/osm_extract.py --at {x},{z} --radius-m {p["radius_m"]} '
+                f'python3 shims/osm_extract.py --at={x},{z} --radius-m {p["radius_m"]} '
                 f'--place SURVEY --dir vector_map/survey'
             ),
-            'frontage': f'python3 scripts/osm_footprints.py frontage --bbox {bbox}',
-            'plots': f'python3 scripts/osm_footprints.py plots --bbox {bbox}',
+            'frontage': f'python3 scripts/osm_footprints.py frontage --bbox={bbox}',
+            'plots': f'python3 scripts/osm_footprints.py plots --bbox={bbox}',
             'aerial_annot': f'python3 scripts/aerial_annot.py {bbox} reference/aerial/survey-annot.png',
         },
     }
@@ -479,7 +479,7 @@ def place_brief(name: str, record: dict) -> str:
         'ID: P-XXX',
         'Created:',
         f"OSGB: E {osg['easting']} N {osg['northing']}",
-        f'MC: X {x} Y … Z {z}   # run: python3 scripts/geo.py probe {x},{z}',
+        f'MC: X {x} Y … Z {z}   # run: python3 scripts/geo.py probe {"-- " if x < 0 else ""}{x},{z}',
         f'Bounds (MC): X{x - pad}..{x + pad}  Z{z - pad}..{z + pad}',
         '',
         'EVIDENCE',

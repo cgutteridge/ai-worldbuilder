@@ -428,7 +428,7 @@ def check_can_raise(cell: tuple[int, int]) -> str | None:
     """
     cur = read_current()
     if cur is not None and cur != cell:
-        return (f'focus is held by {cur[0]},{cur[1]}: run --clear {cur[0]},{cur[1]} '
+        return (f'focus is held by {cur[0]},{cur[1]}: run {cellmath.cell_option(cur, "--clear")} '
                 f'before raising {cell[0]},{cell[1]}')
     strays = [c for c in registered_cells() if c != cell]
     if strays:
@@ -558,7 +558,7 @@ def cmd_clear(tx: int, tz: int, dry: bool, stray: bool = False, y: int | None = 
     cur = read_current()
     if cur is not None and cur != (tx, tz) and not stray:
         print(f'refused: focus is {cur[0]},{cur[1]}; {tx},{tz} is a stray ring. '
-              f'Clear it with --stray-clear {tx},{tz} if it really is a leftover.', file=sys.stderr)
+              f'Clear it with {cellmath.cell_option((tx, tz), "--stray-clear")} if it really is a leftover.', file=sys.stderr)
         return 2
     plan, stats = plan_clear(tx, tz, extra_y=y)
     print(f'{plan.name}: {stats}')

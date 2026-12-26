@@ -95,7 +95,7 @@ def cmd_get(a):
         at = []
         if c.get('lat'):
             cx, cz = ll_to_mc([(c['lat'], c['lon'])])[0]
-            at = ['--at', f'{cx},{cz}']
+            at = [f'--at={cx},{cz}']
         notes = (f"{pg['title'][5:]} | {md.get('Artist', '?')[:60]} | {md.get('LicenseShortName', '?')}"
                  f" | {md.get('DateTimeOriginal', '')[:10]}" + (f' | {a.notes}' if a.notes else ''))
         subprocess.run([sys.executable, str(ROOT / 'scripts/ref_manifest.py'), 'add', str(out.relative_to(REF)),

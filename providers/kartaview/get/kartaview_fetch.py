@@ -112,7 +112,7 @@ def cmd_get(a):
             notes = f"cam {cx},{cz} head {float(r.get('heading') or 0):.0f}" + (f'; {a.notes}' if a.notes else '')
             subprocess.run([sys.executable, str(ROOT / 'scripts/ref_manifest.py'), 'add', str(out.relative_to(REF)),
                             '--place', a.place, '--kind', 'street', '--source', 'kartaview',
-                            '--useful', a.useful, '--models', 'facade', '--at', f'{cx},{cz}',
+                            '--useful', a.useful, '--models', 'facade', f'--at={cx},{cz}',
                             '--url', f'https://kartaview.org/details/{pid}', '--notes', notes], check=True,
                            capture_output=True)
             print('got', pid, out.relative_to(ROOT), notes)

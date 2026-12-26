@@ -127,7 +127,7 @@ class LocalPreparationTests(unittest.TestCase):
                 mock.patch.dict('sys.modules', {'osm_extract': fake}):
             self.repairs.extract(cell)
         fake.main.assert_called_once_with([
-            '--at', f'{x0},{z0}', '--cell',
+            f'--at={x0},{z0}', '--cell',
             '--pbf', str(self.pbf),
             '--place', 'prepared-1--2',
         ])

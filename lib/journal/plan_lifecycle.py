@@ -120,9 +120,10 @@ def retirement_reason(evidence):
 
 def retirement_task(registry, cell, feature, evidence):
     """Read-only next action; mechanical dismissal needs no additional owner decision."""
+    import cellmath
     world = shlex.quote(Path(registry.root).name)
     cid = f'{cell[0]},{cell[1]}'
     return {'kind': 'retired-candidate', 'cell': cid, 'feature': feature, **evidence,
             'reason': retirement_reason(evidence),
-            'command': f'python3 scripts/cell_registry.py --world {world} dismiss-feature {cid} '
-                       f'--feature {shlex.quote(feature)} --reason superseded'}
+            'command': cellmath.cell_command(f'python3 scripts/cell_registry.py --world {world} dismiss-feature',
+                                             cid, options=f'--feature {shlex.quote(feature)} --reason superseded')}

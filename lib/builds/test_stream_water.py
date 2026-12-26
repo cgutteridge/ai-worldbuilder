@@ -481,7 +481,7 @@ class TestQueuedStep(unittest.TestCase):
             sw.record_nothing_built((0, 0), '1', ['-1,0'], [])
             alone = out.getvalue()
             sw.record_nothing_built((0, 0), '1', ['-1,0', '1,0'], [])
-        command = 'cell_registry.py --world <world> restore-stream -1,0 --way 1 --reason R'
+        command = 'cell_registry.py --world <world> restore-stream --way 1 --reason R -- -1,0'
         self.assertIn(f'until {command} reopens it', alone)
         self.assertNotIn('lands', alone)
         self.assertIn(f'until the stream step of 1,0 lands or once {command} reopens it', out.getvalue()[len(alone):])

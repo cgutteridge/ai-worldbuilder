@@ -19,7 +19,7 @@ from pathlib import Path
 from script_env import TOOL_ROOT
 from build_ownership import PREVIEW_UNDONE_ENV, previewing_undone
 from builder_provenance import FEATURE_BUILDER, HOUSE_BUILDER
-from cellmath import cell_option
+from cellmath import cell_command, cell_option
 
 STRUCTURE_BUILDER = 'structure_build'
 LAYER_BUILDERS = (HOUSE_BUILDER, FEATURE_BUILDER, STRUCTURE_BUILDER)
@@ -229,8 +229,8 @@ class LayerReapply:
         # Apply's parent-feature and stream-water exemptions need no mirror here: no covered builder
         # plans stream water, and a parent-feature plan is refused by the survey above.
         if self.feature in self.registry.plan_dismissed_ids(home):
-            command = shlex.join(['python3', 'scripts/cell_registry.py', '--world', args.world, 'note',
-                                  _label(home), '--kind', 'plan_feature', '--ref', self.feature])
+            command = cell_command(shlex.join(['python3', 'scripts/cell_registry.py', '--world', args.world, 'note']),
+                                   home, options=shlex.join(['--kind', 'plan_feature', '--ref', self.feature]))
             gaps.append({'text': f'{_label(home)}: feature plan {self.feature} is dismissed from the cell plan '
                                  'and would be absent from it after the undo',
                          'clear': f'if it is wanted, {command}'})
@@ -423,9 +423,9 @@ class LayerReapply:
         for cell, layers in owed.items():
             if 'ground' in layers:
                 if self.pending_features.get(cell):
-                    commands.append(f'python3 scripts/cell_registry.py --world {shlex.quote(world)} '
-                                    f"allow-ground-first {_label(cell)} --authorized-by '<owner words>' "
-                                    "--reason '<reason>'")
+                    commands.append(cell_command(
+                        f'python3 scripts/cell_registry.py --world {shlex.quote(world)} allow-ground-first', cell,
+                        options="--authorized-by '<owner words>' --reason '<reason>'"))
                 commands.append(restore_command(world, cell, ['ground'],
                                                 confirm_deferred=args.confirm_deferred))
         for cell, layers in owed.items():

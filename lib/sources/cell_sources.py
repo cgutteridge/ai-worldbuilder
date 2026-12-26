@@ -695,19 +695,19 @@ def fetch_commands(tx: int, tz: int) -> list[str]:
     return [
         f'python3 shims/google_aerial.py sheet {cell_option((tx, tz))} --dry-run   # state source, filename and size; '
         'then rerun without --dry-run, Read and --record google-satellite',
-        f'python3 scripts/ref_manifest.py find --xz {cx},{cz}',
-        f'python3 scripts/geo.py tiles --bbox {bbox} --zoom 18 --mosaic 3',
+        f'python3 scripts/ref_manifest.py find --xz={cx},{cz}',
+        f'python3 scripts/geo.py tiles --bbox={bbox} --zoom 18 --mosaic 3',
         f'# then: shims/aerial_mosaic.py … → reference/aerial/<place>/{rec["mosaic_filename"]}',
         '# COVERAGE: check the z19 aerial actually covers the whole cell (it can stop short, e.g. 47,-43 west of ~x6058). '
         'If not, use the zoomed-out (z18) mosaic for the gap: the manifest `find` above lists what covers this cell, else fetch it with the geo.py line below.',
-        f'# ref_manifest.py add … --useful yes --models footprint,roof,landscape --at {cx},{cz}',
+        f'# ref_manifest.py add … --useful yes --models footprint,roof,landscape --at={cx},{cz}',
         f'# vector_map: PBF cache under {vm["downloads"].name}/ → extract → '
         f'reference/{vmc.REFERENCE_DIRNAME}/<place>/ (once per project; this world only)',
-        f'python3 shims/osm_extract.py --at {cx},{cz} --cell '
+        f'python3 shims/osm_extract.py --at={cx},{cz} --cell '
         f'--place PLACE --add   # defaults to osm_cell_extract.CELL_EXTRACT_LAYERS '
         f'(buildings+highways+landuse+water+waterway+barrier+furniture+pedestrian+natural+leisure); '
         f'writes reference/{vmc.REFERENCE_DIRNAME}/',
-        f'python3 scripts/osm_footprints.py frontage --bbox {x0},{z0},{x1},{z1}',
+        f'python3 scripts/osm_footprints.py frontage --bbox={x0},{z0},{x1},{z1}',
         f'python3 scripts/coverage.py --world {ROOT.name} status {cell_option((tx, tz))}',
     ]
 

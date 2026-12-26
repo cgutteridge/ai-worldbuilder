@@ -12,7 +12,7 @@ import shlex
 
 from cell_journal import CANCEL, GHOST_PASSES, Note, Refused, is_stream_water
 from block_store import block_id
-from cellmath import cell_option
+from cellmath import cell_command, cell_option
 from plan_refs import covered_by_plans, uncovered_candidates
 
 
@@ -330,22 +330,24 @@ def clearing_command(cell, blocker, *, registry, plan=None, layer=None, ref=None
     if blocker.startswith('ground stale:'):
         return ground_redo_command(cell, stale or {})
     if blocker.startswith('recovery: mismatched apply'):
-        return (f'{CLI} reconcile {c} --fix (re-writes the blocks the entry owns, not the space it cleared, '
-                'and lands it once both read back); '
+        return (f'{cell_command(f"{CLI} reconcile", c, options="--fix")} (re-writes the blocks the entry owns, not the space '
+                'it cleared, and lands it once both read back); '
                 f'if it reports still mismatched, {reapply_command(plan, layer, owner_cell or cell, registry=registry)} '
                 '(a redo is allowed past its own mismatch)')
     if blocker == 'recovery: unfinished apply':
-        return f'python3 scripts/site_recover.py --world <world> recover {c} --apply'
+        return cell_command('python3 scripts/site_recover.py --world <world> recover', c, options='--apply')
     if blocker.startswith('hold:'):
-        return f'{CLI} hold clear {c} (only once the owner who set the hold agrees)'
+        return f'{cell_command(f"{CLI} hold clear", c)} (only once the owner who set the hold agrees)'
     if blocker.startswith('coverage warning '):
-        return f'{CLI} dismiss-coverage {c} --warning-id {ref} --reason "<why>"'
+        return cell_command(f'{CLI} dismiss-coverage', c, options=f'--warning-id {ref} --reason "<why>"')
     if blocker.startswith(('map query coverage', 'map coverage dismissal stale')):
-        return f'{CLI} dismiss-clip-coverage {c} --reason "<why>" (or fix the map extract, then prepare)'
+        command = cell_command(f'{CLI} dismiss-clip-coverage', c, options='--reason "<why>"')
+        return f'{command} (or fix the map extract, then prepare)'
     if blocker.startswith('evidence validation'):
         return f'{CLI} prepare {at} --apply --evidence-only{scope} (records no feature plans)'
     if blocker.startswith('feature plans:'):
-        return f'{CLI} propose-features {at} --record, then dismiss-feature {c} --feature <id> --reason "<why>" for any you reject'
+        dismiss = cell_command('dismiss-feature', c, options='--feature <id> --reason "<why>"')
+        return f'{CLI} propose-features {at} --record, then {dismiss} for any you reject'
     if blocker.startswith('map read error'):
         return f'{CLI} check {at} (fix the named map or lidar input first; no command applies)'
     if blocker.startswith(('validation', 'terrain:', 'candidate evidence error')):
@@ -1194,7 +1196,7 @@ def feature_journal_state(reg, plan, cell):
     apply_status = latest.status if latest is not None else 'none'
     recover = None
     if apply_status == 'begun' or any(f.plan == plan for f in reg.cell(cell).in_flight):
-        recover = f'python3 scripts/site_recover.py --world <world> recover {cell[0]},{cell[1]} --apply'
+        recover = cell_command('python3 scripts/site_recover.py --world <world> recover', cell, options='--apply')
     return {'plan': plan_status, 'apply': apply_status, 'recover': recover}
 
 

@@ -354,18 +354,18 @@ class LayerCommands:
 
     def undo(self, cell, layer):
         """Undo one trees or decor pass through element_undo."""
-        self.command('element_undo.py', '--cell', f'{cell[0]},{cell[1]}', '--pass', layer, '--apply',
+        self.command('element_undo.py', *cell_option(cell).split(), '--pass', layer, '--apply',
                      *(['--skip-changed'] if self.skip_changed else []))
 
     def preview(self, cell, layer):
         """Plan the layer after its prerequisite undos."""
-        self.command(f'{layer}_layer.py', '--cell', f'{cell[0]},{cell[1]}')
+        self.command(f'{layer}_layer.py', *cell_option(cell).split())
 
     def apply(self, cell, layer):
         """Apply with the existing layer journal/readback gates."""
         from place_config import plan_name
         empty = ['--allow-empty'] if layer == 'trees' and self.allow_empty_trees else []
-        self.command(f'{layer}_layer.py', '--cell', f'{cell[0]},{cell[1]}', '--apply',
+        self.command(f'{layer}_layer.py', *cell_option(cell).split(), '--apply',
                      '--step-action', 'redo', *empty,
                      confirmed_plan=plan_name(cell, layer) if self.confirm_deferred else None)
 
@@ -448,7 +448,7 @@ def main(argv=None) -> int:
             owner = outer or args.owner
             return site_lock.run(owner, f'redo layers {args.cell}', [
                 sys.executable, str(TOOL_ROOT / 'scripts/redo_layer.py'), '--world', args.world,
-                '--cell', args.cell, '--layers', args.layers, '--apply', '--locked', '--owner', owner]
+                *cell_option(args.cell).split(), '--layers', args.layers, '--apply', '--locked', '--owner', owner]
                 + (['--confirm-deferred'] if args.confirm_deferred else [])
                 + (['--skip-changed'] if args.skip_changed else [])
                 + (['--allow-empty-trees'] if args.allow_empty_trees else []))

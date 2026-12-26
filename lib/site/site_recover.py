@@ -63,7 +63,7 @@ import site_lock  # noqa: E402
 from atomic_json import write_json  # noqa: E402
 from block_store import BlockStoreError, tolerance_notes  # noqa: E402
 from cell_journal import JournalError  # noqa: E402
-from cellmath import cell_option  # noqa: E402
+from cellmath import cell_command, cell_option  # noqa: E402
 
 OWNER = 'site-recover'
 
@@ -187,8 +187,8 @@ def _nothing_landed_question(cell, plan, seq, planned, air) -> str:
         f'({air} read as air). Close it as nothing landed?',
         changes=f'Journals entry {seq} abandoned (reason: nothing landed). No block is written or restored; '
                 'the cell shows the ghost ground as still to do.',
-        command=f'python3 scripts/site_recover.py --world <world> recover {cell[0]},{cell[1]} '
-                '--apply --confirm-nothing-landed')
+        command=cell_command('python3 scripts/site_recover.py --world <world> recover', cell,
+                             options='--apply --confirm-nothing-landed'))
 
 
 def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=None, observe=None,

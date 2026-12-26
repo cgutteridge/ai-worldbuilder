@@ -49,7 +49,7 @@ from script_env import ROOT  # noqa: E402
 from _provider_shim import load_provider  # noqa: E402
 from imagery_download import photo_plan, planned_download, report_download
 
-from cellmath import cell_bbox  # noqa: E402
+from cellmath import cell_bbox, cell_option  # noqa: E402
 from world_frame import osgb_batch_to_wgs84  # noqa: E402
 from osgb import to_osgb  # noqa: E402
 from street_frames import BlankFrame, aim_yaw  # noqa: E402
@@ -423,7 +423,7 @@ def cmd_sample(a: argparse.Namespace) -> int:
     ids = ','.join(f['id'] for f in frames)
     print(f'{len(frames)} frames ({a.grid}x{a.grid} points x {len(yaws)} yaws)')
     print(f'Read: {path}')
-    print(f'keep: python3 shims/streetview_sample.py keep --cell {tx},{tz} --ids <ids> --note "..."')
+    print(f'keep: python3 shims/streetview_sample.py keep {cell_option((tx, tz))} --ids <ids> --note "..."')
     print(f'ids: {ids}')
     return 0
 
