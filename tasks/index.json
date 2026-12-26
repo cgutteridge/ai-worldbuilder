@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 783,
+  "nextTaskId": 784,
   "tasks": [
     {
       "id": 777,
@@ -62,6 +62,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "lib/site/site_lock.claim reads the lock file and then writes it, with no exclusive step, so two owners can both claim: one builder overwrote another's claim and an apply did not run.\nDone: a claim is one atomic step; test with two concurrent claimants.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
+    },
+    {
+      "id": 783,
+      "title": "A building footing does not fill a built culvert or tunnel",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "A builder reported that w146986209's footing (cell 47,-46) replaced 357 underground culvert blocks, 78 of them water (not independently checked).\nDone: footing fill leaves another owner's underground water and bores, or refuses and says so; synthetic test.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
     }
   
     
