@@ -26,7 +26,7 @@
     {
       "id": 768,
       "title": "Bridge parts 2: combined surfaces, supports and edges",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "l",
       "blockedBy": [
@@ -34,7 +34,7 @@
       ],
       "builderTask": false,
       "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 2: combined surfaces, supports and edges, bridge_parts rows and gap report; acceptance items 1 and 2."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-768", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
     {
       "id": 769,
       "title": "Bridge parts 3: regroup built bridges, split and pin rules",
