@@ -145,8 +145,9 @@ completion; recover/reconcile first.
 
 New or rebuilt features mark previously landed trees/decor **dirty** across their
 layout cells (roof-only neighbour overhang keeps its exemption, including when it
-adds the neighbour's feature to the cell's feature list, unless it crosses a column
-holding the layer's blocks or a plan note here names it). Trees regeneration
+adds the neighbour's feature to the cell's feature list, unless it is unfinished,
+crosses a column holding the layer's blocks, or a plan note for it here has changed;
+labels hold no blocks, so no column applies to them). Trees regeneration
 marks landed decor dirty, as does a ground height change clear of the layer's blocks.
 A trees-only redo keeps decor and its mask; select
 `--layers trees,decor` explicitly to regenerate both. Feature rebuilds also dirty
