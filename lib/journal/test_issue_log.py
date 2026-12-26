@@ -570,6 +570,66 @@ class RestructureTest(_Root):
         self.assertEqual(L.verify(self.root), [])
 
 
+class FixIdTest(_Root):
+    """A fix id is never handed out twice on one issue."""
+
+    def setUp(self):
+        super().setUp()
+        self.issue, _ = self.snag()
+        self.snag(self.issue['id'], words='grey road')
+
+    def fix(self, snag_id, issue_id=None):
+        return L.log_fix(self.root, issue_id or self.issue['id'], summary=f'fix {snag_id}',
+                         merged_at='2026-10-26T10:00:00Z', checks={snag_id: 'c'})['id']
+
+    def move(self, snag_id):
+        L.move_snag(self.root, snag_id, to_issue=None, new_title='Split')
+
+    def ids(self):
+        return [f['id'] for f in L.load(self.root)['issues'][0]['fixes']]
+
+    def test_a_fix_dropped_by_a_move_does_not_free_its_number(self):
+        self.fix('S-001')
+        self.fix('S-002')
+        self.move('S-001')                         # F-1 goes, F-2 stays
+        self.assertEqual(self.fix('S-002'), 'F-3')
+        self.assertEqual(self.ids(), ['F-2', 'F-3'])
+        L.unfix(self.root, self.issue['id'], 'F-3', reason='wrong')
+        self.assertEqual([f['withdrawn'] for f in L.load(self.root)['issues'][0]['fixes']], [False, True])
+
+    def test_dropping_the_newest_fix_does_not_free_its_number(self):
+        self.fix('S-001')
+        self.fix('S-002')
+        self.move('S-002')
+        self.assertEqual(self.fix('S-001'), 'F-3')
+
+    def test_a_record_without_the_mark_recovers_dropped_numbers_from_history(self):
+        self.fix('S-001')
+        self.fix('S-002')
+        self.move('S-002')
+        path = L.issues_path(self.root)
+        data = json.loads(path.read_text())
+        del data['issues'][0]['next_fix']          # as written before the mark existed
+        path.write_text(json.dumps(data))
+        self.assertEqual(self.fix('S-001'), 'F-3')
+
+    def test_numbers_named_in_a_fix_summary_are_not_counted(self):
+        L.log_fix(self.root, self.issue['id'], summary='redo F-40', merged_at='2026-10-26T10:00:00Z',
+                  checks={'S-001': 'c'})
+        self.assertEqual(self.fix('S-002'), 'F-2')
+
+    def test_merge_numbers_absorbed_fixes_past_every_used_number(self):
+        self.fix('S-001')
+        self.fix('S-002')
+        self.move('S-001')                         # the kept issue now holds only F-2
+        other, snag = self.snag(title='Grey roads', words='grey road again')
+        self.fix(snag['id'], other['id'])
+        L.merge_issues(self.root, self.issue['id'], other['id'])
+        self.assertEqual(self.ids(), ['F-2', 'F-3'])
+        self.move(snag['id'])                      # drops the merged-in F-3
+        self.assertEqual(self.fix('S-002'), 'F-4')
+
+
 class MoveFromLandedTest(_Root):
     def test_moving_the_only_covered_snag_reopens_the_source(self):
         issue, _ = self.snag()
