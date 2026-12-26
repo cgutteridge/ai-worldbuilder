@@ -7937,5 +7937,18 @@
       "builderTask": false,
       "notes": "Owner-approved 2026-12-26 (chat). Today any feature entry after a cell's ground marks the ground stale (cell_readiness.stale_ground, task 285), and any feature rebuild flags trees/decor (cell_journal layout changes), even when nothing moved. Narrow both, comparing each feature with the version STANDING when the layer was applied (not merely the previous build; a feature absent then, e.g. undone, is still a change - the I-015 case):\n- ground: stale only if the feature's occupied columns in the cell, base height per column, or a door step changed, or it is new/removed.\n- trees/decor: flagged only if the occupied columns changed, or the rebuild overwrote a block that layer placed.\n- apply the same test to the plan-identity trigger where the plan-list change wrote no blocks, if it can be done safely; otherwise report it.\nMismatched and begun entries stay stale. Fail closed: if the standing version cannot be established, keep today's behaviour.\nAcceptance: synthetic journal tests for identical rebuild (current), moved footprint, moved base, moved door, absent-at-ground-time, new feature (all stale). Audit on 2026-12-26: 9 of 49 cells with ground stale, 3 of them only from identical rebuilds.\n\n\nClosed at 1878b62443397c7c5afa7b6688ff876a81710e92: Merged locally, not pushed. Real-world recount: clears 1 of 9 stale cells (53,-42), not the 3 first estimated; the others wrote over ground blocks or changed footing.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-775"}
+  ,
+    {
+      "id": 770,
+      "title": "Bridge parts 4: river road bridge trial with both pavements",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [
+        
+      ],
+      "builderTask": true,
+      "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 4: dry run of the river road bridge (acceptance 3), then undo and apply only with the owner's go-ahead, and the owner's in-game verdict (acceptance 4). Includes the built stone footbridge and road bridge regroup.\n\nReturned to todo: Dry run done; live rebuild waits for the owner's go-ahead\n\n[tasks CLI] Status update recorded; subject to human review.\n\n2026-12-26 dry run (claude-sonnet-5-6 in the coordinating session; configured designer not run, no design change; tokens and time not measured separately): structure_regroup on structure_54_m26_1, _2, _3 plans one deck at level 17 (same as built), no blockers, no waiting rails; element_undo dry runs: _3 2418 blocks, _1 15265 blocks. Block check of the plan: 446 rail columns, all on the outline, none within 8 of the road centreline; gaps listed. Acceptance 3 met on the preview; structure_build's own dry run is only possible after the undos. No file under worlds/ changed. Waiting for the owner's go-ahead for the printed steps (acceptance 4).\n\nReturned to todo: Combined bridge built; waiting for the owner's in-game verdict\n\n[tasks CLI] Status update recorded; subject to human review.\n\nClosed at 7deb5f268e8c4cbba7625d1f35fd34138fffc268: Owner's in-game verdict 2026-12-26: looks right (acceptance 4). Combined river bridge built with both pavements; 22078 positions read back, 0 mismatches. Ran on claude-sonnet-5-6 in the coordinating session; configured designer not run; tokens and time not measured separately.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    }
   ]
 }
