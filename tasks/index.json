@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 771,
+  "nextTaskId": 773,
   "tasks": [
     
     
@@ -67,6 +67,26 @@
       ],
       "builderTask": true,
       "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 4: dry run of the river road bridge (acceptance 3), then undo and apply only with the owner's go-ahead, and the owner's in-game verdict (acceptance 4). Includes the built stone footbridge and road bridge regroup."
+    },
+    {
+      "id": 771,
+      "title": "Reconcile --fix upgrades a mismatched build that owns no positions without reading it back",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in the task 765 build, 2026-12-26. A mismatched build that owns no positions (air-only clear, or wholly superseded) is still upgraded to landed by _upgrade_mismatched in lib/journal/cell_journal.py, because the check passes on nothing. Same hole task 765 closed for undos. Deliverable: read back before upgrading, or leave mismatched; synthetic test."
+    },
+    {
+      "id": 772,
+      "title": "Rail tunnel planner: end rail inside the way's span may be cleared without relaying; diagonal lining gaps",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups from tasks 762 and 766, 2026-12-26. (1) Unverified: where a recorded rail end lies inside the way's span, the clearance can include that end column while rails are laid only strictly between the ends (the 766 review found it only where main already wrote lining over the rail). (2) Some diagonal tunnels have floor columns beside neither bore nor wall (road way (20,50)->(60,62), inner_half_width 1). (3) Lining inside another section's interior is still left on sloped bores. Deliverable: fix or drop each; synthetic test."
     }
   
     
