@@ -489,6 +489,17 @@ def _side_cells(deck_set: set, spine: list, at: dict) -> set:
     return out
 
 
+def _neighbours(col) -> tuple:
+    """The four face neighbours of a column."""
+    x, z = col
+    return (x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)
+
+
+def _beyond(col, section: int, footprint: set, ends: list) -> list:
+    """Face neighbours of ``col`` outside the bore footprint, leaving the road mouths open."""
+    return [n for n in _neighbours(col) if n not in footprint and not _past_end(n, section, ends)]
+
+
 def _rail_links(edge: set, deck_set: set, level, skip) -> dict:
     """Outer cells that tie diagonal rail steps into one face-connected line (#635).
 
@@ -1735,6 +1746,34 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
     # a diagonal bore has one-cell holes between its sections unless they are closed (#762)
     secs = _sections(cols, iw + 1, close=True)
     rail_cols = {c for path in paths for c in path[1:-1]} if rail else set()
+    # no wall stands on a track, at a recorded end or on the line running up to it
+    line_cols = set(rail_cols)
+    if rail:
+        for path, ends in zip(paths, ordered):
+            for col, e in zip((path[0], path[-1]), ends):
+                dx, dz = cellmath.FACING[e['direction']]
+                line_cols |= {col, (col[0] - dx, col[1] - dz)}
+    footprint = {c for row in secs for c in row}
+    interiors = {c for row in secs for c in (row[1:-1] if len(row) > 2 else row)}
+    mouths = _end_planes(cols)
+
+    def interior(x, z, fl, top_y, covered):
+        d.put(x, fl, z, p['deck_block'])
+        d.bore.add((x, fl, z))
+        for y in range(fl + 1, fl + head + 1):
+            d.clear.add((x, y, z))
+            d.bore.add((x, y, z))
+        if covered:
+            d.put(x, top_y, z, p['lining_block'])
+        if st['carrier'] == 'water':
+            d.put(x, fl + 1, z, p['water_block'])
+            d.clear.discard((x, fl + 1, z))
+
+    def wall(x, z, fl, top_y, covered, ground):
+        hi = top_y if covered or ground is None else min(top_y, ground)
+        for y in range(fl, hi + 1):
+            d.put(x, y, z, p['lining_block'])
+
     for i, row in enumerate(secs):
         fl, top_y = f[i], ceiling(f[i])
         height = terrain.cover_at(*cols[i])
@@ -1744,21 +1783,24 @@ def _plan_tunnel(d: _Draft, terrain, rail_ends) -> None:
         # no lining stands on a rail column: at a bend one section's wall crosses another's track
         inner = [*inner, *(c for c in edges if c in rail_cols)]
         edges = [c for c in edges if c not in rail_cols]
+        # a wall inside another section's interior moves out to any open ground it touched (#766)
+        edges = [w for c in edges for w in (_beyond(c, i, footprint, mouths) if c in interiors else (c,))]
         for x, z in inner:
-            d.put(x, fl, z, p['deck_block'])
-            d.bore.add((x, fl, z))
-            for y in range(fl + 1, fl + head + 1):
-                d.clear.add((x, y, z))
-                d.bore.add((x, y, z))
-            if covered:
-                d.put(x, top_y, z, p['lining_block'])
-            if st['carrier'] == 'water':
-                d.put(x, fl + 1, z, p['water_block'])
-                d.clear.discard((x, fl + 1, z))
+            interior(x, z, fl, top_y, covered)
         for x, z in edges:
-            hi = top_y if covered or t[i] is None else min(top_y, t[i])
-            for y in range(fl, hi + 1):
-                d.put(x, y, z, p['lining_block'])
+            if (x, z) not in line_cols:
+                wall(x, z, fl, top_y, covered, t[i])
+    # a track that leaves the interior (an end beside the centre line, or a parallel track that
+    # runs straight where the way bends or lies far from it) gets a walled passage of its own (#766)
+    if rail:
+        fl, top_y = level, ceiling(level)
+        loose = rail_cols - interiors
+        for x, z in sorted(loose - footprint):
+            height = terrain.cover_at(x, z)
+            interior(x, z, fl, top_y, height is not None and height >= top_y)
+        for x, z in sorted({n for c in loose for n in _neighbours(c)} - footprint - line_cols):
+            height = terrain.cover_at(x, z)
+            wall(x, z, fl, top_y, height is not None and height >= top_y, terrain(x, z))
     if rail:
         for path, pair in zip(paths, pairs):
             _structure_rails(d, path, level)

@@ -1115,6 +1115,59 @@ class SkewedRailTests(unittest.TestCase):
                 # rails run the whole centre line rather than leaving it part way along
                 self.assertLessEqual(set(sp._centre(points)) - {points[0]}, rails)
 
+    def assert_walled(self, m, points, open_columns):
+        """Beside a rail at rail height, short of the way's ends, is bore, lining or the line itself."""
+        lining = m['params']['lining_block']
+        solid = {(x, z) for x, y, z, b in m['blocks'] if y == 10 and b == lining}
+        bore = {(x, z) for x, y, z in map(tuple, m['bore']) if y == 10}
+        ends = sp._end_planes(sp._centre(points))
+        near = {n for c in self.rail_columns(m) for n in sp._neighbours(c)
+                if all((n[0] - a[0]) * ux + (n[1] - a[1]) * uz <= 0.3 for a, ux, uz, _near in ends)}
+        self.assertEqual(sorted(near - bore - solid - set(open_columns)), [])
+
+    def test_the_leg_to_an_end_beside_a_diagonal_way_is_a_walled_part_of_the_bore(self):
+        for end, behind in (((17, 55), (16, 55)), ((18, 53), (17, 53))):
+            with self.subTest(end=end):
+                m = only_member(self.tunnel([(20, 50), (40, 70)], [(end, 'east'), ((41, 71), 'north')]))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                self.assert_rails_in_bore(m, 40)
+                line = [end, behind, (41, 71), (41, 72)]
+                self.assert_walled(m, [(20, 50), (40, 70)], line)
+                # nothing walls up the line at its recorded ends
+                lining = m['params']['lining_block']
+                self.assertEqual([(x, z) for x, y, z, b in m['blocks'] if b == lining and y < 14
+                                  and (x, z) in line], [])
+
+    def test_tracks_outside_the_sections_of_a_way_run_in_walled_passages(self):
+        cases = (('far from a straight way', [(20, 50), (60, 50)], ((19, 44), (61, 44)), ((19, 57), (61, 57))),
+                 ('beside a bent way', [(20, 50), (50, 50), (80, 70)], ((19, 50), (81, 70)), ((19, 53), (81, 73))))
+        for name, points, *tracks in cases:
+            with self.subTest(name):
+                ways = [way(1, points, railway='rail', tunnel='yes', layer='-1')]
+                ends = {'structure-1': [{'track_index': t, 'at': at, 'level': 10, 'direction': d}
+                                        for t, pair in enumerate(tracks)
+                                        for at, d in zip(pair, ('east', 'west'))]}
+                m = only_member(sp.plan_structures(structures(ways).values(), lambda x, z: 22, rail_ends=ends,
+                                                   params={'portal_len': 2, 'headroom': 4}))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                self.assert_rails_in_bore(m, 80)
+                self.assert_walled(m, points, [c for a, b in tracks
+                                       for c in (a, b, (a[0] - 1, a[1]), (b[0] + 1, b[1]))])
+
+    def test_no_wall_of_a_diagonal_tunnel_stands_inside_another_sections_interior(self):
+        for points in ([(20, 50), (50, 75)], [(20, 50), (50, 50), (80, 70)], [(20, 50), (36, 40)]):
+            with self.subTest(points=points):
+                ground = lambda x, z: 10 if (x, z) in (points[0], points[-1]) else 30  # noqa: E731
+                ways = [way(1, points, highway='residential', tunnel='yes', layer='-1')]
+                m = only_member(sp.plan_structures(structures(ways).values(), ground,
+                                                   params={'portal_len': 2, 'inner_half_width': 2}))
+                self.assertEqual(m['status'], 'planned', m['failures'])
+                bore = {tuple(c) for c in m['bore']}
+                lining = m['params']['lining_block']
+                floor = m['level']['floor_start']
+                self.assertEqual([(x, y, z) for x, y, z, b in m['blocks']
+                                  if b == lining and y == floor + 1 and (x, y, z) in bore], [])
+
     def test_an_end_recorded_inside_the_span_and_pointing_back_out_is_refused(self):
         out = self.tunnel([(20, 50), (60, 50)], [((25, 50), 'west'), ((61, 50), 'west')])
         self.assertEqual(only_member(out)['blocks'], [])
