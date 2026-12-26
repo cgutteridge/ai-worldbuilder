@@ -745,6 +745,57 @@ def pale_warm_columns(rgb: dict) -> set:
             if sum((x + a, z + b) in pale for a in (-1, 0, 1) for b in (-1, 0, 1)) >= PALE_NEED}
 
 
+# Brick colour with no vegetation around it is a yard, not a lawn (#758): lawn and gardens come with hedges,
+# shrubs and trees. Vegetation is a mosaic hue in VEG_HUE with at least VEG_SAT saturation: olive sunlit
+# foliage starts near hue 45, above sun-lit concrete and straw. A column is bare when at most BARE_VEG_SHARE
+# of the columns within BARE_REACH are vegetation and at least BARE_PAVING_SHARE of those within
+# BARE_PAVING_REACH are neutral paving. Calibrated on one boatyard against four residential cells.
+VEG_HUE, VEG_SAT = (45.0, 170.0), 0.13
+BARE_REACH, BARE_VEG_SHARE = 16, 0.02
+BARE_PAVING_REACH, BARE_PAVING_SHARE = 8, 0.25
+BARE_SEEN = 0.9                         # share of the vegetation window that must be sampled to judge it
+
+
+def bare_surround_columns(rgb: dict, columns) -> set:
+    """Columns of ``columns`` whose surroundings are hard standing with no vegetation (#758).
+
+    Each window is a square of the given reach either side. A column is left out when less than
+    :data:`BARE_SEEN` of its vegetation window is in ``rgb``: absent aerial is not absent vegetation.
+    Registered aerial columns (``RegRGB``) are never candidates; as surroundings they are vegetation
+    when they read lawn. Says nothing about land use or the column's own colour: the caller decides.
+
+    @param rgb: ``{(x, z): 0..1 RGB}``, reaching :data:`BARE_REACH` beyond ``columns`` where the aerial allows
+    @param columns: candidate ``(x, z)`` columns
+    @returns: the columns that count
+    """
+    columns = [q for q in columns if q in rgb and not isinstance(rgb[q], RegRGB)]
+    if not columns:
+        return set()
+    veg, paving = set(), set()
+    for q, c in rgb.items():
+        h, s, _lum = hsv(c)
+        kind = aerial_class(c)
+        if kind == 'lawn' if isinstance(c, RegRGB) else VEG_HUE[0] <= h <= VEG_HUE[1] and s >= VEG_SAT:
+            veg.add(q)
+        elif kind in ('light', 'dark'):
+            paving.add(q)
+
+    def window(q, reach):
+        return [(q[0] + a, q[1] + b) for a in range(-reach, reach + 1) for b in range(-reach, reach + 1)]
+
+    out = set()
+    for q in columns:
+        near = window(q, BARE_PAVING_REACH)
+        seen = [p for p in near if p in rgb]
+        if sum(p in paving for p in seen) < BARE_PAVING_SHARE * len(seen):
+            continue
+        wide = window(q, BARE_REACH)
+        seen = [p for p in wide if p in rgb]
+        if len(seen) >= BARE_SEEN * len(wide) and sum(p in veg for p in seen) <= BARE_VEG_SHARE * len(seen):
+            out.add(q)
+    return out
+
+
 def majority(grid: dict, free: set, passes: int = 2, need: int = 5) -> dict:
     """3×3 majority filter over ``free`` columns so single-pixel speckle does not become blocks."""
     cur = dict(grid)

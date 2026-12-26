@@ -189,6 +189,9 @@ rule-file copy.
     brick colour away from mapped ways are paving on industrial, commercial, `unknown` and unclassed land.
     Mapped ground and private frontage are unchanged, as are residential and other named classes.
     Unclassed includes gardens with no `landuse=residential` polygon; only their front is protected.
+  - Brick colour with nothing growing near it is a yard (#758). On unclassed and `unknown` land, brick colour away
+    from mapped ways is paving where the surroundings show no vegetation and some neutral paving (thresholds in
+    `lib/sources/ground_sources.py`). Seen lawn, mapped ground and private frontage are unchanged.
   - Surface car parks: `amenity=parking` polygons (not `parking=multi-storey`, `underground` or
     `rooftop`) paint tarmac at `PRI['parking']`. This is the one narrow exception to the rule that land
     use never paints surfaces (so it never paints under houses): no other land-use polygon paints ground.

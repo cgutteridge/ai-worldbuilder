@@ -78,6 +78,15 @@ ways. Mapped ground and private frontage are unchanged, as are residential, park
 named class. "No class" includes residential gardens with no `landuse=residential` polygon; only their front
 is protected, by private frontage.
 
+Bare surroundings signal (#758): tan concrete too dim for the pale warm signal reads as brick colour. A lawn or
+garden has hedges, shrubs or trees near it; a yard has none. On the same land as the pale warm signal (no class,
+`unknown`, or a `surface.hardstanding` class, which already paves this guess), brick colour away from mapped ways
+is paving where `ground_sources.bare_surround_columns` finds at most 2% vegetation colour within 16 columns and at
+least 25% neutral paving within 8. Seen lawn, mapped ground, private frontage, named classes and registered aerial
+columns are unchanged. The thresholds were set on one boatyard and checked by eye on the other planned cells, so
+treat them as provisional. A large bare or parched plot of brick colour, with paving beside it and no vegetation
+for 16 columns, becomes paving.
+
 One polygon with several keys: first match in the order `amenity`, `leisure`, `landuse`, `natural`, then
 the rest. A value not in the table is `unknown` and is counted in the classifier report so new rows are
 driven by what trials meet.
