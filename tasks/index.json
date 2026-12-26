@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 786,
+  "nextTaskId": 787,
   "tasks": [
     {
       "id": 777,
@@ -92,6 +92,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "reapply_feature passed every layer preflight, then a merge to main (task 776, new roof audit) landed mid-sequence and the trees step refused, leaving a cell with ground and no trees or decor.\nDone: a running undo-and-relay sequence either finishes under the rules it was preflighted with or puts the removed layers back; synthetic test.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
+    },
+    {
+      "id": 786,
+      "title": "Footway tunnels and passages can be cut into built cells",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Footway tunnels are refused where the cell's ground or a building already owns the blocks (cells 48,-47 and 50,-45), which gates trees, decor and labels.\nDone: a tunnel or building passage can be applied after ground and buildings without an owner-blind overwrite.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
     }
   
     
