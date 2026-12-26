@@ -13,7 +13,7 @@ road name are in the task. All figures are numerical; no image was looked at.
 
 - Width tags cannot calibrate or correct the rule. Two-way `primary`, `lanes=2` ways with a
   `width` tag in the Hampshire extract: 7, all `width=4`.
-- `area:highway` polygons: 21 in the county extract. 4 are tagged `unclassified` (ways
+- `area:highway` polygons: 21 in the county extract. 4 are tagged `unclassified` (multipolygon relations
   16504897, 16504898, 16504899, 16504902), all in one place about 30 km from the stretch; none
   is tagged for the stretch's class.
 - Class convention (for example "primary two-lane is N m"): rejected. It is inference, not an
@@ -102,7 +102,7 @@ assumption in tool code. It needs an OS Data Hub key and a licence check by the 
 
 Bound: fetch links for the stretch, for the 24 two-way primary `lanes=2` kerb sites over
 20 m from a junction, and for four ordinary two-lane controls, the nearest residential
-`lanes=2` kerb sites to the stretch:
+`lanes=2` kerb sites to the stretch that are also over 20 m from a junction:
 
 | control way | kerb span, m |
 |---|---|
