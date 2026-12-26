@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 789,
+  "nextTaskId": 790,
   "tasks": [
     {
       "id": 777,
@@ -122,6 +122,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Rebuilding New Zepler needed 15 edge columns excluded to stop the margin clear removing a neighbouring cell's trees and decor (48,-46 beside 48,-47). Task 620 covered water only.\nDone: the clear keeps another owner's trees and decor without the spec dropping building columns.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
+    },
+    {
+      "id": 789,
+      "title": "Say what to do when a building has no usable street photo",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Builders hit a street-read refusal where no usable photo exists (a cycle store among them), so the feature stalls.\nDone: a documented path to build from map and aerial evidence with the gap recorded, or a clear dismissal rule.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
     }
   
     
