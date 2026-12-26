@@ -271,7 +271,8 @@ class DirtyLayersTest(unittest.TestCase):
     def test_changed_ground_heights_hard_invalidate_even_after_inspection(self):
         self.feature()
         self.policy.clear_dirty((0, 0), ['trees', 'decor'])
-        self.world.seed((0, 0), ground=True, y=62)
+        self.world.build('seed_0_0_ground', 'ground',
+                         {(1, 62, 8): 'minecraft:grass_block', (2, 62, 9): 'minecraft:grass_block'}, cell=(0, 0))
         report = self.policy.check((0, 0))
         self.assertEqual(report['dirty_layers'], {})
         self.assertFalse(report['trees_done'] or report['decor_done'])

@@ -734,7 +734,8 @@ class ReadinessPolicy:
         state = {'status': 'invalid', 'entry_seq': latest.seq, 'built_revision': original,
                  'accepted_revision': stamped_revision, 'changes': changes,
                  'causes': [], 'redo': reapply_command(latest.plan, layer, cell, registry=self.reg)}
-        if any(c['kind'] == 'ground' for c in changes):
+        # A height change under the layer is hard; one clear of it only marks the layer dirty.
+        if any(c['kind'] == 'ground' and c['overlap_columns'] for c in changes):
             state['causes'] = [c['cause'] for c in changes if c['kind'] == 'ground']
             return state
         if stamp and (stamp.get('policy'), stamp.get('evidence')) != (parts['policy'], parts['evidence']):
@@ -1258,8 +1259,9 @@ def dirty_layer_text(layer, state):
                          f"{c.get('overwritten_blocks', 0)} overwritten blocks; "
                          f"columns {c.get('overlap_sample', [])}"
                          for c in state['changes'] if 'plan' in c)
+    footprint = f'{overlaps}; ' if overlaps else ''
     return (f"{layer} dirty (done): {'; '.join(state['causes'])}; built against "
-            f"{state['built_revision']}; {overlaps}; owner redo: {state['redo']}")
+            f"{state['built_revision']}; {footprint}owner redo: {state['redo']}")
 
 
 def invalid_layer_text(layer, state):

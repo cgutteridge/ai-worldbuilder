@@ -134,15 +134,19 @@ operations have separate paths; generic `other` builds cannot bypass readiness.
 Effective completion is shared by status, check, verify and next. The journal's
 map-free `CellView.done` alone does not certify current evidence. Legacy validations
 or layer entries lacking input identities are conservative: prepare, then review/
-regenerate stale layers. Equal-height ground rewrites preserve trees/decor completion;
-changed ground heights hard-invalidate their inputs. Failed attempts never certify
+regenerate stale layers. Ground rewrites are judged by the surface standing in the
+world, later ground entries over earlier ones: a column a rewrite leaves out keeps its
+blocks, and only an undo removes them. Equal heights preserve trees/decor completion;
+a changed height in a column holding the layer's blocks hard-invalidates it, and a
+change clear of the layer only marks it dirty. Failed attempts never certify
 completion; recover/reconcile first.
 
 ### Dirty trees and decor
 
 New or rebuilt features mark previously landed trees/decor **dirty** across their
 layout cells (roof-only neighbour overhang keeps its exemption). Trees regeneration
-marks landed decor dirty. A trees-only redo keeps decor and its mask; select
+marks landed decor dirty, as does a ground height change clear of the layer's blocks.
+A trees-only redo keeps decor and its mask; select
 `--layers trees,decor` explicitly to regenerate both. Feature rebuilds also dirty
 layers in the previous footprint after the old feature is undone and replaced by
 a smaller one. Dirty means done with a warning: blocks remain in place,
