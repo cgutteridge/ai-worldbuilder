@@ -21,6 +21,7 @@ import layer_common as lc
 import railway_feature as F
 import structure_evidence as se
 import structure_feature as S
+from cell_journal import Refused, Undo
 from crossing_feature import NotReady
 from journal_testkit import FakePaced, JournalWorld, LiveApplyCase
 from railway_evidence import Line, RailSpan, TrackSpan
@@ -349,6 +350,46 @@ class ReadinessTests(unittest.TestCase):
                 self.assertEqual({p for p in feet if jw.blocks.read(p) == 'minecraft:air'}, set())
                 kept += any('bed is kept' in i['text'] for i in doc['complexes'][0]['inferences'])
         self.assertGreater(kept, 10)
+
+    def test_the_line_cannot_be_undone_or_rebuilt_until_the_tunnel_on_its_bed_is_undone(self):
+        for deg in (3, 37, 139):
+            rail_spec, member, hm = diagonal_line(deg)
+            line, line_cells, meta = rail_spec['name'], dict(F.build(rail_spec).cells), F.metadata(rail_spec)
+            with self.subTest(deg=deg), JournalWorld() as jw:
+                jw.build(line, 'feature', line_cells, cell=(0, 0), meta=meta)
+                member['abutments'] = S.landed_abutments(member, jw.reg)
+                spec = spec_of([member])
+                name = spec['name']
+                for _apply in range(2):  # a second apply keeps the requirement
+                    plan, doc = S.build(spec, jw.reg, hm)
+                    jw.build(name, 'feature', plan.cells, cell=(0, 0), meta=S.metadata(spec, doc))
+                    self.assertEqual(jw.reg.entries(plan=name)[-1].meta['requires_features'], [line])
+                    self.assertIn(f'undo {name} before undoing or rebuilding {line}', S.report(doc))
+                built = jw.blocks.read_many(plan.cells)
+                with self.assertRaisesRegex(Refused, 'undo dependent features first: ' + name):
+                    jw.reg.change(Undo(line), jw.apply)
+                with self.assertRaisesRegex(Refused, 'undo dependent features first: ' + name):
+                    jw.build(line, 'feature', line_cells, cell=(0, 0), meta=meta)
+                self.assertEqual(jw.blocks.read_many(plan.cells), built)
+                jw.reg.change(Undo(name), jw.apply)
+                jw.reg.change(Undo(line), jw.apply)
+                self.assertEqual(jw.reg.owned(set(line_cells) | set(plan.cells)), {})
+
+    def test_the_amendment_owning_kept_bed_is_required_too(self):
+        rail_spec, member, hm = diagonal_line(37)
+        line, line_cells, meta = rail_spec['name'], dict(F.build(rail_spec).cells), F.metadata(rail_spec)
+        with JournalWorld() as jw:
+            jw.build(line, 'feature', line_cells, cell=(0, 0), meta=meta)
+            seq = jw.reg.entries(plan=line)[-1].seq
+            handoff = {'parent': line, 'parent_seq': seq, 'predecessors': []}
+            amendment = F._amendment_name(handoff)
+            jw.build(amendment, 'feature', {p: b for p, b in line_cells.items() if b == 'minecraft:gravel'},
+                     cell=(0, 0), meta={**meta, 'kind': 'railway-amendment', 'railway_amendment': handoff,
+                                        'requires_features': [line], 'requires_feature_entries': {line: seq}})
+            member['abutments'] = S.landed_abutments(member, jw.reg)
+            spec = spec_of([member])
+            _plan, doc = S.build(spec, jw.reg, hm)
+            self.assertEqual(S.metadata(spec, doc)['requires_features'], [amendment])
 
     def test_a_tunnel_still_refuses_to_damage_the_line_or_take_another_owners_bed(self):
         rail_spec, member, hm = diagonal_line(53)
