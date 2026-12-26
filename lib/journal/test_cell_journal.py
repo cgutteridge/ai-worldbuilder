@@ -1449,6 +1449,32 @@ class TestReconcile(Base):
         self.assertEqual(drift.upgraded, 1)
         self.assertEqual(self.reg.cell((0, 0)).features[0].status, 'built')
 
+    def test_fix_reads_back_a_mismatched_clear_that_owns_no_positions(self):
+        self.blocks.write_many(plan(0, 0, STONE))                    # standing blocks the clear misses
+        self.blocks.flush()
+        rec = self.reg.change(Build('clearing', 'feature', plan(0, 0, AIR)), lambda w: None)
+        self.assertEqual((rec.status, self.reg.owned_count(rec.seq)), ('mismatched', 0))
+        for fix in (False, True, True):
+            drift = self.reg.reconcile(fix=fix, apply=self.apply)
+            self.assertEqual([(i.kind, i.seq, i.count, i.fixed) for i in drift],
+                             [('mismatched', rec.seq, 3, False)])
+            self.assertEqual(drift.upgraded, 0)
+        self.assertEqual(self.reg.cell((0, 0)).features[0].status, 'in-progress')
+        self.blocks.write_many(plan(0, 0, AIR))
+        self.blocks.flush()
+        self.assertEqual([(i.kind, i.count) for i in self.reg.reconcile()], [('mismatched', 0)])
+        drift = self.reg.reconcile(fix=True, apply=self.apply)
+        self.assertEqual((list(drift), drift.cleared), ([], (('clearing', rec.seq),)))
+        self.assertEqual(self.reg.cell((0, 0)).features[0].status, 'built')
+
+    def test_fix_leaves_a_wholly_superseded_mismatched_build_mismatched(self):
+        rec = self.reg.change(Build('house', 'feature', plan(0, 0, STONE)), lambda w: None)
+        self.build('house', 'feature', plan(0, 0, GLASS))
+        drift = self.reg.reconcile(fix=True, apply=self.apply)
+        self.assertEqual((list(drift), drift.upgraded), ([], 0))
+        self.assertEqual(next(e.status for e in self.reg.entries() if e.seq == rec.seq), 'mismatched')
+        self.assertEqual(self.reg.cell((0, 0)).features[0].status, 'built')
+
     def test_feature_with_game_reshaped_stair_reaches_built(self):
         # pitched roof plans outer_left; game stores straight — same_state must ignore shape (#161)
         planned = 'minecraft:oak_stairs[facing=east,half=bottom,shape=outer_left]'
