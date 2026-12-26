@@ -107,6 +107,80 @@ class RecipeTests(unittest.TestCase):
                 for key in ('blocks', 'clear', 'clear_under'):
                     self.assertEqual(member[key], [])
 
+    def _parallel_bridges(self, foot_z, road_half_width=3):
+        """A road deck along z=50 and a footbridge beside it along ``foot_z``, both at level 16."""
+        ways = [way(2, [(20, 50), (60, 50)], highway='primary', bridge='yes', layer='1'),
+                way(1, [(20, foot_z), (60, foot_z)], highway='footway', bridge='yes', layer='1')]
+        members = [{'structure': se.to_dict(s),
+                    'params': {'half_width': road_half_width if s.carrier == 'road' else 1}}
+                   for s in structures(ways).values()]
+        for m in members:
+            m['structure']['height'] = {'status': 'measured', 'top': 16, 'reason': 'fixture'}
+        road = only_member(sp.plan_structures(
+            [m for m in members if m['structure']['carrier'] == 'road'], flat()))
+        return members, road
+
+    def test_parallel_footbridge_on_the_road_edge_shifts_clear_and_stays_continuous(self):
+        for foot_z, moved_to in ((53, 54), (47, 46)):
+            with self.subTest(foot_z=foot_z):
+                members, road = self._parallel_bridges(foot_z)
+                out = sp.plan_structures(members, flat())
+                self.assertFalse(out['failures'])
+                self.assertEqual(only_member(out, 'structure-2')['blocks'], road['blocks'])
+                foot = only_member(out, 'structure-1')
+                taken = positions(road) | {tuple(c) for c in road['clear']}
+                self.assertFalse((positions(foot) | {tuple(c) for c in foot['clear']}) & taken)
+                self.assertTrue({(x, 16, moved_to) for x in range(20, 61)} <= positions(foot))
+                for join in foot['joins']:
+                    self.assertEqual((join['at'][1], join['meets'][1]), (moved_to, moved_to))
+                    self.assertGreater(join['approach'], 0)
+                shifts = [f for f in foot['fallbacks'] if f['what'] == 'footbridge shifted']
+                self.assertEqual(len(shifts), 1)
+                self.assertIn(f'z{moved_to - foot_z:+d}', shifts[0]['reason'])
+                self.assertIn('structure-2', shifts[0]['reason'])
+
+    def test_footbridge_under_the_road_deck_refuses_with_the_overlap_length(self):
+        members, road = self._parallel_bridges(50, road_half_width=4)
+        out = sp.plan_structures(members, flat())
+        foot = only_member(out, 'structure-1')
+        self.assertEqual((foot['status'], foot['blocks']), ('failed', []))
+        columns = {(x, z) for x, _y, z in positions(road) | {tuple(c) for c in road['clear']}}
+        overlap = sum((x, 50) in columns for x in range(20, 61))
+        conflict = foot['failures'][0]['conflict']
+        found = int(conflict.split(' route column(s) overlap')[0].rsplit(' ', 1)[1])
+        self.assertGreaterEqual(found, overlap)
+        self.assertIn('cuts across', conflict)
+        self.assertEqual(only_member(out, 'structure-2')['blocks'], road['blocks'])
+
+    def test_footbridge_overlapped_from_one_side_at_one_end_shifts_one_block(self):
+        st = structures([way(1, [(20, 50), (160, 50)], highway='footway', bridge='yes')])['1']
+        occupied = {(x, y, z): 'built_road_bridge'
+                    for x in range(153, 181) for y in range(8, 24) for z in range(45, 51)}
+        out = sp.plan_structures([st], flat(), occupied=occupied)
+        self.assertFalse(out['failures'])
+        foot = only_member(out)
+        self.assertFalse((positions(foot) | {tuple(c) for c in foot['clear']}) & set(occupied))
+        self.assertTrue({(x, foot['level']['top'], 51) for x in range(20, 161)} <= positions(foot))
+        reason = next(f['reason'] for f in foot['fallbacks'] if f['what'] == 'footbridge shifted')
+        self.assertIn('x+0, z+1', reason)
+
+    def test_footbridge_with_no_serving_shift_refuses_with_the_bound(self):
+        st = structures([way(1, [(20, 50), (60, 50)], highway='footway', bridge='yes')])['1']
+        # each comes in from one side, from opposite sides: no move within the bound clears both
+        occupied = {(x, y, z): 'neighbour'
+                    for x, zs in ((30, range(46, 51)), (50, range(50, 55)))
+                    for y in range(8, 24) for z in zs}
+        out = sp.plan_structures([st], flat(), occupied=occupied)
+        self.assertEqual(only_member(out)['status'], 'failed')
+        self.assertIn('no sideways shift of up to 2 blocks', out['failures'][0]['conflict'])
+
+    def test_fixed_footbridge_is_never_shifted(self):
+        members, _road = self._parallel_bridges(53)
+        out = sp.plan_structures(members, flat(), fixed={'structure-1'})
+        foot = only_member(out, 'structure-1')
+        self.assertEqual(foot['status'], 'failed')
+        self.assertIn('cannot be moved sideways', foot['failures'][0]['conflict'])
+
     def test_road_beam_bridge_clears_the_rail_and_ramps_down_to_the_ground(self):
         out = sp.plan_structures(structures(ROAD_OVER_RAIL).values(), flat())
         m = only_member(out, 'structure-1')

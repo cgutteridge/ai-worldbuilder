@@ -582,6 +582,8 @@ def plan_station(station, ground, *, params=None, skip=(), decks=None, landed=No
     if bridge is not None:
         out['inferences'].extend(f"{i['member']}: {i['text']}" for c in bridge['complexes']
                                  for i in c['inferences'] if i['text'].startswith('landing at'))
+        out['inferences'].extend(f"{f['member']}: {f['what']}: {f['reason']}" for c in bridge['complexes']
+                                 for f in c['fallbacks'] if f['what'] == 'footbridge shifted')
         out['failures'].extend(dict(f, stage='bridge') for f in bridge['failures'])
         out['failures'].extend(_clashes(rails, bridge))
         out['joins'].extend(_bridge_joins(bridge, anchored, surface, platform_levels))

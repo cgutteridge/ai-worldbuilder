@@ -649,7 +649,8 @@ def plan_complex(spec, ground, reg=None) -> dict:
     doc = structure_plan.plan_structures(
         members, terrain, rail_ends=rail_ends(spec),
         params=spec.get('params'), pins=pins(spec),
-        occupied=neighbour_structure_volume(spec, ground, reg, terrain))
+        occupied=neighbour_structure_volume(spec, ground, reg, terrain),
+        fixed={row['member'] for key in ('join_pins', 'building_landings') for row in spec.get(key, ())})
     doc['built_surface'] = terrain.provenance()
     return doc
 
