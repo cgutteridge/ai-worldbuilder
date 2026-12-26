@@ -669,6 +669,67 @@ class TestUndo(Base):
         self.assertIn('every planned block is present  plans undo:house', report)
         self.assertNotIn('accepted', report)
 
+    def in_flight_undo(self, **kw):
+        """A half-written undo of ``house`` over ``base``: one position restored, two still to do."""
+        under, open_, late = P(0, 0), P(0, 0, 1), P(0, 0, 2)
+        self.build('base', 'feature', {under: GLASS})
+        self.build('house', 'feature', dict.fromkeys((under, open_, late), STONE), modifies=('base',))
+        ticket = self.reg.begin(Undo('house', **kw))
+        return ticket, under, open_, late
+
+    def test_dry_run_does_not_report_the_plan_of_an_in_flight_undo_as_drift(self):
+        _ticket, under, open_, late = self.in_flight_undo()
+        self.blocks.write_many({under: GLASS, open_: AIR})           # two restored, ``late`` not yet
+        self.blocks.flush()
+        drift = self.reg.reconcile([(0, 0)])
+        self.assertEqual([(i.kind, i.count) for i in drift], [('in-flight', 1)])
+        self.assertFalse(drift.clean)
+
+    def test_in_flight_undo_hides_no_drift_of_other_plans(self):
+        self.in_flight_undo()                                       # nothing restored yet
+        self.build('shed', 'feature', {P(1, 0): STONE})             # same cell, not being undone
+        self.blocks.write(P(1, 0), DIRT)
+        self.blocks.flush()
+        self.assertEqual({(i.kind, i.plans, i.count) for i in self.reg.reconcile()},
+                         {('in-flight', ('undo:house',), 3), ('foreign', ('shed',), 1)})
+
+    def test_fix_leaves_an_undo_that_still_mismatches_in_flight(self):
+        ticket, under, open_, late = self.in_flight_undo()
+
+        def write(w):                                                # ``late`` never takes the write
+            self.apply(w)
+            self.blocks.write(late, DIRT)
+
+        drift = self.reg.reconcile([(0, 0)], fix=True, apply=write)
+        self.assertEqual([(i.kind, i.count, i.fixed) for i in drift], [('in-flight', 1, False)])
+        self.assertEqual((self.blocks.read(under), self.blocks.read(open_), self.blocks.read(late)),
+                         (GLASS, AIR, DIRT))                         # the undone plan is not written back
+        self.assertEqual([w.plan for w in self.applied[2:]], [ticket.writes.plan])
+        self.assertEqual([e.status for e in self.reg.entries(plan=ticket.writes.plan)], ['begun'])
+        self.assertEqual(self.reg.owned([late]), {late: ('house', STONE)})
+        drift = self.reg.reconcile([(0, 0)], fix=True, apply=self.apply)
+        self.assertTrue(drift.clean)
+        self.assertEqual(self.reg.owned([under, open_, late]), {under: ('base', GLASS)})
+
+    def test_in_flight_undo_that_keeps_a_hand_change_never_reports_or_rewrites_it(self):
+        where = [P(0, 0), P(0, 0, 1)]
+        self.build('house', 'feature', dict.fromkeys(where, STONE))
+        self.blocks.write(where[0], GLASS)                           # changed by hand
+        self.blocks.flush()
+        self.reg.begin(Undo('house', keep_changed=True))
+        self.assertEqual([i.kind for i in self.reg.reconcile()], ['in-flight'])
+        drift = self.reg.reconcile(fix=True, apply=lambda w: None)    # the other position stays
+        self.assertEqual([(i.kind, i.fixed) for i in drift], [('in-flight', False)])
+        self.assertEqual(self.blocks.read(where[0]), GLASS)
+
+    def test_strict_undo_mismatch_counts_what_was_tolerated(self):
+        grass, _dirt, air = self.grass_dirt_air()
+        with self.assertRaises(Mismatch) as ctx:
+            self.reg.change(Undo('house', strict=True), self.drifting(
+                {grass: DIRT, air: 'minecraft:water[level=0]'}))
+        self.assertEqual((ctx.exception.mismatches, ctx.exception.flowing_water, ctx.exception.dirt_grass),
+                         (1, 0, 1))
+
     def test_undo_restores_prior_blob_when_no_under_owner(self):
         # Unowned world dirt is journalled as prior at begin; undo puts it back (not air).
         self.blocks.write(P(0, 0), DIRT)

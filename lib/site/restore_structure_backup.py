@@ -54,6 +54,8 @@ def split_covered(structure_meta, positions) -> tuple[list, list]:
 def check_restored(restored, blocks) -> list[str]:
     """SystemExit unless every restored position now holds the backup's block id.
 
+    The failure message ends with the ``tolerance_notes`` of the positions that did pass by tolerance.
+
     Ids only: properties the game derives from neighbours must not leave a rollback stuck.
     Dirt/grass and flowing water over restored air pass too (``restore_mismatches``).
 
@@ -67,7 +69,8 @@ def check_restored(restored, blocks) -> list[str]:
     wrong = list(bad)
     if wrong:
         sample = '; '.join(f'{p} expected {restored[p]}, read {actual.get(p)}' for p in wrong[:5])
-        raise SystemExit(f'{len(wrong)} of {len(restored)} positions did not read back as restored: {sample}')
+        noted = ''.join(f'; {note}' for note in tolerance_notes(flowing, swapped))
+        raise SystemExit(f'{len(wrong)} of {len(restored)} positions did not read back as restored: {sample}{noted}')
     return tolerance_notes(flowing, swapped)
 
 
