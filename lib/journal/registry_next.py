@@ -435,7 +435,8 @@ def next_task(registry: CellRegistry | None = None, *, root: Path | None = None,
             task.update(stale=list(report['ground_stale']), command=report['ground_redo'])
         return _with_skipped(task, skipped, redo_skipped)
     if work:
-        return _with_skipped(work[0], skipped, redo_skipped)
+        how = report.get('roof_hints', {}).get(work[0].get('feature'))
+        return _with_skipped({**work[0], 'how': how} if how else work[0], skipped, redo_skipped)
     if report.get('deferred'):
         from cell_registry import deferred_group_lines
         return _with_skipped({'kind': 'needs-prep', 'cell': cellmath.cell_id(cell),
@@ -488,7 +489,7 @@ def _format_task(task: dict[str, Any] | None) -> str:
         return (
             f"next: feature {task['feature']} in cell {task['cell']} "
             f"(status={task.get('status')})"
-        )
+        ) + (f"\n  build: {task['how']}" if task.get('how') else '')
     if task.get('kind') == 'retired-candidate':
         return (f"next: retired-candidate {task['feature']} in cell {task['cell']}: {task['reason']}"
                 f"\n  clear: {task['command']}")

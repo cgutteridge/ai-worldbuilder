@@ -8,6 +8,7 @@ instead of a script copy:
   notes          provenance: map ways, aerial/streetlevel evidence, date, queue item (free text, never read by code)
   modifies       earlier builds this one may overwrite (default [])
   ways           {"<map way id>": "<label>"} map footprints to build (optional with footprints)
+  covers         {"<label>": {material, height?, post?}} open roof over building=roof ways (roof_cover.py)
   footprints     {"<register ref>": {"label": "<label>", "rings": [[[x,z],...]]}}; MC rings, holes allowed
   roofs          {"<label>": "<roof material>"} from config/roof-materials.json
   roof_pitch     optional {"<label>": rise_per_run}, finite number 0..1 (default 0.5)
@@ -76,6 +77,7 @@ from roof_material import family_variants, roof_blocks, roof_class  # noqa: E402
 import terrace_body  # noqa: E402
 import house_parts  # noqa: E402
 import house_gables  # noqa: E402
+import roof_cover  # noqa: E402
 import stoop  # noqa: E402
 from stoop import FACE, GROUND, TOWARD, stair  # noqa: E402
 from site_kit import (AIR_IDS, Plan, apply, bid, fresh_planning_world, full, door_frame_issues,  # noqa: E402
@@ -415,6 +417,7 @@ def load_spec(path):
     parts = spec.get('parts', [])
     if not isinstance(parts, list) or any(not isinstance(p, dict) for p in parts):
         raise SystemExit(f'{path}: parts must be a list of named rear-extension objects')
+    roof_cover.validate(path, spec)
     from build_evidence import validate_reads
     validate_reads(spec, path)
     from lidar_notes import validate_notes
@@ -496,6 +499,21 @@ class Build:
         if missing:
             raise ValueError('missing house footprints: ' + ', '.join(sorted(missing)))
         self.idx = idx
+        self.roof_covers = roof_cover.outlines(idx, spec, self.name) if spec.get('covers') else {}
+        if self.roof_covers:
+            # The index gives each column one owner: a roof outline must not take wall columns.
+            from coverage import scan_polygon
+            cover_ways = {str(w) for w, label in spec['ways'].items() if label in self.roof_covers}
+            owner = {c: str(idx.buildings[i][1].get('osm_way_id') or idx.buildings[i][1].get('osm_id'))
+                     for c, i in idx.cells().items()}
+            taken = {c for c, way in owner.items() if way in cover_ways}
+            for rings, bp in idx.buildings:
+                way = str(bp.get('osm_way_id') or bp.get('osm_id'))
+                label = spec['ways'].get(way)
+                if label is not None and way not in cover_ways:
+                    xs, zs = zip(*rings[0])
+                    by_no.setdefault(label, set()).update(taken & set(scan_polygon(
+                        rings, (int(min(xs)) - 1, int(min(zs)) - 1, int(max(xs)) + 1, int(max(zs)) + 1))))
         self.houses = []
         for g in self.groups:
             for no in g['nos']:
@@ -510,7 +528,9 @@ class Build:
         # Stamp against footprint cells so unrelated neighbouring prepares do not
         # invalidate this plan while cross-cell geometry still counts (task 232).
         import cellmath
-        self.p.capture_inputs({cellmath.cell_of(x, z) for cols in by_no.values() for x, z in cols})
+        cover_columns = [c for row in self.roof_covers.values() for c in row['columns']]
+        self.p.capture_inputs({cellmath.cell_of(x, z)
+                               for cols in (*by_no.values(), cover_columns) for x, z in cols})
 
     def prepare_parts(self):
         """Resolve explicit low parts before clearing; refuse whole ambiguous requests."""
@@ -1303,6 +1323,8 @@ class Build:
         self.p.outside_footprint_ok = ('explicit rear-extension polygons and roof-overhang fringe; see part_reports'
                                        if any(r['status'] == 'accepted' for r in self.part_reports)
                                        else 'roof-overhang fringe; evidence: footprint-hits json')
+        for line in roof_cover.lay(self, self.roof_covers, wall=WALL):
+            print(line)
         from site_kit import interior_ground_clears
         self.keep.update(interior_ground_clears(
             self.p, {c: h.b for h in self.houses for c in h.inner}))

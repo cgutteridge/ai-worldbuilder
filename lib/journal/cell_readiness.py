@@ -670,6 +670,17 @@ class ReadinessPolicy:
         if v.in_flight or stuck:
             actions.append('resolve interrupted/mismatched work with site_recover or reconcile')
         actions += [stream_text(step) for step in streams]
+        # A roof with no walls has its own build form (#777): say it wherever one is outstanding.
+        roof_hints = {}
+        hinter = getattr(self.evidence, 'roof_hints', None)
+        if hinter is not None and not neighbour:
+            unbuilt = [f.id for f in v.features if f.status not in ('built', 'retired-candidate')]
+            unbuilt += [c['id'] for c in candidates if c.get('kind') == 'roof']
+            try:
+                roof_hints = hinter(cell, sorted(set(unbuilt)))
+            except (OSError, ValueError, LookupError, RuntimeError, ImportError) as exc:
+                warnings.append(f'roof build advice unavailable: {exc}')
+            actions += [roof_hints[i] for i in sorted(roof_hints)]
         redo = ground_redo_command(cell, stale) if stale else None
         if stale:
             actions.append(f'redo the stale ground (offered, never started automatically): {redo}')
@@ -682,7 +693,10 @@ class ReadinessPolicy:
                                              layer=e.pass_ if e else None, ref=refs.get(b),
                                              owner_cell=e.cell if e else None, stale=stale,
                                              feature=feature)
+            if roof_hints and b.startswith('planned features must land'):
+                clear_with[b] += '; ' + '; '.join(roof_hints[i] for i in sorted(roof_hints))
         return {'world': str(self.reg.root), 'cell': f'{cell[0]},{cell[1]}',
+                **({'roof_hints': roof_hints} if roof_hints else {}),
                 **facts, **({'feature_evidence': kind} if kind else {}),
                 'revision': revision, 'revision_parts': parts, 'evidence_revision': facts['revision'],
                 'journal_revision': self.reg.planning_revision([cell]),

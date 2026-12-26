@@ -34,6 +34,9 @@ _SHARED = {
                      ' raw_dsm_m, dtm_m, dtm_range_m, y_offset}}',
     'parts': '[rear_extension {name, parent, kind, polygon, wall_height, roof, connection,'
              ' evidence, unresolved}]',
+    'covers': '{label: {material, height?: >=3 (default 3), post?: block|"none" (default wall)}} open roof over'
+              ' building=roof ways listed under label; no storeys, roofs or group for it. A feature spec'
+              ' of covers only (name, ways, covers) is a free-standing canopy',
 }
 
 HOUSE = {

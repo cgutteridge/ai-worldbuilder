@@ -109,10 +109,11 @@ def street_read_gaps(spec: dict) -> list[dict]:
     Availability is insufficient: generated reads or existing resolved photo provenance
     must name an inspected frame. This helper never fetches imagery or calls a designer.
     """
-    if len(spec['ways']) < 2:
+    walled = {way: label for way, label in spec['ways'].items() if label not in (spec.get('covers') or {})}
+    if len(walled) < 2:
         return []
     missing = []
-    for way, label in spec['ways'].items():
+    for way, label in walled.items():
         photos = set((spec.get('evidence_reads', {}).get(label) or {}).get('street_photos') or [])
         for key in ('facade_plan', 'details', 'signs'):
             photos.update(_photo_reads((spec.get(key) or {}).get(label)))

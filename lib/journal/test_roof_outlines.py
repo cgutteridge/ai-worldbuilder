@@ -14,6 +14,7 @@ from cell_readiness import ReadinessPolicy
 from coverage import scan_polygon
 from journal_testkit import JournalWorld
 from readiness_evidence import LocalEvidence
+from registry_next import format_next
 
 CELL = (48, -44)          # with 128-block cells: x 6144..6271, z -5632..-5505
 
@@ -137,6 +138,45 @@ class RoofCompletionTest(RoofCase):
         self.jw.build('w1', 'feature', {(x + 20, 65, z + 40): 'minecraft:bricks'}, cell=CELL)
         self.assertEqual({f.id: (f.status, f.covered_by) for f in self.reg.cell(CELL).features},
                          {'w1': ('built', None), 'w100': ('built', 'w1')})
+
+    def _build(self, name, ways, columns):
+        builds = self.jw.root / 'site' / 'builds'
+        builds.mkdir(parents=True, exist_ok=True)
+        (builds / f'{name}.json').write_text(json.dumps({'ways': dict.fromkeys(ways, 'A')}))
+        self.jw.build(name, 'feature', {(x, 65, z): 'minecraft:brick_slab' for x, z in columns}, cell=CELL)
+
+    def test_a_neighbours_eaves_do_not_build_an_awning(self):
+        eaves = {(x, z) for x, z in _columns(AWNING) if z <= -5579}            # two of its three rows
+        self._build('w1', ['1'], _columns(HALL) | eaves)
+        self.assertEqual(self.refs(), [['w100']])
+        columns = cf.feature_columns()
+        self.assertTrue(eaves <= columns)
+        idx = self.evidence._index
+        self.assertIn('w100', [r['refs'][0] for r in cf.footprint_progress(*CELL, idx=idx, covered=columns)['unbuilt']])
+        ground = cf.settled_footprint_columns(cellmath.cell_bbox(*CELL, *CELL), idx=idx, covered=columns,
+                                              dismissed=())     # the plain helper would drop for_ref
+        self.assertTrue(ground.isdisjoint(_columns(AWNING)))
+
+        self._build('w100', ['100'], _columns(AWNING))
+        self.assertEqual(self.refs(), [])
+        self.assertEqual(cf.footprint_progress(*CELL, idx=idx, covered=cf.feature_columns())['unbuilt'], [])
+
+    def test_next_and_the_ground_blocker_say_how_to_build_a_roof(self):
+        self.evidence._index = _index(*HALL_AND_AWNING, ('200', 'roof', CANOPY))
+        cell_registry.record_feature_candidates(self.reg, '48,-44', self.unbuilt(self.evidence._index))
+        policy = ReadinessPolicy(self.reg, self.evidence)
+        with mock.patch.object(self.evidence, 'candidates', return_value=[]):
+            policy.validate(CELL)
+            report = policy.check(CELL, 'ground')
+        hints = report['roof_hints']
+        self.assertEqual(sorted(hints), ['w100', 'w200'])
+        self.assertIn('w200 is a free-standing roof: write site/builds/w200.json', hints['w200'])
+        self.assertIn('roof at w1: list it in ways and covers', hints['w100'])
+        self.assertTrue(set(hints.values()) <= set(report['next_actions']))
+        clear = next(v for k, v in report['clear_with'].items() if k.startswith('planned features must land'))
+        self.assertIn(hints['w200'], clear)
+        task = {'kind': 'feature', 'cell': '48,-44', 'feature': 'w200', 'status': 'planned', 'how': hints['w200']}
+        self.assertIn('\n  build: w200 is a free-standing roof', format_next(task))
 
     def test_dismissed_roof_is_no_longer_outstanding(self):
         self.reg.change(Note(CELL, 'plan_feature', 'roof', 'w100'))

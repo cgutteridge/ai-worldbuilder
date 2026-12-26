@@ -5,6 +5,7 @@ from bisect import bisect_right
 from collections import defaultdict
 
 import cellmath
+from plan_refs import plan_ref_sources
 
 
 class FeatureCoverage:
@@ -20,6 +21,7 @@ class FeatureCoverage:
         self._cell_size = registry.cell_size or cellmath.cell_size()
         self._plans = defaultdict(set)
         self._columns = {}
+        self._refs = None
         entries = registry.entries()
         eligible = {e.plan for e in entries if e.kind == 'build' and e.pass_ == 'feature'
                     and not e.undone and e.status == 'landed'}
@@ -33,6 +35,21 @@ class FeatureCoverage:
             self._columns[name] = {(x, z) for x, _y, z in
                                    (self.registry.recorded(name) or {})}
         return self._columns[name]
+
+    def for_ref(self, ref):
+        """Columns of the landed feature plans whose recorded refs name ``ref`` (#777).
+
+        @param ref: map ref such as ``w123``
+        @returns: set of ``(x, z)``
+        """
+        if self._refs is None:
+            names = {name for plans in self._plans.values() for name in plans}
+            self._refs = plan_ref_sources(self.registry.root, names, registry=self.registry)
+        columns = set()
+        for name, (refs, _source) in self._refs.items():
+            if ref in refs:
+                columns.update(self._plan_columns(name))
+        return columns
 
     def count_spans(self, spans):
         """Count covered columns in disjoint polygon row spans without expanding them.

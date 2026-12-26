@@ -13,6 +13,7 @@ from fascia_band import validate_fascia_band
 from roof_passage import validate_passages
 import block_reference
 import facade_plan as facade_plan_mod
+import roof_cover
 import sign_options as sign_options_mod
 
 
@@ -53,6 +54,12 @@ def load_spec(path) -> dict:
     @raises SystemExit: on missing/invalid keys
     """
     spec = json.loads(Path(path).read_text())
+    covers = spec.get('covers')
+    if (isinstance(covers, dict) and isinstance(spec.get('ways'), dict)
+            and set(spec['ways'].values()) <= set(covers)):
+        for k in ('storeys', 'roofs'):                  # only covers: no walled building to describe
+            spec.setdefault(k, {})
+        spec.setdefault('groups', [])
     for k in ('name', 'ways', 'storeys', 'roofs', 'groups'):
         if k not in spec:
             raise SystemExit(f'{path}: missing "{k}"')
@@ -127,6 +134,7 @@ def load_spec(path) -> dict:
         for no in g['nos']:
             if no not in labels or no not in spec['storeys'] or no not in spec['roofs']:
                 raise SystemExit(f'{path}: label {no} needs a way, storeys and roof')
+    roof_cover.validate(path, spec)
     _validate_facade_plan(path, spec, labels)
     _validate_details(path, spec, labels)
     _validate_signs(path, spec, labels)

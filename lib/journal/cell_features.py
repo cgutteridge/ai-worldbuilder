@@ -150,16 +150,31 @@ def is_feature_build(name: str) -> bool:
     return not LAYER_BUILD.search(name)
 
 
+class _FeatureColumns(set):
+    """The columns of :func:`feature_columns`, still knowing which build touched which (#777)."""
+
+    def __init__(self, builds: dict):
+        super().__init__()
+        for columns in builds.values():
+            self.update(columns)
+        self._builds, self._refs = builds, None
+
+    def for_ref(self, ref: str) -> set:
+        """Columns of the builds whose recorded refs name ``ref``."""
+        if self._refs is None:
+            from cell_registry import view_registry
+            from plan_refs import plan_ref_sources
+            registry = view_registry()
+            self._refs = plan_ref_sources(registry.root, self._builds, registry=registry)
+        return set().union(*(columns for name, columns in self._builds.items() if ref in self._refs[name][0]))
+
+
 def feature_columns() -> set:
     """Columns touched by any feature build.
 
-    @returns: set of (x, z)
+    @returns: set of (x, z), with ``for_ref`` to narrow it to the builds of one map ref
     """
-    cols = set()
-    for name, c in touched_by_build().items():
-        if is_feature_build(name):
-            cols |= c
-    return cols
+    return _FeatureColumns({name: c for name, c in touched_by_build().items() if is_feature_build(name)})
 
 
 def _street_of(p: dict, bbox, streets) -> str | None:
@@ -642,8 +657,52 @@ def roof_outlines(idx, bbox):
         yield rings, p, open_columns, contacts
 
 
-def _roof_built(open_columns, covered) -> bool:
-    return sum(c in covered for c in open_columns) >= COVERED_FRAC * len(open_columns)
+def _roof_built(ref, open_columns, covered) -> bool:
+    """Whether a build of this roof covers it (#777).
+
+    Only builds naming the roof count: a neighbour's eaves and margin clearance reach well into a
+    shallow awning. ``covered`` without ``for_ref`` (a plain set) is taken as already narrowed.
+    """
+    narrow = getattr(covered, 'for_ref', None)
+    columns = narrow(ref) if narrow else covered
+    return sum(c in columns for c in open_columns) >= COVERED_FRAC * len(open_columns)
+
+
+def _touched_building(contacts):
+    """``(tags, columns)`` of the building a roof belongs to (most contact, ties lowest ref), or None."""
+    for _contact, other, props in sorted(contacts, key=lambda c: (-c[0], osm_ref(c[2]))):
+        if props.get('building') in OUTBUILDINGS:
+            continue
+        columns = list(scan_polygon(other, _WHOLE))
+        if len(columns) >= MIN_COLUMNS:
+            return props, columns
+    return None
+
+
+def roof_build_hints(idx, cell: tuple[int, int], ids) -> dict[str, str]:
+    """How to build the plan ids in ``ids`` that are roof outlines of the cell (#777).
+
+    @param idx: OSMIndex
+    @param cell: ``(tx, tz)``
+    @param ids: unbuilt plan or candidate ids
+    @returns: ``{id: one-line instruction}``; ids that are no roof outline are left out
+    """
+    hints = {}
+    for _rings, p, _open, contacts in roof_outlines(idx, cell_bbox(*cell, *cell)):
+        ref = osm_ref(p)
+        for plan in ids:
+            if plan != ref and not plan.endswith('_' + ref):
+                continue
+            found = _touched_building(contacts)
+            own = f'write site/builds/{plan}.json with only name, ways and covers, then run feature_build.py'
+            if found is None:
+                how = f'{plan} is a free-standing roof: {own}'
+            else:
+                at = osm_ref(found[0])
+                how = (f'{plan} is a roof at {at}: list it in ways and covers of the spec that builds {at} '
+                       f'(feature_build.py or house_build.py); once {at} is built, {own}')
+            hints[plan] = how + ' (fields: site_spec.py schema feature covers)'
+    return hints
 
 
 def has_roof_outline(idx, cell: tuple[int, int]) -> bool:
@@ -669,21 +728,16 @@ def roof_progress(cell: tuple[int, int], idx, covered) -> tuple[list, int]:
         in_cell = sum(_within(c, cb) for c in open_columns)
         if len(open_columns) < MIN_ROOF_COLUMNS or not in_cell:
             continue
-        if _roof_built(open_columns, covered):
+        if _roof_built(osm_ref(p), open_columns, covered):
             built_area += in_cell
             continue
         home = touched = None
-        for _contact, other, props in sorted(contacts, key=lambda c: (-c[0], osm_ref(c[2]))):
-            if props.get('building') in OUTBUILDINGS:
-                continue
-            columns = list(scan_polygon(other, _WHOLE))
-            if len(columns) < MIN_COLUMNS:
-                continue
-            touched = props
+        found = _touched_building(contacts)
+        if found:
+            touched, columns = found
             shared = home_cell(columns)
             if any(_within(c, cell_bbox(*shared, *shared)) for c in open_columns):
                 home = shared
-            break
         home = home or home_cell(open_columns)
         if home != tuple(cell):
             continue
@@ -756,7 +810,7 @@ def settled_footprint_columns(bbox, idx: OSMIndex | None = None, covered: set | 
     for _rings, p, open_columns, _contacts in roof_outlines(idx, bbox):
         cols = {c for c in open_columns if _within(c, bbox)}
         outstanding = (len(open_columns) >= MIN_ROOF_COLUMNS and not refused(osm_ref(p))
-                       and not _roof_built(open_columns, covered))
+                       and not _roof_built(osm_ref(p), open_columns, covered))
         (held if outstanding else settled).update(cols)
     for rings, p in idx.buildings:
         if p.get('building') == ROOF_OUTLINE:
