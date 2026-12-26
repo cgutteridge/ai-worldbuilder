@@ -428,7 +428,7 @@ def _extract_combined(args: argparse.Namespace, config: dict, root: Path) -> int
             '--models', models,
             '--not-for', args.not_for,
             '--url', pbf_url,
-            '--bbox', f'{bbox_mc[0]},{bbox_mc[1]},{bbox_mc[2]},{bbox_mc[3]}',
+            f'--bbox={bbox_mc[0]},{bbox_mc[1]},{bbox_mc[2]},{bbox_mc[3]}',
             '--notes', notes,
         ])
 
@@ -437,7 +437,7 @@ def _extract_combined(args: argparse.Namespace, config: dict, root: Path) -> int
         f'  python3 scripts/ref_manifest.py add {out.relative_to(reference)} '
         f'--place {args.place or "PLACE"} --kind map --source {source_tag} '
         f'--useful yes --models {models} --url {pbf_url} '
-        f'--bbox {bbox_mc[0]},{bbox_mc[1]},{bbox_mc[2]},{bbox_mc[3]}'
+        f'--bbox={bbox_mc[0]},{bbox_mc[1]},{bbox_mc[2]},{bbox_mc[3]}'
     )
     return 0
 

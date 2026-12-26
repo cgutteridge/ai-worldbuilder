@@ -62,6 +62,7 @@ def apply_frontier(registry, writer, preview, *, max_cells=4):
     """
     from lidar_ghost import ensure_cells
     from step_log import script_run
+    import cellmath
     targets = [tuple(r['cell']) for r in preview['cells']]
     if max_cells < 1 or len(targets) > max_cells:
         raise SystemExit(f'frontier ghost scope is {len(targets)} cells; limit is {max_cells}; '
@@ -69,7 +70,7 @@ def apply_frontier(registry, writer, preview, *, max_cells=4):
     reports = []
     for n, cell in enumerate(targets, 1):
         print(f'frontier ghost step {n}/{len(targets)}: {cell[0]},{cell[1]}', flush=True)
-        with script_run('frontier_ghost.py', ['apply', '--cell', f'{cell[0]},{cell[1]}'],
+        with script_run('frontier_ghost.py', ['apply', *cellmath.cell_option(cell).split()],
                         root=registry.root, cell=f'{cell[0]},{cell[1]}',
                         action='frontier-ghost') as run:
             if run is not None:

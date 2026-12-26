@@ -135,7 +135,7 @@ class DefraWorld:
         if cell not in self._maps:
             if not self.covers(cell):
                 raise LookupError(f'DEFRA tiles for cell {cell[0]},{cell[1]} are not cached: '
-                                  f'python3 shims/defra_lidar.py fetch --cell {cell[0]},{cell[1]}')
+                                  f'python3 shims/defra_lidar.py fetch {cellmath.cell_option(cell)}')
             self._maps[cell] = heightmap(cell, self.lidar, self.idx)
         return self._maps[cell]
 

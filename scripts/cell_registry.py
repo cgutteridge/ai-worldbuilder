@@ -221,8 +221,9 @@ def format_duplicate_plans(rows: list[dict[str, Any]]) -> str:
         lines.append(f"  {r['plan']} [{state}] in {cells}: covers {','.join(r['refs'])} like {r['covered_by']} ({basis})")
         if not r['dismissed']:
             for c in r['cells']:
-                lines.append(f"    python3 scripts/cell_registry.py --world <world> dismiss-feature {c} "
-                             f"--feature {r['plan']} --reason 'duplicate of {r['covered_by']}'")
+                lines.append('    ' + cellmath.cell_command(
+                    'python3 scripts/cell_registry.py --world <world> dismiss-feature', c,
+                    options=f"--feature {r['plan']} --reason 'duplicate of {r['covered_by']}'"))
     return '\n'.join(lines)
 
 
@@ -275,8 +276,9 @@ def overlap_rows(reg: CellRegistry, cid: str, overlaps: dict[str, list[dict[str,
             landed = hit['landed']
             rows.append({
                 'cell': cid, 'feature': fid, 'landed': landed, 'refs': hit['refs'],
-                'dismiss': f"python3 scripts/cell_registry.py --world {world} dismiss-feature {cid} "
-                           f"--feature {fid} --reason 'overlaps landed {landed}'",
+                'dismiss': cellmath.cell_command(
+                    f'python3 scripts/cell_registry.py --world {world} dismiss-feature', cid,
+                    options=f"--feature {fid} --reason 'overlaps landed {landed}'"),
                 'undo': f'python3 scripts/element_undo.py --world {world} {landed} --apply',
             })
     return rows
@@ -1010,7 +1012,7 @@ def mismatch_next_step(item, fix: bool, registry) -> str:
     plan = item.plans[0] if item.plans else '?'
     cells = ' '.join(cellmath.cell_id(c) for c in item.cells)
     if not fix:
-        return (f'clear with: reconcile {cellmath.cell_id(item.cell)} --fix (the entry also touches cell(s) {cells}; '
+        return (f'clear with: {cellmath.cell_command("reconcile", item.cell, options="--fix")} (the entry also touches cell(s) {cells}; '
                 'name them all if positions differ there)')
     from cell_readiness import reapply_command
     reapply = reapply_command(plan, item.layer, item.owner or item.cell, registry=registry)
@@ -1026,8 +1028,8 @@ def mismatched_undo_next_step(item, fix: bool) -> str:
     @returns: one line naming the command
     """
     if not fix and not item.count:
-        cells = ' '.join(cellmath.cell_id(c) for c in item.cells)
-        return f'the blocks now read back; land the undo with: reconcile {cells} --fix'
+        command = cellmath.cell_command('reconcile', *item.cells, options='--fix')
+        return f'the blocks now read back; land the undo with: {command}'
     again = '; '.join(
         f'python3 scripts/site_lock.py --world <world> run reconcile {shlex.quote("undo " + plan)} -- '
         f'python3 scripts/element_undo.py --world <world> {shlex.quote(plan)} --apply' for plan in item.plans)
@@ -1263,7 +1265,7 @@ def _dispatch(args):
                 command = [sys.executable, str(Path(__file__).resolve()), '--world', args.world]
                 if args.root:
                     command += ['--root', str(args.root)]
-                command += ['clear-dirty', '--cell', args.cell, '--layers', args.layers]
+                command += ['clear-dirty', *cellmath.cell_option(args.cell).split(), '--layers', args.layers]
                 return site_lock.run(f'inspect-{os.getpid()}', f'inspect dirty layers {args.cell}', command)
             site_lock.check()
             from readiness_evidence import policy_for
@@ -1288,8 +1290,8 @@ def _dispatch(args):
                             action = (f'propose-features {cellmath.cell_option(home)} --record '
                                       '(also records other eligible features in that cell)')
                         else:
-                            action = (f'note {home[0]},{home[1]} --kind plan_feature --ref {args.feature} '
-                                      '--body "<label>"')
+                            action = cellmath.cell_command(
+                                'note', home, options=f'--kind plan_feature --ref {args.feature} --body "<label>"')
                         guidance = (f'; record its home-cell plan first: cell_registry.py --world {args.world} '
                                     + action + ', then retry prepare')
                     raise RegistryError(f'--feature {args.feature}: not a typed feature planned in the journal '
@@ -1303,7 +1305,7 @@ def _dispatch(args):
                     command = [sys.executable, str(Path(__file__).resolve()), '--world', args.world]
                     if args.root:
                         command += ['--root', str(args.root)]
-                    command += ['prepare', '--cell', args.cell, '--apply']
+                    command += ['prepare', *cellmath.cell_option(args.cell).split(), '--apply']
                     if args.evidence_only:
                         command.append('--evidence-only')
                     if args.feature:

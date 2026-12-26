@@ -121,7 +121,7 @@ class LocalPreparation:
             raise FileNotFoundError('local map extraction requires ogr2ogr (GDAL)')
         x0, z0, _x1, _z1 = cellmath.bounds(cell)
         argv = [
-            '--at', f'{x0},{z0}', '--cell',
+            f'--at={x0},{z0}', '--cell',
             '--pbf', str(pbf),
             '--place', prepared_place_slug(cell),
         ]
