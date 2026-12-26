@@ -2262,6 +2262,114 @@ class StaleGroundTest(unittest.TestCase):
         self.assertEqual(self.check()['ground_stale'], [])
         self.assertTrue(self.complete())
 
+    # ---- task 775: a rebuild is stale only when what the layers met has changed -----------------
+    BUILDING = {(4, 61, 4): 'minecraft:bricks', (4, 62, 4): 'minecraft:bricks', (4, 63, 4): 'minecraft:glass',
+                (6, 61, 4): 'minecraft:bricks',
+                (6, 62, 4): 'minecraft:oak_door[facing=north,half=lower]',
+                (6, 63, 4): 'minecraft:oak_door[facing=north,half=upper]'}
+
+    def _layers_over_building(self):
+        """A landed building, then current ground, trees and decor around it."""
+        self.world.reg.build_policy = None
+        self.world.build('house', 'feature', self.BUILDING, cell=(0, 0))
+        revision = self.check()['revision']
+        meta = {'readiness_revision': revision}
+        self.world.build('seed_0_0_ground', 'ground', {(x, 60, 0): 'minecraft:grass_block' for x in range(3)},
+                         cell=(0, 0))
+        self.world.build('seed_0_0_trees', 'trees', {(1, 61, 8): 'minecraft:oak_log'}, cell=(0, 0), meta=meta)
+        self.world.build('seed_0_0_decor', 'decor', {(2, 61, 9): 'minecraft:poppy'}, cell=(0, 0), meta=meta)
+
+    def _rebuild(self, blocks, **kw):
+        from cell_journal import Undo
+        self.world.reg.change(Undo('house'), self.world.apply)
+        self.world.build('house', 'feature', blocks, cell=(0, 0), **kw)
+        return self.check()
+
+    def assertLayersCurrent(self, report):
+        self.assertEqual(report['ground_stale'], [])
+        self.assertTrue(report['trees_current'] and report['decor_current'])
+        self.assertEqual(report.get('dirty_layers', {}), {})
+
+    def assertGroundStale(self, report):
+        self.assertEqual(len(report['ground_stale']), 1)
+        self.assertFalse(report['complete'])
+
+    def test_identical_rebuild_leaves_layers_current(self):
+        self._layers_over_building()
+        self.assertLayersCurrent(self._rebuild(self.BUILDING))
+
+    def test_rebuild_changing_only_upper_blocks_leaves_layers_current(self):
+        self._layers_over_building()
+        self.assertLayersCurrent(self._rebuild({**self.BUILDING, (4, 63, 4): 'minecraft:blue_stained_glass'}))
+
+    def test_rebuild_with_a_new_column_stales_ground(self):
+        self._layers_over_building()
+        report = self._rebuild({**self.BUILDING, (7, 61, 4): 'minecraft:bricks'})
+        self.assertGroundStale(report)
+        self.assertIn('decor', report['dirty_layers'])
+
+    def test_rebuild_with_a_moved_base_stales_ground(self):
+        self._layers_over_building()
+        lower = {**self.BUILDING, (4, 60, 4): 'minecraft:bricks'}
+        self.assertGroundStale(self._rebuild(lower))
+
+    def test_rebuild_with_a_turned_door_stales_ground(self):
+        self._layers_over_building()
+        turned = {**self.BUILDING, (6, 62, 4): 'minecraft:oak_door[facing=east,half=lower]',
+                  (6, 63, 4): 'minecraft:oak_door[facing=east,half=upper]'}
+        self.assertGroundStale(self._rebuild(turned))
+
+    def test_building_absent_when_ground_ran_is_still_stale(self):
+        from cell_journal import Undo
+        self._layers_over_building()
+        self.world.reg.change(Undo('house'), self.world.apply)
+        self.world.build('seed_0_0_ground', 'ground', {(x, 60, 1): 'minecraft:grass_block' for x in range(3)},
+                         cell=(0, 0))
+        self.world.build('house', 'feature', self.BUILDING, cell=(0, 0))
+        self.assertGroundStale(self.check())
+
+    def test_rebuild_writing_over_a_ground_block_stales_ground(self):
+        self._layers_over_building()
+        # ground over a column the building already has, so the overwrite is the only change
+        self.world.build('seed_0_0_ground', 'ground', {(4, 64, 4): 'minecraft:snow'}, cell=(0, 0))
+        self.assertGroundStale(self._rebuild({**self.BUILDING, (4, 64, 4): 'minecraft:bricks'},
+                                             modifies=('seed_0_0_ground',)))
+
+    def test_rebuild_restoring_a_doorway_sill_the_ground_paved_is_current(self):
+        sill = {**self.BUILDING, (6, 61, 3): 'minecraft:smooth_stone'}
+        self.world.reg.build_policy = None
+        self.world.build('house', 'feature', sill, cell=(0, 0))
+        # ground paved the sill (ground keeps sills since task 666, so restoring one is no damage)
+        self.world.build('seed_0_0_ground', 'ground', {(6, 61, 3): 'minecraft:light_gray_concrete'},
+                         cell=(0, 0), modifies=('house',))
+        self.assertEqual(self._rebuild(sill, modifies=('seed_0_0_ground',))['ground_stale'], [])
+
+    def test_rebuild_writing_over_a_decor_block_dirties_decor_only(self):
+        self._layers_over_building()
+        revision = self.check()['revision']
+        self.world.build('seed_0_0_decor', 'decor', {(4, 64, 4): 'minecraft:poppy'}, cell=(0, 0),
+                         meta={'readiness_revision': revision})
+        report = self._rebuild({**self.BUILDING, (4, 64, 4): 'minecraft:bricks'},
+                               modifies=('seed_0_0_decor',))
+        self.assertEqual(report['ground_stale'], [])
+        self.assertIn('decor', report['dirty_layers'])
+        self.assertNotIn('trees', report['dirty_layers'])
+
+    def test_plan_note_for_a_standing_building_leaves_layers_current(self):
+        from cell_journal import Note
+        self._layers_over_building()
+        self.world.reg.change(Note((0, 0), 'plan_feature', 'house again', 'house'))
+        self.policy.validate((0, 0))
+        report = self.check()
+        self.assertLayersCurrent(report)
+
+    def test_new_unbuilt_plan_still_invalidates_layers(self):
+        from cell_journal import Note
+        self._layers_over_building()
+        self.world.reg.change(Note((0, 0), 'plan_feature', 'shed', 'shed'))
+        self.policy.validate((0, 0))
+        self.assertFalse(self.check()['trees_current'])
+
     def test_undone_feature_entries_are_ignored(self):
         from cell_journal import Undo
         self._seed_legacy_ground()

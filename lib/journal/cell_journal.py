@@ -708,6 +708,9 @@ class Ticket:
 
 
 # --- the registry --------------------------------------------------------------------------------
+SIDES = ((1, 0), (-1, 0), (0, 1), (0, -1))      # the four columns beside a door
+
+
 class CellRegistry:
     """Journal-backed cell registry.
 
@@ -1431,11 +1434,90 @@ class CellRegistry:
                 _ReadOnlyMeta(e.meta), e.targets, e.mismatches, e.finish_seq, e.schema, tuple(e.modifies))
         return got
 
+    def _standing_blocks(self, plan: str, before: int | None = None) -> dict[Pos, str] | None:
+        """The planned blocks of one feature as it stood, later entries over earlier ones.
+
+        @param before: journal seq: entries begun before it and not undone before it; None = now
+        @returns: ``{pos: state}`` with cancelling states; empty when absent; None when an entry
+            standing then is unfinished or mismatched, so the blocks are not known
+        """
+        if before is None:
+            gone = {seq for seq in self._plans.get(plan, ()) if self._entries[seq].undone}
+        else:
+            gone = {target for e in self._entries.values()
+                    if e.kind == 'undo' and e.status == 'landed' and e.seq < before for target in e.targets}
+        blocks: dict[Pos, str] = {}
+        for seq in self._plans.get(plan, ()):
+            e = self._entries[seq]
+            if (e.kind != 'build' or e.pass_ != 'feature' or e.status == 'abandoned' or seq in gone
+                    or (before is not None and seq >= before)):
+                continue
+            if e.status != 'landed':
+                return None
+            blocks.update(self._blob(e.blob))
+        return blocks
+
+    def _footing(self, blocks: Mapping[Pos, str], bounds: tuple[int, int, int, int]) -> tuple:
+        """What the layers around a feature meet: column bases, doors with sills, and step treads."""
+        from entrance_approach import door_step_treads
+        x0, z0, x1, z1 = bounds
+        solid = {pos: state for pos, state in blocks.items() if not self._is_cancel(state)}
+        base: dict[tuple[int, int], int] = {}
+        doors = {}
+        for (x, y, z), state in solid.items():
+            if not (x0 <= x <= x1 and z0 <= z <= z1):
+                continue
+            base[x, z] = min(y, base.get((x, z), y))
+            if block_id(state).endswith('_door') and 'half=lower' in state:
+                facing = state.split('facing=')[-1].split(',')[0].rstrip(']')
+                sills = tuple(block_id(solid.get((x + dx, y - 1, z + dz), 'air')).split(':')[-1]
+                              for dx, dz in SIDES)
+                doors[x, y, z] = (facing, sills)
+        treads = {q: tops for q, tops in door_step_treads(solid).items()
+                  if x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
+        return base, doors, treads
+
+    def feature_unchanged(self, plan: str, cell: Cell, layer_seq: int, since: int | None = None) -> bool:
+        """Whether a layer still meets the feature it was built around (task 775).
+
+        Compares the feature standing at ``since`` with the one standing now, within the cell and
+        its 2-block margin: the same columns with the same lowest block, the same doors, sills and
+        step treads, and no block the layer placed written over or removed. A feature absent at
+        either end, unfinished or mismatched counts as changed.
+
+        @param layer_seq: the ground, trees or decor entry
+        @param since: compare from this journal seq; default ``layer_seq``
+        @returns: True when the layer needs no redo on this feature's account
+        """
+        self._sync()
+        cell = tuple(cell)
+        layer = self._entries[layer_seq]
+        then = self._standing_blocks(plan, before=layer_seq if since is None else since)
+        now = self._standing_blocks(plan)
+        if not then or not now:
+            return False
+        bounds = cellmath.bounds(cell, 2, size=self.cell_size)
+        footing = self._footing(now, bounds)
+        if self._footing(then, bounds) != footing:
+            return False
+        # Ground keeps doorway sills (task 666), so a rebuild restoring one it paved does no damage.
+        sills = ({(x + dx, y - 1, z + dz) for (x, y, z), (_facing, beside) in footing[1].items()
+                  for (dx, dz), block in zip(SIDES, beside) if block == 'smooth_stone'}
+                 if layer.pass_ == 'ground' else set())
+        placed: dict[Pos, str] = {}
+        for seq in self._plans.get(layer.plan, ()):
+            e = self._entries[seq]
+            if e.kind == 'build' and e.cell == layer.cell and e.status == 'landed' and not e.undone:
+                placed.update(self._blob(e.blob))
+        return all(pos in now and same_state(placed[pos], now[pos])
+                   for pos in placed.keys() & (then.keys() | now.keys()) - sills)
+
     def layer_changes(self, cell: Cell, layer_seq: int, since: int) -> list[dict]:
         """Durable layout changes since a layer stamp, including footprint overlap.
 
         Ground support changes are conservative across the cell; equal-height ground
         rewrites preserve completion. Feature roof-only fringes keep their existing exemption.
+        A feature change marked ``unchanged`` met :meth:`feature_unchanged` (task 775).
         """
         self._sync()
         layer = self._entries[layer_seq]
@@ -1479,7 +1561,8 @@ class CellRegistry:
             overlap = sorted(columns & {(x, z) for x, _y, z in blocks})
             overwritten = sorted(p for p in blocks.keys() & layer_blocks.keys()
                                  if blocks[p] != layer_blocks[p])
-            changes.append({'kind': e.pass_, 'cause': cause, 'plan': e.plan,
+            same = e.pass_ == 'feature' and self.feature_unchanged(e.plan, cell, layer_seq, since)
+            changes.append({'kind': e.pass_, 'cause': cause, 'plan': e.plan, 'unchanged': same,
                             'seq': e.seq, 'finish_seq': e.finish_seq,
                             'overlap_columns': len(overlap), 'overlap_sample': overlap[:8],
                             'overwritten_blocks': len(overwritten), 'overwritten_sample': overwritten[:8]})
