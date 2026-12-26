@@ -108,6 +108,74 @@ class TestAerialNoData(unittest.TestCase):
         self.assertIn((30, 0), out)
 
 
+class TestNoSidewalkKerbs(unittest.TestCase):
+    """#793: a road tagged as having no sidewalk gains no inferred kerb on that side or way."""
+
+    CELL = (48, -44)
+    X0, Z0 = 6144, -5632
+    NORTH, SOUTH = Z0 + 17, Z0 + 22        # edge columns of a 6-wide road along x
+
+    def _way(self, tags, x_from=-10, x_to=70, z=20):
+        return ({'highway': 'primary', 'lanes': '2', **tags}, 'line',
+                [(self.X0 + x_from, self.Z0 + z), (self.X0 + x_to, self.Z0 + z)])
+
+    def _classify(self, *feats):
+        """Ground kinds for synthetic ways on unseen ground painted as lawn."""
+        import ground_sources as gs
+        vmap = gs.OSMGround(self.CELL, feats=list(feats))
+        live = {(self.X0 + i, self.Z0 + j): (50, 'stone') for i in range(60) for j in range(40)}
+        rgb = {(self.X0 + i, self.Z0 + j): (0.64, 0.60, 0.54) for i in range(-4, 64) for j in range(-4, 44)}
+        return gl.classify(self.CELL, live, vmap, rgb)[0]
+
+    def _kerbed(self, kind, z, x_from=5, x_to=55):
+        """The one answer to "is this edge row a kerb" over a stretch of columns."""
+        got = {kind[(self.X0 + i, z)] == 'kerb' for i in range(x_from, x_to)}
+        self.assertEqual(len(got), 1, f'mixed row at z offset {z - self.Z0}')
+        return got.pop()
+
+    def test_ordinary_road_keeps_both_kerbs(self):
+        for tags in ({}, {'sidewalk': 'both'}, {'sidewalk': 'separate'}, {'sidewalk': 'yes'}):
+            kind = self._classify(self._way(tags))
+            self.assertEqual((self._kerbed(kind, self.NORTH), self._kerbed(kind, self.SOUTH)), (True, True), tags)
+
+    def test_no_sidewalk_on_either_side_gains_no_kerb(self):
+        for tags in ({'sidewalk': 'no'}, {'sidewalk': 'none'}, {'sidewalk:both': 'no'},
+                     {'sidewalk:left': 'no', 'sidewalk:right': 'no'}):
+            self.assertNotIn('kerb', self._classify(self._way(tags)).values(), tags)
+
+    def test_one_sided_tags_follow_the_way_direction(self):
+        """Left of an eastbound way is north (smaller z); reversing the way swaps the sides."""
+        for tags in ({'sidewalk:left': 'no'}, {'sidewalk': 'right'}):
+            east = self._classify(self._way(tags))
+            self.assertEqual((self._kerbed(east, self.NORTH), self._kerbed(east, self.SOUTH)), (False, True), tags)
+            west = self._classify(self._way(tags, x_from=70, x_to=-10))
+            self.assertEqual((self._kerbed(west, self.NORTH), self._kerbed(west, self.SOUTH)), (True, False), tags)
+        kind = self._classify(self._way({'sidewalk': 'no', 'sidewalk:right': 'yes'}))
+        self.assertEqual((self._kerbed(kind, self.NORTH), self._kerbed(kind, self.SOUTH)), (False, True))
+
+    def test_the_joint_with_an_ordinary_stretch_is_split_at_the_shared_node(self):
+        """Neither way's rounded end changes the kerbs beside the other."""
+        kind = self._classify(self._way({}, x_to=30), self._way({'sidewalk': 'no'}, x_from=30))
+        for z in (self.NORTH, self.SOUTH):
+            self.assertTrue(self._kerbed(kind, z, 5, 30))
+            self.assertFalse(self._kerbed(kind, z, 30, 55))
+
+    def test_an_ordinary_side_road_keeps_its_own_kerbs(self):
+        side = ({'highway': 'residential', 'lanes': '2'}, 'line',
+                [(self.X0 + 30, self.Z0 + 20), (self.X0 + 30, self.Z0 + 50)])
+        kind = self._classify(self._way({'sidewalk': 'no'}), side)
+        self.assertEqual({kind[(self.X0 + i, self.Z0 + 30)] for i in (27, 32)}, {'kerb'})
+        self.assertFalse(self._kerbed(kind, self.NORTH))       # its overrun does not kerb the far side
+        self.assertFalse(self._kerbed(kind, self.SOUTH, 5, 25))
+
+    def test_mapped_footway_beside_the_road_remains(self):
+        footway = ({'highway': 'footway', 'surface': 'paving_stones'}, 'line',
+                   [(self.X0 - 10, self.Z0 + 25), (self.X0 + 70, self.Z0 + 25)])
+        kind = self._classify(self._way({'sidewalk': 'no'}), footway)
+        self.assertNotIn('kerb', kind.values())
+        self.assertEqual({kind[(self.X0 + i, self.Z0 + 24)] for i in range(5, 55)}, {'paving'})
+
+
 class TestGroundDecisions(unittest.TestCase):
     """Classification and levelling on small synthetic evidence."""
 

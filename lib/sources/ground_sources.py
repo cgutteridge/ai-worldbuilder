@@ -427,6 +427,30 @@ def _way_line(t: dict, pts, half: float) -> dict:
             'half': float(half), 'lit': t.get('lit'), 'footway': t.get('footway')}
 
 
+def _left_of(pts, q) -> bool:
+    """Whether column ``q`` lies left of a way, seen along its mapped direction."""
+    p = (q[0] + .5, q[1] + .5)
+    a, b = min(zip(pts, pts[1:]), key=lambda s: (cellmath.segment_distance(p, *s, along=True)[0], s[0] == s[1]))
+    return (p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0]) > 0
+
+
+def _kerb_claims(t: dict, pts, cells: dict) -> dict:
+    """What one public road says about a kerb on each of its columns.
+
+    @param cells: the way's ``line_cells`` map
+    @returns: ``{(x, z): (beside, kerbed)}``: ``beside`` is False past the way's ends, ``kerbed`` is
+        False on a side the way is tagged as having no sidewalk. The larger claim on a column wins,
+        so a road running beside it outranks one that only overruns it, then a kerb outranks none.
+    """
+    from pavement_members import no_sidewalk
+
+    left, right = no_sidewalk(t, True), no_sidewalk(t, False)
+    length = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+    return {q: (1e-6 < along < length - 1e-6,
+                not (left if left == right else left if _left_of(pts, q) else right))
+            for q, (_, along) in cells.items()}
+
+
 def is_open_area(tags: dict) -> bool:
     """True for the polygons ``OSMGround`` keeps whole, in ``water`` or ``open_paved``."""
     return bool(tags.get('natural') == 'water' or tags.get('highway') == 'pedestrian' or tags.get('area:highway'))
@@ -447,6 +471,8 @@ class OSMGround:
         self.feat: dict = {}          # (x, z) -> id of the mapped line (path/road) that put the kind there
         self._fid = 0
         self.road: set = set()        # public carriageway columns (kerb candidates)
+        self.no_kerb: set = set()     # road columns on a side tagged as having no sidewalk: no inferred kerb (#793)
+        self._kerb: dict = {}         # (x, z) -> the winning _kerb_claims claim
         self.marks: set = set()       # centre-line dash columns
         self.water: set = set()       # polygon natural=water only (pond candidates; #163)
         self.water_line: set = set()  # waterway line columns (streams); not pond candidates
@@ -535,6 +561,7 @@ class OSMGround:
                     self.trees.append((int(math.floor(g[0])), int(math.floor(g[1]))))
             elif t.get('natural') == 'tree':
                 self.trees.append((int(math.floor(g[0])), int(math.floor(g[1]))))
+        self.no_kerb = {q for q, (_, kerbed) in self._kerb.items() if not kerbed}
 
     def _poly(self, t: dict, polys) -> None:
         box = cellmath.bounds(self.cell, MARGIN)     # _put and parking keep no more than this
@@ -607,6 +634,8 @@ class OSMGround:
             self._put(cells, kind, pri)
             if hw in ROAD_CLASSES and kind == 'tarmac':
                 self.road |= set(cells)
+                for q, claim in _kerb_claims(t, pts, cells).items():
+                    self._kerb[q] = max(claim, self._kerb.get(q, claim))
                 if half >= 3 and t.get('oneway') != 'yes':
                     self.marks |= centre_mark_cells(cells)
         elif hw in PATH_WIDTH:
