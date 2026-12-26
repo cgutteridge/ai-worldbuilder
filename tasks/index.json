@@ -29,16 +29,7 @@
     
     
     
-    {
-      "id": 765,
-      "title": "Reconcile --fix lands a mismatched undo without reading it back",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Found in the task 763 build and review, 2026-12-25; existing behaviour, reproduced synthetically. An undo finished mismatched (site_kit.py undo --no-strict) is upgraded to landed by the next reconcile --fix: _upgrade_mismatched in lib/journal/cell_journal.py does not filter by entry kind, and an undo owns no positions, so the check passes on nothing. The block stays in the world while the journal shows no owner. Also seen in the code, untested: reconcile --fix landing an in-flight mask undo does not call the mask bookkeeping (finish_undo) that site_recover.py does. Deliverable: upgrade build entries only, or read back the undo's writes first; fix or drop the mask item; synthetic tests."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-765", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
+    
     {
       "id": 766,
       "title": "Rail tunnels: rails can still leave the bore beside a portal or on parallel tracks",

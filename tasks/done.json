@@ -7856,5 +7856,16 @@
       "builderTask": false,
       "notes": "REJECTED APPROACH (owner, 2026-12-26): do not move a footbridge sideways off the road bridge; the real bridge is a single bridge for foot and road. See task 764. The 760 shift was merged (a38e0b59), then reverted (7c0e8c43); its work is on parked/760-footbridge-shift.\n\nFound in task 599 design pass (2026-12-24). The second river footbridge beside the road bridge overlaps the road deck's volume, so yielding columns would sever its walking route and the planner refuses.\n\nReturned to todo: Reverted: owner rejected the sideways shift; awaits the task 764 design Half-done on branch parked/760-footbridge-shift.\n\n[tasks CLI] Status update recorded; subject to human review.\n\nClosed at 92fb6f2da94c53e2d5f92400027b5e6b1bfa7583: Closed without delivery: the sideways footbridge shift was rejected by the owner and reverted (work on parked/760-footbridge-shift). Superseded by the ADR 009 bridge parts design and tasks 767 to 770.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     }
+  ,
+    {
+      "id": 765,
+      "title": "Reconcile --fix lands a mismatched undo without reading it back",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Found in the task 763 build and review, 2026-12-25; existing behaviour, reproduced synthetically. An undo finished mismatched (site_kit.py undo --no-strict) is upgraded to landed by the next reconcile --fix: _upgrade_mismatched in lib/journal/cell_journal.py does not filter by entry kind, and an undo owns no positions, so the check passes on nothing. The block stays in the world while the journal shows no owner. Also seen in the code, untested: reconcile --fix landing an in-flight mask undo does not call the mask bookkeeping (finish_undo) that site_recover.py does. Deliverable: upgrade build entries only, or read back the undo's writes first; fix or drop the mask item; synthetic tests.\n\nClosed at a5ea61fa321175f58473b0f35f58e6d46948fee5: A mismatched undo is landed only after reading back the positions no later build has written; reconcile no longer re-writes it and reports the way out. Reviewed c9e6ccd9 APPROVE; merged locally.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-765", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
   ]
 }
