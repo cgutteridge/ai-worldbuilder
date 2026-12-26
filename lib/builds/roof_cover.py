@@ -130,7 +130,8 @@ def lay(builder, found: dict, *, grids: dict | None = None, wall: str) -> list[s
     """Add every declared cover to a finished plan.
 
     Planned non-air blocks of the same plan stay, and so do the blocks an earlier feature owns (a
-    neighbour's eaves; its cleared air is owned by nobody, so it is roofed). Other real owners (a
+    neighbour's eaves; its cleared air is owned by nobody, so it is roofed), except the builds
+    the spec lists in ``modifies``, which the cover replaces. Other real owners (a
     decor shed) are left to the builder's ownership guard, which names the undo.
 
     @param builder: house or feature ``Build`` with ``name``, ``spec``, ``p`` and ``set``
@@ -161,8 +162,9 @@ def lay(builder, found: dict, *, grids: dict | None = None, wall: str) -> list[s
 
         left = 0
         owned = view_registry().owned(cells, exclude={builder.name, *preview_undone()}, real_only=True)
+        replaced = set(builder.spec.get('modifies', ()))
         for q, (owner, _state) in owned.items():
-            if is_feature_build(owner):
+            if owner not in replaced and is_feature_build(owner):
                 del cells[q]
                 left += 1
         for q, new in cells.items():

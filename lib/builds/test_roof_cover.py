@@ -113,6 +113,17 @@ class CanopyTest(unittest.TestCase):
         for q in margin:
             self.assertEqual(plan.cells[q], SLAB)
 
+    def test_a_build_listed_in_modifies_is_replaced_by_the_cover(self):
+        planks = {(x, ROOF_Y, z): 'minecraft:oak_planks' for x in range(31, 34) for z in range(20, 23)}
+        spec = _spec(name='w200', ways={'200': 'A'}, modifies=['w1'],
+                     covers={'A': {'material': 'smooth_stone'}})
+        with JournalWorld() as world:
+            world.build('w1', 'feature', planks, cell=(0, 0))
+            plan, out = _build(spec, self.index)
+        for q in planks:
+            self.assertEqual(plan.cells[q], SLAB)
+        self.assertIn('0 position(s) left to earlier features', out)
+
     def test_a_decor_shed_on_the_outline_is_refused_with_its_undo(self):
         shed = {(x, 51, z): 'minecraft:oak_planks' for x in range(31, 34) for z in range(20, 23)}
         with JournalWorld() as world:
@@ -135,14 +146,14 @@ class AttachedCoverTest(unittest.TestCase):
         self.assertEqual({(x, z) for (x, y, z), s in plan.cells.items()
                           if z > 26 and y == 51 and s == 'minecraft:bricks'}, {(11, 28), (15, 28)})
 
-    def test_house_build_lays_a_porch_cover_and_keeps_the_house_columns_under_it(self):
+    def _porch_house(self, **extra):
         index = _Index(('1', 'house', HALL), ('100', 'roof', PORCH))
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'house.json'
             path.write_text(json.dumps({
                 'name': 'porch_house', 'ways': {'1': 'B', '100': 'A'}, 'roofs': {'B': 'brick'},
                 'groups': [{'nos': ['B'], 'front': 'S'}], 'floor_min': 50,
-                'covers': {'A': {'material': 'smooth_stone'}}}))
+                'covers': {'A': {'material': 'smooth_stone'}}, **extra}))
             spec = H.load_spec(path)
 
         class Live:
@@ -155,13 +166,25 @@ class AttachedCoverTest(unittest.TestCase):
                 mock.patch('floor_reference.floor_reference', return_value=50), \
                 mock.patch('floor_reference.outside_ground', side_effect=lambda ps, grid=None: dict.fromkeys(ps)), \
                 mock.patch('site_kit.interior_ground_clears', return_value=set()), \
-                mock.patch('cell_registry.view_registry', return_value=mock.Mock(owned=lambda *a, **k: {})), \
                 redirect_stdout(io.StringIO()):
             builder = H.Build(spec)
-            plan = builder.build()
+            return builder, builder.build()
+
+    def test_house_build_lays_a_porch_cover_and_keeps_the_house_columns_under_it(self):
+        with JournalWorld():
+            builder, plan = self._porch_house()
         self.assertEqual(builder.houses[0].cells, _columns(10, 20, 17, 26))
         for x, z in _columns(11, 26, 16, 29):
             self.assertEqual(plan.cells[x, ROOF_Y, z].split('[')[0], 'minecraft:smooth_stone_slab')
+
+    def test_house_build_porch_replaces_a_build_listed_in_modifies(self):
+        planks = {(x, ROOF_Y, z): 'minecraft:oak_planks' for x in range(12, 15) for z in range(27, 29)}
+        for modifies, material in (([], None), (['old_porch'], 'minecraft:smooth_stone_slab')):
+            with self.subTest(modifies=modifies), JournalWorld() as world:
+                world.build('old_porch', 'feature', planks, cell=(0, 0))
+                _builder, plan = self._porch_house(modifies=modifies)
+                for q in planks:
+                    self.assertEqual(plan.cells.get(q, '').split('[')[0] or None, material)
 
 
 if __name__ == '__main__':
