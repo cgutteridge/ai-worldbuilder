@@ -8038,5 +8038,16 @@
       "builderTask": false,
       "notes": "Found on a real cell: trees and decor were hard-invalidated (labels blocked, full redo queued) by a ground rebuild that changed nothing they stand on.\n\nCause: `layer_changes` (lib/journal/cell_journal.py) compares the column tops of the new ground entry with those of the previous ground entry. A ground redo applies over the old ground without undoing it, so a column the new plan leaves out keeps its blocks and surface, yet counts as changed.\n\nScope: compare the standing ground surface (later entries over earlier, undone entries gone) at the layer's stamp with the surface after each later ground build. A height change in a column where the layer has blocks stays hard-invalid; a change clear of the layer marks it dirty (done, warned, not queued). Synthetic tests in lib/journal; docs/cell-readiness.md. No live world writes.\n\n\nClosed at 4513ffa86a4815e68cafc59a8f3891552fcdf286: Ground rewrites judged by the standing surface; a height change clear of a layer is dirty, not invalid. Cell 48,-44 stays invalid on a separate plan-list cause (neighbour structure_48_m45_1).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9"}
+  ,
+    {
+      "id": 777,
+      "title": "Free-standing and house roofs have no build path",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up from task 776 (worker and review), 2026-12-26. roof outlines are now offered as `kind: roof` features, but a free-standing roof cannot be built by feature_build (a spec with only the roof way is refused) and house_build has no roof-cover form for porches. The cell stays incomplete until a one-off builder script named after the plan id builds it, or it is dismissed; `next` and the ground blocker do not say either. Deliverable: a canopy build path for a free-standing roof, a roof-cover path for house/terrace builds, and next-action text that names what actually works. Also check: an awning can read as built from a neighbour's eaves, and a shed the decor pass already placed on a roof outline is dropped on decor redo. Generic; synthetic tests.\n\n\nClosed at d5377c5132072047926ebc296568e7825c5a460e: Free-standing and house porch roofs build from a 'covers' spec, next actions say how, and only builds naming a roof count it as built. Review found modifies ignored; fixed in bc1518ae and approved.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/777", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
   ]
 }
