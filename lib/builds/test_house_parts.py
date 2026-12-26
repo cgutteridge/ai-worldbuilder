@@ -189,7 +189,7 @@ class HouseIntegrationTest(unittest.TestCase):
         for c in omit:
             heights.pop(c, None)
         self.height_calls = []
-        registry = mock.Mock(owned=lambda *a, **kw: owners or {},
+        registry = mock.Mock(owners=lambda *a, **kw: {}, owned=lambda *a, **kw: owners or {},
                              entries=lambda **kw: [mock.Mock(kind='build', pass_='feature')])
         with mock.patch.object(builder.osm_footprints, 'OSMIndex', return_value=index), \
                 mock.patch.object(builder.osm_footprints, 'guard', return_value={'outside': {}}), \
@@ -615,7 +615,7 @@ class JunctionIntegrationTest(unittest.TestCase):
         for cols in mains.values():
             heights |= dict.fromkeys(cols, 38)
         live = mock.Mock(block=lambda x, y, z: 'minecraft:stone' if y < 30 else 'minecraft:air')
-        registry = mock.Mock(owned=lambda *a, **kw: {},
+        registry = mock.Mock(owners=lambda *a, **kw: {}, owned=lambda *a, **kw: {},
                              entries=lambda **kw: [mock.Mock(kind='build', pass_='feature')])
         with mock.patch.object(H.osm_footprints, 'OSMIndex', return_value=index), \
                 mock.patch.object(H.osm_footprints, 'guard', return_value={'outside': {}}), \

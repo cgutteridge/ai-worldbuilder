@@ -1043,7 +1043,7 @@ class MarginShelfTest(unittest.TestCase):
                 mock.patch('floor_reference.floor_reference', return_value=50), \
                 mock.patch('floor_reference.outside_ground', side_effect=lambda ps: {q: ground(*q) for q in ps}), \
                 mock.patch('site_kit.interior_ground_clears', return_value=set()), \
-                mock.patch('cell_registry.view_registry', return_value=mock.Mock(owned=lambda *a, **k: {})), \
+                mock.patch('cell_registry.view_registry', return_value=mock.Mock(owned=lambda *a, **k: {}, owners=lambda *a, **k: {})), \
                 redirect_stdout(io.StringIO()):
             return plan_cells(H.build(spec)), cells
 

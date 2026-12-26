@@ -37,7 +37,7 @@ def build(footprints, **changes):
     spec.update(changes)
     spec = load(spec)
     live = mock.Mock(block=lambda x, y, z: 'minecraft:stone' if y < 30 else 'minecraft:air')
-    registry = mock.Mock(owned=lambda *a, **kw: {}, entries=lambda **kw: [])
+    registry = mock.Mock(owned=lambda *a, **kw: {}, owners=lambda *a, **kw: {}, entries=lambda **kw: [])
     with mock.patch.object(H.osm_footprints, 'OSMIndex', return_value=index), \
             mock.patch.object(H.osm_footprints, 'guard', return_value={'outside': {}}), \
             mock.patch.object(H, 'fresh_planning_world', return_value=live), \
