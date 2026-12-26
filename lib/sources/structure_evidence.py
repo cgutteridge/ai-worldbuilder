@@ -34,7 +34,8 @@ less :data:`DECK_THICKNESS` blocks plus one. Lidar sees tops, so the thickness
 is an assumption and the record says so.
 
 **What a way is.** A record carries the map tags that say what the way is (:data:`TRAIT_TAGS`: highway,
-ramp, incline, step_count, covered, surface, material, handrail, railing and their ``:material``; lanes, width, name and ref say how wide a road is and which road it continues; the ``sidewalk`` tags say which sides of a road have no pavement) as ``tags``, only those tagged.
+ramp, incline, step_count, covered, surface, material, handrail, railing and their ``:material``; lanes, width, name and ref say how wide a road is and which road it continues; the ``sidewalk`` tags say which sides of a road have no pavement; a cycleway's ``foot`` says whether it is
+open to pedestrians) as ``tags``, only those tagged.
 The recipe planner reads them to build stairs, graded ramps and covered decks.
 
 **Layers.** A bridge's layer defaults to 1 and a tunnel's to -1 when untagged
@@ -368,8 +369,12 @@ def to_dict(structure: Structure) -> dict:
 
 
 def _traits(tags: dict) -> tuple[tuple[str, str], ...]:
-    """The :data:`TRAIT_TAGS` a way carries, as sorted pairs; empty values are not tags."""
-    return tuple(sorted((k, str(tags[k]).strip()) for k in TRAIT_TAGS
+    """The :data:`TRAIT_TAGS` a way carries, as sorted pairs; empty values are not tags.
+
+    A cycleway also keeps ``foot``, which says whether a bridge strip is a pavement or a cycle lane.
+    """
+    keys = TRAIT_TAGS + (('foot',) if tags.get('highway') == 'cycleway' else ())
+    return tuple(sorted((k, str(tags[k]).strip()) for k in keys
                         if tags.get(k) is not None and str(tags[k]).strip()))
 
 

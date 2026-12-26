@@ -67,7 +67,7 @@ def judge_pavements(records, terrain, *, overrides=None, split_out=()) -> dict:
     records = list(records)
     overrides = overrides or {}
     split_out = set(split_out)
-    chains = _chains([r for r in records if is_host(r)])
+    chains = host_chains([r for r in records if is_host(r)])
     out = {}
     for foot in sorted((r for r in records if is_footway(r)), key=lambda r: r['osm_id']):
         override = overrides.get(foot['osm_id'])
@@ -131,7 +131,7 @@ def _levels_differ(a: dict, b: dict) -> bool:
     return abs(ha['top'] - hb['top']) > (ha.get('uncertainty') or 0) + (hb.get('uncertainty') or 0) + 1
 
 
-def _chains(hosts: list) -> list:
+def host_chains(hosts: list) -> list:
     """Road bridges joined end to end. A node where three or more ends meet joins nothing.
 
     @returns: ``{'ids', 'segments', 'ends'}``; segments are ``(a, b, record, reversed)`` in chain
@@ -188,7 +188,7 @@ def _box(points) -> tuple:
 
 def _in_reach(foot: dict, chain: dict) -> bool:
     """A cheap bounds test: False only when no sample of the footway can be near the chain."""
-    reach = NEAR_GAP + OVERRUN + chain['half'] + _number(foot.get('tags', {}).get('width'), FOOT_WIDTH) / 2
+    reach = NEAR_GAP + OVERRUN + chain['half'] + positive_number(foot.get('tags', {}).get('width'), FOOT_WIDTH) / 2
     a, b = _box(foot['points']), chain['box']
     return a[0] <= b[2] + reach and b[0] <= a[2] + reach and a[1] <= b[3] + reach and b[1] <= a[3] + reach
 
@@ -201,7 +201,7 @@ def _unit(a, b) -> tuple:
 # ---------------------------------------------------------------- measuring
 
 
-def _samples(points) -> list:
+def line_samples(points) -> list:
     """``(point, unit direction)`` every block or less along a polyline."""
     segments = [(a, b) for a, b in zip(points, points[1:]) if math.dist(a, b) > 1e-6]
     total = sum(math.dist(a, b) for a, b in segments)
@@ -243,7 +243,8 @@ def _project(p, segments) -> dict:
     return best
 
 
-def _number(value, default: float) -> float:
+def positive_number(value, default: float) -> float:
+    """The leading number of a tag value, or ``default`` when there is no positive finite one."""
     try:
         number = float(str(value).split()[0])
     except (ValueError, IndexError):
@@ -253,10 +254,10 @@ def _number(value, default: float) -> float:
 
 def _measure(foot: dict, chain: dict) -> dict | None:
     """Per-sample figures of one footway against one host chain, or None without a centre line."""
-    samples = _samples([tuple(p) for p in foot['points']])
+    samples = line_samples([tuple(p) for p in foot['points']])
     if not samples:
         return None
-    half_foot = _number(foot.get('tags', {}).get('width'), FOOT_WIDTH) / 2
+    half_foot = positive_number(foot.get('tags', {}).get('width'), FOOT_WIDTH) / 2
     cosine = math.cos(math.radians(PARALLEL_DEGREES))
     rows = []
     for p, (ux, uz) in samples:

@@ -39,10 +39,11 @@ Header:
   formation here. Current journal-owned built levels take precedence over these planned levels.
 
 **Pavements (ADR 009, bridge parts).** A road bridge and the footway bridges that are its pavements
-are proposed as one spec. Surfaces, supports and edges are not combined yet: the road members are
-planned as alone, then each pavement as its own footbridge yielding to them, and the plan says so.
-A pavement that cannot be planned that way is left out with its reason, and the road bridge still
-builds. A footway whose host is already built without it is refused: it needs a regroup.
+are proposed as one spec and planned as one deck: carriageway, kerb and pavement strips at one level,
+supports across the whole width and edges on the outer outline (:func:`structure_plan.plan_structures`,
+``pavements``). A footway whose host is already built without it is refused: it needs a regroup.
+The optional spec key ``bridge_parts`` lists parts and gaps (:func:`bridge_parts.validate_rows`); the
+dry run prints them with the parts and gaps of the plan.
 
 **Readiness.** A rail-carrying member refuses (:class:`NotReady`, nothing written) until both
 abutting line features are landed and their recorded ends match. A member with ``join_pins``
@@ -77,6 +78,7 @@ import os
 import sys
 from pathlib import Path
 
+import bridge_parts
 import cellmath
 import pavement_members
 import structure_plan
@@ -89,6 +91,8 @@ _CARRIERS = ('road', 'path', 'rail', 'water')
 _STATUS = ('measured', 'inferred', 'unknown')
 # Minimum terrain margin beyond member points; ground_box also includes recipe approaches.
 GROUND_MARGIN = 72
+# Extra margin for the approaches of a deck widened by pavement strips.
+PAVEMENT_MARGIN = 16
 
 
 class StructureRefused(ValueError):
@@ -432,7 +436,7 @@ def write_candidate_spec(candidate, root, ground=None, *, abutments=None, reg=No
         raise ValueError('candidate kind must be structure')
     spec = {k: copy.deepcopy(candidate[k]) for k in
             ('kind', 'name', 'cell', 'n', 'members', 'evidence')}
-    for key in ('building_landings', 'building_join_pins', 'generated_building_join_pins'):
+    for key in ('building_landings', 'building_join_pins', 'generated_building_join_pins', 'bridge_parts'):
         if key in candidate:
             spec[key] = copy.deepcopy(candidate[key])
     for member in spec['members']:
@@ -467,10 +471,10 @@ def write_candidate_spec(candidate, root, ground=None, *, abutments=None, reg=No
 
 
 def _comparable(spec, saved) -> dict:
-    """``spec`` without what a spec saved before the pavement test could not record.
+    """``spec`` without what a spec saved before pavements could not record.
 
-    That is each member's ``pavement_test``, and the ``sidewalk`` tags of a member whose saved
-    record has none; alone they are no difference.
+    That is each member's ``pavement_test``, and the ``sidewalk`` or ``foot`` tags of a member whose
+    saved record has none; alone they are no difference.
     """
     had = {m['structure']['id']: m['structure'].get('tags', {}) for m in saved['members']}
     members = []
@@ -478,8 +482,9 @@ def _comparable(spec, saved) -> dict:
         member = {k: v for k, v in member.items() if k != 'pavement_test'}
         st = dict(member['structure'])
         tags = st.pop('tags', {})
-        if not any(k.startswith('sidewalk') for k in had.get(st['id'], {})):
-            tags = {k: v for k, v in tags.items() if not k.startswith('sidewalk')}
+        for prefix in ('sidewalk', 'foot'):
+            if not any(k.startswith(prefix) for k in had.get(st['id'], {})):
+                tags = {k: v for k, v in tags.items() if not k.startswith(prefix)}
         member['structure'] = {**st, **({'tags': tags} if tags else {})}
         members.append(member)
     return {**spec, 'members': members}
@@ -623,6 +628,8 @@ def load_spec_dict(raw) -> dict:
     structure_plan.resolve_params(structure_plan.BEAM_BRIDGE, 'road', spec.get('params', {}))
     if 'pavement_of' in spec.get('params', {}):
         raise ValueError('pavement_of is a member parameter')
+    if 'bridge_parts' in spec:
+        bridge_parts.validate_rows(spec['bridge_parts'])
     for row in spec.get('join_pins', []):
         _check_pin(row, seen)
     from building_joins import validate as validate_building_pins
@@ -764,17 +771,16 @@ def require_ready(spec, reg) -> None:
                            + ', '.join(missing) + '); build them first or set build_alone with a reason')
 
 
-def require_rails_under(spec, reg, skip=()) -> None:
+def require_rails_under(spec, reg) -> None:
     """Require current landed rails along every crossed track at the saved ceiling.
 
     Railway metadata preserves paths through overhead gaps, so an absent rail is
     distinguishable from a track that does not pass under this span. Old entries
     lacking those paths must be re-planned, rather than accepting nearby rails.
-    ``skip`` names members the plan leaves out.
     """
     from railway_feature import active_railways, railway_owners
     from railway_plan import RAIL_CLEARANCE
-    members = [m for m in rail_crossing_members(spec) if m['structure']['id'] not in skip]
+    members = rail_crossing_members(spec)
     if not members:
         return
     if reg is None:
@@ -838,6 +844,8 @@ def ground_box(spec) -> tuple:
                 # a road bridge's derived half width (#629) is read from evidence, so allow its largest
                 half = max(params['half_width'], structure_plan.MAX_ROAD_HALF_WIDTH if st['carrier'] == 'road' else 0)
                 margin = max(margin, params['approach_max'] + half + 2)
+    if pavement_hosts(spec):
+        margin += PAVEMENT_MARGIN
     return (int(min(xs)) - margin, int(min(zs)) - margin,
             int(max(xs)) + margin, int(max(zs)) + margin)
 
@@ -869,34 +877,22 @@ def terrain_for(spec, ground, reg=None):
 def plan_complex(spec, ground, reg=None) -> dict:
     """Run the planner over current built ground, with lidar fallback and owner provenance.
 
-    With pavement members, the path bridges are planned after the others and yield to them, as
-    separate specs would; surfaces, supports and edges are not combined yet.
+    The result has ``bridge_parts`` (rows of built parts and gaps) when the spec has pavements
+    or lists parts itself.
     """
     members = [{'structure': m['structure'], 'recipe': m.get('recipe'), 'params': m.get('params', {}),
                 'material_hint': m.get('material_hint'),
                 'split_out': m.get('split_out', False)} for m in spec['members']]
     terrain = terrain_for(spec, ground, reg)
-    occupied = neighbour_structure_volume(spec, ground, reg, terrain)
     paved = pavement_hosts(spec)
-
-    def run(rows, volume):
-        return structure_plan.plan_structures(rows, terrain, rail_ends=rail_ends(spec),
-                                              params=spec.get('params'), pins=pins(spec), occupied=volume)
-
-    if not paved:
-        doc = run(members, occupied)
-    else:
-        doc = run([m for m in members if m['structure']['carrier'] != 'path'], occupied)
-        volume = dict(occupied)
-        for c in doc['complexes']:
-            for m in c['members']:
-                for key in ('blocks', 'clear'):
-                    volume.update((tuple(row[:3]), m['id']) for row in m[key])
-        paths = run([m for m in members if m['structure']['carrier'] == 'path'], volume)
-        _omit_failed_pavements(spec, paths, paved)
-        doc['complexes'] += paths['complexes']
-        doc['failures'] = [f for c in doc['complexes'] for f in c['failures']]
+    doc = structure_plan.plan_structures(members, terrain, rail_ends=rail_ends(spec), params=spec.get('params'),
+                                         pins=pins(spec), pavements=paved,
+                                         occupied=neighbour_structure_volume(spec, ground, reg, terrain))
     _report_pavements(spec, doc, paved)
+    rows = [row for c in doc['complexes'] for row in c.get('bridge_parts', ())]
+    rows += copy.deepcopy(spec.get('bridge_parts', []))
+    if rows:
+        doc['bridge_parts'] = rows
     doc['built_surface'] = terrain.provenance()
     return doc
 
@@ -921,29 +917,8 @@ def pavement_hosts(spec) -> dict:
     return out
 
 
-def _omit_failed_pavements(spec, doc, paved) -> None:
-    """Leave out a pavement's complex that cannot be planned, so that it does not stop the road bridge.
-
-    Planned separately, the footway would be refused and the road bridge built. A member a
-    building or join pin depends on keeps its failure.
-    """
-    needed = {row.get('member') for key in ('building_landings', 'building_join_pins', 'join_pins')
-              for row in spec.get(key, ())}
-    for c in doc['complexes']:
-        ids = {m['id'] for m in c['members']}
-        if not c['failures'] or not ids & set(paved) or ids & needed:
-            continue
-        why = '; '.join(f"{f['member']}: {f['conflict']}" for f in c['failures'])
-        for m in c['members']:
-            m.update(status='omitted', blocks=[], clear=[], clear_under=[], supports=[], joins=[], failures=[])
-            m.pop('bore', None)
-            m['fallbacks'].append({'what': 'pavement not built',
-                                   'reason': f'left out, the road bridge is planned without it: {why}'})
-        c.update(status='omitted', joins=[], shared=[], clear=[], footprint=[], cells=[], failures=[])
-
-
 def _report_pavements(spec, doc, paved) -> None:
-    """Add each footway's pavement test line, and say what is not combined yet."""
+    """Add each footway's pavement test line and what its override did."""
     plans = {m['id']: m for c in doc['complexes'] for m in c['members']}
     for member in spec['members']:
         mid = member['structure']['id']
@@ -956,21 +931,15 @@ def _report_pavements(spec, doc, paved) -> None:
                 'pavement_of is false: not a pavement' if override is False else
                 f'pavement_of names road bridge way {override}: ' + ('a pavement of it' if mid in paved else
                 'not planned as its pavement (the way is not in this spec, or the member is split out)'))
-        if mid in paved:
-            plan['fallbacks'].append({'what': 'pavement not combined yet', 'reason':
-                                      f"pavement of way {'+'.join(paved[mid])}: surfaces (carriageway, kerb, "
-                                      'pavement strips), supports and edges are not combined; planned as its own '
-                                      'footbridge that yields to the road bridge, so the railing between them stays'})
     for c in doc['complexes']:
-        c['fallbacks'] = [dict(f, member=p['id']) for p in c['members'] for f in p['fallbacks']]
         c['inferences'] = [dict(text=t, member=p['id']) for p in c['members'] for t in p['inferences']]
 
 
 def built_host_refusal(spec, reg, ground=None) -> str:
     """Why a footway cannot be built beside a host already built without it, or an empty string.
 
-    A footway that a standing structure entry built, or that this spec's own entry recorded (left
-    out or undone or not), may be rebuilt as recorded. Otherwise it is tested against the road bridges of each landed structure.
+    A footway that a standing structure entry built, or that this spec's own entry recorded (undone
+    or not), may be rebuilt as recorded. Otherwise it is tested against the road bridges of each landed structure.
 
     @param spec: validated spec
     @param reg: cell journal
@@ -983,7 +952,7 @@ def built_host_refusal(spec, reg, ground=None) -> str:
     built = {str(row.get('osm_id')) for e in reg.entries()
              if e.kind == 'build' and e.pass_ == 'feature' and e.status == 'landed' and e.meta.get('kind') == KIND
              for row in e.meta.get('members', ())
-             if e.plan == spec['name'] or not (e.undone or row.get('omitted'))}
+             if e.plan == spec['name'] or not e.undone}
     footways = [m for m in footways if m['structure']['osm_id'] not in built]
     if not footways:
         return ''
@@ -1045,8 +1014,13 @@ def neighbour_structure_volume(spec, ground, reg, terrain) -> dict:
         sibling = load_spec(path)
         if sibling['name'] == spec['name'] or sibling['name'] in active:
             continue
+        paved = pavement_hosts(sibling)
         members = [m for m in sibling['members'] if m['structure']['kind'] == 'bridge'
-                   and m['structure']['carrier'] != 'path' and m['structure']['id'] not in own_ids]
+                   and (m['structure']['carrier'] != 'path' or m['structure']['id'] in paved)
+                   and m['structure']['id'] not in own_ids]
+        roads = {m['structure']['osm_id'] for m in members if m['structure']['carrier'] == 'road'}
+        paved = {i: hosts for i, hosts in paved.items() if roads & set(hosts)}
+        members = [m for m in members if m['structure']['carrier'] != 'path' or m['structure']['id'] in paved]
         if not members:
             continue
         other = ground_box(sibling)
@@ -1054,7 +1028,7 @@ def neighbour_structure_volume(spec, ground, reg, terrain) -> dict:
             continue
         doc = structure_plan.plan_structures(members, terrain_for(sibling, ground, reg),
                                              rail_ends=rail_ends(sibling), params=sibling.get('params'),
-                                             pins=pins(sibling))
+                                             pins=pins(sibling), pavements=paved)
         if doc['failures']:
             raise StructureRefused(f"refusing: sibling {sibling['name']} cannot reserve its volume: {refusal(doc)}")
         for c in doc['complexes']:
@@ -1114,8 +1088,7 @@ def build(raw, reg, ground, *, preview_modifies=()) -> tuple:
     if got != want:
         raise StructureRefused(f'refusing: bridge decks plan at {got}, but the railway handoff records {want}; '
                                're-save the structure spec and re-plan the railway')
-    require_rails_under(spec, reg, skip={m['id'] for c in doc['complexes'] for m in c['members']
-                                          if m['status'] == 'omitted'})
+    require_rails_under(spec, reg)
     # An air clear cancels a journal owner, so the normal solid-write clash check is insufficient.
     # Refuse the whole passage before any writes rather than leave an obstructed, partial bore.
     tunnel_positions = {tuple(p[:3]) for c in doc['complexes'] for m in c['members']
@@ -1240,14 +1213,14 @@ def metadata(spec, doc) -> dict:
         'cell': list(spec['cell']),
         'members': [{'id': m['id'], 'osm_id': m['osm_id'], 'kind': m['kind'], 'form': m['form'],
                      'recipe': m['recipe'], 'split_out': m['split_out'], 'level': m['level'],
-                     **({'pavement_of': paved[m['id']]} if m['id'] in paved else {}),
-                     **({'omitted': True} if m['status'] == 'omitted' else {})}
+                     **({'pavement_of': paved[m['id']]} if m['id'] in paved else {})}
                     for m in members],
         'complexes': [{'id': c['id'], 'members': [m['id'] for m in c['members']], 'joins': c['joins'],
                        'cells': c['cells']} for c in doc['complexes']],
         'built_surface': doc.get('built_surface', []),
         'line_features': line_features(spec),
         'planned_decks': spec.get('planned_decks', {}),
+        **({'bridge_parts': doc['bridge_parts']} if 'bridge_parts' in doc else {}),
         'join_pins': spec.get('join_pins', []),
         'building_join_pins': building_pins(spec, doc),
         'build_alone': spec.get('build_alone'),
@@ -1269,6 +1242,9 @@ def report(doc) -> str:
             lines.append(f"  {m['id']} {m['recipe']} level {m['level']}")
         lines.extend(f"  fallback {f['member']}: {f['what']}: {f['reason']}" for f in c['fallbacks'])
         lines.extend(f"  inferred {i['member']}: {i['text']}" for i in c['inferences'])
+    for row in doc.get('bridge_parts', ()):
+        what = f"gap {row['part']}: {row['gap']}" if 'gap' in row else f"part {row['part']}: {row['builds']}"
+        lines.append(f"  {what} ({', '.join(row['sources'])})")
     return '\n'.join(lines)
 
 

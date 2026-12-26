@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest import mock
 
 import cell_registry as registry
 import cellmath
+import pavement_members
 import structure_feature as S
 import structure_evidence as se
 import world_frame
@@ -278,45 +280,15 @@ class PlanTests(unittest.TestCase):
             out.update(members_of(S.plan_complex(foot, flat, jw.reg)))
         return out
 
-    def test_grouped_plan_places_what_separate_specs_place_and_says_what_is_not_combined(self):
-        item = candidate()
+    def test_a_footway_route_carrying_on_from_a_pavement_joins_its_level(self):
+        item = candidate(river()[:2] + [way(4, (80, 43), (100, 30), 'steps')])
         with JournalWorld() as jw:
-            apart = self.separately(jw, item)
-        with JournalWorld() as jw:
-            plan, doc = S.build(spec_from(item), jw.reg, flat)
-        together = members_of(doc)
-        for osm_id, member in together.items():
-            self.assertEqual(member['status'], 'planned')
-            self.assertEqual(member['blocks'], apart[osm_id]['blocks'], osm_id)
-            self.assertEqual(member['clear'], apart[osm_id]['clear'], osm_id)
-        text = S.report(doc)
-        self.assertEqual(text.count('pavement not combined yet'), 2)
-        self.assertEqual(text.count('pavement test against road bridge way 1'), 2)
-        meta = S.metadata(spec_from(item), doc)
-        self.assertEqual([m.get('pavement_of') for m in meta['members']], [None, ['1'], ['1']])
-        self.assertTrue(plan.cells)
-
-    def test_a_pavement_that_cannot_be_planned_does_not_stop_the_road_bridge(self):
-        item = candidate(river(north=45))
-        with JournalWorld() as jw:
-            road = spec_from(item, rows=[0])
-            alone, _ = S.build(road, jw.reg, flat)
-            plan, doc = S.build(spec_from(item), jw.reg, flat)
-        north = members_of(doc)['2']
-        self.assertEqual((north['status'], north['blocks']), ('omitted', []))
-        self.assertIn('pavement not built', S.report(doc))
-        self.assertIn('sever', S.report(doc))
-        self.assertLessEqual(set(alone.cells.items()), set(plan.cells.items()))
-
-    def test_a_left_out_pavement_still_needs_a_regroup_but_its_spec_can_be_rebuilt(self):
-        item = candidate(river(north=45))
-        grouped, foot = spec_from(item), spec_from(item, rows=[1], n=2)
-        with JournalWorld() as jw:
-            save(jw.root, grouped)
-            plan, doc = S.build(grouped, jw.reg, flat)
-            jw.build(grouped['name'], 'feature', plan.cells, cell=(0, 0), meta=S.metadata(grouped, doc))
-            S.build(grouped, jw.reg, flat)
-            self.assertIn('Regroup', S.built_host_refusal(S.load_spec_dict(foot), jw.reg, flat))
+            _plan, doc = S.build(spec_from(item), jw.reg, flat)
+        self.assertEqual(doc['failures'], [])
+        self.assertEqual(len(doc['complexes']), 1)
+        members = members_of(doc)
+        steps = next(j for j in members['4']['joins'] if j['at'] == [80, 43])
+        self.assertEqual(steps['level'], members['2']['level']['top'])
 
     def test_a_footway_is_refused_beside_a_host_built_without_it(self):
         item = candidate()
@@ -356,6 +328,247 @@ class PlanTests(unittest.TestCase):
             columns = S.landed_bridge_columns(jw.reg, (20, 40, 80, 60),
                                               lambda x, y, z: jw.blocks.read((x, y, z)))
         self.assertIn((50, 50), columns)
+
+
+def valley(x, z):
+    """Banks at 10 with a river under the middle of the deck; one low sample past a footway end."""
+    if (x, z) == (81, 59):
+        return 7
+    return 4 if 30 < x < 70 else 10
+
+
+def diagonal(x, z):
+    return 4 if 30 < (x + z) / 2 < 60 else 10
+
+
+def offset_line(off, start=20, end=70):
+    d = off / math.sqrt(2)
+    return (start - d, start + d), (end - d, end + d)
+
+
+def combined(ways, ground, **params):
+    """Plan the one proposal of ``ways`` as a saved spec."""
+    found = S.proposals_from_evidence(ways, settled=ground)
+    assert len(found) == 1, [f['member_ids'] for f in found]
+    spec = spec_from(found[0])
+    spec['params'] = params or {'pier_spacing': 8}
+    with JournalWorld() as jw:
+        plan, doc = S.build(spec, jw.reg, ground)
+    return spec, plan, doc
+
+
+def solid(cells, x, y, z):
+    block = cells.get((x, y, z), 'minecraft:air')
+    return block != 'minecraft:air' and not block.startswith(('minecraft:iron_bars', 'minecraft:stone_brick_wall'))
+
+
+def walkable(cells, start) -> set:
+    """Columns reached from ``start`` on built surfaces, a step of one block at most."""
+    stand = {}
+    for x, y, z in cells:
+        if solid(cells, x, y, z) and all(cells.get((x, y + k, z), 'minecraft:air') == 'minecraft:air'
+                                         for k in (1, 2)):
+            stand.setdefault((x, z), []).append(y)
+    todo = [(start, max(stand[start]))]
+    seen = set(todo)
+    while todo:
+        (x, z), y = todo.pop()
+        for col in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)):
+            for level in stand.get(col, ()):
+                if abs(level - y) <= 1 and (col, level) not in seen:
+                    seen.add((col, level))
+                    todo.append((col, level))
+    return {col for col, _y in seen}
+
+
+def columns_of(cells, *blocks) -> set:
+    return {(x, z) for (x, _y, z), b in cells.items() if b in blocks}
+
+
+def connected(columns) -> bool:
+    """Face-connected in plan."""
+    todo = [next(iter(columns))]
+    seen = set(todo)
+    while todo:
+        x, z = todo.pop()
+        for col in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)):
+            if col in columns and col not in seen:
+                seen.add(col)
+                todo.append(col)
+    return seen == set(columns)
+
+
+BARS, ROAD, KERB, PAVING = ('minecraft:iron_bars', 'minecraft:gray_concrete', 'minecraft:smooth_stone',
+                            'minecraft:light_gray_concrete')
+
+
+class CombinedTests(unittest.TestCase):
+    """ADR 009 bridge parts, acceptance 1 and 2."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.spec, cls.plan, cls.doc = combined(river(), valley)
+        cls.cells = cls.plan.cells
+
+    def test_one_feature_with_carriageway_kerb_and_pavement_strips_flush(self):
+        self.assertEqual(len(self.doc['complexes']), 1)
+        self.assertEqual({m['status'] for m in members_of(self.doc).values()}, {'planned'})
+        self.assertEqual({m['level']['top'] for m in members_of(self.doc).values()}, {10})
+        across = {z: self.cells[(50, 10, z)] for z in range(41, 61)}
+        self.assertEqual(across, {**dict.fromkeys((41, 42, 58, 59, 60), PAVING),
+                                  **dict.fromkeys((43, 57), KERB), **dict.fromkeys(range(44, 57), ROAD)})
+        self.assertNotIn((50, 10, 40), self.cells)
+        self.assertNotIn((50, 10, 61), self.cells)
+
+    def test_the_only_edges_are_one_unbroken_rail_on_each_outer_side(self):
+        bars = columns_of(self.cells, BARS)
+        self.assertEqual(bars, {(x, z) for x in range(20, 81) for z in (41, 60)})
+        self.assertEqual(columns_of(self.cells, 'minecraft:stone_brick_wall'), set())
+
+    def test_pier_rows_stand_once_across_the_whole_width(self):
+        members = members_of(self.doc)
+        self.assertEqual((members['2']['supports'], members['3']['supports']), ([], []))
+        under = {}
+        for x, y, z in members['1']['supports']:
+            if y == 8:
+                under.setdefault(x, set()).add(z)
+        rows = {x: zs for x, zs in under.items() if 30 < x < 70}
+        self.assertTrue(rows)
+        self.assertTrue(all(zs == set(range(41, 61)) for zs in rows.values()), rows)
+        self.assertTrue(all(b - a > 1 for a, b in zip(sorted(rows), sorted(rows)[1:])))
+
+    def test_every_footway_end_is_reached_on_paving(self):
+        reached = walkable(self.cells, (20, 43))
+        self.assertLessEqual({(80, 43), (20, 59), (80, 59)}, reached)
+
+    def test_the_plan_lists_parts_and_gaps(self):
+        rows = self.doc['bridge_parts']
+        built = {r['part'] for r in rows if 'builds' in r}
+        self.assertEqual(built, {'carriageway', 'kerb', 'pavement', 'pier', 'abutment', 'railing'})
+        self.assertEqual({r['part'] for r in rows if 'gap' in r},
+                         {'continuous top rail', 'kerb bollards', 'lamp posts'})
+        text = S.report(self.doc)
+        self.assertIn('gap lamp posts: left out of the first version', text)
+        self.assertNotIn('not combined', text)
+        self.assertEqual(S.metadata(self.spec, self.doc)['bridge_parts'], rows)
+
+    def test_a_diagonal_bridge_has_no_holes_and_no_inner_edges(self):
+        ways = [way(1, *offset_line(0), 'primary', lanes='4'), way(2, *offset_line(7)),
+                way(3, *offset_line(-8.5))]
+        _spec, plan, doc = combined(ways, diagonal)
+        self.assertEqual(doc['failures'], [])
+        cells = plan.cells
+
+        def offset(x, z):
+            return (z - x) / math.sqrt(2)
+
+        for x in range(10, 81):
+            for z in range(10, 81):
+                along, off = (x + z) / math.sqrt(2), offset(x, z)
+                if 20 * math.sqrt(2) <= along <= 70 * math.sqrt(2) and -9 <= off <= 8:
+                    self.assertIn((x, 10, z), cells, (x, z))
+        bars = columns_of(cells, BARS)
+        for side in (1, -1):
+            rail = {c for c in bars if offset(*c) * side > 0}
+            self.assertTrue(rail)
+            self.assertGreater(min(abs(offset(*c)) for c in rail), 8)
+            self.assertTrue(connected(rail), sorted(rail))
+        ends = [(int(math.floor(x + .5)), int(math.floor(z + .5)))
+                for w in ways[1:] for x, z in w['points']]
+        self.assertLessEqual(set(ends), walkable(cells, ends[0]))
+
+    def test_footways_running_past_the_deck_ends_are_paved_to(self):
+        ways = [river()[0], way(2, (14, 43), (86, 43))]
+        _spec, plan, doc = combined(ways, flat)
+        self.assertIn('paved on from the strip', S.report(doc))
+        self.assertLessEqual({(86, 43)}, walkable(plan.cells, (14, 43)))
+
+    def test_a_raised_deck_carries_its_strips_down_the_approaches(self):
+        ways = river()
+        ways[0]['tags']['maxheight'] = '5'
+        ways.append({'osm_id': '9', 'points': [(50, 20), (50, 80)], 'tags': {'highway': 'residential'}})
+        _spec, plan, doc = combined(ways, flat)
+        self.assertEqual(doc['failures'], [])
+        top = members_of(doc)['1']['level']['top']
+        self.assertGreater(top, 10)
+        self.assertEqual({m['level']['top'] for m in members_of(doc).values() if m['osm_id'] != '9'}, {top})
+        cells = plan.cells
+        # no support stands in the crossed road, anywhere across the combined width
+        self.assertEqual([p for p in members_of(doc)['1']['supports'] if 47 <= p[0] <= 53], [])
+        beyond = {z: b for (x, y, z), b in cells.items() if x == 90 and b in (PAVING, KERB, ROAD)}
+        self.assertEqual((beyond[41], beyond[43], beyond[50], beyond[60]), (PAVING, KERB, ROAD, PAVING))
+        self.assertLessEqual({(80, 43), (20, 59), (80, 59)}, walkable(cells, (20, 43)))
+
+    def test_a_measured_pavement_height_sets_the_level_of_an_unmeasured_road(self):
+        item = candidate()
+        spec = spec_from(item)
+        spec['members'][1]['structure']['height'] = {'status': 'measured', 'top': 14, 'underside': 14,
+                                                     'uncertainty': 0, 'columns': 20, 'reason': 'synthetic'}
+        with JournalWorld() as jw:
+            _plan, doc = S.build(spec, jw.reg, flat)
+        self.assertEqual({m['level']['top'] for m in members_of(doc).values()}, {14})
+        self.assertIn('taken from pavement way 2', S.report(doc))
+
+    def test_the_strip_follows_the_surface_tag_and_a_closed_cycleway_is_a_cycle_lane(self):
+        ways = [river()[0], way(2, (20, 43), (80, 43), 'cycleway', foot='no', surface='asphalt'),
+                way(3, (20, 58.5), (80, 58.5), surface='sett')]
+        _spec, plan, doc = combined(ways, flat)
+        self.assertEqual(plan.cells[(50, 10, 41)], ROAD)
+        self.assertEqual(plan.cells[(50, 10, 59)], 'minecraft:polished_granite')
+        self.assertIn('cycle_lane', {r['part'] for r in doc['bridge_parts']})
+
+    def test_outer_edges_take_the_strip_read_and_tagged_sidewalks_without_a_footway_are_a_gap(self):
+        ways = [way(1, (20, 50), (80, 50), 'primary', lanes='4', sidewalk='both'), river()[1]]
+        spec = spec_from(candidate(ways))
+        spec['members'][1]['material_hint'] = {'parapet_block': 'minecraft:stone_brick_wall'}
+        spec['bridge_parts'] = [{'part': 'arch', 'sources': ['street:1'], 'gap': 'no arches'}]
+        with JournalWorld() as jw:
+            plan, doc = S.build(spec, jw.reg, flat)
+        self.assertEqual({z for _x, z in columns_of(plan.cells, 'minecraft:stone_brick_wall')}, {41})
+        self.assertEqual({z for _x, z in columns_of(plan.cells, BARS)}, {56})
+        gaps = {r['part'] for r in doc['bridge_parts'] if 'gap' in r}
+        self.assertLessEqual({'arch', 'pavement known only from sidewalk tags'}, gaps)
+        for bad in ({'part': 'arch', 'sources': ['x'], 'builds': 'no'}, {'part': 'pier', 'sources': []}):
+            with self.assertRaisesRegex(ValueError, 'bridge_parts'):
+                S.load_spec_dict({**spec, 'bridge_parts': [bad]})
+
+    def test_the_override_works_both_ways(self):
+        apart = [river()[0], way(2, (20, 38), (80, 38))]
+        self.assertEqual(len(S.proposals_from_evidence(apart, settled=flat)), 2)
+        forced = spec_from(candidate(apart, overrides={'2': '1'}))
+        with JournalWorld() as jw:
+            plan, _doc = S.build(forced, jw.reg, flat)
+        self.assertEqual({z for _x, z in columns_of(plan.cells, BARS)}, {37, 56})
+        self.assertEqual(plan.cells[(50, 10, 40)], PAVING)
+        refused = spec_from(candidate())
+        for member in refused['members'][1:]:
+            member['params'] = {'pavement_of': False}
+        self.assertEqual(S.pavement_hosts(refused), {})
+        with JournalWorld() as jw:
+            _plan, doc = S.build(refused, jw.reg, flat)
+        self.assertNotIn('bridge_parts', doc)
+
+    def test_each_disqualified_footway_stays_its_own_footbridge(self):
+        road = way(1, (20, 50), (80, 50), 'primary', lanes='4')
+        cases = {'4 block gap': [road, way(2, (20, 38), (80, 38))],
+                 'other layer': [road, way(2, (20, 43), (80, 43), layer='2')],
+                 'crossing': [road, way(2, (50, 30), (50, 70))],
+                 'steps': [road, way(2, (20, 43), (80, 43), 'steps')],
+                 'no sidewalk': [{**road, 'tags': {**road['tags'], 'sidewalk': 'no'}}, way(2, (20, 43), (80, 43))]}
+        for name, ways in cases.items():
+            with self.subTest(name):
+                found = S.proposals_from_evidence(ways, settled=flat)
+                self.assertEqual(sorted(len(f['members']) for f in found), [1, 1])
+        ways = [road, way(2, (20, 43), (80, 43))]
+        records = [se.to_dict(x) for x in se.build_structures(ways)]
+        for row, top in zip(records, (14, 17)):
+            row['height'] = {'status': 'measured', 'top': top, 'underside': top, 'uncertainty': 0}
+        self.assertFalse(pavement_members.judge_pavements(records, flat)['2']['pavement'])
+        found = S.proposals_from_evidence(ways, settled=flat, split_out={'2'})
+        self.assertEqual(len(found), 2)
+        split = spec_from(candidate(ways))
+        split['members'][1]['split_out'] = True
+        self.assertEqual(S.pavement_hosts(split), {})
 
 
 if __name__ == '__main__':
