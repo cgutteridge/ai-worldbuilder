@@ -148,6 +148,24 @@ def stepped():
     return ground(hill=lambda x: 10.0 if x <= 60 else 14.0)
 
 
+def diagonal_line(deg):
+    """A straight railway at ``deg`` through a hill, with the unlanded tunnel member over its gap."""
+    ux, uz = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+
+    def at(s):
+        return int(round(5 + ux * s)), int(round(5 + uz * s))
+
+    x, z = np.meshgrid(np.arange(-200, 200), np.arange(-200, 200), indexing='ij')
+    along = (x - 5) * ux + (z - 5) * uz
+    terrain = np.where((along >= 61) & (along <= 104), 42.0, 30.0)
+    hm = {'x0': -200, 'z0': -200, 'terrain': terrain, 'h': terrain.copy(), 'have': np.ones(x.shape, bool)}
+    span = RailSpan('tunnel', 'fixture-line', None, 'yes', None, None,
+                    (TrackSpan(0, 61, 104, at(61), at(104)),))
+    line = Line('fixture-line', ((at(0), at(150)),), (('w1',),), (), (span,), ())
+    member = {'structure': record([way(1, [at(61), at(104)], railway='rail', tunnel='yes', layer='-1')], 1)}
+    return F.plan_feature([line], hm, (0, 0)), member, hm
+
+
 class SpecTests(unittest.TestCase):
     def test_ground_rebuild_preview_exclusions_cannot_authorize_live_overwrites(self):
         with self.assertRaisesRegex(ValueError, 'only valid for a dry run'):
@@ -311,27 +329,51 @@ class ReadinessTests(unittest.TestCase):
             again, _ = S.build(spec, jw.reg, hm)
             self.assertEqual(again.cells, plan.cells)
 
-    def test_a_diagonal_tunnel_leaves_the_landed_lines_bed_beside_its_end_rail(self):
-        ux, uz = math.cos(math.radians(53)), math.sin(math.radians(53))
+    def test_diagonal_tunnels_build_against_their_own_landed_line_and_leave_its_bed(self):
+        kept = 0
+        for deg in (53, *range(3, 360, 17)):
+            rail_spec, member, hm = diagonal_line(deg)
+            line_cells = dict(F.build(rail_spec).cells)
+            with self.subTest(deg=deg), JournalWorld() as jw:
+                jw.build(rail_spec['name'], 'feature', line_cells, cell=(0, 0), meta=F.metadata(rail_spec))
+                member['abutments'] = S.landed_abutments(member, jw.reg)
+                spec = spec_of([member])
+                before = jw.reg.owned(line_cells)
+                plan, doc = S.build(spec, jw.reg, hm)
+                self.assertEqual(jw.reg.owned(set(plan.cells), real_only=True), {})
+                jw.build(spec['name'], 'feature', plan.cells, cell=(0, 0), meta=S.metadata(spec, doc))
+                self.assertEqual(jw.reg.owned(before), before)
+                tunnel = doc['complexes'][0]['members'][0]
+                floor = tunnel['level']['floor_start']
+                feet = {(x, y, z) for x, y, z in tunnel['bore'] if y == floor}
+                self.assertEqual({p for p in feet if jw.blocks.read(p) == 'minecraft:air'}, set())
+                kept += any('bed is kept' in i['text'] for i in doc['complexes'][0]['inferences'])
+        self.assertGreater(kept, 10)
 
-        def at(s):
-            return int(round(5 + ux * s)), int(round(5 + uz * s))
-
-        x, z = np.meshgrid(np.arange(-40, 200), np.arange(-40, 200), indexing='ij')
-        along = (x - 5) * ux + (z - 5) * uz
-        terrain = np.where((along >= 61) & (along <= 104), 42.0, 30.0)
-        hm = {'x0': -40, 'z0': -40, 'terrain': terrain, 'h': terrain.copy(), 'have': np.ones(x.shape, bool)}
-        span = RailSpan('tunnel', 'fixture-line', None, 'yes', None, None,
-                        (TrackSpan(0, 61, 104, at(61), at(104)),))
-        line = Line('fixture-line', ((at(0), at(150)),), (('w1',),), (), (span,), ())
-        rail_spec = F.plan_feature([line], hm, (0, 0))
+    def test_a_tunnel_still_refuses_to_damage_the_line_or_take_another_owners_bed(self):
+        rail_spec, member, hm = diagonal_line(53)
+        line_cells = dict(F.build(rail_spec).cells)
         meta = F.metadata(rail_spec)
-        member = {'structure': record([way(1, [at(61), at(104)], railway='rail', tunnel='yes', layer='-1')], 1)}
         with JournalWorld() as jw:
-            jw.build(rail_spec['name'], 'feature', dict(F.build(rail_spec).cells), cell=(0, 0), meta=meta)
+            jw.build(rail_spec['name'], 'feature', line_cells, cell=(0, 0), meta=meta)
             member['abutments'] = S.landed_abutments(member, jw.reg)
-            plan, _doc = S.build(spec_of([member]), jw.reg, hm)
-            self.assertEqual(jw.reg.owned(set(plan.cells), real_only=True), {})
+            spec = spec_of([member])
+            _plan, doc = S.build(spec, jw.reg, hm)
+            tunnel = doc['complexes'][0]['members'][0]
+        floor = tunnel['level']['floor_start']
+        clear = min(tuple(p) for p in tunnel['clear'] if p[1] == floor + 1)
+        foot = min((x, y, z) for x, y, z, _block in tunnel['blocks'] if y == floor and (x, y, z) not in line_cells)
+        for name, pos, owner in (('line bed in the bore air', clear, rail_spec['name']),
+                                 ("another feature's gravel", foot, 'path_a')):
+            with self.subTest(name), JournalWorld() as jw:
+                extra = {pos: 'minecraft:gravel'}
+                own = owner == rail_spec['name']
+                jw.build(rail_spec['name'], 'feature', {**line_cells, **(extra if own else {})}, cell=(0, 0),
+                         meta=meta)
+                if not own:
+                    jw.build(owner, 'feature', extra, cell=(0, 0))
+                with self.assertRaisesRegex(S.StructureRefused, 'owned position .*belonging to ' + owner):
+                    S.build(spec, jw.reg, hm)
 
     def test_cover_owned_by_another_feature_is_retained_above_the_passage(self):
         spec, hm = passage_fixture()

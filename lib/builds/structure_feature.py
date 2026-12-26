@@ -64,6 +64,9 @@ entry's ``protected_air`` meta and added to the layers' owned view (:func:`prote
 trees and decor read the journal's owned positions, so ground stays below a bridge and above a tunnel
 and crowns outside the volume are kept. Undo restores the entry's own prior state, a tree cleared
 from the volume included.
+A rail tunnel keeps its own line's bed: where its floor or wall foot lands on a :data:`LINE_BED`
+block of that landed line, at or below the floor level, it writes nothing there and the line stays
+owner. Every other write or clear of an owned position refuses the tunnel.
 Path bridges yield columns that collide with landed structure volume or a saved non-path sibling
 bridge's blocks and clearance. The inference report names the owner; separate bridge specs can then
 be applied in either order without replacing the road deck or its parapet.
@@ -88,12 +91,15 @@ import cellmath
 import pavement_members
 import structure_plan
 from crossing_feature import NotReady, _parse_abutment, feature_name, require_ready as _require_line
+from ground_palette import MATERIAL as GROUND_MATERIAL
 from site_kit import Plan
 
 KIND = 'structure'
 BUILDER = 'structure_build'
 _CARRIERS = ('road', 'path', 'rail', 'water')
 _STATUS = ('measured', 'inferred', 'unknown')
+# Full blocks a landed line forms its corridor from; a tunnel may stand on them.
+LINE_BED = frozenset(f'minecraft:{name}' for name in ('stone', *GROUND_MATERIAL.values()))
 # Minimum terrain margin beyond member points; ground_box also includes recipe approaches.
 GROUND_MARGIN = 72
 # Extra margin for the approaches of a deck widened by pavement strips.
@@ -1117,6 +1123,42 @@ def standing_retired(spec, reg) -> list:
                     for e in reg.entries(plan=row['feature']))]
 
 
+def _keep_line_bed(spec, doc, reg, exclude=()) -> None:
+    """Drop a rail tunnel's floor and wall foot where its own line's bed already stands (#778).
+
+    A tunnel along a skewed line overlaps the line's bed beside and beyond the recorded ends: both
+    sit at the formation level. The landed bed is already a solid floor, so it stays and stays the
+    line's. Only the deck or lining block of a rail member, at or below its floor level, over a
+    :data:`LINE_BED` block of a landed railway the spec's abutments name a line of, is dropped.
+    Clears, rails, power blocks, higher courses and every other owner are left for the ownership
+    check to refuse.
+
+    @param exclude: plan names the ownership check ignores, ignored here too
+    """
+    rails = rail_ends(spec)
+    if reg is None or not rails:
+        return
+    from railway_feature import active_railways
+    lines = {str(a['line_id']) for m in spec['members'] for a in m.get('abutments') or ()}
+    owners = {name for entry in active_railways(reg)
+              if lines & {str(i) for i in entry.meta.get('line_ids') or ()}
+              for name in entry.meta.get('railway_owners', (entry.plan,))}
+    for c in doc['complexes']:
+        for m in c['members']:
+            if m['kind'] != 'tunnel' or m['id'] not in rails:
+                continue
+            solid = {m['params']['deck_block'], m['params']['lining_block']}
+            floor = m['level']['floor_start']
+            feet = {tuple(r[:3]) for r in m['blocks'] if r[1] <= floor and r[3] in solid}
+            bed = {pos for pos, (owner, state) in reg.owned(feet, exclude=exclude, real_only=True).items()
+                   if owner in owners and state in LINE_BED}
+            if not bed:
+                continue
+            m['blocks'] = [r for r in m['blocks'] if tuple(r[:3]) not in bed]
+            c['inferences'].append({'member': m['id'], 'text': f"the line's own bed is kept as the tunnel floor "
+                                                               f'and wall foot at {len(bed)} positions'})
+
+
 def build(raw, reg, ground, *, preview_modifies=(), retiring=(), check_rails=True) -> tuple:
     """Plan a structure complex, or refuse when it is not ready or any member fails.
 
@@ -1151,6 +1193,7 @@ def build(raw, reg, ground, *, preview_modifies=(), retiring=(), check_rails=Tru
                                're-save the structure spec and re-plan the railway')
     if check_rails:
         require_rails_under(spec, reg)
+    _keep_line_bed(spec, doc, reg, (spec['name'], *preview_modifies, *retiring))
     # An air clear cancels a journal owner, so the normal solid-write clash check is insufficient.
     # Refuse the whole passage before any writes rather than leave an obstructed, partial bore.
     tunnel_positions = {tuple(p[:3]) for c in doc['complexes'] for m in c['members']
