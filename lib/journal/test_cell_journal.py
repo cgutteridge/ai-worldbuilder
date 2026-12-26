@@ -1467,13 +1467,23 @@ class TestReconcile(Base):
         self.assertEqual((list(drift), drift.cleared), ([], (('clearing', rec.seq),)))
         self.assertEqual(self.reg.cell((0, 0)).features[0].status, 'built')
 
-    def test_fix_leaves_a_wholly_superseded_mismatched_build_mismatched(self):
+    def test_fix_lands_a_mismatched_build_another_plan_wholly_superseded(self):
         rec = self.reg.change(Build('house', 'feature', plan(0, 0, STONE)), lambda w: None)
-        self.build('house', 'feature', plan(0, 0, GLASS))
+        self.build('shed', 'feature', plan(0, 0, GLASS), modifies=('house',))
         drift = self.reg.reconcile(fix=True, apply=self.apply)
-        self.assertEqual((list(drift), drift.upgraded), ([], 0))
-        self.assertEqual(next(e.status for e in self.reg.entries() if e.seq == rec.seq), 'mismatched')
+        self.assertEqual((list(drift), drift.cleared), ([], (('house', rec.seq),)))
+        self.assertEqual([(f.id, f.status) for f in self.reg.cell((0, 0)).features],
+                         [('house', 'built'), ('shed', 'built')])
+
+    def test_superseded_mismatch_does_not_leave_an_identical_rebuild_stale(self):
+        from cell_readiness import stale_ground
+        rec = self.reg.change(Build('house', 'feature', plan(0, 0, STONE)), lambda w: None)
+        self.build('house', 'feature', plan(0, 0, STONE))            # rebuilt without an undo
+        self.assertEqual(self.reg.reconcile(fix=True, apply=self.apply).cleared, (('house', rec.seq),))
+        self.build('ground_0_0', 'ground', plan(0, 0, DIRT, y=60), cell=(0, 0))
+        self.build('house', 'feature', plan(0, 0, STONE))
         self.assertEqual(self.reg.cell((0, 0)).features[0].status, 'built')
+        self.assertIsNone(stale_ground(self.reg, (0, 0)))
 
     def test_feature_with_game_reshaped_stair_reaches_built(self):
         # pitched roof plans outer_left; game stores straight — same_state must ignore shape (#161)

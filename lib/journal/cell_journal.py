@@ -2729,8 +2729,9 @@ class CellRegistry:
         return any(o.seq == seq for c in cells for o in self._cell_owners(c).values())
 
     def _upgrade_mismatched(self, scope: set[Cell] | None) -> list[tuple[str, int]]:
-        """Land mismatched builds whose :meth:`_mismatch_read` positions read back; with none to read
-        the entry stays mismatched (undos: see :meth:`_land_read_back_undos`)."""
+        """Land mismatched builds whose :meth:`_mismatch_read` positions read back. A wholly superseded
+        one has none and lands: left mismatched it would keep its feature in-progress or its footing
+        unknown (undos: see :meth:`_land_read_back_undos`)."""
         cleared = []
         for seq, e in list(self._entries.items()):
             if e.kind != 'build' or e.status != 'mismatched' or e.undone:
@@ -2738,7 +2739,7 @@ class CellRegistry:
             if scope is not None and not set(e.cells) & scope:
                 continue
             read = self._mismatch_read(seq, e)
-            if read and not self._bad(read):
+            if not self._bad(read):
                 self._finish_line(seq, 'landed', 0)
                 cleared.append((e.plan, seq))
         return cleared
