@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 782,
+  "nextTaskId": 783,
   "tasks": [
     {
       "id": 777,
@@ -52,7 +52,17 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found on a real cell: trees and decor were hard-invalidated (labels blocked, full redo queued) by a ground rebuild that changed nothing they stand on.\n\nCause: `layer_changes` (lib/journal/cell_journal.py) compares the column tops of the new ground entry with those of the previous ground entry. A ground redo applies over the old ground without undoing it, so a column the new plan leaves out keeps its blocks and surface, yet counts as changed.\n\nScope: compare the standing ground surface (later entries over earlier, undone entries gone) at the layer's stamp with the surface after each later ground build. A height change in a column where the layer has blocks stays hard-invalid; a change clear of the layer marks it dirty (done, warned, not queued). Synthetic tests in lib/journal; docs/cell-readiness.md. No live world writes.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9"}
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9"},
+    {
+      "id": 782,
+      "title": "Claiming the site lock is atomic",
+      "status": "todo",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "lib/site/site_lock.claim reads the lock file and then writes it, with no exclusive step, so two owners can both claim: one builder overwrote another's claim and an apply did not run.\nDone: a claim is one atomic step; test with two concurrent claimants.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
+    }
   
     
     
