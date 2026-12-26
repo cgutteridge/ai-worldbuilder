@@ -209,8 +209,7 @@ def _flowing_water(state: str) -> bool:
 
 def restore_mismatches(planned: Mapping[Pos, str],
                        actual: Mapping[Pos, str | None]) -> tuple[dict[Pos, list], int, int]:
-    """Readback of an undo or a restore from backup. Never for a build apply; ``reconcile`` also uses
-    it on the cleared positions of a mismatched build (#780).
+    """Readback of an undo or a restore from backup. Never for a build apply.
 
     As :func:`same_state`, plus two changes the game makes by itself after the write (#751):
     ``dirt`` and ``grass_block`` stand for each other (grass dies or spreads), and flowing water
@@ -242,11 +241,13 @@ def restore_mismatches(planned: Mapping[Pos, str],
     return bad, flowing, swapped
 
 
-def tolerance_notes(flowing_water: int, dirt_grass: int) -> list[str]:
-    """Report lines for what :func:`restore_mismatches` accepted.
+def tolerance_notes(flowing_water: int, dirt_grass: int, fluids: int = 0) -> list[str]:
+    """Report lines for what a readback accepted (:func:`restore_mismatches`, or ``reconcile`` on a
+    mismatched build).
 
     @param flowing_water: flowing-water positions accepted where air was written
     @param dirt_grass: dirt/grass swaps accepted
+    @param fluids: water or lava positions accepted in space a mismatched build cleared
     @returns: one line per non-zero count (none when nothing was tolerated)
     """
     notes = []
@@ -254,6 +255,8 @@ def tolerance_notes(flowing_water: int, dirt_grass: int) -> list[str]:
         notes.append(f'accepted {flowing_water} flowing-water position(s) where air was written')
     if dirt_grass:
         notes.append(f'accepted {dirt_grass} dirt/grass swap(s): one read where the other was written')
+    if fluids:
+        notes.append(f'accepted {fluids} water/lava position(s) in cleared space')
     return notes
 
 

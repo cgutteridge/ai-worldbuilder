@@ -287,7 +287,7 @@ Outcome: each finding → a snag on an issue (`scripts/issues.py` / `snag` skill
    blocked until it lands. A mismatch wholly superseded by later landed plans blocks
    nothing, and `reconcile --fix` marks it landed. Space a mismatched apply cleared counts
    too, even when it owns no position: `reconcile --fix` lands it once the owned and
-   cleared positions read back (water that ran into cleared space is accepted).
+   cleared positions read back (any water or lava in cleared space is accepted).
    Rule: docs/archive/284-preflight-blocker-commands.md.
  - Mismatched undo (`undo --no-strict`): the plan is not voided. `reconcile --fix`
    lands it only when every block it writes (and no later build has written) reads

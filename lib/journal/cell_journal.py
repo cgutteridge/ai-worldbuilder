@@ -85,8 +85,10 @@ _CANCEL_EXTRAS = frozenset({'minecraft:light'})
 CANCEL = (frozenset(full(name) for name in _AIR_SHORT_IDS if name not in _CANCEL_AIR_EXCLUSIONS)
           | _CANCEL_EXTRAS)
 AIR_IDS = frozenset(full(name) for name in _AIR_SHORT_IDS)
+# Fluids can refill cleared space for ever, so a mismatched build's read-back accepts them (#780).
 # What arrives by itself in space a build cleared: fluids, snow layers, fire and falling blocks
 # (plus every ``*_concrete_powder``). A feature undo restores over these there (#711).
+_FLUID_IDS = frozenset(full(name) for name in ('water', 'lava', 'bubble_column'))
 _PHYSICS_IDS = frozenset(full(name) for name in (
     'water', 'lava', 'bubble_column', 'snow', 'fire', 'soul_fire',
     'sand', 'red_sand', 'gravel', 'suspicious_sand', 'suspicious_gravel'))
@@ -410,11 +412,12 @@ class DriftItem:
     @param cells: every cell of the entry (``mismatched`` kinds only: repair needs all of them in scope)
     @param layer: journal pass of the entry (``mismatched`` kinds only: names the re-apply command)
     @param owner: the entry's own cell (``mismatched`` kinds only: a redo runs there)
-    @param flowing_water: ``in-flight``, ``mismatched`` and ``mismatched-undo`` only: water positions
-        accepted where air was written
+    @param flowing_water: ``in-flight`` and ``mismatched-undo`` only: flowing-water positions accepted
+        where air was written
     @param dirt_grass: ``in-flight`` and ``mismatched-undo`` only: dirt/grass swaps accepted
     @param newer: ``mismatched-undo`` only: plans built again since the undo, which running it again
         would also remove
+    @param fluids: ``mismatched`` only: water or lava positions accepted in cleared space
     """
 
     cell: Cell
@@ -430,6 +433,7 @@ class DriftItem:
     flowing_water: int = 0
     dirt_grass: int = 0
     newer: tuple[str, ...] = ()
+    fluids: int = 0
 
 
 @dataclass(frozen=True)
@@ -438,9 +442,9 @@ class Drift:
 
     @param upgraded: how many mismatched entries were upgraded
     @param cleared: ``(plan, seq)`` of each upgraded entry (they no longer block preflight)
-    @param flowing_water: water positions accepted where air was written, in the readback of the upgraded
-        entries
+    @param flowing_water: flowing-water positions accepted in the readback of the upgraded undos
     @param dirt_grass: dirt/grass swaps accepted in the readback of the upgraded undos
+    @param fluids: water or lava positions accepted in space the upgraded builds cleared
     """
 
     items: tuple[DriftItem, ...] = ()
@@ -448,6 +452,7 @@ class Drift:
     cleared: tuple[tuple[str, int], ...] = ()
     flowing_water: int = 0
     dirt_grass: int = 0
+    fluids: int = 0
 
     def __iter__(self) -> Iterator[DriftItem]:
         return iter(self.items)
@@ -2568,7 +2573,7 @@ class CellRegistry:
         With ``fix`` (needs ``apply``): begun entries are read back and landed, re-writing the recorded plan
         first when it does not match (an undo that still mismatches stays begun); missing/foreign
         positions are re-written from their current owner (journalled as an informational ``repair``
-        line); mismatched builds whose owned blocks and cleared positions (water that ran into them
+        line); mismatched builds whose owned blocks and cleared positions (any water or lava in them
         accepted) now read back are upgraded to ``landed``; a mismatched undo is upgraded, voiding its
         targets, only when every block it writes that no later build has written reads back (it is never
         re-written: run the undo again); follow-up Builds are applied. Re-written plans carry journalled signs (always) and entities (when the full
@@ -2644,12 +2649,11 @@ class CellRegistry:
             if repaired:
                 self._append({'op': 'repair', 'cell': list(cell), 'count': repaired})
         cleared: list[tuple[str, int]] = []
-        flowing_water = dirt_grass = 0
+        flowing_water = dirt_grass = fluids = 0
         if fix:
-            cleared, wet = self._upgrade_mismatched(scope)
+            cleared, fluids = self._upgrade_mismatched(scope)
             undone, flowing_water, dirt_grass = self._land_read_back_undos(scope, on_undo_land)
             cleared += undone
-            flowing_water += wet
             upgraded = len(cleared)
         # 2b. entries still mismatched: each is its own finding (a build blocks preflight until landed)
         items += self._mismatched_items(scope) + self._mismatched_undo_items(scope)
@@ -2662,7 +2666,7 @@ class CellRegistry:
             need = {c for c, _l in self._ghost_needs(scope)}
             items = [replace(i, fixed=True) if (i.kind == 'ghost-missing' and i.cell not in need)
                      else i for i in items]
-        return Drift(tuple(items), upgraded, tuple(cleared), flowing_water, dirt_grass)
+        return Drift(tuple(items), upgraded, tuple(cleared), flowing_water, dirt_grass, fluids)
 
     def _held_by_undos(self, scope: set[Cell] | None) -> dict[int, set[Pos]]:
         """``{target seq: positions}`` that a begun or live mismatched undo in scope writes or keeps as
@@ -2701,31 +2705,25 @@ class CellRegistry:
 
     def _mismatch_read(self, seq: int, e: _Entry) -> dict[Pos, str]:
         """What a mismatched build is read back on: the positions it still owns and the cleared ones no
-        later build has written (#771, #780). A rebuilt plan's older build that still owns positions is
-        read on those only: its latest build replaces the clears. Empty: wholly superseded."""
+        later build has written (#771, #780). A rebuilt plan's older build is read on what it owns
+        only: its latest build replaces the clears. Empty: nothing left to answer for."""
         mine = self._mismatch_mine(seq, e)
-        if mine and self._latest(e.plan) is not e:
+        if self._latest(e.plan) is not e:
             return mine
         return {**self._cleared_by([e]), **mine}
 
-    def _mismatch_bad(self, e: _Entry, read: Mapping[Pos, str]) -> tuple[dict[Pos, list], int]:
-        """:meth:`_bad` for a mismatched build, accepting water that ran into space it cleared (#780):
-        flowing water, or a source where the prior snapshot held no water. No redo could keep either out.
+    def _mismatch_bad(self, read: Mapping[Pos, str]) -> tuple[dict[Pos, list], int]:
+        """:meth:`_bad` for a mismatched build, accepting any water or lava where it cleared (#780): a
+        source can refill, so a redo could mismatch for ever.
 
-        @returns: ``(mismatched {pos: [planned, actual]}, water positions accepted)``
+        @returns: ``(mismatched {pos: [planned, actual]}, fluid positions accepted)``
         """
-        actual = self.blocks.read_many(read)
-        air = {p: s for p, s in read.items() if block_id(s) in AIR_IDS}
-        bad, water, _swapped = restore_mismatches(air, actual)
-        prior = self._blob(e.prior) if bad and e.prior is not None else {}
-        for p, (_want, got) in list(bad.items()):
-            if (got is not None and block_id(got) == 'minecraft:water'
-                    and p in prior and block_id(prior[p]) != 'minecraft:water'):
-                del bad[p]
-                water += 1
-        bad.update((p, [s, actual[p]]) for p, s in read.items()
-                   if p not in air and not same_state(s, actual[p]))
-        return bad, water
+        bad = self._bad(read)
+        wet = [p for p, (want, got) in bad.items()
+               if got is not None and block_id(want) in AIR_IDS and block_id(got) in _FLUID_IDS]
+        for p in wet:
+            del bad[p]
+        return bad, len(wet)
 
     def owned_count(self, seq: int) -> int:
         """Positions the entry ``seq`` still owns after later landed entries (0: fully superseded).
@@ -2771,20 +2769,20 @@ class CellRegistry:
         one has none and lands: left mismatched it would keep its feature in-progress or its footing
         unknown (undos: see :meth:`_land_read_back_undos`).
 
-        @returns: ``(cleared (plan, seq), water positions accepted)``
+        @returns: ``(cleared (plan, seq), fluid positions accepted)``
         """
-        cleared, water = [], 0
+        cleared, fluids = [], 0
         for seq, e in list(self._entries.items()):
             if e.kind != 'build' or e.status != 'mismatched' or e.undone:
                 continue
             if scope is not None and not set(e.cells) & scope:
                 continue
-            bad, wet = self._mismatch_bad(e, self._mismatch_read(seq, e))
+            bad, wet = self._mismatch_bad(self._mismatch_read(seq, e))
             if not bad:
                 self._finish_line(seq, 'landed', 0)
                 cleared.append((e.plan, seq))
-                water += wet
-        return cleared, water
+                fluids += wet
+        return cleared, fluids
 
     def _mismatched_items(self, scope: set[Cell] | None) -> list[DriftItem]:
         """One finding per mismatched latest live build of a plan that still owns a position or cleared
@@ -2802,10 +2800,10 @@ class CellRegistry:
             read = self._mismatch_read(seq, e)
             if not read:
                 continue
-            bad, water = self._mismatch_bad(e, read)
+            bad, fluids = self._mismatch_bad(read)
             sample = {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:5]}
             out.append(DriftItem(e.cell or min(e.cells), 'mismatched', seq, len(bad), sample,
-                                 (e.plan,), False, tuple(sorted(e.cells)), e.pass_, e.cell, water))
+                                 (e.plan,), False, tuple(sorted(e.cells)), e.pass_, e.cell, fluids=fluids))
         return out
 
     def _live_targets(self, u: _Entry) -> list[_Entry]:

@@ -1490,22 +1490,34 @@ class TestReconcile(Base):
         self.assertEqual(self.reg.reconcile(fix=True, apply=self.apply).cleared, (('house', seq),))
         self.assertEqual(self.reg.cell((0, 0)).features[0].status, 'built')
 
-    def test_fix_accepts_water_that_ran_into_cleared_space(self):
+    def test_fix_accepts_fluid_in_cleared_space(self):
         seq, _cells = self.half_cleared()
         self.put(0, STONE)
-        self.put(1, 'minecraft:water[level=3]')                      # flowing
-        self.put(2, 'minecraft:water[level=0]')                      # a new source where dirt stood
-        self.assertEqual([(i.count, i.flowing_water) for i in self.reg.reconcile().by_kind('mismatched')],
-                         [(0, 2)])
+        self.put(1, 'minecraft:water[level=3]')
+        self.put(2, 'minecraft:lava[level=0]')
+        self.assertEqual([(i.count, i.fluids) for i in self.reg.reconcile().by_kind('mismatched')], [(0, 2)])
         drift = self.reg.reconcile(fix=True, apply=self.apply)
-        self.assertEqual((drift.cleared, drift.flowing_water), ((('house', seq),), 2))
+        self.assertEqual((drift.cleared, drift.fluids), ((('house', seq),), 2))
 
-    def test_fix_refuses_a_water_source_that_stood_before_the_clear(self):
-        self.blocks.write_many(plan(0, 0, 'minecraft:water[level=0]'))
-        self.blocks.flush()
-        rec = self.reg.change(Build('drain', 'feature', plan(0, 0, AIR)), lambda w: None)
-        drift = self.reg.reconcile(fix=True, apply=self.apply)
-        self.assertEqual([(i.seq, i.count) for i in drift], [(rec.seq, 3)])
+    def test_a_redo_whose_cleared_source_refills_can_still_be_landed(self):
+        for fluid in ('minecraft:water[level=0]', 'minecraft:lava[level=0]'):
+            for owned in (True, False):
+                with self.subTest(fluid=fluid, owned=owned):
+                    refill = {P(0, 0, 1): fluid}
+                    cells = {P(0, 0, 1): AIR, **({P(0, 0): STONE} if owned else {})}
+                    self.blocks.write_many(refill)                   # the source stands before the clear
+                    self.blocks.flush()
+
+                    def apply(w):
+                        self.apply(w)
+                        self.blocks.write_many(refill)               # and re-forms after it
+
+                    for _ in range(2):                               # build, then the printed redo
+                        rec = self.reg.change(Build('house', 'feature', cells), apply)
+                        self.assertEqual(rec.status, 'mismatched')
+                        drift = self.reg.reconcile(fix=True, apply=apply)
+                        self.assertEqual((list(drift), drift.cleared), ([], (('house', rec.seq),)))
+                        self.reg.change(Undo('house'), self.apply)
 
     def test_fix_lands_a_mismatch_another_plan_built_over_its_failed_clears(self):
         seq, cells = self.half_cleared()
@@ -1516,6 +1528,11 @@ class TestReconcile(Base):
         seq, _cells = self.half_cleared()
         self.build('house', 'feature', {P(0, 0, 5): STONE})           # redesigned: the clears are dropped
         self.assertIn(('house', seq), self.reg.reconcile(fix=True, apply=self.apply).cleared)
+
+    def test_fix_lands_an_older_build_that_owns_nothing_over_dropped_clears(self):
+        seq, _cells = self.half_cleared()
+        self.build('house', 'feature', {P(0, 0): STONE})              # takes all the old build owned
+        self.assertEqual(self.reg.reconcile(fix=True, apply=self.apply).cleared, (('house', seq),))
 
     def test_fix_lands_a_mismatched_build_another_plan_wholly_superseded(self):
         rec = self.reg.change(Build('house', 'feature', plan(0, 0, STONE)), lambda w: None)
