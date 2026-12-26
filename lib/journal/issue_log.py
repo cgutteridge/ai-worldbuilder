@@ -10,6 +10,8 @@ States: ``open`` -> ``fix-landed`` -> ``confirmed``, plus ``wontfix``.
   affected snag). A fix without check lines is refused.
 * ``unfix`` keeps the fix log but marks it **withdrawn** (wrongly claimed); the issue returns to
   ``open`` if it was ``fix-landed`` on that fix.
+* A fix id (``F-n``, per issue) is never reused: ``next_fix`` on the issue remembers numbers whose
+  fixes were dropped by a snag move.
 * ``hold --until #N`` parks an issue until system ticket ``#N`` is archived in ``tasks/done.json``;
   ``digest`` and ``sync`` skip held issues, and the digest says how many are held.
 * A snag not judged fixed is **covered** by the last logged fix that has a check for it and is
@@ -352,6 +354,29 @@ def _norm_fix(ident: Any) -> str:
     return f'F-{int(m.group(1))}'
 
 
+def _next_fix(issue: dict[str, Any]) -> int:
+    """The next fix number of an issue: past every number it is known to have used.
+
+    ``next_fix`` is absent on older records, where the fix list and the history stand in for it.
+    History entries starting ``[I-`` came from a merged issue and name that issue's numbers.
+    """
+    used = [int(f['id'][2:]) for f in issue['fixes']]
+    for entry in issue['history']:
+        event, detail = entry['event'], entry['detail']
+        if event in ('fix-logged', 'fix-withdrawn', 'fix-landed') and not detail.startswith('['):
+            # Only fix-landed lists several ids; elsewhere later words are free text.
+            named = detail if event == 'fix-landed' else detail.split(' ', 1)[0]
+            used += [int(n) for n in re.findall(r'F-(\d+)', named)]
+    return max([issue.get('next_fix', 1)] + [n + 1 for n in used])
+
+
+def _claim_fix_id(issue: dict[str, Any]) -> str:
+    """Allocate a fix id on this issue and record that it is taken."""
+    number = _next_fix(issue)
+    issue['next_fix'] = number + 1
+    return f'F-{number}'
+
+
 def _norm_ticket(ticket: str) -> str:
     """Normalise a system tracker id to ``#140``.
 
@@ -606,7 +631,7 @@ def log_fix(root: Path | str, issue_id: str, *, summary: str, merged_at: str, ch
     for sid in checks:
         if sid not in have:
             raise IssueError(f'{sid} is not a snag of {issue["id"]}')
-    fix = {'id': f"F-{len(issue['fixes']) + 1}", 'ticket': ticket, 'branch': branch,
+    fix = {'id': _claim_fix_id(issue), 'ticket': ticket, 'branch': branch,
            'summary': summary.strip(), 'merged_at': merged_at,
            'checks': {_norm('S', k): v.strip() for k, v in checks.items()}, 'logged': now_iso(),
            'judged': False, 'withdrawn': False, 'withdrawn_reason': ''}
@@ -913,6 +938,7 @@ def move_snag(root: Path | str, snag_id: str, *, to_issue: str | None, new_title
     snag_id = snag['id']
     for it in src['fixes']:
         it['checks'].pop(snag_id, None)
+    src['next_fix'] = _next_fix(src)    # remember the numbers of the fixes about to be dropped
     src['fixes'] = [f for f in src['fixes'] if f['checks']]
     covering = covering_fixes(src)
     if src['status'] == 'fix-landed' and (
@@ -944,7 +970,8 @@ def merge_issues(root: Path | str, keep: str, absorb: str) -> dict[str, Any]:
     if (a['id'] in store.closed_ids) != (b['id'] in store.closed_ids):
         store.closed_ids.discard(a['id'])
     a['snags'] += b['snags']
-    a['fixes'] += [{**f, 'id': f"F-{len(a['fixes']) + i + 1}", 'from': b['id']} for i, f in enumerate(b['fixes'])]
+    for fix in b['fixes']:
+        a['fixes'].append({**fix, 'id': _claim_fix_id(a), 'from': b['id']})
     a['history'] += [{**h, 'detail': f"[{b['id']}] {h['detail']}"} for h in b['history']]
     if not (a['status'] == b['status'] and a['status'] in ('confirmed', 'wontfix')):
         _reopen(a)                      # a merge reopens the question: log a fix covering every snag
