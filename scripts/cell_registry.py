@@ -989,7 +989,8 @@ DRIFT_NOTES = {
     'in-flight': 'an apply began and never finished (site_recover.py can also roll it back)',
     'missing': 'journal owns the block, the world has air / nothing',
     'foreign': 'journal owns the block, the world holds another block',
-    'mismatched': 'an apply finished mismatched; preflight blocks its cell while it owns a position',
+    'mismatched': 'an apply finished mismatched; preflight blocks its cell while it owns a position '
+                  'or cleared space',
     'mismatched-undo': 'an undo finished mismatched; the plans are not voided until its blocks read back',
     'ghost-missing': 'frontier cell lacks ghost ground / features',
     'ghost-stale': 'ghost features still inside a real feature footprint',
@@ -1056,7 +1057,7 @@ def format_drift(drift, *, registry, fix: bool = False) -> str:
         lines.append(f'{kind}: {sum(i.count for i in items)} in {len(items)} cell(s), {DRIFT_NOTES[kind]}')
         for i in sorted(items, key=lambda i: (i.cell, i.seq)):
             tag = (' [fixed]' if i.fixed else ' [NOT fixed]') if fix else ''
-            notes = tolerance_notes(i.flowing_water, i.dirt_grass)
+            notes = tolerance_notes(i.flowing_water, i.dirt_grass, i.fluids)
             if i.count or i.kind != 'in-flight':
                 what = f'{i.count} position(s)'
             else:
@@ -1074,7 +1075,7 @@ def format_drift(drift, *, registry, fix: bool = False) -> str:
     if drift.upgraded:
         lines.append(f'upgraded {drift.upgraded} mismatched entr{"y" if drift.upgraded == 1 else "ies"} to landed: '
                      + ', '.join(cleared) + ' (preflight no longer blocks on it)')
-        lines.extend(f'  {note}' for note in tolerance_notes(drift.flowing_water, drift.dirt_grass))
+        lines.extend(f'  {note}' for note in tolerance_notes(drift.flowing_water, drift.dirt_grass, drift.fluids))
     if fix:
         lines.append(f'repaired {len(drift.items) - len(left)} of {len(drift.items)} finding(s)'
                      + ('; journalled signs/entities are re-written with the blocks' if drift.items else ''))

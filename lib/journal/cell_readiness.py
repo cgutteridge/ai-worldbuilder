@@ -330,7 +330,8 @@ def clearing_command(cell, blocker, *, registry, plan=None, layer=None, ref=None
     if blocker.startswith('ground stale:'):
         return ground_redo_command(cell, stale or {})
     if blocker.startswith('recovery: mismatched apply'):
-        return (f'{CLI} reconcile {c} --fix (re-asserts the journal blocks and lands the entry); '
+        return (f'{CLI} reconcile {c} --fix (re-writes the blocks the entry owns, not the space it cleared, '
+                'and lands it once both read back); '
                 f'if it reports still mismatched, {reapply_command(plan, layer, owner_cell or cell, registry=registry)} '
                 '(a redo is allowed past its own mismatch)')
     if blocker == 'recovery: unfinished apply':
@@ -618,7 +619,7 @@ class ReadinessPolicy:
             if entry.kind == 'build' and not entry.undone:
                 latest[entry.plan] = entry
         stuck = [e for e in latest.values() if e.status == 'mismatched' and e.plan not in redoing
-                 and self.reg.owns_any(e.seq, first=cell)]
+                 and self.reg.mismatch_open(e.seq, first=cell)]
         blockers += [f'recovery: mismatched apply {e.plan}' for e in stuck]
         blockers += [f'coverage warning {n.ref}: {n.body}' for n in v.notes if n.kind == 'coverage']
         if operation in ('ground', 'trees', 'decor', 'labels'):
