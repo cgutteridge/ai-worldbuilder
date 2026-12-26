@@ -678,7 +678,9 @@ def _bridge_joins(bridge, anchored, surface: _Surface, platform_levels: dict) ->
                 if j.get('joined'):
                     continue  # this end meets another member, not the platform under it
                 landing = tuple(j.get('meets') or j['at'])
-                col = landing if landing in owner else _end_col(by_id[m['id']], which)
+                # a shifted member has left its mapped end: only the planned end says where it is
+                end = tuple(j['at']) if m.get('shift') else _end_col(by_id[m['id']], which)
+                col = landing if landing in owner else end
                 if col not in owner:
                     continue
                 level = j.get('landing', {}).get('surface', j['level'])

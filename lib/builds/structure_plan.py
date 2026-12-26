@@ -2284,7 +2284,14 @@ def _shift_footbridge(st: dict, limit: int, replan, owners: dict, others: list):
     return None
 
 
-def _yield_footbridge_columns(plans, structures, occupied, replan, fixed):
+def _holds_pin(plan: dict, columns) -> bool:
+    """Whether a pinned column lies at an end of the member: on or beside a landing or its approach."""
+    reach = plan['params']['half_width'] + 1
+    ends = [c for j in plan['joins'] for c in _line(tuple(j['at']), tuple(j['meets']))]
+    return any(max(abs(x - a), abs(z - b)) <= reach for x, z in columns for a, b in ends)
+
+
+def _yield_footbridge_columns(plans, structures, occupied, replan, fixed, pinned_columns):
     """Yield colliding footbridge columns, including their supports and air writes.
 
     Three-dimensional collisions trigger the yield, so a deck above or below another
@@ -2292,11 +2299,12 @@ def _yield_footbridge_columns(plans, structures, occupied, replan, fixed):
     The evidence centre line and the approaches through their landings must survive: where
     yielding would cut that route (even through a support alone) from one side, the member
     is replanned up to ``half_width + 1`` blocks away and the shift reported. A member in
-    ``fixed``, cut right across, or with no serving shift is refused, naming the overlap
-    length. No other walking route or support relocation is inferred here.
+    ``fixed``, ending at a pinned column, cut right across, or with no serving shift is
+    refused, naming the overlap length. No other walking route or support relocation is inferred here.
 
     @param replan: ``(member id, structure record) -> member plan``
     @param fixed: ids of members joined at a recorded point, which must not move
+    @param pinned_columns: recorded ``(x, z)`` joins that name no member
     """
     owners = dict(occupied or {})
     for plan in plans.values():
@@ -2314,8 +2322,8 @@ def _yield_footbridge_columns(plans, structures, occupied, replan, fixed):
             names = ', '.join(sorted({clashes[c] for c in severed}))
             limit = plan['params']['half_width'] + 1
             moved = None
-            if mid in fixed:
-                why = 'it is joined to another structure, so it cannot be moved sideways'
+            if mid in fixed or _holds_pin(plan, pinned_columns):
+                why = 'it is joined at a recorded point, so it cannot be moved sideways'
             elif _cut_across(plan, structures[mid], owners, severed):
                 why = 'that structure takes the full deck width, so it cuts across rather than alongside'
             else:
@@ -2331,6 +2339,7 @@ def _yield_footbridge_columns(plans, structures, occupied, replan, fixed):
                 continue
             new, (dx, dz) = moved
             new['split_out'] = plan['split_out']
+            new['shift'] = [dx, dz]
             new['fallbacks'].insert(0, {'what': 'footbridge shifted', 'reason':
                                         f'moved sideways by x{dx:+d}, z{dz:+d} from the mapped line, where '
                                         f'{len(severed)} route column(s) overlap {names}; its ends and '
@@ -2349,7 +2358,7 @@ def _yield_footbridge_columns(plans, structures, occupied, replan, fixed):
 
 
 def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=None, pins=None,
-                    occupied=None, fixed=()) -> dict:
+                    occupied=None, fixed=(), pinned_columns=()) -> dict:
     """Plan structures as complexes.
 
     @param members: structure records (:class:`structure_evidence.Structure`, its dict
@@ -2365,10 +2374,13 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
         that path bridges yield, including protected air; a path bridge whose route that would
         cut from one side is shifted up to ``half_width + 1`` blocks away, or refused
     @param fixed: ids of members joined at a recorded point outside this call, never shifted
+    @param pinned_columns: ``(x, z)`` columns of recorded joins that name no member; a member
+        ending at one is never shifted
     @returns: ``{'schema', 'complexes', 'failures'}``; each complex has ``id``, ``status``,
         ``members``, ``joins``, ``shared``, ``clear``, ``footprint``, ``cells``,
         ``fallbacks``, ``inferences`` and ``failures``; a tunnel member also has ``bore``,
-        the positions of its floor and air, which another member's lining never occupies
+        the positions of its floor and air, which another member's lining never occupies; a
+        shifted footbridge has ``shift``, its ``[dx, dz]`` from the mapped line
     """
     items = [_member(m) for m in members]
     structures = {m['structure']['id']: m['structure'] for m in items}
@@ -2437,7 +2449,8 @@ def plan_structures(members, terrain, *, rail_ends=None, params=None, cell_size=
         return plan_member(record, terr, recipe=m['recipe'], material_hint=m['material_hint'],
                            params={**(params or {}), **m['params']}, levels=levels)
 
-    _yield_footbridge_columns(plans, structures, occupied, replan, set(closed) | set(pins) | set(fixed))
+    _yield_footbridge_columns(plans, structures, occupied, replan, set(closed) | set(pins) | set(fixed),
+                              {tuple(c) for c in pinned_columns})
     failed = sorted(i for i, p in plans.items() if p['status'] == 'failed')
     groups = _groups(sorted(structures), joins) if joins else [[i] for i in sorted(structures)]
     complexes = []

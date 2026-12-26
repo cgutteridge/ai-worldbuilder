@@ -866,6 +866,16 @@ class AnchorTests(unittest.TestCase):
         (j,) = P._bridge_joins(bridge, anchored, surface, {'platform': {(8, 0)}})
         self.assertEqual((j['level'], j['platform_level'], j['landing']['step']), (18, 16, 2))
 
+    def test_a_shifted_member_never_reports_a_landing_at_its_mapped_end(self):
+        anchored = [self.stair('s', (0, 0), (8, 0))]
+        member = {'id': 's', 'status': 'planned', 'shift': [0, 2], 'joins': [
+            {'at': [0, 2], 'level': 20, 'approach': 0, 'meets': [0, 2]}]}
+        bridge = {'complexes': [{'members': [member]}]}
+        for platform, found in (((0, 0), []), ((0, 2), [[0, 2]])):
+            with self.subTest(platform=platform):
+                joins = P._bridge_joins(bridge, anchored, self.surface({platform}), {'platform': {platform}})
+                self.assertEqual([j['at'] for j in joins], found)
+
     def test_a_counted_stair_between_two_estimated_decks_keeps_its_rise(self):
         """St Denys 997542161: 12 treads between decks both estimated at 21 would be a 0-block stair."""
         decks = {'a': 21, 'b': 21}

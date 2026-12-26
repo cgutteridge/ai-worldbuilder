@@ -640,17 +640,33 @@ def terrain_for(spec, ground, reg=None):
                         planned=spec.get('surface', ()))
 
 
+def recorded_joins(spec) -> tuple:
+    """Where a spec records a join, so that no member is shifted away from it.
+
+    A ``route`` join pin, a building landing or a building join pin naming a member holds that
+    member. A ``volume`` pin only says two members touched, so it holds nothing. A building
+    join pin naming no member is returned as columns, for the planner to match to member ends.
+
+    @returns: ``(member ids, (x, z) columns)``
+    """
+    building = spec.get('building_join_pins', ())
+    members = {row['member'] for row in spec.get('join_pins', ()) if row['kind'] == 'route'}
+    members |= {row['member'] for row in (*spec.get('building_landings', ()), *building) if 'member' in row}
+    return members, {tuple(c) for row in building if 'member' not in row for c in row['columns']}
+
+
 def plan_complex(spec, ground, reg=None) -> dict:
     """Run the planner over current built ground, with lidar fallback and owner provenance."""
     members = [{'structure': m['structure'], 'recipe': m.get('recipe'), 'params': m.get('params', {}),
                 'material_hint': m.get('material_hint'),
                 'split_out': m.get('split_out', False)} for m in spec['members']]
     terrain = terrain_for(spec, ground, reg)
+    fixed, pinned_columns = recorded_joins(spec)
     doc = structure_plan.plan_structures(
         members, terrain, rail_ends=rail_ends(spec),
         params=spec.get('params'), pins=pins(spec),
         occupied=neighbour_structure_volume(spec, ground, reg, terrain),
-        fixed={row['member'] for key in ('join_pins', 'building_landings') for row in spec.get(key, ())})
+        fixed=fixed, pinned_columns=pinned_columns)
     doc['built_surface'] = terrain.provenance()
     return doc
 
