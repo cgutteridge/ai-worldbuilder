@@ -47,7 +47,7 @@ class TestSiteMap(unittest.TestCase):
             layers = {r['name']: r['status'] for r in got['layers']}
             self.assertEqual(layers['trees'], 'dirty')
             self.assertEqual(layers['decor'], 'dirty')
-            self.assertEqual(layers['ground'], 'stale')
+            self.assertEqual(layers['ground'], 'dirty')
 
     def test_details_preserve_explicit_dirty_and_latest_label_status(self):
         with JournalWorld() as jw:

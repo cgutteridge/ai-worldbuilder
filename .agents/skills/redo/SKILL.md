@@ -151,12 +151,9 @@ sequence lock. Wait for its final JSON as well as its exit status.
   positions already air are undone as usual. Use it only after deciding the drifted
   blocks are not this layer's to clear; a kept hand-changed block is no longer owned
   by this layer. The option reaches only the trees and decor undo steps.
-- `cell_registry.py next` and `check` run the same readiness and mask checks before
-  offering a trees, decor or ground redo. A redo that would be refused is not
-  offered: the cell is passed over (`skipped (redo_layer would refuse; not offered)`)
-  or, when nothing else is left, `next` reports `blocked` with the refusal and what
-  clears it, instead of returning the same cell each run. The undo conflict read uses
-  the saved region files; the redo's own dry run re-checks after a save.
+- `next` never offers a redo of a built layer: it stays done with a warning until the owner
+  agrees or a `sherlock` review names it
+  ([ADR 011](../../../docs/adr/011-built-layers-stay-done.md)).
 
 On nonzero exit, read `failed`, `completed`, `left_undone`, and `pending` before
 reporting what remains. When layers were left undone, `restore` is the command

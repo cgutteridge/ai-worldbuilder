@@ -37,6 +37,13 @@ Read when drafting or reviewing a tool task, a spec generator or a planner chang
   4.7x but agreed with per-building reads on only 74% of fields, so reads stay per building.
   Combined planning is not yet the default.
 
+## Built work stands until the owner or sherlock says otherwise
+
+No tool change, check or later build may mark a built ground, trees, decor or labels layer as
+not done or queue it for redo. Say what changed as a warning on a finished layer. A rebuild
+happens only when the owner agrees or a sherlock review decides it is needed
+([ADR 011](../adr/011-built-layers-stay-done.md)).
+
 ## Scope: nothing the player cannot see or use
 
 Do not build underground things not relevant to humans or cars. Culverts, waterway tunnels and

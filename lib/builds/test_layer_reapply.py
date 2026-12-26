@@ -401,8 +401,9 @@ class LayerReapplyTests(unittest.TestCase):
         layers = printed.split('--layers ')[1].split()[0].split(',')
         _checks, refusal = layer_redo.readiness_checks(jw.reg, result.policy, (0, 0), layers)
         self.assertIsNone(refusal)
+        # A stale ground does not force a ground redo on a trees and decor one (ADR 011).
         _checks, refusal = layer_redo.readiness_checks(jw.reg, result.policy, (0, 0), ['trees', 'decor'])
-        self.assertIn('older than feature annex', refusal)
+        self.assertIsNone(refusal)
 
     def test_rebuild_leaving_no_room_for_trees_records_an_empty_pass_and_relays_decor(self):
         result = self.run_rebuild(upper=True, no_room=True)

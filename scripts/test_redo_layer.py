@@ -375,8 +375,8 @@ class TestAdditionalRedoChecks(unittest.TestCase):
             self.assertTrue(results[False]['dry_run'])
             self.assertEqual(jw.reg.journal_path.read_bytes(), before)
 
-    def test_stale_ground_refuses_a_trees_only_redo_and_a_ground_redo_says_it_refreshes_it(self):
-        """Task 285: a feature landed after the ground; trees alone are refused, ground first passes."""
+    def test_stale_ground_allows_a_trees_only_redo_and_a_ground_redo_says_it_refreshes_it(self):
+        """Task 798: a feature landed after the ground; stale ground gates no redo."""
         import contextlib
         import io
         from unittest import mock
@@ -395,13 +395,11 @@ class TestAdditionalRedoChecks(unittest.TestCase):
                     mock.patch('cell_registry.view_registry', return_value=jw.reg), \
                     mock.patch('readiness_evidence.policy_for', return_value=policy), \
                     mock.patch.object(LayerCommands, 'has_mask', return_value=True):
-                with self.assertRaisesRegex(ValueError, r'ground stale: ground .* is older than feature house '
-                                                        r'landed .*\[clear: .*--layers ground,trees --apply'):
-                    backend.preflight((0, 0), ['trees'], [], True)
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), \
                         mock.patch('site_kit.fresh_planning_world'), \
                         mock.patch('pass_mask.read_mask', return_value=None):
+                    backend.preflight((0, 0), ['trees'], [], True)
                     with self.assertRaisesRegex(ValueError, 'malformed mask'):   # past readiness: on to the masks
                         backend.preflight((0, 0), ['ground', 'trees'], ['trees'], True)
                 self.assertIn('redo: ground stale: ground ', out.getvalue())
@@ -631,15 +629,6 @@ class TestSequenceGates(unittest.TestCase):
             result, _commands = self.run_redo(stack, jw, policy, ['trees'], live=False)
             self.assertTrue(result['ok'], result)          # its own undo removes the mismatch
 
-    def test_next_and_check_see_the_same_neighbour_refusal(self):
-        import contextlib
-        from layer_redo import redo_refusal
-        with contextlib.ExitStack() as stack:
-            jw, policy = self.world(stack, 'minecraft:oak_log')
-            self.facts[self.NEXT]['revision'] = 'changed'
-            refusal = redo_refusal(jw.reg, policy, self.NEAR, ['trees'], has_mask=lambda layer: True)
-            self.assertIn('undo trees: 1,0: validation stale', refusal)
-
     def cli(self, backend, *args):
         """Run the CLI under a held lock; returns (exit code, JSON result, stderr)."""
         import contextlib
@@ -677,7 +666,6 @@ class TestSequenceGates(unittest.TestCase):
     def test_restore_after_a_stopped_ground_passes_the_redo_gates(self):
         import contextlib
         from cell_journal import Note
-        from layer_redo import redo_refusal
         with contextlib.ExitStack() as stack:
             jw, policy = self.world(stack)
             jw.reg.change(Note(self.NEAR, 'plan_feature', 'house', 'house'))
@@ -689,11 +677,6 @@ class TestSequenceGates(unittest.TestCase):
             self.assertEqual(result['left_undone'], ['decor', 'trees'])
             layers = result['restore'].split('--layers ')[1].split()[0].split(',')
             self.assertEqual(layers, ['ground', 'trees', 'decor'])
-
-            def refusal(names):
-                return redo_refusal(jw.reg, policy, self.NEAR, names, has_mask=backend.has_mask)
-            self.assertIn('apply trees: 0,0: ground stale', refusal(['trees', 'decor']))
-            self.assertIsNone(refusal(layers))
 
     def test_restore_command_uses_apply_order_and_keeps_the_confirmation(self):
         from layer_redo import restore_command

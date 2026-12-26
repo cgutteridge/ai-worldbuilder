@@ -189,18 +189,19 @@ class TestViews(Base):
         with self.assertRaises(Exception):
             v.trees = True
 
-    def test_feature_lifecycle_in_progress_then_built_and_reopen_clears_trees_decor(self):
+    def test_feature_lifecycle_in_progress_then_built_and_reopen_keeps_trees_decor(self):
         self.real_cell()
         self.build('house', 'feature', plan(0, 0, GLASS, y=70))
         self.assertTrue(self.reg.cell((0, 0)).trees and self.reg.cell((0, 0)).decor)
         self.build('trees_0_0', 'trees', {}, cell=(0, 0))
         self.build('decor_0_0', 'decor', {}, cell=(0, 0))
-        # reopen: a begun apply (crash) leaves the feature in progress and clears trees + decor
+        # reopen: a begun apply (crash) leaves the feature in progress; built layers stand (task 798)
         with self.assertRaises(RuntimeError):
             self.reg.change(Build('house', 'feature', plan(0, 0, GLASS, y=71)), lambda w: _raise())
         v = self.reg.cell((0, 0))
         self.assertEqual([(f.id, f.status) for f in v.features], [('house', 'in-progress')])
-        self.assertFalse(v.trees or v.decor or v.done)
+        self.assertTrue(v.trees and v.decor)
+        self.assertFalse(v.done)
         self.assertIn('feature house=in-progress', v.left)
 
     def test_ground_rebuild_keeps_trees_and_decor(self):
@@ -208,7 +209,7 @@ class TestViews(Base):
         self.build('ground_0_0', 'ground', plan(0, 0, DIRT, y=60), cell=(0, 0))
         v = self.reg.cell((0, 0))
         self.assertEqual((v.ground, v.trees, v.decor), ('generated', True, True))
-        self.assertEqual(v.left, ('labels',))
+        self.assertEqual(v.left, ())
 
     def test_non_strict_mismatch_is_journalled_and_blocks_flags(self):
         def drop_one(w):
@@ -421,7 +422,7 @@ class TestRules(Base):
         self.real_cell()
         self.build('ground_0_0', 'ground', plan(0, 0, DIRT, y=60), cell=(0, 0))
         v = self.registry().cell((0, 0))
-        self.assertEqual((v.ground, v.trees, v.decor, v.done), ('generated', True, True, False))
+        self.assertEqual((v.ground, v.trees, v.decor, v.done), ('generated', True, True, True))
 
     def test_trees_and_decor_need_generated_ground(self):
         for p in ('trees', 'decor'):
@@ -571,7 +572,7 @@ class TestUndo(Base):
         self.real_cell()
         self.reg.change(Undo(((0, 0), 'trees')), self.apply)
         v = self.reg.cell((0, 0))
-        self.assertEqual((v.ground, v.trees, v.decor, v.left), ('generated', False, True, ('trees', 'labels')))
+        self.assertEqual((v.ground, v.trees, v.decor, v.left), ('generated', False, True, ('trees',)))
         self.assertEqual(self.blocks.read(P(0, 0, 0, 61)), AIR)
 
     def test_undo_real_ground_brings_back_ghost_ground(self):

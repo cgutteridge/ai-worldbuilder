@@ -42,7 +42,7 @@ class GroundSurfaceTest(unittest.TestCase):
         self.ground(surface({CLEAR: 60}))
         self.assertStatus(trees='current', decor='current')
 
-    def test_height_change_clear_of_the_layers_is_dirty_not_redone(self):
+    def test_height_change_clear_of_the_layers_says_so(self):
         self.ground(surface({**BASE, CLEAR: 61}))
         report = self.assertStatus(trees='dirty', decor='dirty')
         self.assertTrue(report['trees_done'] and report['decor_done'])
@@ -57,9 +57,11 @@ class GroundSurfaceTest(unittest.TestCase):
         self.ground(surface({**BASE, CLEAR: 61}))
         self.assertStatus(trees='current', decor='current')
 
-    def test_height_change_under_one_layer_invalidates_that_layer_only(self):
+    def test_height_change_under_one_layer_dirties_that_layer(self):
         self.ground(surface({**BASE, UNDER_TREE: 59, UNDER_DECOR: 60}, STONE) | {(1, 60, 8): AIR})
-        self.assertStatus(trees='invalid', decor='dirty')
+        report = self.assertStatus(trees='dirty', decor='dirty')
+        self.assertEqual([report['dirty_layers'][layer]['changes'][0]['overlap_columns']
+                          for layer in ('trees', 'decor')], [1, 0])
 
     def test_block_written_below_a_standing_top_changes_no_height(self):
         self.ground({(5, 59, 5): STONE})
@@ -67,7 +69,7 @@ class GroundSurfaceTest(unittest.TestCase):
 
     def test_top_cleared_to_air_lowers_the_column(self):
         self.ground({(1, 59, 8): STONE, (1, 60, 8): AIR})
-        self.assertStatus(trees='invalid', decor='dirty')
+        self.assertStatus(trees='dirty', decor='dirty')
 
     def test_undone_ground_rebuilt_alike_keeps_completion(self):
         self.world.reg.build_policy = None
@@ -79,20 +81,20 @@ class GroundSurfaceTest(unittest.TestCase):
         self.world.reg.build_policy = None
         self.world.reg.change(Undo('ground'), self.world.apply)
         self.ground(surface({UNDER_TREE: 60, CLEAR: 60}))
-        self.assertStatus(trees='dirty', decor='invalid')
+        self.assertStatus(trees='dirty', decor='dirty')
 
     def test_clear_change_does_not_soften_a_changed_plan_list(self):
         self.world.reg.change(Note((0, 0), 'plan_feature', 'hall', 'hall'))
         self.world.reg.build_policy = None          # the gate would refuse ground before the plan is built
         self.ground(surface({**BASE, CLEAR: 61}))
         self.policy.validate((0, 0))
-        report = self.assertStatus(trees='invalid', decor='invalid')
+        report = self.assertStatus(trees='dirty', decor='dirty')
         self.assertIn('plan identity changed', report['layer_states']['trees']['causes'][0])
 
     def test_blocks_left_standing_by_an_earlier_layer_entry_still_count(self):
         self.world.build('seed_0_0_trees', 'trees', {(7, 61, 7): 'minecraft:oak_log'}, cell=(0, 0))
         self.ground(surface({**BASE, UNDER_TREE: 61}))
-        self.assertStatus(trees='invalid', decor='dirty')
+        self.assertStatus(trees='dirty', decor='dirty')
 
     def test_one_cause_for_repeated_clear_rewrites(self):
         for _ in range(2):

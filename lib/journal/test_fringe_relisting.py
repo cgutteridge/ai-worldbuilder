@@ -50,23 +50,24 @@ class FringeRelistingTest(unittest.TestCase):
         report = self.assertStatus(trees='dirty', decor='dirty')
         self.assertIn('clear of this layer', report['dirty_layers']['trees']['causes'][0])
 
-    def test_fringe_over_one_layer_column_invalidates_that_layer_only(self):
+    def test_fringe_over_one_layer_column_dirties_that_layer(self):
         self.wing({**WALLS, (1, 66, 8): BRICKS})
-        self.assertStatus(trees='invalid', decor='current')
+        report = self.assertStatus(trees='dirty', decor='current')
+        self.assertTrue(report['trees_done'])
 
     def test_ground_level_reach_into_the_cell_still_dirties(self):
         self.wing({**WALLS, (127, 61, 5): BRICKS})
         self.assertStatus(trees='dirty', decor='dirty')
 
-    def test_fringe_of_a_feature_planned_here_still_invalidates(self):
+    def test_fringe_of_a_feature_planned_here_still_dirties(self):
         self.world.reg.change(Note((0, 0), 'plan_feature', 'wing', 'wing'))
         self.wing()
-        self.assertStatus(trees='invalid', decor='invalid')
+        self.assertStatus(trees='dirty', decor='dirty')
 
-    def test_unfinished_fringe_still_invalidates(self):
+    def test_unfinished_fringe_still_dirties(self):
         self.assertEqual(self.wing(apply=lambda writes: None).status, 'mismatched')
         report = self.policy.check((0, 0))          # validation itself refuses a mismatched apply
-        self.assertEqual({s['status'] for s in report['layer_states'].values()}, {'invalid'})
+        self.assertEqual({s['status'] for s in report['layer_states'].values()}, {'dirty'})
 
 
 if __name__ == '__main__':

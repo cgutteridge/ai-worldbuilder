@@ -317,6 +317,8 @@ def cmd_log(stages: dict, args) -> str:
 def stale_ground_lines(cells) -> list[str]:
     """Cells whose ground is older than a feature landed on it, with the cause and the redo (task 285).
 
+    Information only: the ground stays done and nothing queues the redo (task 798).
+
     @param cells: cells to check
     @returns: report lines (empty when every ground is current)
     """
@@ -328,7 +330,7 @@ def stale_ground_lines(cells) -> list[str]:
         stale = stale_ground(reg, c)
         if stale:
             lines += [f'  {c[0]},{c[1]}  {cause}' for cause in stale['causes']]
-            lines.append(f'  {c[0]},{c[1]}  clear: ground stale -> {ground_redo_command(c, stale)}')
+            lines.append(f'  {c[0]},{c[1]}  redo only if the owner agrees: {ground_redo_command(c, stale)}')
     return lines
 
 
@@ -393,7 +395,7 @@ def cmd_morning(stages: dict, since: datetime | None) -> str:
         lines += ['', 'NEEDS YOUR EYE:'] + [f'  {l}' for l in looks]
     stale = stale_ground_lines(stages)
     if stale:
-        lines += ['', 'STALE GROUND (a feature landed after the ground; redo offered, not started):'] + stale
+        lines += ['', 'STALE GROUND (a feature landed after the ground; it stays done):'] + stale
     lines += ['', 'FOOTPRINT (built vs unbuilt vector-map area per cell):']
     any_fp = False
     from cell_gaps import SharedInputs

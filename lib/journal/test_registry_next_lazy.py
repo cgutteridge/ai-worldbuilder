@@ -63,8 +63,6 @@ def eager_next(registry: CellRegistry | None = None, *, root: Path | None = None
                 'clip_coverage': report.get('clip_coverage'),
                 'aerial_coverage': report.get('aerial_coverage'),
                 'next_actions': report.get('next_actions', [])}
-        if report.get('ground_stale'):
-            task.update(stale=list(report['ground_stale']), command=report['ground_redo'])
         return task
     effective = replace(v, trees=report['trees_current'], decor=report['decor_current'])
     work = N._undone_work_in_cell(effective, report)
@@ -105,9 +103,6 @@ class LazySelectionTest(unittest.TestCase):
         self.addCleanup(cellmath.reload_grid)
         # Selection order is compared against the eager reference here; refused redos (task 592) are
         # covered in test_registry_next, and these mock registries cannot answer a preflight.
-        refusals = mock.patch.object(N, 'redo_refusals', return_value=[])
-        refusals.start()
-        self.addCleanup(refusals.stop)
 
     def registry(self, views, marker=None):
         reg = mock.Mock()
@@ -199,7 +194,7 @@ class LazySelectionTest(unittest.TestCase):
                                   'decor_current': rng.choice((False, True)),
                                   'deferred': rng.choice(([], [{'id': 'large-garden', 'reason': 'wait'}])),
                                   'ground_stale': rng.choice(([], ['feature landed after ground'])),
-                                  'ground_redo': 'redo ground', 'clip_coverage': .5,
+                                  'clip_coverage': .5,
                                   'aerial_coverage': .25, 'next_actions': ['prepare']}
                 reg, policy = self.registry(views, marker), self.policy(reports)
                 exclude = set(rng.sample(cells, rng.randrange(len(cells) + 1)))

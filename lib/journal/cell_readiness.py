@@ -226,6 +226,8 @@ STALE_VERB = {'landed': 'landed', 'mismatched': 'applied mismatched', 'begun': '
 def stale_ground(reg, cell):
     """Why the cell's ground is stale: feature entries that changed the cell after its last landed ground.
 
+    A warning only (task 798): stale ground stays done, blocks nothing and queues no redo.
+
     The ground pass shapes the surface around the features standing when it ran, so a feature
     built, rebuilt or begun after it leaves the ground stale (task 285), unless it still meets
     that ground the same way (``feature_unchanged``, task 775). Order is the journal's
@@ -263,6 +265,8 @@ def stale_ground(reg, cell):
 
 def ground_redo_command(cell, stale):
     """The redo that refreshes a stale ground, with the cell's landed trees/decor redone after it.
+
+    Named in warnings for the owner to agree to; nothing queues it.
 
     The ground pass does not count the cell's own trees and decor as owners, so they are undone and
     re-applied in the same checked sequence.
@@ -306,7 +310,7 @@ def planned_here(reg, cell):
                             registry=reg, cells=[cell])
 
 
-def clearing_command(cell, blocker, *, registry, plan=None, layer=None, ref=None, owner_cell=None, stale=None,
+def clearing_command(cell, blocker, *, registry, plan=None, layer=None, ref=None, owner_cell=None,
                      feature=None):
     """The sanctioned command that clears one preflight blocker, or what only the owner can supply.
 
@@ -320,15 +324,12 @@ def clearing_command(cell, blocker, *, registry, plan=None, layer=None, ref=None
     @param layer: journal pass of that plan (feature, ground, trees, decor)
     @param ref: note ref, for a coverage warning
     @param owner_cell: the mismatched entry's own cell (a neighbour's entry may touch ``cell``)
-    @param stale: :func:`stale_ground` result, for a stale-ground blocker
     @param feature: railway feature id the check was scoped to; prepare repeats it
     @returns: command text
     """
     c = f'{cell[0]},{cell[1]}'
     at = cell_option(cell)
     scope = f' --feature {feature}' if feature else ''
-    if blocker.startswith('ground stale:'):
-        return ground_redo_command(cell, stale or {})
     if blocker.startswith('recovery: mismatched apply'):
         return (f'{cell_command(f"{CLI} reconcile", c, options="--fix")} (re-writes the blocks the entry owns, not the space '
                 'it cleared, and lands it once both read back); '
@@ -509,10 +510,9 @@ class ReadinessPolicy:
         its neighbours alike (task 454); map coverage, lidar and terrain still are. Without it,
         or for any other feature, nothing changes.
 
-        A feature entry later than the cell's last landed ground makes the ground stale
-        (``ground_stale`` causes, ``ground_redo`` command): the cell is not complete, and trees/decor
-        are refused until the ground is redone (unless the redo names the ground plan in
-        ``redoing``). It never blocks ground or feature work, so ``next`` can offer the redo.
+        A built layer stays done whatever lands later (task 798): ``dirty_layers`` and
+        ``ground_stale`` say what changed, as warnings. Neither blocks an operation, holds back
+        completion or queues a redo.
 
         ``streams`` lists the stream water steps left on generated ground (:func:`stream_steps`):
         they block no operation, but the cell is not complete.
@@ -644,8 +644,6 @@ class ReadinessPolicy:
             if v.ground != 'generated':
                 blockers.append('generated ground required')
         stale = stale_ground(self.reg, cell)
-        if stale and operation in ('trees', 'decor', 'labels') and stale['plan'] not in redoing:
-            blockers += [f'ground stale: {cause}' for cause in stale['causes']]
         states = {layer: self.layer_state(cell, layer, revision, parts) for layer in ('trees', 'decor', 'labels')}
         current = {layer: state['status'] == 'current' for layer, state in states.items()}
         done = {layer: state['status'] in ('current', 'dirty') for layer, state in states.items()}
@@ -653,8 +651,11 @@ class ReadinessPolicy:
         if operation == 'labels':
             for layer in ('trees', 'decor'):
                 if not done[layer]:
-                    blockers.append(f'current {layer} required before labels')
+                    blockers.append(f'built {layer} required before labels')
         dirty_warnings = [dirty_layer_text(layer, state) for layer, state in dirty.items()]
+        if stale:
+            dirty_warnings.append(f"ground dirty (done): {'; '.join(stale['causes'])}; "
+                                  f"redo only if the owner agrees: {ground_redo_command(cell, stale)}")
         warnings += dirty_warnings
         if neighbour:
             actions = ([] if evidence_validated else
@@ -684,9 +685,6 @@ class ReadinessPolicy:
             except (OSError, ValueError, LookupError, RuntimeError, ImportError) as exc:
                 warnings.append(f'roof build advice unavailable: {exc}')
             actions += [roof_hints[i] for i in sorted(roof_hints)]
-        redo = ground_redo_command(cell, stale) if stale else None
-        if stale:
-            actions.append(f'redo the stale ground (offered, never started automatically): {redo}')
         by_plan = {e.plan: e for e in stuck}
         refs = {f'coverage warning {n.ref}: {n.body}': n.ref for n in v.notes if n.kind == 'coverage'}
         clear_with = {}
@@ -694,7 +692,7 @@ class ReadinessPolicy:
             e = by_plan.get(b.removeprefix('recovery: mismatched apply '))
             clear_with[b] = clearing_command(cell, b, registry=self.reg, plan=e.plan if e else None,
                                              layer=e.pass_ if e else None, ref=refs.get(b),
-                                             owner_cell=e.cell if e else None, stale=stale,
+                                             owner_cell=e.cell if e else None,
                                              feature=feature)
             if roof_hints and b.startswith('planned features must land'):
                 clear_with[b] += '; ' + '; '.join(roof_hints[i] for i in sorted(roof_hints))
@@ -711,27 +709,27 @@ class ReadinessPolicy:
                 'labels_current': current['labels'], 'labels_done': done['labels'],
                 'layer_states': states, 'dirty_warnings': dirty_warnings,
                 'blockers': blockers, 'clear_with': clear_with, 'warnings': warnings,
-                'ground_stale': stale['causes'] if stale else [], 'ground_redo': redo,
+                'ground_stale': stale['causes'] if stale else [],
                 'streams': streams,
                 'ready': not blockers,
-                'complete': (validated and v.done and not blockers and not stale and not deferred and not streams
+                'complete': (validated and v.done and not blockers and not deferred and not streams
                              and done['trees'] and done['decor'] and done['labels'])}
 
     def layer_state(self, cell, layer, revision, parts):
-        """Fold landed input identity, hard support changes and owner inspection notes."""
+        """What a built layer reads: ``current``, ``dirty`` (done, with causes) or ``invalid``.
+
+        ``invalid`` means not built: no landed entry standing (never built, undone, unfinished or
+        mismatched). A built layer is never invalid (task 798): later writes, plan or evidence
+        changes and gaps in its build stamp are causes on a ``dirty`` layer, which stays done.
+        """
         entries = [e for e in self.reg.entries(cells=[cell]) if e.kind == 'build'
                    and e.pass_ == layer and e.cell == cell and not e.undone and e.status != 'abandoned']
         latest = max(entries, key=lambda e: e.seq, default=None)
-        invalid = {'status': 'invalid', 'causes': [f'no landed {layer} build']}
         if not latest or latest.status != 'landed' or not getattr(self.reg.cell(cell), layer):
-            return invalid
+            return {'status': 'invalid', 'causes': [f'no landed {layer} build']}
         original = latest.meta.get('readiness_revision')
-        if not original:
-            return {**invalid, 'entry_seq': latest.seq,
-                    'causes': [f'legacy build {latest.plan} has no readiness stamp'],
-                    'redo': reapply_command(latest.plan, layer, cell, registry=self.reg)}
         stamp = latest.meta.get('readiness_parts')
-        if stamp is None:
+        if stamp is None and original:
             # Existing stamped journals need no migration: recover the matching validation.
             for note in self.reg.notes(cell, kinds=('readiness',)):
                 body = json.loads(note['body'])
@@ -748,43 +746,27 @@ class ReadinessPolicy:
         # A rebuild that changed nothing the layer met is no change (task 775); a legacy build
         # without recorded parts keeps every write.
         changes = [c for c in writes if not c.get('unchanged')] if stamp else writes
-        state = {'status': 'invalid', 'entry_seq': latest.seq, 'built_revision': original,
-                 'accepted_revision': stamped_revision, 'changes': changes,
-                 'causes': [], 'redo': reapply_command(latest.plan, layer, cell, registry=self.reg)}
-        # A height change under the layer is hard; one clear of it only marks the layer dirty.
-        if any(c['kind'] == 'ground' and c['overlap_columns'] for c in changes):
-            state['causes'] = [c['cause'] for c in changes if c['kind'] == 'ground']
-            return state
-        if stamp and (stamp.get('policy'), stamp.get('evidence')) != (parts['policy'], parts['evidence']):
+        causes = []
+        if not stamped_revision:
+            causes.append(f'legacy build {latest.plan} has no readiness stamp')
+        elif stamp and (stamp.get('policy'), stamp.get('evidence')) != (parts['policy'], parts['evidence']):
             if stamp.get('policy') != parts['policy']:
-                state['causes'].append(f"policy changed after build: {stamp.get('policy')} -> {parts['policy']}")
+                causes.append(f"policy changed after build: {stamp.get('policy')} -> {parts['policy']}")
             if stamp.get('evidence') != parts['evidence']:
-                state['causes'].append('evidence changed after build: ' + changed_evidence_inputs(stamp, parts))
-            return state
+                causes.append('evidence changed after build: ' + changed_evidence_inputs(stamp, parts))
         # Equal combined revisions are sufficient for existing journals with no recoverable parts.
-        # A revision mismatch needs a known unchanged evidence identity before softening.
-        relisted = (stamped_revision != revision
-                    and not self._only_relisted(cell, latest.seq, since, stamp, parts))
-        if relisted:
+        elif (stamped_revision != revision
+                and not self._only_relisted(cell, latest.seq, since, stamp, parts)):
             changes = writes        # the plan list really changed: report every write
-        # A ground change clear of the layer explains no plan change, so it cannot soften one.
-        if relisted and (not stamp or all(c['kind'] == 'ground' for c in changes)):
-            state['causes'] = [('readiness identity changed; legacy stamp cannot identify which evidence changed'
-                                if not stamp else 'plan identity changed after build')]
-            return state
-        if changes:
-            if not stamp:
-                state['causes'] = ['legacy stamp cannot establish unchanged evidence after later writes']
-                return state
-            causes = []
-            for c in changes:       # repeated ground rewrites read the same; one line is enough
-                if c['kind'] != 'ground' or c['cause'] not in causes:
-                    causes.append(c['cause'])
-            state.update(status='dirty', causes=causes,
-                         redo=reapply_command(latest.plan, layer, cell, registry=self.reg))
-        else:
-            state['status'] = 'current'
-        return state
+            causes.append('plan identity changed after build' if stamp else
+                          'readiness identity changed; legacy stamp cannot identify which evidence changed')
+        for c in changes:           # repeated ground rewrites read the same; one line is enough
+            if c['cause'] not in causes:
+                causes.append(c['cause'])
+        return {'status': 'dirty' if causes else 'current', 'entry_seq': latest.seq,
+                'built_revision': original or 'no readiness stamp', 'accepted_revision': stamped_revision,
+                'changes': changes, 'causes': causes,
+                'redo': reapply_command(latest.plan, layer, cell, registry=self.reg)}
 
     def _only_relisted(self, cell, layer_seq, since, stamp, parts):
         """Whether a plan-list change leaves the layer's inputs as they were (tasks 775, 796).
@@ -831,16 +813,16 @@ class ReadinessPolicy:
         return new, recorded
 
     def clear_dirty(self, cell, layers):
-        """Record an explicit owner inspected-fine verdict; never accept hard-invalid layers."""
+        """Record an explicit owner inspected-fine verdict, clearing a built layer's warning."""
         cell = tuple(cell)
         layers = tuple(dict.fromkeys(layers))
-        if not layers or any(layer not in ('trees', 'decor') for layer in layers):
-            raise Refused('clear-dirty requires trees and/or decor')
+        if not layers or any(layer not in ('trees', 'decor', 'labels') for layer in layers):
+            raise Refused('clear-dirty requires trees, decor and/or labels')
         report = self.check(cell)
         if not report['ready']:
             raise Refused('clear-dirty needs current preparation: ' + describe_blockers(report))
         if any(layer not in report.get('dirty_layers', {}) for layer in layers):
-            raise Refused('clear-dirty accepts only dirty layers; regenerate hard-invalid layers')
+            raise Refused('clear-dirty accepts only built layers that carry a dirty warning')
         for layer in layers:
             state = report['dirty_layers'][layer]
             self.reg.change(Note(cell, 'layer_inspected', json.dumps({
@@ -1284,19 +1266,18 @@ def dirty_layer_text(layer, state):
     """Owner-facing dirty cause, original revision, footprint overlap and explicit redo."""
     overlaps = '; '.join(f"{c['plan']}: {c.get('overlap_columns', 0)} overlapping columns, "
                          f"{c.get('overwritten_blocks', 0)} overwritten blocks; "
+                         f"columns {c.get('overlap_sample', [])}" if 'plan' in c else
+                         f"ground moved under {c['overlap_columns']} of its columns; "
                          f"columns {c.get('overlap_sample', [])}"
-                         for c in state['changes'] if 'plan' in c)
+                         for c in state['changes'] if 'plan' in c or c.get('overlap_columns'))
     footprint = f'{overlaps}; ' if overlaps else ''
     return (f"{layer} dirty (done): {'; '.join(state['causes'])}; built against "
-            f"{state['built_revision']}; {footprint}owner redo: {state['redo']}")
+            f"{state['built_revision']}; {footprint}redo only if the owner agrees: {state['redo']}")
 
 
 def invalid_layer_text(layer, state):
-    """Explain hard invalidation and its explicit redo without guessing historical causes."""
-    text = f"{layer} invalid: {'; '.join(state.get('causes') or ['input cause unavailable in legacy stamp'])}"
-    if state.get('redo'):
-        text += f"; redo: {state['redo']}"
-    return text
+    """Why a layer does not count as built."""
+    return f"{layer} invalid: {'; '.join(state.get('causes') or [f'no landed {layer} build'])}"
 
 
 def format_readiness(report):
@@ -1323,17 +1304,9 @@ def format_readiness(report):
         lines += [f'  {key}: {item}' for item in report.get(key, [])]
     lines += [f'  clear: {b} -> {cmd}' for b, cmd in report.get('clear_with', {}).items()]
     lines += [f'  ground_stale: {cause}' for cause in report.get('ground_stale', [])]
-    lines += [f'  not complete: {invalid_layer_text(layer, state)}'
-              for layer, state in report.get('layer_states', {}).items()
-              if state['status'] == 'invalid' and state.get('entry_seq')]
-    if report.get('ground_redo') and not any(b.startswith('ground stale:') for b in report.get('blockers', [])):
-        lines.append(f"  clear: ground stale -> {report['ground_redo']}")
     if report.get('overlaps'):
         from cell_registry import format_overlap_rows
         lines += format_overlap_rows(report['overlaps'])
-    if report.get('redo_refused'):
-        from registry_next import format_redo_rows
-        lines += format_redo_rows(report['redo_refused'])
     for row in report.get('ground_floating', []):
         whose = f"feature {row['owner']}'s" if row['belongs'] == 'feature' else "ground's"
         lines.append(f"  ground floating: ({row['column'][0]},{row['column'][1]}) y{row['surface_y']} is {whose} "

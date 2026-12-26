@@ -88,7 +88,7 @@ class TestSiteStatus(unittest.TestCase):
         self.assertIn('STALE GROUND', out)
         self.assertIn('47,-45  ground ', out)
         self.assertIn('is older than feature house landed', out)
-        self.assertIn('47,-45  clear: ground stale -> ', out)
+        self.assertIn('47,-45  redo only if the owner agrees: ', out)
 
     def test_format_footprint_shows_built_unbuilt_and_names(self):
         """#142: one-line footprint summary for status rows and the morning report."""

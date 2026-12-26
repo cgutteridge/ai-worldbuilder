@@ -72,10 +72,9 @@ GUIDE_SECTIONS = (
     ('Layer states', (
         ('current', 'Built and still matches the current inputs.'),
         ('generated', 'Finished ground has been placed.'),
-        ('dirty', 'Content is kept as done but flagged for inspection after other work. The owner chooses whether to redo it.'),
-        ('invalidated', 'An earlier apply exists, but later work cleared its completion state.'),
+        ('dirty', 'Built and kept as done, but something changed afterwards. It is redone only if the owner agrees.'),
+        ('invalidated', 'An earlier apply exists, but it no longer stands or did not finish.'),
         ('stale inputs', 'Applied against older inputs, or missing a record of those inputs; no longer current.'),
-        ('stale', 'Ground is older than a later feature build; a redo is offered for owner review.'),
         ('applied / verified', 'Recorded as placed / checked. This alone does not establish that its inputs are current.'),
         ('applied (inputs not checked)', 'Content is recorded, but its current input check was unavailable.'),
         ('applying', 'An apply has started and has not finished.'),
@@ -161,7 +160,7 @@ def load_details(stages: dict) -> dict:
             status = ss.layer_status(sts, layer)
             if status is None or status in ss.GOOD:
                 if layer == 'ground':
-                    status = 'stale' if report.get('ground_stale') else view.ground
+                    status = 'dirty' if report.get('ground_stale') else view.ground
                 elif layer in report.get('dirty_layers', {}):
                     status = 'dirty'
                 elif not getattr(view, layer):

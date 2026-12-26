@@ -132,55 +132,44 @@ Ghost baselines, undo/recovery, explicit marker operations and air-only cleanup
 operations have separate paths; generic `other` builds cannot bypass readiness.
 
 Effective completion is shared by status, check, verify and next. The journal's
-map-free `CellView.done` alone does not certify current evidence. Legacy validations
-or layer entries lacking input identities are conservative: prepare, then review/
-regenerate stale layers. Ground rewrites are judged by the surface standing in the
-world, later ground entries over earlier ones: a column a rewrite leaves out keeps its
-blocks, and only an undo removes them. Equal heights preserve trees/decor completion;
-a changed height in a column holding the layer's blocks hard-invalidates it, and a
-change clear of the layer only marks it dirty. Failed attempts never certify
-completion; recover/reconcile first.
+map-free `CellView.done` alone does not certify current evidence. Ground rewrites are
+judged by the surface standing in the world, later ground entries over earlier ones: a
+column a rewrite leaves out keeps its blocks, and only an undo removes them. Failed
+attempts never certify completion; recover/reconcile first.
 
-### Dirty trees and decor
+### Built layers stay done
 
-New or rebuilt features mark previously landed trees/decor **dirty** across their
-layout cells (roof-only neighbour overhang keeps its exemption, including when it
-adds the neighbour's feature to the cell's feature list, unless it is unfinished,
-crosses a column holding the layer's blocks, or a plan note for it here has changed;
-labels hold no blocks, so no column applies to them). Trees regeneration
-marks landed decor dirty, as does a ground height change clear of the layer's blocks.
-A trees-only redo keeps decor and its mask; select
-`--layers trees,decor` explicitly to regenerate both. Feature rebuilds also dirty
-layers in the previous footprint after the old feature is undone and replaced by
-a smaller one. Dirty means done with a warning: blocks remain in place,
-`check` and `status` show the original build revision, causes, overlapping footprint
-columns and overwritten-block counts, and the explicit redo command. Features can
-overwrite layer blocks when the apply explicitly permits those owners, so inspection
-must include the recorded overlap. Samples are bounded to eight columns/positions;
-counts cover the whole recorded footprint.
+A ground, trees, decor or labels layer that stands in the world is never made invalid,
+never blocks another layer and is never queued again, whatever happens afterwards
+([ADR 011](adr/011-built-layers-stay-done.md)). It is rebuilt only when the owner agrees
+or a sherlock review decides it is needed. A layer that was never built, was undone, or
+whose latest apply is unfinished or mismatched is not done.
 
-`verify` reports dirty layers as WARN. `next` counts them as done and never queues
-their regeneration; burn, overnight and orchestrator callers follow the same queue.
-A stale ground remains a separate owner decision with its existing offered redo.
-A cell whose only remaining condition is dirty layers is complete with warnings.
+A later change is a **dirty** warning, done all the same. Causes include a feature built or
+rebuilt across the layer's layout cells, trees regenerated over decor, ground heights
+changed under or beside the layer, a changed plan list, evidence or policy, and a build
+with no readiness stamp. A rebuild that leaves what the layer met as it was, and a roof-only
+neighbour overhang clear of the layer's columns, are no cause at all. A feature landed after
+the ground makes the ground stale, shown the same way (`ground_stale`).
 
-Only an explicit owner redo/refine should regenerate dirty layers. Regeneration clears
-that layer's flag; regenerating trees dirties decor again. After visually inspecting
-and accepting a dirty layer, the owner can instead record the verdict:
+`check` and `status` show the original build revision, the causes, the overlapping
+footprint columns and overwritten-block counts (samples are bounded to eight; counts cover
+the whole footprint) and the redo command. `verify` reports the same as WARN. Features can
+overwrite layer blocks when the apply permits those owners, and ground can move under a
+tree, so a warning can stand for visible damage: inspect the named columns before relying
+on it. A trees-only redo keeps decor and its mask; select `--layers trees,decor` to
+regenerate both. Regeneration clears that layer's warning.
+
+After inspecting a trees, decor or labels layer, the owner can drop its warning:
 
 ```sh
-python3 scripts/cell_registry.py --world WORLD clear-dirty --cell TX,TZ --layers trees,decor
+python3 scripts/cell_registry.py --world WORLD clear-dirty --cell TX,TZ --layers trees,decor,labels
 ```
 
-This command records “inspected, fine” for the exact landed entries at the present
-readiness revision. It is an owner verdict, so agents require that explicit verdict
-before running it. The append-only `layer_inspected` journal note preserves the prior
-causes and build revision; no existing journal entry or schema version changes.
-Subsequent feature/tree changes dirty the layer again. Changed evidence, policy,
-ground heights under the layer's blocks, missing legacy input identity and
-interrupted/mismatched layer attempts remain hard-invalid and cannot be accepted with `clear-dirty`.
-Existing stamped entries recover their evidence identity from the matching readiness
-validation when available; identity-free legacy entries require regeneration.
+This records "inspected, fine" for the exact landed entries at the present readiness
+revision. It is an owner verdict, so agents require that explicit verdict before running
+it. The append-only `layer_inspected` journal note preserves the prior causes and build
+revision. Later changes warn again.
 
 ## Queue selection
 
