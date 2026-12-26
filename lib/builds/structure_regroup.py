@@ -534,7 +534,9 @@ def save(result: dict, root) -> list:
         staged.write_text(json.dumps(spec, indent=2, sort_keys=True) + '\n', encoding='utf-8')
         for path in [p for p in old if p.name == target.name]:
             moved.append(_retired_path(root, path))
-            shutil.copyfile(path, moved[-1])
+            copying = moved[-1].with_name(f'.{moved[-1].name}.tmp')
+            shutil.copyfile(path, copying)
+            os.replace(copying, moved[-1])  # no partial spec under a retired name
             old.remove(path)
         os.replace(staged, target)
     for path in old:
@@ -562,13 +564,13 @@ def _dismiss_steps(result: dict, reg, w: str) -> list:
     return out
 
 
-def _railway_commands(cells: list, w: str) -> list:
+def _railway_commands(cells: list, w: str, live) -> list:
     """Plan, review and apply a railway under new deck levels; the capitals are for the operator."""
     extracts = '--railway-extract RAILWAY_EXTRACT --points-extract POINTS_EXTRACT --roads-extract ROADS_EXTRACT'
     out = [f'python3 scripts/railway_build.py --world {w} --cell={x},{z} --amend {extracts}' for x, z in cells]
     out = out or [f'python3 scripts/railway_build.py --world {w} --cell=TX,TZ {extracts}']
     build = f'python3 scripts/railway_build.py --world {w} site/builds/SAVED_RAILWAY_SPEC.json'
-    return [*out, build, f'{build} --apply']
+    return [*out, build, live('apply railway', build)]
 
 
 def steps(result: dict, reg, world: str, names: list) -> list:
@@ -593,7 +595,7 @@ def steps(result: dict, reg, world: str, names: list) -> list:
         out.append(('LIVE, needs the go-ahead: before any undo, plan the railway under the recorded deck levels '
                     'with its original extracts, apply the saved plan, then check again: '
                     + '; '.join(result['waiting']),
-                    [*_railway_commands(result['replan'], w), f'{here} {name}']))
+                    [*_railway_commands(result['replan'], w, live), f'{here} {name}']))
     for old in result['undo']:
         command = f'python3 scripts/element_undo.py --world {w} {old}'
         lines = [command, live(f'undo {old}', command)]

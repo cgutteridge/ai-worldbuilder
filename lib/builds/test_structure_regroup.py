@@ -162,8 +162,9 @@ class RegroupTests(RegroupCase):
             raise KeyboardInterrupt
 
         stops = {'copy of the host': mock.patch.object(shutil, 'copyfile', half_copy),
-                 'combined spec into place': mock.patch.object(os, 'replace', stop_at(1)),
-                 'move of the footway spec': mock.patch.object(os, 'replace', stop_at(2))}
+                 'retired copy into place': mock.patch.object(os, 'replace', stop_at(1)),
+                 'combined spec into place': mock.patch.object(os, 'replace', stop_at(2)),
+                 'move of the footway spec': mock.patch.object(os, 'replace', stop_at(3))}
         for label, stop in stops.items():
             with self.subTest(label), JournalWorld() as jw:
                 self.built_pair(jw)
@@ -188,6 +189,7 @@ class RegroupTests(RegroupCase):
                                  [ROAD, NORTH])
                 retired = [p.read_bytes() for p in (builds / 'retired').glob('*.json')]
                 self.assertTrue(all(v in retired for v in originals.values()))
+                self.assertTrue(all(v in originals.values() for v in retired))  # no truncated copy
                 for again in ([ROAD], [ROAD, NORTH]):
                     finished = self.regroup(jw, *again)
                     self.assertTrue(finished['saved'])
@@ -234,9 +236,19 @@ class RegroupTests(RegroupCase):
         commands = [line.strip() for line in text.splitlines() if 'scripts/railway_build.py' in line]
         self.assertEqual(len(commands), 3)
         self.assertIn('--cell=-3,4 --amend', commands[0])
-        for command in commands:
+        import script_env
+        import site_lock
+
+        argvs = [shlex.split(command) for command in commands]
+        self.assertEqual([argv[1] for argv in argvs],
+                         ['scripts/railway_build.py', 'scripts/railway_build.py', 'scripts/site_lock.py'])
+        self.assertNotIn('--apply', argvs[0] + argvs[1])
+        _world, rest = script_env.take_world_arg(argvs[2][2:])
+        wrapped = site_lock.parse_run_argv(['site_lock.py', *rest])[2]  # the live apply claims the lock
+        self.assertEqual(wrapped[1:], [*argvs[1][1:], '--apply'])
+        for argv in (argvs[0], argvs[1], wrapped):
             with mock.patch.object(argparse.ArgumentParser, 'parse_args', spy), self.assertRaises(Parsed):
-                railway_feature.main(shlex.split(command)[2:])
+                railway_feature.main(argv[2:])
 
     def test_cell_options_parse_when_negative(self):
         from cell_readiness import cell_option
