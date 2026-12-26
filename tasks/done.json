@@ -8148,5 +8148,16 @@
       "builderTask": false,
       "notes": "Widened by the owner on 2026-12-26 (replaces the per-cell keep verdict): \"stop layers voiding each other and only rebuild when agreed or needed for sherlock and mark all voided but built layers as done.\"\n\nA landed ground, trees, decor or labels layer is never made invalid or queued for redo by another layer, a feature, a plan change or a build stamp gap that came later. It reads done with a warning naming the change. A rebuild happens only when the owner agrees or a sherlock review decides one is needed. Never-built and undone layers still count as not done. Applied at read time: nothing to journal. See docs/adr/011-built-layers-stay-done.md.\n\n\nClosed at 8787cf89ccdd9b1df12a92e6b219b6c94e0149b1: Merged 8787cf89 (local, not pushed). A landed ground, trees, decor or labels layer reads done with a warning; no redo is queued and nothing was journalled (ADR 011). Full suite passed on the branch tip and on main; read-only reviewer approved 36bf5852, followed by a small nit commit.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.claude/worktrees/zen-newton-11adf9", "claimedChatId": "1e5b312f-ba94-4966-b2b5-c6e4b5bdfa25"}
+  ,
+    {
+      "id": 793,
+      "title": "Roads tagged sidewalk=no do not gain inferred kerbs",
+      "status": "done",
+      "priority": "high",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "CAUSE. World issue I-126, snag S-219. The mapped Thomas Lewis Way segments in cell 53,-33 are primary roads tagged sidewalk=no. OSMGround does not retain that policy for classification, and ground_layer.classify turns tarmac boundary cells beside grass, paving or brick into smooth-stone kerbs without consulting sidewalk=no. This produces the pale pavement-like edge the owner rejected. Explicit mapped footways and other separately evidenced edge features are independent.\n\nDELIVERABLE. Carry sidewalk=no from lib/sources/ground_sources.py into ground classification and suppress only generated kerb edges on that side or way. Keep explicit mapped footways, kerbs or edge features and ordinary road kerb inference unchanged. Scope: lib/sources/ground_sources.py, lib/layers/ground_layer.py and colocated tests.\n\nACCEPTANCE. Synthetic road tagged sidewalk=no gets no inferred kerb edge; an ordinary road still gets inferred kerbs; explicit mapped footway or edge evidence remains. python3 scripts/ground_layer.py --world southampton-build --cell 53,-33 --skip-preview reports no generated kerb columns on the sidewalk=no Thomas Lewis Way segments.\n\nCheck S-219: after a separately authorised ground redo, Thomas Lewis Way has no false pale pavement-like edge.\n\nClosed at 6c1fc79e4f30d938f994c70b807e0e56c3fd1bdc: sidewalk=no (and side-specific no) now suppresses inferred kerbs in OSMGround. Reviewed, full tests passed on main; synthetic fixtures only, real-world acceptance command not run.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/793", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"}
   ]
 }

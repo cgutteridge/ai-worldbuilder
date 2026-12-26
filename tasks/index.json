@@ -64,16 +64,7 @@
       "notes": "Cut down from having the tree sequence record dirt (owner grill, 2026-12-26). This replaces the earlier instruction not to relax reconcile, for this one case only.\n\nCAUSE. World issue I-124, snag S-216. Cell 53,-33 ground landed before trees. The ground journal entry owns grass_block at 46 positions where highfield_53_m33_trees later owns an opaque log at y+1; live reconcile reports 47 grass-to-dirt drifts, because Minecraft turns grass under an opaque block to dirt. The cause of the unmatched 47th drift is not established.\n\nDELIVERABLE. Reconcile treats one case as matching: recorded grass_block, live dirt, with a recorded opaque block directly above. No other grass/dirt drift is accepted. Do not change the tree plan. Keep task 242 and ground_layer.shades_grass. A dirt spot left after a tree is removed is accepted until grass spreads back, but it must not make a ground or tree undo or redo fail.\n\nACCEPTANCE. Synthetic ground-then-tree case: dirt under the owned trunk reconciles clean; dirt with no recorded opaque block above still reports drift; undoing the tree and the ground still works. python3 scripts/cell_registry.py --world southampton-build reconcile 53,-33 (read-only) reports no grass-to-dirt drift under blocks highfield_53_m33_trees owns. Report the unmatched 47th separately and do not claim the issue closed until it is established.\n\nCheck S-216: ground under the St Denys station-area tree trunks has no unrecorded grass-to-dirt drift."
     },
     
-    {
-      "id": 793,
-      "title": "Roads tagged sidewalk=no do not gain inferred kerbs",
-      "status": "doing",
-      "priority": "high",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "CAUSE. World issue I-126, snag S-219. The mapped Thomas Lewis Way segments in cell 53,-33 are primary roads tagged sidewalk=no. OSMGround does not retain that policy for classification, and ground_layer.classify turns tarmac boundary cells beside grass, paving or brick into smooth-stone kerbs without consulting sidewalk=no. This produces the pale pavement-like edge the owner rejected. Explicit mapped footways and other separately evidenced edge features are independent.\n\nDELIVERABLE. Carry sidewalk=no from lib/sources/ground_sources.py into ground classification and suppress only generated kerb edges on that side or way. Keep explicit mapped footways, kerbs or edge features and ordinary road kerb inference unchanged. Scope: lib/sources/ground_sources.py, lib/layers/ground_layer.py and colocated tests.\n\nACCEPTANCE. Synthetic road tagged sidewalk=no gets no inferred kerb edge; an ordinary road still gets inferred kerbs; explicit mapped footway or edge evidence remains. python3 scripts/ground_layer.py --world southampton-build --cell 53,-33 --skip-preview reports no generated kerb columns on the sidewalk=no Thomas Lewis Way segments.\n\nCheck S-219: after a separately authorised ground redo, Thomas Lewis Way has no false pale pavement-like edge."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/793", "claimedChatId": "ea2ca24a-795a-41f8-b8dc-f4322b1e6bf2"},
+    
     {
       "id": 794,
       "title": "Find a source-backed width signal for untagged wide carriageways",
