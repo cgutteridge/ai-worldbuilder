@@ -35,7 +35,7 @@
         
       ],
       "builderTask": true,
-      "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 4: dry run of the river road bridge (acceptance 3), then undo and apply only with the owner's go-ahead, and the owner's in-game verdict (acceptance 4). Includes the built stone footbridge and road bridge regroup.\n\nReturned to todo: Dry run done; live rebuild waits for the owner's go-ahead\n\n[tasks CLI] Status update recorded; subject to human review."
+      "notes": "Design: docs/adr/009-structure-features.md, amendment 'bridge parts' (accepted 2026-12-26, task 764). Follow-up 4: dry run of the river road bridge (acceptance 3), then undo and apply only with the owner's go-ahead, and the owner's in-game verdict (acceptance 4). Includes the built stone footbridge and road bridge regroup.\n\nReturned to todo: Dry run done; live rebuild waits for the owner's go-ahead\n\n[tasks CLI] Status update recorded; subject to human review.\n\n2026-12-26 dry run (claude-sonnet-5-6 in the coordinating session; configured designer not run, no design change; tokens and time not measured separately): structure_regroup on structure_54_m26_1, _2, _3 plans one deck at level 17 (same as built), no blockers, no waiting rails; element_undo dry runs: _3 2418 blocks, _1 15265 blocks. Block check of the plan: 446 rail columns, all on the outline, none within 8 of the road centreline; gaps listed. Acceptance 3 met on the preview; structure_build's own dry run is only possible after the undos. No file under worlds/ changed. Waiting for the owner's go-ahead for the printed steps (acceptance 4)."
     },
     {
       "id": 771,
