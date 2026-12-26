@@ -25,13 +25,13 @@
     {
       "id": 758,
       "title": "Warm concrete on unclassed land still gets grass patches: find a second signal, or report that none was found",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "m",
       "blockedBy": [],
       "builderTask": false,
       "notes": "World issue I-118 (S-200, cell 55,-26). Owner verdict in game 2026-12-25: not fixed after the task 731 rule and a ground redo.\n\nCAUSE (partly established). The applied plan report worlds/southampton-build/verification/site/highfield_55_m26_ground-report.json counts 475 columns \"aerial brick away from paths -> lawn\" and 198 \"aerial lawn\" out of 7167; the rebuilt top surface still has 705 grass columns (counts are from different stages, so they do not split the 705 exactly). The 475 read as brick, away from mapped ways, and were caught by neither the pale-warm rule (#731) nor the hardstanding rule (#727). Follow-up to #731: its offline test passed (55,-26 grass 1150 -> 705, boatyard box 211 -> 44), but the owner still judged the yard not fixed. NOT ESTABLISHED: whether those columns miss on colour or are excluded by land-use class or private frontage; which signal separates them from real lawn; whether the 198 aerial-lawn columns are concrete.\n\nDELIVERABLE (spike). Measure why the remaining columns miss, against the cached aerial. Either add one rule with synthetic tests that meets the acceptance below, or record in the task notes what was tried and why no rule is safe, so the owner can decide on wontfix. Do not just loosen the #731 thresholds (its margin against dry straw is small) or change aerial_class. Files: lib/layers/ground_layer.py, lib/sources/ground_sources.py, their tests; if a rule lands, docs/adr/006 and rules/craftsmanship.md. Generic: no place or cell names in code. No live rebuild.\n\nACCEPTANCE (if a rule lands). python3 scripts/ground_layer.py --world southampton-build --cell 55,-26 --skip-preview (no block writes): grass on the kinds: line falls from about 705 to under 350 (suggested threshold). The same command on 50,-43 (residential) and 48,-40 (parched lawn): grass changes by at most 5% from a run made before the change.\n\nCHECK (S-200, only if a rule lands, after a separately authorised ground redo of 55,-26): the concrete boatyard by the river is not patched with grass."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-758", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
     
     {
       "id": 760,
@@ -49,33 +49,33 @@
     {
       "id": 764,
       "title": "Bridges: plan surfaces, supports and edges separately; alongside footways become pavements",
-      "status": "todo",
+      "status": "doing",
       "priority": "high",
       "complexity": "l",
       "blockedBy": [],
       "builderTask": true,
       "notes": "GOAL. A bridge is planned as three separate things, as roofs are planned by parts: SURFACES (strips across the deck: carriageway, kerb, pavement, cycle lane, each with its own material and level), SUPPORTS (piers, abutments, arches, placed once under the whole deck) and EDGES (railing, parapet, wall or none, only on the outer outline of the combined deck, never between strips). Owner's idea and steer, 2026-12-26, issue I-122 (snag S-214).\n\nSEEN. A road bridge with a pavement each side is one deck with metal railings at the outer edges only. The map draws the pavements as two separate footway bridges, and each was planned as its own stone footbridge with the road railing between them.\n\nPROPOSED RULE (owner to approve in the design). A mapped footway bridge running alongside a road bridge at the same level is a pavement strip of that bridge. A footbridge that stands apart, crosses over or runs at another level stays its own structure.\n\nFIRST STEP. Write the design as an ADR 009 amendment (members keep their own reads; surfaces, supports and edges are combined per complex; a closed vocabulary with stated gaps, like roof parts) and get the owner's approval before code.\n\nSUPERSEDES the sideways shift of task 760 for same-level parallel footways: that shift moves a pavement away from its road. Settle whether the shift stays for any other case.\n\nACCEPTANCE. Synthetic test: road bridge plus two alongside footways plans one deck with pavements and no internal railing. Real dry run of the river road bridge does the same. Owner verdict in game.\n"
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-764", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
     {
       "id": 765,
       "title": "Reconcile --fix lands a mismatched undo without reading it back",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Found in the task 763 build and review, 2026-12-25; existing behaviour, reproduced synthetically. An undo finished mismatched (site_kit.py undo --no-strict) is upgraded to landed by the next reconcile --fix: _upgrade_mismatched in lib/journal/cell_journal.py does not filter by entry kind, and an undo owns no positions, so the check passes on nothing. The block stays in the world while the journal shows no owner. Also seen in the code, untested: reconcile --fix landing an in-flight mask undo does not call the mask bookkeeping (finish_undo) that site_recover.py does. Deliverable: upgrade build entries only, or read back the undo's writes first; fix or drop the mask item; synthetic tests."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-765", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"},
     {
       "id": 766,
       "title": "Rail tunnels: rails can still leave the bore beside a portal or on parallel tracks",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Limits left by task 762, 2026-12-26. (1) A recorded end offset sideways from a diagonal way is joined by a straight leg that can run outside the bore beside the portal (way (20,50)->(40,70), end (17,55)). (2) Two or more tracks run straight between recorded ends, so tracks far from the centre line or a bent way can leave the bore. (3) On diagonals one section's wall lining can stand inside another section's interior on non-rail columns. Deliverable: fix or drop each; synthetic test."
-    }
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/task-766", "claimedChatId": "local_86aec146-e517-43db-9d96-f5b0c3dea921"}
   
     
   
