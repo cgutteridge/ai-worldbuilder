@@ -2313,6 +2313,19 @@ class StaleGroundTest(unittest.TestCase):
         lower = {**self.BUILDING, (4, 60, 4): 'minecraft:bricks'}
         self.assertGroundStale(self._rebuild(lower))
 
+    def test_rebuild_dropping_an_upper_block_stales_ground(self):
+        self._layers_over_building()
+        without = {p: s for p, s in self.BUILDING.items() if p != (4, 63, 4)}
+        self.assertGroundStale(self._rebuild(without))     # the undo leaves whatever was there before
+
+    def test_rebuild_dropping_a_doorway_clear_stales_ground(self):
+        self.world.reg.build_policy = None
+        cleared = {**self.BUILDING, (6, 62, 3): 'minecraft:air'}
+        self.world.build('house', 'feature', cleared, cell=(0, 0))
+        self.world.build('seed_0_0_ground', 'ground', {(x, 60, 0): 'minecraft:grass_block' for x in range(3)},
+                         cell=(0, 0))
+        self.assertGroundStale(self._rebuild(self.BUILDING))
+
     def test_rebuild_with_a_turned_door_stales_ground(self):
         self._layers_over_building()
         turned = {**self.BUILDING, (6, 62, 4): 'minecraft:oak_door[facing=east,half=lower]',

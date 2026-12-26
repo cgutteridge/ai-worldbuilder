@@ -1482,8 +1482,9 @@ class CellRegistry:
 
         Compares the feature standing at ``since`` with the one standing now, within the cell and
         its 2-block margin: the same columns with the same lowest block, the same doors, sills and
-        step treads, and no block the layer placed written over or removed. A feature absent at
-        either end, unfinished or mismatched counts as changed.
+        step treads, every block or clear written then still written as a block or a clear, and no
+        block the layer placed written over or removed. A feature absent at either end, unfinished
+        or mismatched counts as changed.
 
         @param layer_seq: the ground, trees or decor entry
         @param since: compare from this journal seq; default ``layer_seq``
@@ -1497,6 +1498,11 @@ class CellRegistry:
         if not then or not now:
             return False
         bounds = cellmath.bounds(cell, 2, size=self.cell_size)
+        x0, z0, x1, z1 = bounds
+        # A write the rebuild dropped leaves what the undo restored: a hole, or a blocked door.
+        if not all((x, y, z) in now and self._is_cancel(now[x, y, z]) == self._is_cancel(state)
+                   for (x, y, z), state in then.items() if x0 <= x <= x1 and z0 <= z <= z1):
+            return False
         footing = self._footing(now, bounds)
         if self._footing(then, bounds) != footing:
             return False
@@ -1561,7 +1567,9 @@ class CellRegistry:
             overlap = sorted(columns & {(x, z) for x, _y, z in blocks})
             overwritten = sorted(p for p in blocks.keys() & layer_blocks.keys()
                                  if blocks[p] != layer_blocks[p])
-            same = e.pass_ == 'feature' and self.feature_unchanged(e.plan, cell, layer_seq, since)
+            # Begun before the stamp and landed after it: not what the layer was built around.
+            same = (e.pass_ == 'feature' and e.seq > since
+                    and self.feature_unchanged(e.plan, cell, layer_seq, since))
             changes.append({'kind': e.pass_, 'cause': cause, 'plan': e.plan, 'unchanged': same,
                             'seq': e.seq, 'finish_seq': e.finish_seq,
                             'overlap_columns': len(overlap), 'overlap_sample': overlap[:8],
