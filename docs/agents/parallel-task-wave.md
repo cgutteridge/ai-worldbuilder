@@ -45,6 +45,21 @@ a focused test, starting a review or an unchanged wait does not create another
 handoff commit. Tracker mutations still commit immediately. Routine progress
 stays in chat; keep any host-required waiting heartbeat to one brief line.
 
+### Codex coordinator overhead
+
+- Prefer completion notifications for subagents and background checks. When
+  Codex needs to poll, use one bounded host wait for the active agent or command
+  and combine the wake-up with the required budget reading. If nothing changed,
+  return to waiting. Inspect Git, tracker state or logs when a job finishes, a
+  check fails, or a decision is due. Use the current handoff for any status
+  heartbeat and project tool output to the fields needed for the next decision.
+- Under the wave lock, reserve the branch name and absolute worktree path. Commit
+  the claim on `main`, then commit the launch checkpoint before branching from
+  that tip. Record the agent ID when dispatch returns and include it in the next
+  checkpoint. If setup fails, reconcile the claim before launching anything
+  else. This keeps the coordinator's own launch commits from forcing another
+  sync of the worker branch. Recheck actual changes on `main` before merge.
+
 ## Subagent briefs
 
 Start workers, reviewers and fixers with fresh context. Give each the ticket
