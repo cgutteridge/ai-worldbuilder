@@ -25,13 +25,13 @@
     {
       "id": 787,
       "title": "Unbuildable indoor footbridges do not block a cell's ground",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Cut down from building indoor footbridges (owner grill, 2026-12-26).\n\nstructure_build refuses indoor corridor footbridges (ways tagged indoor, highway=corridor) in cell 47,-46, so the ground there cannot go in.\n\nDone: such a bridge is marked \"not built yet\" automatically, with the reason, and no longer blocks the cell's ground or later layers; the owner does not have to dismiss it; synthetic test. Building these bridges is out of scope.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26)."
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/787", "claimedChatId": "01a2b270-ef7e-7b60-8937-fd205f22b342"},
     {
       "id": 788,
       "title": "Margin clearing leaves neighbouring trees and decor",
