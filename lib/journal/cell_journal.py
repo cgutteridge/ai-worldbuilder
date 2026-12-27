@@ -1321,6 +1321,19 @@ class CellRegistry:
         got = self._owners_in(within, exclude=frozenset(exclude), exclude_by_column=exclude_by_column)
         return {p: (o.plan, o.state) for p, o in got.items() if not (real_only and o.ghost)}
 
+    def owned_with_pass(self, within: Iterable[Pos], exclude: Iterable[str] = (), *,
+                        real_only: bool = False) -> dict[Pos, tuple[str, str, str]]:
+        """Ownership as in ``owned``, with the pass of each exact owning entry.
+
+        @param within: positions to look up
+        @param exclude: plan names to ignore (their blocks show earlier owners)
+        @param real_only: drop ghost owners (they yield and never clash)
+        @returns: ``{pos: (plan, state, pass)}`` for owned positions
+        """
+        self._sync()
+        got = self._owners_in(within, exclude=frozenset(exclude))
+        return {p: (o.plan, o.state, o.pass_) for p, o in got.items() if not (real_only and o.ghost)}
+
     def owners(self, cells: Iterable[Cell], exclude: Iterable[str] = (), *,
                real_only: bool = False, landed_features_only: bool = False) -> dict[Pos, tuple[str, str]]:
         """Every owned position inside whole cells (the old full ``built_cells()`` merge, per cell).
