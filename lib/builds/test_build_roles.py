@@ -31,6 +31,11 @@ class TestLoadBuildRoles(unittest.TestCase):
         self.assertTrue(cfg['designer'])
         self.assertTrue(cfg['builder'])
 
+    def test_live_config_pins_no_model_version(self):
+        cfg = BR.load_build_roles()
+        for key in ('designer', 'builder'):
+            self.assertNotRegex(cfg[key], r'\d', f'{key} must name a family, not a version')
+
     def test_missing_key_raises(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / 'bad.json'
