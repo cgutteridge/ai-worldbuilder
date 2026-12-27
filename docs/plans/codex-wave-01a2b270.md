@@ -33,4 +33,10 @@ the merged worktree and branch.
 Missing street photo guidance (#789) is claimed at `dbf3c533`.
 Worker `/root/task789` owns branch `task/789-street-photo-gap` in
 `/Users/cjg/Projects/ai-worldbuilder/.worktrees/789`. The non-builder dispatch
-gate passed with 23% remaining. Documentation and independent review are pending.
+gate passed with 23% remaining.
+Independent review approved `40de2f777888ded54ea5091ae57bb4b62977c041` after
+one correction round. Targeted tests and the normal commit hook passed. The
+sync to main `e92af202` preserved the reviewed patch byte-for-byte at clean
+tip `1b1c962034a46696314bad3b709c9d1c82206d8f`. The 5-hour allowance fell to
+9% before merge. Resume by rechecking the budget and main, reacquiring the
+wave lock, then merging and closing #789 before selecting another ticket.
