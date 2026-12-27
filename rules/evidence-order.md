@@ -26,9 +26,10 @@ below the first row `hint` or `estimate`.
 Provider ids for this place live in `reference/SOURCES.txt`, place-sources catalogues, and the generated `site/cells/<cell>-SOURCES.txt` checklist — not in build rules.
 
 ## Cautions
-- **Sources captured at different times** (owner decision 2026-12-27): building sites are best effort. When
-  sources disagree because something was built, knocked down or cleared between captures, pick one version,
-  build it and note which; this overrides the table above, and the mismatch is not a fault to report.
+- **Building sites are best effort** (owner decision 2026-12-27): a massively changed site cannot be got
+  right, so good enough is the bar; do not let perfect be the enemy of good. Pick one version, build it, note
+  which, and do not report the mismatch as a fault. The same holds wherever sources disagree because
+  something was built, knocked down or cleared between captures, and it overrides the table above.
   With the owner there (not `burn` or unattended), asking which version is fine.
 - Roof colour is read from sampled aerial data, not by eye: record the median rgb, sample count, ranked candidates
   and caveats with the choice (`rules/feature-roofs.md`, roof colour evidence). No sample means `colour unsampled`.
