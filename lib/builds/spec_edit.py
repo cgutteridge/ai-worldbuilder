@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 import spec_reference
+from roof_cover import covers_only
 
 BUILDS = Path('site/builds')
 WIDTH = 600
@@ -55,6 +56,8 @@ def read(path) -> dict:
 def kind_of(spec: dict) -> str:
     """``feature``, ``house`` or ``other`` (no builder spec shape)."""
     roofs = spec.get('roofs')
+    if spec.get('ways') and not spec.get('footprints') and covers_only(spec):
+        return 'feature'
     if not isinstance(roofs, dict) or 'groups' not in spec:
         return 'other'
     if ('storeys' in spec or 'facade_plan' in spec
@@ -126,15 +129,22 @@ def summary(spec: dict) -> list[str]:
         labels.setdefault(row.get('label'), []).append(ref)
     fronts = {no: f'{g.get("front")}/{g.get("mode", "each")}'
               for g in spec.get('groups') or [] for no in g.get('nos', [])}
+    roofs = spec.get('roofs') or {}
+    covers = spec.get('covers')
     for label, ids in labels.items():
-        roof = spec['roofs'].get(label)
+        if isinstance(covers, dict) and label in covers:
+            cover = covers[label]
+            material = cover.get('material') if isinstance(cover, dict) else brief(cover, 80)
+            out.append(f'  {label}: ways {",".join(ids)}; cover {material}')
+            continue
+        roof = roofs.get(label)
         if isinstance(roof, dict):
             roof = f'{roof.get("kind")} {roof.get("material")}'
         storeys = (spec.get('storeys') or {}).get(label)
         out.append(f'  {label}: ways {",".join(ids)}; roof {roof}'
                    + (f'; storeys {storeys}' if storeys is not None else '')
                    + f'; front/mode {fronts.get(label)}')
-    shown = {'name', 'modifies', 'ways', 'footprints', 'roofs', 'storeys', 'groups'}
+    shown = {'name', 'modifies', 'ways', 'footprints', 'roofs', 'storeys', 'groups', 'covers'}
     rest = [f'{k}({len(v)} chars)' if isinstance(v, str) and len(v) > 40 else
             f'{k}={{{",".join(v)}}}' if isinstance(v, dict) else
             f'{k}[{len(v)}]' if isinstance(v, list) else f'{k}={json.dumps(v)}'

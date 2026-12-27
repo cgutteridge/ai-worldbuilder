@@ -9,7 +9,7 @@ import numpy as np
 
 from cellmath import DIRS, OPP
 from feature_spec import STOREY_H
-from roof_cover import cover_state as cover_block
+from roof_cover import cover_state as cover_block, place_roof_block
 from roof_material import family_variants
 from site_kit import ground_scan_range
 from stoop import FACE
@@ -480,7 +480,7 @@ class DoorPlanning:
                                                      or (x, z) in self.cover_foreign):
                     blocked += 1
                     continue
-                self.set(x, roof_y, z, cover_state)
+                place_roof_block(self, (x, roof_y, z), cover_state)
                 requested[(x, roof_y, z)] = self.p.cells[(x, roof_y, z)]
                 if post:
                     ground_y = self.top_solid(x, z, roof_y)

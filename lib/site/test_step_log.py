@@ -40,6 +40,15 @@ class StepLogTests(unittest.TestCase):
         self.assertEqual(log.route_args('site_apply.py', ['run', '--', 'ground_layer.py',
                          '--cell', '3,-4']), {'feature': None, 'layer': 'ground', 'cell': '3,-4'})
 
+    def test_marker_clear_options_log_the_same_subcommand_with_joined_values(self):
+        for option in ('--clear', '--stray-clear'):
+            for args in ([option, '3,4'], [f'{option}=-3,4']):
+                with self.subTest(args=args):
+                    with log.script_run('scripts/cell_marker.py', ['--world', 'fixture', *args],
+                                        root=self.root) as run:
+                        pass
+                    self.assertEqual(run.row['subcommand'], option)
+
     def test_json_feature_specs_route_relative_and_absolute_commands(self):
         builds = self.root / 'site/builds'
         builds.mkdir(parents=True)

@@ -16,7 +16,7 @@ from feature_build_fixtures import (
     start_lidar_fixture as setUpModule,
     stop_lidar_fixture as tearDownModule,
 )
-from site_kit import Plan, door_frame_issues
+from site_kit import Plan, door_frame_issues, rewrite_bottom_half_slabs
 import feature_build as F
 import feature_spec as FS
 
@@ -138,6 +138,7 @@ class FacadePlanEntranceBuildTest(unittest.TestCase):
         plan, out = self.build_plan([
             _entrance_row(awning_like={'kind': 'awning'}),
         ])
+        rewrite_bottom_half_slabs(plan)
         for x in (12, 13, 14):
             self.assertEqual(plan.cells.get((x, 52, 25)),
                              'minecraft:smooth_stone_slab[type=bottom]')

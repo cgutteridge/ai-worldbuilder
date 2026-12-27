@@ -1095,7 +1095,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         self.details()
         self.pv_rows()
         self.entrance_covers()
-        cover_lines = self._lay_roof_covers()
+        covers = self._lay_roof_covers()
         for f in self.features:
             if not f.volume_of:
                 self.street_face(f)
@@ -1112,6 +1112,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
             if self.p.cells.get((x, y, z)) != state:
                 self.set(x, y, z, state)
         self.entrance_cover_report()
+        cover_lines = roof_cover.report(self.p, covers)
         self._passage_lines = passage_report(self)  # final plan, after shop fronts and details
         carpet_lines = self._check_carpet_support()
         sign_lines = self._check_sign_support()
@@ -1192,7 +1193,7 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
         self.p.capture_inputs()
         return self.p
 
-    def _lay_roof_covers(self) -> list[str]:
+    def _lay_roof_covers(self) -> list[roof_cover.CoverPlacement]:
         """Roof covers declared in ``covers`` (#777); see :mod:`roof_cover`."""
         return roof_cover.lay(self, self.roof_covers, grids=self.zone_data, wall=self.wall)
 
@@ -1201,9 +1202,10 @@ class Build(RoofZonePlanning, VolumePlanning, DoorPlanning, FacadePlanning, Deta
 
         @returns: ``site_kit.Plan``
         """
-        lines = self._lay_roof_covers()
+        covers = self._lay_roof_covers()
         self.p.keep = set(self.keep)
         self._preserve_real_owners()
+        lines = roof_cover.report(self.p, covers)
         self.p.roof_gaps, self.p.run_split = [], []
         self.p.evidence_summary = lines
         for line in lines:

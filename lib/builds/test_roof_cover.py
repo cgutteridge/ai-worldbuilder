@@ -16,6 +16,7 @@ import feature_spec as FS
 import house_build as H
 from coverage import scan_polygon
 from journal_testkit import JournalWorld
+from site_kit import rewrite_bottom_half_slabs
 
 ROOF_Y = 53                       # floor 50 (the grid) + default height 3
 SLAB = 'minecraft:smooth_stone_slab[type=bottom]'
@@ -79,6 +80,7 @@ class CanopyTest(unittest.TestCase):
     def test_free_standing_roof_builds_a_roof_on_corner_posts_over_cleared_ghost(self):
         plan, out = _build(_canopy_spec(), self.index)
         columns = _columns(30, 20, 36, 24)
+        rewrite_bottom_half_slabs(plan)
         corners = {(30, 20), (35, 20), (30, 23), (35, 23)}
         self.assertEqual({(x, z) for (x, y, z), s in plan.cells.items() if y == ROOF_Y and s == SLAB}, columns)
         self.assertEqual({(x, z) for (x, y, z), s in plan.cells.items() if s == 'minecraft:bricks'}, corners)
@@ -86,6 +88,31 @@ class CanopyTest(unittest.TestCase):
             self.assertEqual({plan.cells[x, y, z] for y in (51, 52, ROOF_Y + 1)}, {'minecraft:air'})
         self.assertFalse(any(y <= 50 for _x, y, _z in plan.cells))
         self.assertIn('cover A: 24 roof column(s) at y=53, 4 post(s)', out)
+
+    def test_cover_with_all_roof_columns_owned_by_another_feature_is_refused(self):
+        eaves = {(x, ROOF_Y, z): SLAB for x, z in _columns(30, 20, 36, 24)}
+        with JournalWorld() as world:
+            world.build('w1', 'feature', eaves, cell=(0, 0))
+            with self.assertRaisesRegex(SystemExit, 'w200: cover A places no roof block'):
+                _build(_canopy_spec(), self.index)
+
+    def test_cover_with_all_roof_columns_already_planned_is_refused(self):
+        with mock.patch.object(F.Build, '_lay_roof_covers', autospec=True) as lay:
+            def prefill(builder):
+                for x, z in _columns(30, 20, 36, 24):
+                    builder.set(x, ROOF_Y, z, 'bricks')
+                return F.roof_cover.lay(builder, builder.roof_covers, grids=builder.zone_data,
+                                        wall=builder.wall)
+            lay.side_effect = prefill
+            with self.assertRaisesRegex(SystemExit, 'w200: cover A places no roof block'):
+                _build(_canopy_spec(), self.index)
+
+    def test_cover_with_the_last_roof_column_filtered_is_refused(self):
+        index = _Index(('200', 'roof', _square(30, 20, 31, 21)))
+        with JournalWorld() as world:
+            world.build('ground_owner', 'ground', {(30, ROOF_Y, 20): 'minecraft:stone'}, cell=(0, 0))
+            with self.assertRaisesRegex(SystemExit, 'w200: cover A places no roof block'):
+                _build(_canopy_spec(), index)
 
     def test_post_block_can_be_named_or_left_out(self):
         fenced, _ = _build(_canopy_spec(post='oak_fence'), self.index)
@@ -108,7 +135,8 @@ class CanopyTest(unittest.TestCase):
         margin = {(31, ROOF_Y, z): 'minecraft:air' for z in range(20, 24)}
         with JournalWorld() as world:
             world.build('w1', 'feature', {**eaves, **margin}, cell=(0, 0))
-            plan, _ = _build(_canopy_spec(), self.index)
+            plan, out = _build(_canopy_spec(), self.index)
+        self.assertIn('cover A: 20 roof column(s)', out)
         self.assertFalse(set(eaves) & set(plan.cells))
         for q in margin:
             self.assertEqual(plan.cells[q], SLAB)
@@ -173,6 +201,7 @@ class AttachedCoverTest(unittest.TestCase):
     def test_house_build_lays_a_porch_cover_and_keeps_the_house_columns_under_it(self):
         with JournalWorld():
             builder, plan = self._porch_house()
+        rewrite_bottom_half_slabs(plan)
         self.assertEqual(builder.houses[0].cells, _columns(10, 20, 17, 26))
         for x, z in _columns(11, 26, 16, 29):
             self.assertEqual(plan.cells[x, ROOF_Y, z].split('[')[0], 'minecraft:smooth_stone_slab')
