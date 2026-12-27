@@ -302,21 +302,28 @@ class LayerReapply:
     def _check_masks(self, args) -> None:
         """Refuse a drifted or missing trees/decor mask now, not after earlier layers are undone."""
         import layer_redo
+        from block_store import tolerance_notes
         from cell_journal import Refused
         masked = [(cell, layer) for cell, layer in self.undos if layer != 'ground']
         if not masked:
             return
         from site_kit import fresh_planning_world
         world = fresh_planning_world(strict=True)
+        swaps = set()
         for cell, layer in masked:
             backend = layer_redo.LayerCommands(args.world, cell)
             refusal, left = layer_redo.mask_check(self.registry, cell, layer, True, backend.has_mask,
-                                                  world, args.skip_changed)
+                                                  world, args.skip_changed, swaps=swaps)
             if refusal:
-                raise Refused(f'{_label(cell)} {refusal}')
+                break
             if left:
                 print(f'reapply {self.feature}: {_label(cell)} {layer}: --skip-changed leaves '
                       f'{len(left)} drifted mask position(s) in place')
+        if not args.apply or refusal:
+            for note in tolerance_notes(0, len(swaps)):
+                print(f'reapply {self.feature}: {note}')
+        if refusal:
+            raise Refused(f'{_label(cell)} {refusal}')
 
     def _check_undos(self, policy) -> None:
         """``element_undo``'s rebuild-readiness gate for every undo, in run order."""

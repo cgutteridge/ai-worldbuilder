@@ -1126,6 +1126,23 @@ class TestUndo(Base):
             self.reg.change(Undo(name), self.apply)
         self.assertEqual(self.blocks.read(P(0, 0)), DIRT)
 
+    def test_undo_unwinds_dirt_grass_swaps_to_the_undone_builds_recorded_prior(self):
+        a, b, c = P(0, 0), P(0, 0, 1), P(0, 0, 2)
+        coarse = 'minecraft:coarse_dirt'
+        self.blocks.write_many({a: STONE, b: GREY, c: STONE})
+        self.blocks.flush()
+        self.build('a', 'feature', {a: GRASS, b: DIRT, c: GRASS})
+        self.blocks.write_many({a: DIRT, b: GRASS, c: coarse})
+        self.blocks.flush()
+        self.build('b', 'feature', {a: GLASS, b: GLASS, c: GLASS}, modifies=('a',))
+        self.reg.change(Undo('a'), self.apply)
+
+        receipt = self.reg.change(Undo('b'), self.apply)
+
+        self.assertEqual(self.applied[-1].unwound, {a, b})
+        self.assertEqual(self.blocks.read_many([a, b, c]), {a: STONE, b: GREY, c: coarse})
+        self.assertEqual((receipt.status, receipt.dirt_grass), ('landed', 2))
+
     def test_undo_keeps_a_prior_block_the_undone_build_did_not_put_there(self):
         self.build('a', 'feature', {P(0, 0): STONE})
         self.blocks.write(P(0, 0), GLASS)                             # by hand, after a

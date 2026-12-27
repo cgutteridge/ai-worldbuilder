@@ -255,7 +255,7 @@ class Writes:
     @param ghost_filled: undo positions restored to ghost ground instead of the (air) prior
     @param kept: hand-changed positions an undo leaves out of ``cells`` (see :class:`Undo`)
     @param unwound: undo positions restored past the block of a build undone since the prior snapshot
-    @param dirt_grass: undo positions where a dirt/grass swap was accepted during conflict checks
+    @param dirt_grass: undo positions where a dirt/grass swap was accepted during checks
     @param block_nbt: ``(pos, snbt)`` block entity data to merge after the blocks (rollback from a backup)
     """
 
@@ -2078,16 +2078,18 @@ class CellRegistry:
             out.update(cleared)
         return out
 
-    def _unwind_undone(self, restore: dict[Pos, str], taken: Mapping[Pos, int]) -> set[Pos]:
+    def _unwind_undone(self, restore: dict[Pos, str], taken: Mapping[Pos, int]) -> tuple[set[Pos], set[Pos]]:
         """Rewrite prior-snapshot restores that hold the block of a build undone since (#704).
 
         That build's undo left the position alone because a later build had it, so the block
         must not come back: its own prior is used instead, down the chain. A snapshot block it
         did not put there (a hand change), or one of a build undone before the snapshot, stays.
+        Dirt/grass swaps still belong to the build that placed the original block. The undo
+        writes that build's recorded prior state verbatim.
 
         @param restore: ``{pos: state}`` to write; edited in place for the positions in ``taken``
         @param taken: ``{pos: seq of the build whose begin took the snapshot}``
-        @returns: positions changed
+        @returns: positions changed and positions accepted as dirt/grass swaps
         """
         size = self.cell_size if self.cell_size is not None else cellmath.cell_size()
         # Dated by the landing line: reconcile can land a mismatched undo after later builds.
@@ -2097,6 +2099,7 @@ class CellRegistry:
         for p, seq in taken.items():
             queue.setdefault(seq, []).append(p)
         changed: set[Pos] = set()
+        swapped: set[Pos] = set()
         while queue:
             at = max(queue)
             by_cell: dict[Cell, set[Pos]] = {}
@@ -2116,15 +2119,20 @@ class CellRegistry:
                     blob = self._blob(e.blob)
                     last.update((p, (e, blob[p])) for p in wanted & blob.keys())
                 for p, (e, state) in last.items():
-                    if e.undone and (same_state(state, restore[p]) or dirt_grass_swap(state, restore[p])):
+                    if not e.undone:
+                        continue
+                    if same_state(state, restore[p]):
                         moved.setdefault(e.seq, []).append(p)
+                    elif dirt_grass_swap(state, restore[p]):
+                        moved.setdefault(e.seq, []).append(p)
+                        swapped.add(p)
             for seq, positions in moved.items():
                 prior = self._entries[seq].prior
                 cells = self._blob(prior) if prior is not None else {}
                 restore.update((p, cells.get(p, AIR)) for p in positions)
                 changed.update(positions)
                 queue.setdefault(seq, []).extend(positions)
-        return changed
+        return changed, swapped
 
     def _drop_changed(self, erase: dict[Pos, str], wrote: Mapping[Pos, str], *,
                       in_cleared_space: bool = False) -> tuple[list[Pos], set[Pos]]:
@@ -2222,18 +2230,18 @@ class CellRegistry:
             prior_cells = self._blob(prior)
             erase.update((p, prior_cells.get(p, AIR)) for p in fallback)
             del prior_cells
-        unwound = self._unwind_undone(erase, taken)
+        unwound, swapped = self._unwind_undone(erase, taken)
         # A clear whose restore is what it wrote (air over air) changed nothing.
         for p, state in cleared.items():
             if same_state(erase[p], state):
                 del erase[p]
         kept: list[Pos] = []
-        swapped: set[Pos] = set()
+        checked_swaps: set[Pos] = set()
         if u.keep_changed:
-            kept, swapped = self._drop_changed(erase, wrote)
+            kept, checked_swaps = self._drop_changed(erase, wrote)
         elif keep_cleared and not u.restore_cleared and any(e.pass_ == 'feature' for e in targets):
             # #711: a block put by hand into space a feature cleared survives its undo.
-            kept, swapped = self._drop_changed(erase, cleared, in_cleared_space=True)
+            kept, checked_swaps = self._drop_changed(erase, cleared, in_cleared_space=True)
         # A feature built before its cell's ghost left those columns outside the ghost plan, so
         # nothing owns them and the prior is air: undo would dig a pit under the footprint.
         # Fall back to the ghost (lidar height) the cell is meant to have.
@@ -2265,7 +2273,7 @@ class CellRegistry:
             record.setdefault('meta', {})['kept'] = [list(p) for p in kept]
         writes = Writes(record['plan'], first.pass_, erase, 'undo', u,
                         ghost_filled=frozenset(ghost_filled), kept=frozenset(kept),
-                        unwound=frozenset(unwound), dirt_grass=frozenset(swapped))
+                        unwound=frozenset(unwound), dirt_grass=frozenset(swapped | checked_swaps))
         return _Prepared(record, writes, bool(u.strict))
 
     def _begin(self, prep: _Prepared) -> Ticket:

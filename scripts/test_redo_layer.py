@@ -744,6 +744,45 @@ class TestSkipChanged(unittest.TestCase):
                 self.assertNotIn('left_changed', result)
             command.assert_not_called()
 
+    def test_mask_preflight_reports_swaps_once_without_hiding_true_conflicts(self):
+        import contextlib
+        import io
+        from unittest import mock
+        from layer_redo import LayerCommands
+        from pass_mask import build_mask
+
+        a, b, c = (2, 61, 9), (3, 61, 9), (4, 61, 9)
+        grass, dirt = 'minecraft:grass_block', 'minecraft:dirt'
+        planned = {a: grass, b: dirt, c: grass}
+        with JournalWorld() as jw, contextlib.ExitStack() as stack:
+            jw.seed((0, 0), ground=True)
+            jw.build('seed_0_0_decor', 'decor', planned, cell=(0, 0))
+            mask = build_mask('decor', (0, 0), 'seed_0_0_decor', planned, lambda p: True)
+            jw.blocks.write_many({a: dirt, b: grass, c: 'minecraft:coarse_dirt'})
+            backend = LayerCommands('demo', (0, 0))
+            self.patches(jw, mask, backend, stack)
+            command = stack.enter_context(mock.patch.object(backend, 'command'))
+            for live in (False, True):
+                with self.subTest(live=live), contextlib.redirect_stdout(io.StringIO()) as out:
+                    refused = redo((0, 0), ['decor'], backend, live=live)
+                    self.assertFalse(refused['ok'])
+                    self.assertIn('1 undo mask conflicts', refused['failed']['reason'])
+                    self.assertEqual(out.getvalue().count('accepted 2 dirt/grass swap(s)'), 1)
+            command.assert_not_called()
+
+            backend.skip_changed = True
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                preview = redo((0, 0), ['decor'], backend, live=False)
+            self.assertTrue(preview['ok'])
+            self.assertEqual(preview['left_changed']['decor']['count'], 1)
+            self.assertEqual(out.getvalue().count('accepted 2 dirt/grass swap(s)'), 1)
+
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                result = redo((0, 0), ['decor'], backend, live=True)
+            self.assertTrue(result['ok'])
+            self.assertNotIn('dirt/grass swap(s)', out.getvalue())
+            self.assertIn('element_undo.py', [call.args[0] for call in command.call_args_list])
+
     def test_with_the_option_undo_gets_it_and_the_report_lists_the_left_positions(self):
         import contextlib
         from unittest import mock
