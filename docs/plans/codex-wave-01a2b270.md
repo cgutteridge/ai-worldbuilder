@@ -23,4 +23,9 @@ Grass reading as dirt, or dirt as grass, never fails a check (#791) is claimed
 at `a94882ad`. Worker `/root/task791` owns branch `task/791-grass-dirt-checks` in
 `/Users/cjg/Projects/ai-worldbuilder/.worktrees/791`. The non-builder dispatch
 gate passed with 66% remaining. Implementation, independent review, and the
-read-only world acceptance check are pending.
+read-only world acceptance check passed. Review approved
+`0ebae47798149ab53da109611231ad652ec80ee5` after one reporting fix.
+Both full merge-gate suites passed. Southampton read-only reconcile reported
+a clean journal and 47 accepted grass/dirt swaps. Merged as
+`287521687dc49dbbf49fe66697cb6cb4ff792473`, closed at `db7f9b2e`, and removed
+the merged worktree and branch.
