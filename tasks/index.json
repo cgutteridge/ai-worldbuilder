@@ -44,13 +44,13 @@
     {
       "id": 799,
       "title": "Site lock and merge gate gaps left after 782",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from the review of task 782 (atomic site lock, code merges claim every world's lock). None blocked the merge; checked on synthetic fixtures only.\n(1) A code merge takes over and deletes a stale lock left by a crashed rebuild, losing the evidence site_recover reads.\n(2) site_recover.recover's except path rewrites or unlinks the lock without the flock.\n(3) Every non-hidden directory under worlds/ gets a site/ directory created.\n(4) A corrupt LOCK.json raises a raw JSONDecodeError (fails safe).\n(5) Two concurrent code merges can refuse each other instead of queueing.\n(6) No tests for partial acquisition or release on SIGTERM.\n(7) Multi-step skills such as purge run separate site_lock.py steps, so a merge can land between them.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/799", "claimedChatId": "01a2b9b9-2a86-75e0-a3ba-4c68665fbd34"},
     {
       "id": 800,
       "title": "Doorway protection gaps left after 792",
