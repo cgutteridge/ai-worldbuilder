@@ -45,7 +45,7 @@ from entrance_approach import door_clearance  # noqa: E402
 from place_config import plan_name  # noqa: E402
 from surface_probe import ground_at, ground_missing_reason, is_water, raised_over_terrain, short_id, surface_y, terrain_y  # noqa: E402
 from pass_mask import build_mask, cell_bounds, clip_to_cell  # noqa: E402
-from tree_species import SPECIES  # noqa: E402
+from tree_species import DEFAULT_SPECIES, SPECIES, has_silhouette  # noqa: E402
 from tree_voxels import RNG_SEED, bush_voxels, tree_voxels  # noqa: E402
 import cellmath
 from cellmath import CELL  # noqa: E402
@@ -406,6 +406,7 @@ CROWN_SNAP_MIN_NDSM_M = 3.0
 # The default is a floor: the map says where a tree stands, the evidence says how big it is (#805).
 MAPPED_TREE_R = 3.0
 MAPPED_YOUNG_TREE_R = 2.0
+SPECIES_FIT_SLACK = 1.5       # blocks a species crown may fall short of an evidenced radius
 MAPPED_SIZE_MATCH = 3         # blocks: a read crown centred this close to a mapped tree is that tree
 TREE_ROW_SPACING = 4          # blocks between crowns sampled along natural=tree_row
 
@@ -686,6 +687,20 @@ def choose_species(cell: tuple[int, int], x: int, z: int, weights: dict) -> str:
     names = sorted(weights)
     rnd = random.Random(f'tree_species:{cell[0]}:{cell[1]}:{x}:{z}')
     return rnd.choices(names, weights=[weights[name] for name in names])[0]
+
+
+def species_for_size(species: str, r: float) -> str:
+    """Drop a placeholder species whose fixed crown is much narrower than an evidenced radius.
+
+    A silhouette species builds its own crown and ignores ``r``; oak follows it.
+
+    @param species: class-mix choice, a key of ``SPECIES``
+    @param r: evidenced crown radius
+    @returns: ``species``, or the default oak when its crown would shrink the tree
+    """
+    if has_silhouette(species) and SPECIES[species].crown[0] < r - SPECIES_FIT_SLACK:
+        return DEFAULT_SPECIES
+    return species
 
 
 def voxels_for(x: int, z: int, gy: int, r: float, *, species: str = 'oak') -> dict:
@@ -1107,6 +1122,8 @@ def plan_cell(cell: tuple[int, int], plan: Plan, world: World, inputs: TreeInput
         cls = inputs.land_classes.get(origin, 'unknown')
         # Bushes stay the existing leaf clump. Only tree crowns take a species.
         species = None if r < MIN_CROWN_R + 0.2 else choose_species(cell, *origin, species_weights[cls])
+        if species is not None and observed:
+            species = species_for_size(species, r)
         x, z = origin
         kind_name = 'bush' if species is None else 'tree'
         if kind_name in skip_kinds:

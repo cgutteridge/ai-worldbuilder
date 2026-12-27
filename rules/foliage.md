@@ -101,6 +101,8 @@ Radius guide: r>=6 plane tree, 3.5-6 mid tree, 2-3.5 small round, <2 bush (leave
 A mapped tree takes its position from the map and its radius from evidence: the hand-read crown it
 covers, else the larger of the detector crown and the lidar canopy extent. The mapped default
 (r3, r2 with no lidar peak) is a floor, not the size.
+A class-mix species with a fixed crown (birch, dark oak) is only a placeholder: on a mapped,
+hand-read or extra crown much wider than it, the tree is built as oak, which follows the radius.
   1 python3 shims/google_window.py --world <world> crop --at X,Z --half 32x16 --ppb 13
     Read the cached gridded crop PNG; read centre and radius from the grid.
   2 Write crowns into reference/trees-aerial-crowns.json (zones = the part read).
