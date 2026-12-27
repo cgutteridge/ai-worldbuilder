@@ -22,16 +22,7 @@
       "builderTask": false,
       "notes": "Tunnels, culverts and built work coexist whichever is built first; merges former 783 and 786 (owner grill, 2026-12-26).\n\n(1) Tunnel after build. Footway tunnels are refused where the cell's ground or a building already owns the blocks (cells 48,-47 and 50,-45), which gates trees, decor and labels.\n(2) Culverts should not be built underground - just skip them. A builder reported that w146986209's footing (cell 47,-46) replaced 357 underground culvert blocks, 78 of them water (not independently checked).\n\nDone: a tunnel or building passage can be applied after ground and buildings without an owner-blind overwrite; footing fill leaves another owner's underground water and bores, or refuses and says so; synthetic tests for both orders.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26)."
     },
-    {
-      "id": 787,
-      "title": "Unbuildable indoor footbridges do not block a cell's ground",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Cut down from building indoor footbridges (owner grill, 2026-12-26).\n\nstructure_build refuses indoor corridor footbridges (ways tagged indoor, highway=corridor) in cell 47,-46, so the ground there cannot go in.\n\nDone: such a bridge is marked \"not built yet\" automatically, with the reason, and no longer blocks the cell's ground or later layers; the owner does not have to dismiss it; synthetic test. Building these bridges is out of scope.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26)."
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/787", "claimedChatId": "01a2b270-ef7e-7b60-8937-fd205f22b342"},
+    
     {
       "id": 788,
       "title": "Margin clearing leaves neighbouring trees and decor",
