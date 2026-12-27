@@ -23,7 +23,15 @@ Stages can be revisited: a review that fails, a new snag or a new finding sends 
 ## 1. 🔍 Investigate
 
 1. **Orient.** Name the thread 🔍. `issues.py digest`, `list`, then `show` the issues in play. Regressions (reopened issues, snags flagged REGRESSION) come first.
-2. **Find causes.** For each `open` issue without a cause: read the code path named by the stage, the plan, the evidence. State the cause plainly, with the evidence that supports it and what you could not verify. Propose it via `issues.py diagnose --cause ... --stage ...`. Stages are free text (e.g. "feature windows", "ground classify"). The proposal waits for stage 2.
+2. **Eye check the AI's own reports** (owner decision 2026-12-27). An `open` issue with no cause and no owner snag (every snag `agent`) stays undiagnosed until the owner has seen it in game and given it a snag photo. One issue per stop:
+   - Move the owner to the spot as in the `snag` skill's survey (section B).
+   - Ask, giving the plain title, what was reported and the evidence: "Do you see it? If so, aim your view at it and say what you see."
+   - **Seen:** capture their view and file an owner snag on the same issue (`snag` skill, section A; their words verbatim, `--source user`).
+   - **Not there:** `wontfix`, reason "owner looked, not there".
+   - **Unsure, or no answer:** leave it open with no cause.
+
+   Done when each such issue has an owner snag with a photo, is closed, or is named in the report as waiting for the owner.
+3. **Find causes.** For each `open` issue with an owner snag and without a cause: read the code path named by the stage, the plan, the evidence. State the cause plainly, with the evidence that supports it and what you could not verify. Propose it via `issues.py diagnose --cause ... --stage ...`. Stages are free text (e.g. "feature windows", "ground classify"). The proposal waits for stage 2.
 
 ### Escalation
 
