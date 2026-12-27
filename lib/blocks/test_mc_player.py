@@ -1,9 +1,17 @@
-"""mc_player.move_player requires why and tells before MCP moves."""
+"""Player moves tell before MCP calls and the CLI respects the site lock."""
+import contextlib
+import io
+import json
+import os
+import tempfile
+import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import mc_paced
 import mc_player
+import site_lock
 
 
 class _Fake(mc_paced.Paced):
@@ -70,6 +78,25 @@ class TestMovePlayer(unittest.TestCase):
             self.assertIsNotNone(spec.origin, mod_name)
             py_compile.compile(spec.origin, doraise=True)
 
+
+class TestPlayerCLI(unittest.TestCase):
+    def setUp(self):
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        self.lock = Path(tempdir.name) / 'LOCK.json'
+        lock_path = mock.patch.object(site_lock, 'LOCK', self.lock)
+        lock_path.start()
+        self.addCleanup(lock_path.stop)
+        env = mock.patch.dict(os.environ, {'SITE_LOCK_FILE': str(self.lock)})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop('SITE_OWNER', None)
+
+    def write_lock(self, owner, *, age_secs=0):
+        self.lock.write_text(json.dumps({
+            'owner': owner, 'task': 'rebuild the bridge', 'heartbeat': time.time() - age_secs,
+        }), encoding='utf-8')
+
     def test_cli_move_requires_why(self):
         with self.assertRaises(SystemExit) as cm:
             mc_player.main(['move', '--pos', '1,2,3'])
@@ -92,6 +119,41 @@ class TestMovePlayer(unittest.TestCase):
         self.assertEqual(kwargs['position'], [1.0, 2.0, 3.0])
         self.assertEqual(kwargs['facing'], [1.0, 0.0, 3.0])
         self.assertEqual(kwargs['gamemode'], 'creative')
+
+    def test_cli_refuses_position_and_gamemode_changes_while_another_owner_holds_lock(self):
+        self.write_lock('bridge-builder')
+        for operation in (['--pos', '1,2,3'], ['--gamemode', 'spectator']):
+            with self.subTest(operation=operation):
+                stderr = io.StringIO()
+                with mock.patch.object(mc_player, 'Paced') as client, contextlib.redirect_stderr(stderr):
+                    rc = mc_player.main(['move', '--why', 'survey', *operation])
+                self.assertNotEqual(rc, 0)
+                self.assertIn('bridge-builder', stderr.getvalue())
+                self.assertIn('rebuild the bridge', stderr.getvalue())
+                client.assert_not_called()
+
+    def test_cli_allows_move_for_owner_or_override_and_with_stale_or_merge_lock(self):
+        for owner, site_owner, age_secs, options in (
+            ('bridge-builder', 'bridge-builder', 0, []),
+            ('bridge-builder', 'surveyor', 0, ['--override']),
+            ('bridge-builder', 'surveyor', site_lock.STALE_MIN * 60 + 1, []),
+            ('merge-123', 'surveyor', 0, []),
+        ):
+            with self.subTest(owner=owner, site_owner=site_owner, age_secs=age_secs, options=options):
+                self.write_lock(owner, age_secs=age_secs)
+                client = _Fake()
+                with mock.patch.dict(os.environ, {'SITE_OWNER': site_owner}), \
+                        mock.patch.object(mc_player, 'Paced', return_value=client):
+                    rc = mc_player.main(['move', '--why', 'survey', '--pos', '1,2,3', *options])
+                self.assertEqual(rc, 0)
+                self.assertEqual([name for name, _ in client.sent], ['player_send_message', 'entity_teleport'])
+
+    def test_cli_tell_during_another_owners_lock(self):
+        self.write_lock('bridge-builder')
+        client = _Fake()
+        with mock.patch.object(mc_player, 'Paced', return_value=client):
+            self.assertEqual(mc_player.main(['tell', '--why', 'survey is waiting']), 0)
+        self.assertEqual([name for name, _ in client.sent], ['player_send_message'])
 
 
 class TestTellPrefix(unittest.TestCase):

@@ -8,8 +8,11 @@ Library-first. Scripts import ``move_player`` / ``restore_player``. Agents use t
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import sys
 
+import site_lock
 from mc_paced import D, UUID, Paced, xyz
 
 RESTORE_WHY = 'Put you back where you were.'
@@ -130,6 +133,7 @@ def main(argv=None) -> int:
     move.add_argument('--pos', help='x,y,z eye position')
     move.add_argument('--facing', help='optional look-at x,y,z')
     move.add_argument('--gamemode', choices=('creative', 'spectator', 'survival', 'adventure'))
+    move.add_argument('--override', action='store_true', help='bypass the site lock check when the owner asks')
 
     tell = sub.add_parser('tell', help='chat only (still requires --why)')
     tell.add_argument('--why', required=True, help='message body shown in Minecraft chat')
@@ -141,6 +145,14 @@ def main(argv=None) -> int:
             return 0
         if not args.pos and not args.gamemode:
             p.error('move needs --pos and/or --gamemode')
+        lock = None if args.override else site_lock.read()
+        if site_lock.fresh(lock):
+            owner = lock['owner']
+            if owner != os.environ.get('SITE_OWNER') and not re.fullmatch(r'merge-[0-9]+', owner):
+                raise ValueError(
+                    f'Player move refused. {owner} holds the site lock for {lock["task"]}. '
+                    'Wait for the lock to be released.'
+                )
         move_player(
             why=args.why,
             position=_parse_xyz(args.pos) if args.pos else None,
