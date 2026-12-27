@@ -125,17 +125,7 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up to task 794 (negative result), filed at the owner's request 2026-12-27. World snag S-219: a mapped major road with no width tag is built at about half its real paved width. Read docs/plans/794-carriageway-width-signal-2026-12-26.md first for the controls, numbers and method.\n\nOWNER DECISION 2026-12-27: do not use Ordnance Survey (OS) data. The OS \"next proposal\" in that document is dropped. Use OpenStreetMap (OSM) and aerial data.\n\nDELIVERABLE\n(1) Base signal: kerb-to-kerb spans on mapped OSM crossings, carried along the same road (same ref or name, class, lanes and direction) from sites clear of junctions. The kerb nodes are in the county .pbf but not in the cached cell clips, so getting them to the ground layer is part of the work.\n(2) Owner direction: for major roads, aerial data can confirm or augment the width. Add a deterministic numerical aerial check that confirms the kerb-derived width or adjusts it where the two disagree, including stretches with no crossing nearby. Define \"major\" from road class (motorway, trunk, primary; decide on secondary from evidence).\nAerial alone did not work in 794: the median for one stretch ran from 6.8 to 16.6 blocks by method and threshold, ordinary two-lane controls gave false positives, and shoulders, parking and shadow were not separated. State the agreement rule between sources before measuring, and test it on controls.\nKnown limit: the S-219 stretch has no crossing near it; the nearest observations on the same road are 356 and 570 blocks away, both within 20 m of a junction. The rule may not reach it.\n(3) If the rule passes, implement it generically in the tool, with provenance and the selected width printed, and tests. Download through the shared plan-and-log rule. Otherwise close with the measured findings.\n\nACCEPTANCE. Held-out test: predicting each primary two-lane kerb site from other sites on the same road gives a median absolute difference within 1.5 m, and each of the four ordinary two-lane controls named in the findings stays within 1.5 m of its own span. With aerial adjustment the same bounds hold, and explicit width tags are unchanged. A later, separately authorised ground redo checks S-219.\n\nbuilderTask false while the aerial measurement is numerical; reassess if a model is to read imagery.\n"
-    },
-    {
-      "id": 803,
-      "title": "Ground layer skips terrain under a neighbour's tree crowns",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": true,
-      "notes": "lib/layers/ground_layer.py free_columns skips a column as 'structure build' when its only owner is a neighbouring cell's trees pass mask (crown blocks above ground), so the ground below stays ghost along cell edges. southampton-build 46,-45: 311 north/east edge columns (x 5932 reads black concrete live).\nDone: crown-only ownership above terrain does not block ground; the crown blocks are untouched (ADR 010); a structure build's columns are still skipped; unit tests cover both."
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/803"}
+    }
   
     
     
