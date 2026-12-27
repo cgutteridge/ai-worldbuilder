@@ -125,6 +125,18 @@ class ReadBuilding(unittest.TestCase):
         self.assertIn('cached', RW.summary_line(again))
         self.assertEqual(again['patch']['roofs']['kind'], 'pitched')
 
+    def test_an_answer_stored_under_a_versioned_id_serves_the_family_alias(self):
+        def read(role, runner, cache):
+            return RW.read_building('1', 'bricks', loader=lambda _w: loaded(TR.shop), role_id=role,
+                                    cache_dir=cache, runner=runner)
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = Runner(pitched_text())
+            read(ROLE, runner, Path(tmp))
+            again = read('opus-low', runner, Path(tmp))
+            self.assertEqual((runner.calls, again['asks'][0]['cached']), (1, True))
+            for other in ('opus-high', 'sonnet-low'):
+                self.assertFalse(read(other, runner, Path(tmp))['asks'][0]['cached'], other)
+
     def test_a_different_plan_is_not_served_from_the_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             runner = Runner(pitched_text())
