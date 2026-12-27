@@ -61,16 +61,7 @@
       "builderTask": false,
       "notes": "Follow-ups from the review of task 792 (later house builds keep clear the headroom over a landed door's sill and treads). Checked on synthetic fixtures only; the site_patrol acceptance needs an authorised rebuild and was not run.\n(1) feature_build does not protect landed doorways.\n(2) With floors 1-2 apart, reapplying the first house needs the second undone first.\n(3) Dropping 4 or fewer cells can leave a hole in the later house's wall.\n"
     },
-    {
-      "id": 801,
-      "title": "sidewalk=no: slow side scan and bend cases left after 793",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-ups from the review of task 793 (sidewalk=no suppresses inferred kerbs). None blocked the merge; checked on synthetic fixtures only.\n(1) _left_of in lib/sources/ground_sources.py scans every segment for every column of the whole way for one-sided tags (229 s measured at 30,000 blocks, 1,500 nodes). Bound claims to cellmath.bounds(cell, MARGIN).\n(2) Wrong side on the outer corner of bends sharper than 90 degrees.\n(3) Where duplicate extracts hold a way with and without the tag, the untagged copy wins.\n(4) No test for a bent or diagonal tagged way.\n"
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/801", "claimedChatId": "01a2b270-ef7e-7b60-8937-fd205f22b342"},
+    
     {
       "id": 802,
       "title": "Widen major roads from OSM kerb crossings, confirmed by aerial data",
