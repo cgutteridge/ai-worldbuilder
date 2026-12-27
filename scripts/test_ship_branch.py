@@ -12,6 +12,8 @@ import json
 import os
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -523,6 +525,97 @@ class ShipBranchSiteLockTest(unittest.TestCase):
         worktree = self.root.parent / 'wt'
         _git(self.root, 'worktree', 'add', str(worktree), '-b', 'task/x')
         self.assertEqual(sb.world_lock_paths(worktree), [self.lock])
+
+    def test_non_world_directories_do_not_get_site_directories(self) -> None:
+        scratch = self.root / 'worlds' / 'downloads'
+        scratch.mkdir(parents=True)
+        hidden = self.root / 'worlds' / '.cache'
+        hidden.mkdir()
+
+        self.assertEqual(sb.world_lock_paths(self.root), [self.lock])
+        self.assertFalse((scratch / 'site').exists())
+        self.assertFalse((hidden / 'site').exists())
+
+    def test_stale_rebuild_lock_is_preserved_for_recovery(self) -> None:
+        _add_branch_commit(self.root, 'task/x', 'feature.py', 'x = 1\n')
+        _git(self.root, 'worktree', 'add', str(self.root.parent / 'wt'), 'task/x')
+        sb.site_lock.claim('rebuild-7', 'reapply shop', path=self.lock)
+        before = self.lock.read_bytes()
+
+        with mock.patch.object(sb.site_lock, 'STALE_MIN', 0):
+            code, err = self._merge()
+
+        self.assertEqual(code, sb.run_tests_mod.EXIT_LOCKED)
+        self.assertIn('(stale)', err)
+        self.assertEqual(self.lock.read_bytes(), before)
+
+    def test_corrupt_lock_refuses_merge_without_rewriting_it(self) -> None:
+        _add_branch_commit(self.root, 'task/x', 'feature.py', 'x = 1\n')
+        _git(self.root, 'worktree', 'add', str(self.root.parent / 'wt'), 'task/x')
+        self.lock.write_text('{broken', encoding='utf-8')
+
+        code, err = self._merge()
+
+        self.assertEqual(code, sb.run_tests_mod.EXIT_LOCKED)
+        self.assertIn('Corrupt site lock', err)
+        self.assertEqual(self.lock.read_text(encoding='utf-8'), '{broken')
+
+    def test_partial_acquisition_releases_every_earlier_world(self) -> None:
+        other = self.root / 'worlds' / 'synthetic-2' / 'site' / 'LOCK.json'
+        other.parent.mkdir(parents=True)
+        sb.site_lock.claim('rebuild-7', 'busy', path=other)
+
+        with sb._site_locks([self.lock, other], 'merge') as (hold, _release):
+            with self.assertRaises(sb.SiteBusy):
+                hold()
+
+        self.assertFalse(self.lock.exists())
+        self.assertEqual(sb.site_lock.read(other)['owner'], 'rebuild-7')
+
+    def test_concurrent_merge_lock_acquisitions_queue(self) -> None:
+        first_entered = threading.Event()
+        release_first = threading.Event()
+        second_entered = threading.Event()
+
+        def first():
+            with sb._site_locks([self.lock], 'first') as (hold, _release):
+                hold()
+                first_entered.set()
+                release_first.wait(5)
+
+        def second():
+            first_entered.wait(5)
+            with sb._site_locks([self.lock], 'second') as (hold, _release):
+                hold()
+                second_entered.set()
+
+        with mock.patch.object(sb.signal, 'signal', return_value=None):
+            threads = [threading.Thread(target=first), threading.Thread(target=second)]
+            for thread in threads:
+                thread.start()
+            self.assertTrue(first_entered.wait(5))
+            time.sleep(.1)
+            self.assertFalse(second_entered.is_set())
+            release_first.set()
+            for thread in threads:
+                thread.join(5)
+        self.assertTrue(second_entered.is_set())
+        self.assertFalse(self.lock.exists())
+
+    def test_sigterm_path_releases_claim(self) -> None:
+        handlers = []
+
+        def install(_sig, handler):
+            handlers.append(handler)
+            return None
+
+        with mock.patch.object(sb.signal, 'signal', side_effect=install):
+            with self.assertRaises(SystemExit) as raised:
+                with sb._site_locks([self.lock], 'merge') as (hold, _release):
+                    hold()
+                    handlers[0](sb.signal.SIGTERM, None)
+        self.assertEqual(raised.exception.code, 128 + sb.signal.SIGTERM)
+        self.assertFalse(self.lock.exists())
 
 
 class TipTestPlanMappingTest(unittest.TestCase):

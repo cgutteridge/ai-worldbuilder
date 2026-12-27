@@ -412,11 +412,13 @@ class TestRecover(Aborted):
         self.abort(fill_limit=1)
         self.set_lock('alice', age_min=200)
         FakePaced.skip_fills = True                      # e.g. unloaded chunks: fills do nothing
-        res = self.recover()
+        with mock.patch.object(site_lock, 'replace', wraps=site_lock.replace) as replace:
+            res = self.recover()
         self.assertEqual(res['action'], 'failed')
         self.assertIn('did not read back', res['detail'][-1])
         self.assertEqual(self.entry().status, 'begun')
         self.assertEqual(site_lock.read()['owner'], 'alice')
+        replace.assert_called_once()
 
     def test_missing_backup_file_fails_and_writes_nothing(self):
         self.abort(fill_limit=1)
@@ -428,6 +430,23 @@ class TestRecover(Aborted):
         res = self.recover()
         self.assertEqual(res['action'], 'failed')
         self.assertEqual(dict(self.blocks._blocks), broken)
+        self.assertEqual(self.entry().status, 'begun')
+
+    def test_lost_claim_race_does_not_restore_over_the_new_owner(self):
+        self.abort(fill_limit=1)
+        self.set_lock('alice', age_min=200)
+        real_claim = site_lock.claim
+
+        def lose_race(_owner, _task):
+            real_claim('bob', 'new build')
+            raise SystemExit('Held by bob')
+
+        with mock.patch.object(site_lock, 'claim', side_effect=lose_race):
+            res = self.recover(restorer=lambda s, p: self.fail('must not restore'))
+
+        self.assertEqual(res['action'], 'failed')
+        self.assertIn('current lock left untouched', ' '.join(res['detail']))
+        self.assertEqual(site_lock.read()['owner'], 'bob')
         self.assertEqual(self.entry().status, 'begun')
 
     def test_wrong_open_world_is_refused_before_any_write(self):

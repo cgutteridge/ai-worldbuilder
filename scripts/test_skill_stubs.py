@@ -42,6 +42,14 @@ class SkillStubsTest(unittest.TestCase):
         self.assertIn('over-budget', text)
         self.assertIn('killed', text)
 
+    def test_purge_keeps_one_site_lease_across_the_sequence(self) -> None:
+        """#799: separate purge steps must not leave a merge-sized gap."""
+        text = (REPO_ROOT / '.agents/skills/purge/SKILL.md').read_text(encoding='utf-8')
+        self.assertIn('Claim one lease before the first live erase step', text)
+        self.assertIn('Keep that lease across every dry run, apply, readback and follow-up', text)
+        self.assertIn('do not wrap separate steps in `site_lock.py run`', text)
+        self.assertIn('only after §3 proves the scope empty', text)
+
 
 if __name__ == '__main__':
     unittest.main()

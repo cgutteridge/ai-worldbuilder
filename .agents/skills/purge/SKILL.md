@@ -22,7 +22,7 @@ Done when the user has said yes to a counted scope.
 
 ## 1. Erase blocks, deepest first
 
-Follow `rules/slow-commands.md#execution` for every live step: `python3 scripts/site_lock.py --world <world> run <owner> "purge <scope>" -- <cmd>`. Dry run first when the command has one. Order is the reverse of the build order, and a later pass never outlives its base:
+Follow `rules/slow-commands.md#execution`. Claim one lease before the first live erase step with `python3 scripts/site_lock.py --world <world> claim <owner> "purge <scope>"`. Keep that lease across every dry run, apply, readback and follow-up in this erase sequence: prefix each place-touching command with `SITE_OWNER=<owner>` (do not wrap separate steps in `site_lock.py run`, which releases between them). Release with `python3 scripts/site_lock.py --world <world> release <owner>` only after §3 proves the scope empty, or after a refusal has been recorded and no command remains running. An interrupted sequence deliberately leaves the claim as crash-recovery evidence; inspect it with `site_recover.py status` rather than clearing it. Order is the reverse of the build order, and a later pass never outlives its base:
 
 - **Element:** one pass or plan — `element_undo.py --world <name> --cell tx,tz --pass decor|trees|ground --apply`, or `element_undo.py --world <name> <plan> --apply` for a feature.
 - **Cell:** one command undoes everything above ghost in fixed order (decor → trees → features → ground); it stops at the first refusal and reports what is left (#134):
