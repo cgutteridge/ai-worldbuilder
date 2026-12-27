@@ -182,6 +182,24 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
     return live, skipped
 
 
+def crown_positions(states: dict, masked: dict, lidar_maps) -> set:
+    """Leaves and logs that a tree mask owns above the column's lidar terrain.
+
+    A column without a lidar height reports none, so it stays excluded.
+
+    @param states: ``{(x, y, z): state}`` positions other builds own
+    @param masked: ``{(x, y, z): 'pass tx,tz'}`` tree and decor masks
+    @param lidar_maps: height maps for :func:`layer_common.lidar_base_map`
+    @returns: ``{(x, y, z), ...}``
+    """
+    tree = {p for p, b in states.items()
+            if masked.get(p, '').startswith('trees ') and ('leaves' in b or '_log' in b)}
+    if not tree:
+        return set()
+    heights = lc.lidar_base_map({(x, z) for x, _, z in tree}, lidar_maps)
+    return {(x, y, z) for x, y, z in tree if heights.get((x, z)) is not None and y > heights[(x, z)]}
+
+
 def buried_under(q, top, floors, heights) -> bool:
     """True when every block a feature owns in column ``q`` lies below the ground's surface (task 297).
 
@@ -1024,8 +1042,13 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     fp = {q for q in idx.cells() if x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
     railway = (set(ev['railway_columns']) if 'railway_columns' in ev
                else lc.railway_reserved_columns(cell))
-    owned_cols, ceilings = lc.owned_air_ceilings(neighbour_owned, owned_air)
-    floors = lc.owned_floors(owned_states, owned_cols) if owned_states else {}
+    # A neighbour's tree crown over the terrain never makes its column a structure's (task 803).
+    # It stays in ``neighbour_owned``, so the plan below still neither clears nor overwrites it.
+    crowns = crown_positions(owned_states or {}, masked, ev.get('lidar_maps'))
+    structural = neighbour_owned - crowns
+    structural_states = {p: b for p, b in (owned_states or {}).items() if p not in crowns}
+    owned_cols, ceilings = lc.owned_air_ceilings(structural, owned_air)
+    floors = lc.owned_floors(structural_states, owned_cols) if owned_states else {}
     # These owned columns keep the entire immediate approach, including the sill's support.
     floors = {q: y for q, y in floors.items() if q not in doorway_sills and x0 <= q[0] <= x1 and z0 <= q[1] <= z1}
     floor_heights = lc.lidar_base_map(floors, ev.get('lidar_maps')) if floors else {}
@@ -1040,10 +1063,10 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     bridge_edges = built_bridge - mapped_structures - fp
     structure_candidates = mapped_structures | bridge_edges
     eaves = lc.column_ring(fp & set(settled_fp)) - fp - structure_candidates
-    overhead = lc.overhead_bounds(owned_states or {}, (eaves | structure_candidates) & set(floors),
+    overhead = lc.overhead_bounds(structural_states, (eaves | structure_candidates) & set(floors),
                                   floor_heights, eaves)
     # Incomplete ownership states must retain the conservative whole-column exclusion.
-    for x, y, z in neighbour_owned:
+    for x, y, z in structural:
         if (x, z) in overhead and (x, y, z) not in (owned_states or {}):
             del overhead[(x, z)]
     excluded = []
