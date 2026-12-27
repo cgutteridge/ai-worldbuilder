@@ -1878,7 +1878,8 @@ class SyntheticGroundBox:
                 'plots': ({}, {}, {}, SimpleNamespace(cells=lambda: {})), 'segments': {},
                 'lidar_maps': SimpleNamespace(get=lambda x, z, field='h': self.lidar(x, z))}
 
-    def run_plan(self, vmap, world=None, fp=(), settled_fp=(), owned=(), owned_states=None, doorway_sills=frozenset()):
+    def run_plan(self, vmap, world=None, fp=(), settled_fp=(), owned=(), owned_states=None, doorway_sills=frozenset(),
+                 masked=None):
         from types import SimpleNamespace
         from unittest import mock
         from site_kit import Plan
@@ -1888,7 +1889,7 @@ class SyntheticGroundBox:
                 mock.patch.object(gl, 'stitch_seams', return_value=0):
             owned = set(owned) | set(owned_states or {})
             owned_air = {q for q, b in (owned_states or {}).items() if block_id(b, policy='read') in lc.AIRS}
-            stats, conflicts, kind, skipped = gl.plan_cell((0, 0), {}, owned, plan, world or self.world(),
+            stats, conflicts, kind, skipped = gl.plan_cell((0, 0), masked or {}, owned, plan, world or self.world(),
                                                            evidence=self.ground_evidence(vmap), settled_fp=set(settled_fp),
                                                            owned_air=owned_air, owned_states=owned_states,
                                                            doorway_sills=doorway_sills)
@@ -2472,6 +2473,37 @@ class TestBuriedFeatureBlock(SyntheticGroundBox, unittest.TestCase):
     def test_owned_water_is_never_a_buried_floor(self):
         states = {(1, 40, 1): 'minecraft:water', (1, 39, 1): 'minecraft:smooth_stone', (2, 40, 2): 'minecraft:stone'}
         self.assertEqual(lc.owned_floors(states, {(1, 1), (2, 2)}), {(2, 2): 40})
+
+
+class TestNeighbourCrownGround(SyntheticGroundBox, unittest.TestCase):
+    """Task 803: a neighbour's tree crown does not keep the ground below it unbuilt."""
+
+    Q = (0, 1)                                            # lidar terrain Y 48
+    CROWN = (0, 52, 1)
+    MASKED = {CROWN: 'trees -1,0'}
+
+    def plan_over(self, states, masked):
+        plan, _, _, skipped = self.run_plan(self.Osm(), world=self.world(states), owned_states=states,
+                                            masked=masked)
+        return plan, skipped
+
+    def test_ground_is_built_under_the_crown_and_the_crown_is_left(self):
+        for block in ('minecraft:oak_leaves[persistent=true]', 'minecraft:oak_log[axis=y]'):
+            with self.subTest(block=block):
+                plan, skipped = self.plan_over({self.CROWN: block}, self.MASKED)
+                self.assertEqual(skipped.get('structure build', 0), 0)
+                self.assertIn((0, 48, 1), plan.cells)
+                self.assertNotIn(self.CROWN, plan.cells)
+
+    def test_a_structure_block_keeps_its_column(self):
+        roof = {self.CROWN: 'minecraft:stone_bricks'}
+        for states, masked in ((roof, {}), (roof, self.MASKED),
+                               ({self.CROWN: 'minecraft:oak_leaves', (0, 55, 1): 'minecraft:stone_bricks'},
+                                self.MASKED),
+                               ({(0, 48, 1): 'minecraft:oak_log'}, {(0, 48, 1): 'trees -1,0'})):
+            with self.subTest(states=states, masked=masked):
+                _, skipped = self.plan_over(states, masked)
+                self.assertEqual(skipped['structure build'], 1)
 
 
 class TestDoorwayGround(SyntheticGroundBox, unittest.TestCase):
