@@ -93,6 +93,9 @@ Method, to reproduce from the cached Hampshire `.pbf`:
 
 ## Next proposal
 
+**Dropped.** Owner decision 2026-12-27: do not use Ordnance Survey data. Task 802 replaces this
+proposal with OSM kerb crossings and aerial data.
+
 Evaluate one external per-link width for adoption: OS NGD Road Link `roadwidth_average`,
 `roadwidth_minimum` and `roadwidth_confidencelevel`
 ([attribute list](https://docs.os.uk/osngd/data-structure/transport/transport-network/road-link)).
