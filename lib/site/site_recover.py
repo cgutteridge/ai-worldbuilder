@@ -24,8 +24,9 @@ Decision, per in-flight entry touching the cell (conservative: when unsure it re
   * lock stale but owned by someone other than the entry's owner -> refuse (unsure).
   * flush the world, compare the recorded plan via BlockStore (MCP):
       (``reconcile`` in-flight finding on the cell: planned blocks vs the world)
-      all planned blocks match (an undo entry, like the restore readback below, also passes dirt for
-      grass or grass for dirt, and flowing water where air was written, counted in the output)
+      all planned blocks match, including dirt for grass or grass for dirt. Undo entries also pass
+      flowing water where air was written, as in the restore readback below. The output counts these
+      accepted differences.
       -> entry finished 'landed' (recovered). A staged pass mask is
       published; an aborted mask undo also gets its bookkeeping finished (mask_undo.finish_undo).
       no planned block is present, every planned position reads from a loaded chunk (an unknown read

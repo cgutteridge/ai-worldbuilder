@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from script_env import TOOL_ROOT
+from block_store import tolerance_notes
 from cellmath import cell_option
 from stage_timing import timed_stage
 
@@ -145,7 +146,7 @@ def readiness_checks(reg, policy, cell, layers, undos=()):
     return checks, 'needs-prep: ' + '\n'.join(lines) if lines else None
 
 
-def mask_check(reg, cell, layer, undone, has_mask, world, skip_changed=False):
+def mask_check(reg, cell, layer, undone, has_mask, world, skip_changed=False, *, swaps=None):
     """Refusal for one trees/decor layer's mask and its undo, or the positions left in place.
 
     @param reg: cell journal
@@ -155,6 +156,7 @@ def mask_check(reg, cell, layer, undone, has_mask, world, skip_changed=False):
     @param has_mask: callable ``layer -> bool``
     @param world: object with ``block(x, y, z)``; None skips the live conflict read
     @param skip_changed: leave positions that no longer hold the masked block instead of refusing
+    @param swaps: optional set collecting positions accepted as dirt/grass swaps
     @returns: ``(refusal or None, left)``; ``left`` lists ``(pos, masked, live)`` positions an undo
       with ``skip_changed`` would leave in place
     """
@@ -176,7 +178,7 @@ def mask_check(reg, cell, layer, undone, has_mask, world, skip_changed=False):
         if world is None:
             return None, []
         _clear, conflicts = plan_undo(mask, lambda p: world.block(*p),
-                                       shared_positions(mask) | stream_positions(mask, reg))
+                                       shared_positions(mask) | stream_positions(mask, reg), swaps=swaps)
     except (KeyError, TypeError, IndexError, ValueError) as exc:
         return f'{layer}: malformed mask; nothing undone ({exc})', []
     if conflicts and not skip_changed:
@@ -295,15 +297,22 @@ class LayerCommands:
             print(f'redo: ground stale: {cause} (this redo refreshes it)', flush=True)
         world = None
         self.left_changed = {}
+        swaps = set()
         for layer in ('trees', 'decor'):
             if layer in undos:
                 world = world or fresh_planning_world(strict=True)
-            refusal, left = mask_check(reg, cell, layer, layer in undos, self.has_mask, world, self.skip_changed)
+            refusal, left = mask_check(reg, cell, layer, layer in undos, self.has_mask, world,
+                                       self.skip_changed, swaps=swaps)
             if refusal:
-                raise ValueError(refusal)
+                break
             if left:
                 self.left_changed[layer] = left
                 print(f'redo: {layer}: --skip-changed leaves {len(left)} drifted mask position(s) in place', flush=True)
+        if not live or refusal:
+            for note in tolerance_notes(0, len(swaps)):
+                print(f'redo: {note}', flush=True)
+        if refusal:
+            raise ValueError(refusal)
         if not live and 'decor' in layers:
             self.refusal_preview(cell, layers, world)
 
@@ -398,7 +407,7 @@ def main(argv=None) -> int:
                     help='owner explicitly confirms the selected layers with the listed deferred groups')
     ap.add_argument('--skip-changed', action='store_true',
                     help='undo trees/decor mask positions that still hold their masked block and leave the '
-                         'drifted ones (e.g. grass turned to dirt under decor); the report lists them')
+                         'drifted ones; the report lists them')
     ap.add_argument('--allow-empty-trees', action='store_true',
                     help='record an empty trees pass when there is nothing to plant (re-lay after a rebuild)')
     ap.add_argument('--owner', default=f'redo-layer-{os.getpid()}',

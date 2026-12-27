@@ -22,7 +22,7 @@ from player_hop import (bring_player as _bring_player, player_displaced as _play
 from pathlib import Path
 
 import script_env  # noqa: E402
-from block_store import block_id as bid, state_props, tolerance_notes
+from block_store import block_id as bid, check_mismatches, same_state, state_props, tolerance_notes
 from place_config import clear_place_config, structure_namespace
 from deferred_confirmation import confirmation_scope
 
@@ -783,12 +783,9 @@ class World:
         return bottom
 
 
-def same(planned, actual, *, grass_may_decay=False):
-    """Compare id and the planned properties (unplanned properties may differ;
-    skips waterlogged, connectable neighbour props, stair ``shape``, door open/powered and daylight-detector power — see ``block_store.same_state``).
-    ``grass_may_decay`` also accepts dirt for planned grass (post-apply readback only, #549)."""
-    from block_store import same_state
-    return same_state(planned, actual, grass_may_decay=grass_may_decay)
+def same(planned, actual):
+    """Whether the block matches the plan, ignoring properties derived by the game."""
+    return same_state(planned, actual)
 
 
 # --- the cell journal (ADR 004) ----------------------------------------------
@@ -929,8 +926,8 @@ def cells_to_fill(cells, observed):
 
     ``observed is None`` (undo, recovery, or a writer with no snapshot) sends
     every position. A known state that :func:`same` accepts is left out — the
-    same comparison readback uses, so a door left open or a stair shape the
-    game derived is not sent again. Unknown (``None``) and positions missing
+    comparison ignores properties such as open doors and game-derived stair
+    shapes while preserving the planned block type. Unknown (``None``) and positions missing
     from the snapshot are sent. Callers merge the subset with :meth:`Plan.boxes`,
     so a box goes out only when it still contains a cell that must change.
 
@@ -1727,7 +1724,8 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
     # structure backup remain authoritative; a retry never creates a second Build.
     retries = []
     for attempt in range(readback_retries):
-        pending = cells_to_fill(plan.cells, actual)
+        bad, _, _ = check_mismatches(plan.cells, actual)
+        pending = {p: plan.cells[p] for p in bad}
         if not pending:
             break
         from dataclasses import replace
@@ -1772,6 +1770,8 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
     print(f'  result report: {OUT / f"{plan.name}-result.json"}')
     print(json.dumps({k: v for k, v in rep.items() if k not in ('mismatch_sample', 'rail_audits', 'journal_status')},
                      indent=1)[:1500])
+    for note in tolerance_notes(0, rep['dirt_grass']):
+        print(f'{plan.name}: {note}')
     if accounting_error:
         raise SystemExit(f'{plan.name}: {accounting_error}; entry {ticket.seq} left begun '
                          '(python scripts/site_recover.py status)')
@@ -1794,7 +1794,7 @@ def apply(plan, protect=None, dry=False, modifies=(), stage=None, cell=None, met
     return rep
 
 
-def diff_against_before(expected, actual):
+def diff_against_before(expected, actual, *, accepted_swaps=None):
     """Compare a footprint to an expected before_<plan> map (#123).
 
     Independent of the undo's own erase plan: catches restores that match the
@@ -1802,19 +1802,18 @@ def diff_against_before(expected, actual):
 
     @param expected: ``{pos: state}`` from the before_<plan> structure (or equivalent)
     @param actual: ``{pos: state | None}`` read from the world after undo
-    @returns: ``{'checked', 'mismatches', 'mismatch_sample', 'checked_at'}``
+    @param accepted_swaps: optional set collecting positions accepted as dirt/grass swaps
+    @returns: ``{'checked', 'mismatches', 'mismatch_sample', 'checked_at', 'dirt_grass'}``
     """
-    bad = {}
-    for p, want in expected.items():
-        got = actual.get(p)
-        if got is None:
-            got = 'minecraft:air'
-        if not same(want, got):
-            bad[str(p)] = [want, got]
+    bad, _, swapped = check_mismatches(
+        expected, {p: 'minecraft:air' if actual.get(p) is None else actual[p] for p in expected})
+    if accepted_swaps is not None:
+        accepted_swaps.update(swapped)
     return {
         'checked': len(expected),
         'mismatches': len(bad),
-        'mismatch_sample': dict(list(bad.items())[:60]),
+        'mismatch_sample': {str(p): states for p, states in list(bad.items())[:60]},
+        'dirt_grass': len(swapped),
         'checked_at': time.strftime('%Y-%m-%d %H:%M:%S'),
     }
 
@@ -1882,7 +1881,7 @@ def _structure_backup_file(name, save_root=None):
 
 
 def verify_erase_matches_before(footprints, erase, m, *, save_root=None, ghost_filled=frozenset(),
-                                unwound=frozenset()):
+                                unwound=frozenset(), accepted_swaps=None):
     """Fail closed when the undo erase plan disagrees with before_<plan> (#123).
 
     Compared against the journalled erase values *before* any block write, so a
@@ -1897,6 +1896,7 @@ def verify_erase_matches_before(footprints, erase, m, *, save_root=None, ghost_f
         (``before_<plan>`` has air there); exempt from the comparison
     @param unwound: erase positions journal undo restored past a build since undone, whose block
         ``before_<plan>`` still holds (#704); exempt likewise
+    @param accepted_swaps: optional set collecting positions accepted as dirt/grass swaps
     @raises SystemExit: any footprint position in ``erase`` differs from the structure
     """
     for plan_name, structure_meta, positions in footprints:
@@ -1909,7 +1909,7 @@ def verify_erase_matches_before(footprints, erase, m, *, save_root=None, ghost_f
                     if p in erase and p not in ghost_filled and p not in unwound}
         if not expected:
             continue
-        rep = diff_against_before(expected, erase)
+        rep = diff_against_before(expected, erase, accepted_swaps=accepted_swaps)
         if rep['mismatches']:
             sample = json.dumps(rep['mismatch_sample'], indent=1)[:800]
             raise SystemExit(
@@ -1952,7 +1952,7 @@ def _before_footprints(registry, names):
     return out
 
 
-def undo(target, *, strict=True, meta=None, keep_changed=False, restore_cleared=False):
+def undo(target, *, strict=True, meta=None, keep_changed=False, restore_cleared=False, checked_swaps=()):
     """Live Undo through the cell journal: erase a plan (name) or a cell pass ``((tx, tz), pass)``
     back to the earlier owners (air where none), with the same gates as :func:`apply`.
 
@@ -1971,6 +1971,7 @@ def undo(target, *, strict=True, meta=None, keep_changed=False, restore_cleared=
         undo leaves those in space the build cleared even without it
     @param restore_cleared: restore over hand-changed blocks in cleared space too
     @returns: Receipt
+    @param checked_swaps: dirt/grass swaps accepted by the mask conflict check
     @raises SystemExit: refused, nothing to undo, readback mismatch, or before_<plan> drift
     """
     _ensure_world_config()
@@ -2013,13 +2014,19 @@ def undo(target, *, strict=True, meta=None, keep_changed=False, restore_cleared=
                                      restore_cleared=restore_cleared))
     except (InFlight, Refused) as exc:
         raise _journal_refusal(f'undo {label}', exc) from exc
+    accepted = set(ticket.writes.dirt_grass)
+    accepted.update(checked_swaps)
     try:
         verify_erase_matches_before(footprints, ticket.writes.cells, m,
                                     ghost_filled=ticket.writes.ghost_filled,
-                                    unwound=ticket.writes.unwound)
+                                    unwound=ticket.writes.unwound, accepted_swaps=accepted)
     except SystemExit:
         ticket.abandon(reason='erase plan differs from before_<plan> structure (#123)')
+        for note in tolerance_notes(0, len(accepted)):
+            print(f'undo {label}: {note}')
         raise
+    from dataclasses import replace
+    ticket.writes = replace(ticket.writes, dirt_grass=frozenset(accepted))
     try:
         writer(ticket.writes)
         mark = getattr(blocks, 'mark_written', None)
@@ -2084,14 +2091,11 @@ def _readback_report(plan, actual):
     @param actual: block states keyed by plan position
     @returns: {'planned', 'mismatches', 'mismatch_sample', 'checked'}
     """
-    bad = {}
-    for p, s in plan.cells.items():
-        a = actual.get(p)
-        if not same(s, a, grass_may_decay=True):
-            bad[str(p)] = [s, a]
+    bad, _, swapped = check_mismatches(plan.cells, actual)
     from build_ownership import preserved_report
     return {'planned': len(plan.cells), 'mismatches': len(bad),
-            'mismatch_sample': dict(list(bad.items())[:60]),
+            'mismatch_sample': {str(p): states for p, states in list(bad.items())[:60]},
+            'dirt_grass': len(swapped),
             'expected_preserved': preserved_report(plan),
             'checked': time.strftime('%Y-%m-%d %H:%M:%S')}
 

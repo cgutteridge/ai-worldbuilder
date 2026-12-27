@@ -47,7 +47,7 @@ def apply_counts(plan: dict, writes: dict, before: dict, actual: dict) -> dict[s
     The fill writer omits them from the transport when the begin snapshot matches.
     A transport's number of fill calls is deliberately not a block count.
     """
-    from block_store import same_state
+    from block_store import dirt_grass_swap, same_state
     if dict(plan) != dict(writes):
         raise ValueError('journal writes differ from the final guarded plan')
     if set(plan) - actual.keys():
@@ -58,4 +58,5 @@ def apply_counts(plan: dict, writes: dict, before: dict, actual: dict) -> dict[s
             'already_correct': already, 'unknown_before_positions': unknown,
             'positions_requiring_change': len(plan) - already - unknown,
             'readback_positions': sum(actual.get(p) is not None for p in plan),
-            'verified_positions': sum(same_state(st, actual.get(p)) for p, st in plan.items())}
+            'verified_positions': sum(same_state(st, actual[p]) or dirt_grass_swap(st, actual[p])
+                                      for p, st in plan.items())}

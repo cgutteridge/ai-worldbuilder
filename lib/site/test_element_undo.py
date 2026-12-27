@@ -240,6 +240,25 @@ class TestSkipChangedUndo(ElementUndoCase):
         self.assertEqual(self.reg().cells_at(entry.seq), {self.B: AIR})
         self.assertFalse((self.masks / 'decor-48_-44.mask.json').exists())
 
+    def test_mask_undo_accepts_both_dirt_grass_swaps_once(self):
+        grass, dirt = 'minecraft:grass_block', 'minecraft:dirt'
+        plan = site_kit.Plan('dp')
+        for pos, state in {self.A: dirt, self.B: grass}.items():
+            plan.set(*pos, state)
+        self.run_apply(plan, stage='decor', cell=CELL)
+        self.pm.write_mask(self.pm.build_mask('decor', CELL, 'dp', plan.cells, lambda p: True), self.masks)
+        self.hand(self.A, grass)
+        self.hand(self.B, dirt)
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.undo_decor(), 0)
+
+        self.assertEqual(self.blocks.read_many([self.A, self.B]), {self.A: AIR, self.B: AIR})
+        self.assertIn('conflicts 0', out.getvalue())
+        self.assertEqual(out.getvalue().count('accepted 2 dirt/grass swap(s)'), 1)
+        self.assertEqual(self.reg().entries()[-1].status, 'landed')
+
     def test_every_block_hand_changed_lands_an_empty_undo(self):
         self.landed_decor(self.A, self.B)
         self.hand(self.A, self.STONE)
@@ -525,6 +544,14 @@ class TestDiffAgainstBefore(unittest.TestCase):
         rep = site_kit.diff_against_before(cells, cells)
         self.assertEqual(rep['mismatches'], 0)
         self.assertEqual(rep['checked'], 2)
+
+    def test_accepts_grass_and_dirt_swaps_but_reports_coarse_dirt(self):
+        a, b, c = (0, 60, 0), (1, 60, 0), (2, 60, 0)
+        grass, dirt = 'minecraft:grass_block', 'minecraft:dirt'
+        rep = site_kit.diff_against_before({a: dirt, b: grass, c: 'minecraft:coarse_dirt'},
+                                           {a: grass, b: dirt, c: grass})
+        self.assertEqual((rep['mismatches'], rep['dirt_grass']), (1, 2))
+        self.assertEqual(set(rep['mismatch_sample']), {str(c)})
 
     def test_reports_pit_as_mismatch(self):
         # #123 symptom: undo wrote air where before_<plan> had solid substrate

@@ -178,7 +178,7 @@ class LayerReapplyTests(unittest.TestCase):
             else:
                 raise AssertionError(cmd)
 
-        def mask_check(reg, cell, layer, undone, has_mask, world, skip_changed=False):
+        def mask_check(reg, cell, layer, undone, has_mask, world, skip_changed=False, *, swaps=None):
             if drift and layer == 'trees' and not skip_changed:
                 return 'trees: 3 undo mask conflicts; nothing undone', []
             return None, []

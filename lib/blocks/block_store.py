@@ -164,29 +164,23 @@ def _game_derives_connections(block: str) -> frozenset[str]:
     return frozenset()
 
 
-def same_state(planned: str, actual: str | None, *, grass_may_decay: bool = False) -> bool:
+def same_state(planned: str, actual: str | None) -> bool:
     """Whether ``actual`` satisfies ``planned``: same id and every planned property
     (``waterlogged`` ignored; so are connection properties of panes, bars, fences and walls,
     and ``shape`` on ``*_stairs``, which the game rewrites from the neighbours,
     ``open``/``powered`` on ``*_door``, which players change, and ``power`` on
     ``daylight_detector``, which follows the light).
-    With ``grass_may_decay`` a planned ``grass_block`` also accepts ``dirt``: vanilla grass dies to
-    dirt under an opaque block, so a post-apply readback must not call that an error (#549). Callers
-    that decide what to write keep the strict default; undo and restore readbacks use
-    :func:`restore_mismatches`.
     Mirrored by ``site_kit.same``.
 
     @param planned: planned block state
     @param actual: block state read back, or None (unloaded)
-    @param grass_may_decay: accept dirt where ``grass_block`` was planned
     @returns: True when it matches
     """
     if actual is None:
         return False
     want_state = canonical_state(planned)
     if block_id(want_state) != actual.split('[')[0]:
-        return (grass_may_decay and block_id(want_state) == 'minecraft:grass_block'
-                and actual.split('[')[0] == 'minecraft:dirt')
+        return False
     if '[' not in want_state:
         return True
     want = state_props(want_state, syntax='exact')
@@ -207,43 +201,47 @@ def _flowing_water(state: str) -> bool:
     return level.isdigit() and int(level) > 0
 
 
-def restore_mismatches(planned: Mapping[Pos, str],
-                       actual: Mapping[Pos, str | None]) -> tuple[dict[Pos, list], int, int]:
-    """Readback of an undo or a restore from backup. Never for a build apply.
+def dirt_grass_swap(planned: str, actual: str | None) -> bool:
+    """Whether grass spread to plain dirt or died back to it between the plan and the read."""
+    if actual is None:
+        return False
+    return {block_id(planned), block_id(actual)} == {'minecraft:dirt', 'minecraft:grass_block'}
 
-    As :func:`same_state`, plus two changes the game makes by itself after the write (#751):
-    ``dirt`` and ``grass_block`` stand for each other (grass dies or spreads), and flowing water
-    may have run into a position where air was written. A water source, an unread position and
-    every other difference (including a property of the planned block itself) still mismatch.
-    A write that never reached a dirt or grass position reads the same as one the game changed, so
-    both tolerances are counted for the caller to report (:func:`tolerance_notes`).
 
-    @param planned: ``{pos: state}`` the undo or restore wrote
-    @param actual: ``{pos: state}`` read back after a flush (None or absent = unread)
-    @returns: ``(mismatched {pos: [planned, actual]}, flowing-water positions accepted,
-        dirt/grass swaps accepted)``
+def check_mismatches(planned: Mapping[Pos, str], actual: Mapping[Pos, str | None], *,
+                     restoring: bool = False) -> tuple[dict[Pos, list], int, set[Pos]]:
+    """Compare a readback, accepting dirt/grass swaps and, on restores, flowing water over air.
+
+    @param planned: expected states by position
+    @param actual: states read back (None or absent = unread)
+    @param restoring: accept flowing water where an undo or backup restore wrote air (#751)
+    @returns: mismatch map, flowing-water count, and the positions accepted as dirt/grass swaps
     """
     bad: dict[Pos, list] = {}
-    flowing = swapped = 0
+    flowing = 0
+    swapped: set[Pos] = set()
     for p, want in planned.items():
         got = actual.get(p)
         if same_state(want, got):
             continue
-        if got is not None:
-            want_id = block_id(want)
-            if {want_id, block_id(got)} == {'minecraft:dirt', 'minecraft:grass_block'}:
-                swapped += 1
-                continue
-            if want_id in _AIR_BLOCKS and _flowing_water(got):
-                flowing += 1
-                continue
-        bad[p] = [want, got]
+        if dirt_grass_swap(want, got):
+            swapped.add(p)
+        elif restoring and got is not None and block_id(want) in _AIR_BLOCKS and _flowing_water(got):
+            flowing += 1
+        else:
+            bad[p] = [want, got]
     return bad, flowing, swapped
 
 
+def restore_mismatches(planned: Mapping[Pos, str],
+                       actual: Mapping[Pos, str | None]) -> tuple[dict[Pos, list], int, int]:
+    """Read an undo or backup restore, returning mismatches and both tolerance counts."""
+    bad, flowing, swapped = check_mismatches(planned, actual, restoring=True)
+    return bad, flowing, len(swapped)
+
+
 def tolerance_notes(flowing_water: int, dirt_grass: int, fluids: int = 0) -> list[str]:
-    """Report lines for what a readback accepted (:func:`restore_mismatches`, or ``reconcile`` on a
-    mismatched build).
+    """Report lines for blocks accepted by a check.
 
     @param flowing_water: flowing-water positions accepted where air was written
     @param dirt_grass: dirt/grass swaps accepted
