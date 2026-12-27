@@ -517,7 +517,7 @@ class UnattendedCli(unittest.TestCase):
     def test_unattended_refuses_without_read_and_names_the_model(self):
         code, calls, err = self.run_cli('1')
         self.assertEqual((code, calls), (2, 0))
-        self.assertIn('pass --read to ask claude-', err)
+        self.assertIn('pass --read to ask opus-low', err)
         self.assertEqual(self.run_cli('1', '--read')[:2], (0, 1))
 
 

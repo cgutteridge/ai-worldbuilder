@@ -392,7 +392,7 @@ export function isBuilderTask(task) {
  */
 export function checkTaskRunner(task, { tool, model, externalModelBudget } = {}) {
   if (!isBuilderTask(task)) return
-  const claudeModel = /^(?:anthropic\/)?(?:claude-)?(?:sonnet|opus)(?:-[\d][\w.-]*)?$/i
+  const claudeModel = /^(?:anthropic\/)?(?:claude-)?(?:sonnet|opus)(?:-(?:\d[\w.-]*|low|medium|high|xhigh|max))?$/i
   if (typeof model !== "string" || !claudeModel.test(model))
     throw new TaskError(`Task ${task.id} is a builder task and needs a Claude Sonnet or Opus model; leave it pending.`, 2)
   if (!["claude-code", "cursor"].includes(tool))

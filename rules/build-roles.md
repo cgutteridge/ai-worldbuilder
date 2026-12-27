@@ -7,6 +7,9 @@ Every **feature**, **trees**, or **decor** place task must name which model
 ## Defaults
 
 Tool-repo defaults: [`config/build-roles.json`](../config/build-roles.json).
+Defaults name a model family and effort (`opus-low`, `sonnet-medium`), never a
+version: each run takes the latest model of that family. A recorded model of the
+same family is a match, whatever its version.
 
 ```bash
 python3 scripts/build_roles.py --world <world> show

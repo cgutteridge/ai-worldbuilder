@@ -235,7 +235,8 @@ Report new warnings on cells the run touched.
 4. After each designer returns (including a combined designer/builder), compare its requested
    model from the role brief with the recorded `model` in that agent's end-hook step-log `llm`
    rows, matched by `agent_id` / `session_id`. Use [step-log routing and rows](../../../docs/agents/step-log-hooks.md)
-   to find the relevant feature/layer/cell or world log. Flag any mismatch in the run summary;
+   to find the relevant feature/layer/cell or world log. A family alias (`opus`, `sonnet`)
+   matches any version of that family. Flag any mismatch in the run summary;
    if model rows are absent, report verification as unavailable. This is a post-return check,
    not an up-front model gate; the existing end hook records the rows.
    After the builder returns, verify the lock is released, `cell_gaps.cell_gaps` for that cell

@@ -34,6 +34,16 @@ import roof_read as RR
 MIN_IMAGE_SHARE = 0.5   # less of the crop covered by aerial than this and no ask is made
 
 
+def _digest(blob: bytes, role_id: str) -> str:
+    """Cache key part for one ask: the image and prompt bytes plus the role that answered."""
+    return hashlib.sha256(blob + role_id.encode()).hexdigest()[:20]
+
+
+def _family(model: str, effort: str | None) -> tuple[str, str | None]:
+    """A model without its host prefix and version (``claude-opus-5-5`` -> ``opus``), with its effort."""
+    return model.removeprefix('claude-').split('-')[0], effort
+
+
 class NotCached(RuntimeError):
     """A cache-only read needed an answer that is not stored."""
 
@@ -77,11 +87,11 @@ class Ctx:
         @raises ValueError: when ``validate`` rejects the answer (nothing is cached)
         """
         import designer_ask
-        digest = hashlib.sha256(Path(png).read_bytes() + b'\0' + prompt.encode() + b'\0'
-                                + self.role_id.encode()).hexdigest()[:20]
-        stored = self.cache_dir / f'{self.way_id}-{key}-{digest}.json' if self.cache_dir else None
-        if stored is not None and stored.is_file():
-            call = json.loads(stored.read_text())
+        blob = Path(png).read_bytes() + b'\0' + prompt.encode() + b'\0'
+        stored = self.cache_dir / f'{self.way_id}-{key}-{_digest(blob, self.role_id)}.json' if self.cache_dir else None
+        found = stored if stored is None or stored.is_file() else self._earlier_answer(key, blob) or stored
+        if found is not None and found.is_file():
+            call = json.loads(found.read_text())
             call['cached'] = True
         elif self.cached_only:
             raise NotCached(f'no cached {key} answer')
@@ -101,6 +111,23 @@ class Ctx:
                 stored.parent.mkdir(parents=True, exist_ok=True)
                 stored.write_text(json.dumps(call, indent=2) + '\n')
         return call
+
+    def _earlier_answer(self, key: str, blob: bytes) -> Path | None:
+        """The newest answer to the same image and prompt from another version of the role's model family.
+
+        The role is a family alias (``opus-low``), so an answer stored under a versioned id still counts.
+        """
+        import designer_ask
+        want = _family(*designer_ask.role_model(self.role_id))
+        stored = self.cache_dir.glob(f'{self.way_id}-{key}-{"?" * 20}.json')     # not fascia-frames.json
+        for path in sorted(stored, key=lambda p: p.stat().st_mtime, reverse=True):
+            call = json.loads(path.read_text())
+            model, effort = call.get('model'), call.get('effort')
+            if not model or _family(model, effort) != want:
+                continue
+            if path.name == f'{self.way_id}-{key}-{_digest(blob, f"{model}-{effort}" if effort else model)}.json':
+                return path
+        return None
 
 
 def _evidence_text(row: dict) -> str:
