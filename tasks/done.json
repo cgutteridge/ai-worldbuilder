@@ -8181,5 +8181,16 @@
       "builderTask": true,
       "notes": "lib/layers/ground_layer.py free_columns skips a column as 'structure build' when its only owner is a neighbouring cell's trees pass mask (crown blocks above ground), so the ground below stays ghost along cell edges. southampton-build 46,-45: 311 north/east edge columns (x 5932 reads black concrete live).\nDone: crown-only ownership above terrain does not block ground; the crown blocks are untouched (ADR 010); a structure build's columns are still skipped; unit tests cover both.\n\nClosed at e633b79d6ce08a84296011e5423e7c79fe4f9fce: Merged to local main (not pushed). Leaves and logs a tree mask owns above lidar terrain no longer make their column a structure's; review approved f64b7d14. Dry run on southampton-build 46,-45 covered all 16384 columns. Untested nit: no case for a decor mask over leaves.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/803"}
+  ,
+    {
+      "id": 797,
+      "title": "Roof cover spec gaps and step log clear hints",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Review nits from wave w777, 2026-12-26. (1) A covers-only feature spec is kind `other` in lib/builds/spec_edit.py, so `site_spec.py set` refuses it and `show` mislabels it. (2) A roof cover with zero roof columns applies with a warning only and still counts as built. (3) Cover bottom slabs are rewritten to full blocks at apply (entrance covers too), unlike the plan. (4) lib/site/step_log.py `_subcommand` matches only a bare `--clear` / `--stray-clear`, so `--clear=-3,4` logs subcommand null. Deliverable: fix or drop each; synthetic test.\n\n\nClosed at dbff1ec24c01b2ea40215cd065465c1b3794769a: Covers-only specs, empty-cover refusal, valid slab preservation and joined clear flags fixed. Independent review approved 3c027982; normal tip and full post-merge suites passed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/797", "claimedChatId": "01a2b270-ef7e-7b60-8937-fd205f22b342"}
   ]
 }
