@@ -27,8 +27,10 @@ A code merge claims the site lock of every initialized world under the main
 checkout's ``worlds/`` (owner ``merge-<pid>``), so it is refused, naming the lock owner,
 while a rebuild lock (fresh or stale) holds one, and no rebuild can start during it. Concurrent
 merges queue on the directory flocks. The claim comes
-before the post-tip merge, or before the first checkout when the branch has no
-worktree. Docs/tracker/skill-only merges claim nothing. A killed merge's claim
+before waiting for the full-suite lock after tip tests, or before the first
+checkout when the branch has no worktree. This consistent site-then-suite order
+prevents concurrent merge paths from deadlocking. Docs/tracker/skill-only merges
+claim nothing. A killed merge's claim
 goes stale like any other, or ``site_lock.py release merge-<pid>`` clears it.
 
 ``sweep`` lists local branches not merged into main and leftover linked
@@ -853,10 +855,11 @@ def _test_and_merge(
 
     removed: Path | None = None
     try:
+        # Every code-merge path takes site locks before the full-suite lock.
+        # The no-worktree path already holds them across its tip checkout;
+        # linked-worktree merges first claim them here after tip tests.
+        hold()
         with run_tests_mod.full_suite_lock(root, wait=True, timeout=lock_timeout, purpose='merge'):
-            # Before any change to main; released below, while this merge
-            # still holds the suite lock, so the next merge finds it free.
-            hold()
             base = git_out(root, 'rev-parse', f'refs/heads/{main_branch}')
             print(
                 f'ship_branch: merging {branch!r} into {main_branch!r} '

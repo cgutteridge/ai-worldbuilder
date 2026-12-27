@@ -602,6 +602,63 @@ class ShipBranchSiteLockTest(unittest.TestCase):
         self.assertTrue(second_entered.is_set())
         self.assertFalse(self.lock.exists())
 
+    def test_mixed_merge_paths_use_one_lock_order(self) -> None:
+        """A linked-worktree merge cannot deadlock a no-worktree merge."""
+        no_worktree = 'task/no-worktree'
+        linked = 'task/linked-worktree'
+        _add_branch_commit(self.root, no_worktree, 'first.py', 'first = 1\n')
+        _add_branch_commit(self.root, linked, 'second.py', 'second = 1\n')
+        linked_worktree = self.root.parent / 'wt-linked'
+        _git(self.root, 'worktree', 'add', str(linked_worktree), linked)
+
+        no_worktree_tip = threading.Event()
+        linked_tip_done = threading.Event()
+        results: dict[str, int] = {}
+
+        def no_worktree_tests(repo: Path) -> int:
+            if sb.current_branch(repo) == no_worktree:
+                no_worktree_tip.set()
+                self.assertTrue(linked_tip_done.wait(5))
+            return 0
+
+        def linked_tests(repo: Path) -> int:
+            if repo == linked_worktree:
+                linked_tip_done.set()
+            return 0
+
+        def merge_no_worktree() -> None:
+            results['no-worktree'] = sb.merge_branch(
+                self.root, no_worktree, run_tests=no_worktree_tests,
+                push=False, lock_timeout=.5,
+            )
+
+        def merge_linked() -> None:
+            self.assertTrue(no_worktree_tip.wait(5))
+            results['linked-worktree'] = sb.merge_branch(
+                self.root, linked, run_tests=linked_tests,
+                push=False, lock_timeout=.5,
+            )
+
+        def process_id() -> int:
+            return 1001 if threading.current_thread().name == 'no-worktree' else 1002
+
+        threads = [
+            threading.Thread(target=merge_no_worktree, name='no-worktree'),
+            threading.Thread(target=merge_linked, name='linked-worktree'),
+        ]
+        with (
+            mock.patch.object(sb.signal, 'signal', return_value=None),
+            mock.patch.object(sb.os, 'getpid', side_effect=process_id),
+        ):
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(5)
+
+        self.assertTrue(all(not thread.is_alive() for thread in threads))
+        self.assertEqual(results, {'no-worktree': 0, 'linked-worktree': 0})
+        self.assertFalse(self.lock.exists())
+
     def test_sigterm_path_releases_claim(self) -> None:
         handlers = []
 
