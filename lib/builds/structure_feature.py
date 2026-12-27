@@ -272,23 +272,39 @@ def indoor_footbridge_refs(item) -> set[str]:
     The complete source tags are stored in evidence.osm. A member's own tags
     retain only the traits used by the recipe.
     """
-    tags_by_way = (item.get('evidence') or {}).get('osm') or {}
-    refs = set()
+    return _indoor_footbridge_members(item)[0]
+
+
+def _indoor_footbridge_members(item) -> tuple[set[str], set[str]]:
+    """Refs confirmed indoor, and refs with missing tags that cached map evidence can fill."""
+    evidence = item.get('evidence')
+    tags_by_way = evidence.get('osm') if isinstance(evidence, dict) else None
+    tags_by_way = tags_by_way if isinstance(tags_by_way, dict) else {}
+    confirmed, unknown = set(), set()
     for row in item['members']:
         structure = row['structure']
+        if structure['form'] != 'footbridge':
+            continue
         way = structure['osm_id']
-        tags = {**structure.get('tags', {}), **tags_by_way.get(way, {})}
-        if (structure['form'] == 'footbridge' and tags.get('highway') == 'corridor'
-                and tags.get('indoor') not in (None, '', 'no')):
-            refs.add('w' + way)
-    return refs
+        source = tags_by_way.get(way)
+        tags = dict(structure.get('tags', {}))
+        if isinstance(source, dict):
+            tags.update({key: value for key, value in source.items() if isinstance(value, str)})
+        highway, indoor = (tags.get(key, '').strip() for key in ('highway', 'indoor'))
+        if highway not in ('', 'corridor') or indoor == 'no':
+            continue
+        if highway == 'corridor' and indoor:
+            confirmed.add('w' + way)
+        else:
+            unknown.add('w' + way)
+    return confirmed, unknown
 
 
 def planned_indoor_footbridges(reg, cell, ids) -> dict[str, str]:
     """Reasons for old plans whose entire saved or recorded membership is unsupported."""
     from plan_refs import plan_ref_sources
 
-    blocked, without_spec = {}, []
+    indoor_plans, needs_map, without_spec = {}, {}, []
     for fid in ids:
         path = Path(reg.root) / 'site' / 'builds' / f'{fid}.json'
         try:
@@ -298,15 +314,18 @@ def planned_indoor_footbridges(reg, cell, ids) -> dict[str, str]:
         except (OSError, ValueError):
             continue  # unreadable spec cannot establish the eligibility of its members
         else:
-            if len(indoor_footbridge_refs(spec)) == len(spec['members']):
-                blocked[fid] = INDOOR_FOOTBRIDGE_REASON
+            confirmed, unknown = _indoor_footbridge_members(spec)
+            if len(confirmed) == len(spec['members']):
+                indoor_plans[fid] = INDOOR_FOOTBRIDGE_REASON
+            elif len(confirmed | unknown) == len(spec['members']):
+                needs_map[fid] = unknown
     if without_spec:
         recorded = plan_ref_sources(reg.root, without_spec, registry=reg, cells=[cell])
-        if any(refs for refs, _source in recorded.values()):
-            indoor = set().union(*(indoor_footbridge_refs(item) for item in proposal(cell, reg)))
-            blocked.update({fid: INDOOR_FOOTBRIDGE_REASON for fid, (refs, _source) in recorded.items()
-                            if refs and refs <= indoor})
-    return blocked
+        needs_map.update({fid: refs for fid, (refs, _source) in recorded.items() if refs})
+    if needs_map:
+        indoor = set().union(*(indoor_footbridge_refs(item) for item in proposal(cell, reg)))
+        indoor_plans.update({fid: INDOOR_FOOTBRIDGE_REASON for fid, refs in needs_map.items() if refs <= indoor})
+    return indoor_plans
 
 
 def ungroup(item) -> list:

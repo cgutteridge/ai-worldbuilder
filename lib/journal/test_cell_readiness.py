@@ -112,6 +112,49 @@ class ReadinessTest(unittest.TestCase):
             self.assertEqual(next_task(reg, cell=cell, policy=policy)['kind'], 'complete')
             self.assertEqual(reg.plan_dismissed_ids(cell), set())
 
+    def test_saved_indoor_bridge_falls_back_to_cached_map_by_member_ref(self):
+        """#787: legacy and malformed saved source tags require positive evidence for every member."""
+        import json
+        from unittest import mock
+
+        from cell_readiness import ReadinessPolicy
+        from readiness_evidence import LocalEvidence
+        from structure_feature import proposals_from_evidence
+
+        cell = (0, 0)
+        reg = self.world.reg
+        self.world.seed(cell, ghost_ground=True)
+        corridor = {'bridge': 'yes', 'highway': 'corridor'}
+        indoor = {**corridor, 'indoor': 'yes'}
+        candidates = proposals_from_evidence([
+            {'osm_id': '1', 'points': [(8, 8), (18, 8)], 'tags': indoor},
+            {'osm_id': '2', 'points': [(8, 28), (18, 28)], 'tags': corridor},
+            {'osm_id': '3', 'points': [(8, 48), (18, 48)], 'tags': indoor},
+            {'osm_id': '4', 'points': [(8, 68), (18, 68)], 'tags': indoor},
+            {'osm_id': '5', 'points': [(18, 68), (28, 68)],
+             'tags': {'bridge': 'yes', 'highway': 'footway'}},
+        ])
+        legacy, unknown, malformed, mixed = [item['id'] for item in candidates]
+        builds = self.world.root / 'site' / 'builds'
+        builds.mkdir(parents=True)
+        for item in candidates:
+            fid = item['id']
+            spec = {key: value for key, value in item.items() if key != 'evidence'}
+            if fid == unknown:
+                spec['evidence'] = {'osm': 'malformed tags by way'}
+            elif fid == malformed:
+                spec['evidence'] = {'osm': {'3': 'malformed way tags'}}
+            (builds / f'{fid}.json').write_text(json.dumps(spec))
+            reg.change(Note(cell, 'plan_feature', item['label'], fid))
+        evidence = LocalEvidence(self.world.root)
+        policy = ReadinessPolicy(reg, evidence)
+        with mock.patch.object(evidence, 'facts', side_effect=self.evidence.facts), \
+                mock.patch.object(evidence, 'roof_hints', return_value={}), \
+                mock.patch('structure_feature.proposal', return_value=candidates):
+            report = policy.check(cell, 'ground', inspect_candidates=False, require_validation=False)
+        self.assertEqual(set(report['not_built_yet']), {legacy, malformed})
+        self.assertEqual(report['blockers'], [f'planned features must land before ground: {unknown}, {mixed}'])
+
     def test_a_partial_spec_with_no_cell_plan_asks_for_the_whole_row(self):
         """#748: prepare never creates a plan under a partial name."""
         from readiness_evidence import require_feature_ready
