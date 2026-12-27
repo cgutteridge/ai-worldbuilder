@@ -79,13 +79,13 @@
     {
       "id": 797,
       "title": "Roof cover spec gaps and step log clear hints",
-      "status": "todo",
+      "status": "doing",
       "priority": "low",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Review nits from wave w777, 2026-12-26. (1) A covers-only feature spec is kind `other` in lib/builds/spec_edit.py, so `site_spec.py set` refuses it and `show` mislabels it. (2) A roof cover with zero roof columns applies with a warning only and still counts as built. (3) Cover bottom slabs are rewritten to full blocks at apply (entrance covers too), unlike the plan. (4) lib/site/step_log.py `_subcommand` matches only a bare `--clear` / `--stray-clear`, so `--clear=-3,4` logs subcommand null. Deliverable: fix or drop each; synthetic test.\n"
-    },
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/797", "claimedChatId": "01a2b270-ef7e-7b60-8937-fd205f22b342"},
     {
       "id": 799,
       "title": "Site lock and merge gate gaps left after 782",
