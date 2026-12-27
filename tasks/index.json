@@ -102,13 +102,13 @@
     {
       "id": 804,
       "title": "Player moves are refused while a rebuild holds the world",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "s",
       "blockedBy": [],
       "builderTask": false,
       "notes": "OWNER DECISION 2026-12-27: moving the player is refused while a rebuild holds the world (\"Refuse during builds\"). This settles the question task 741 left open.\n\nProblem (seen once, 2026-12-27): while another owner held the site lock and was applying a feature build, `python3 scripts/mc_player.py move` teleported the player away. The build said in chat that it was moving the player back, and its result file showed 0 mismatches. rules/process.md section 5 already says the lock does not cover player moves and to wait for a held lock; nothing enforces it.\n\nDeliverable:\n- `mc_player.py move` (with a position or a gamemode) exits nonzero, naming the lock owner and task, when a fresh lock's owner differs from env SITE_OWNER. It makes no MCP call.\n- `--override` moves anyway; for use only when the owner asks.\n- Unchanged: `tell`, and the `move_player` / `restore_player` functions, so builds keep hopping and restoring.\n- Ignore `merge-<pid>` locks (a code merge does not write the world).\n- Own moves during a held lock run under `site_lock.py run <owner>` or with SITE_OWNER=<owner>. Sessions that share an owner name are not told apart.\n- Update rules/process.md section 5 and the snag skill survey step (section B): on refusal, wait.\n\nOut of scope: site_views.py, evidence_sheet.py and raw MCP teleport can still move the player without a lock check.\n\nFiles: lib/blocks/mc_player.py, lib/blocks/test_mc_player.py, rules/process.md, .agents/skills/snag/SKILL.md. Use read/fresh in lib/site/site_lock.py, unchanged.\n\nCheck: `python3 scripts/run_tests.py --only test_mc_player`, synthetic locks: another owner is refused with no MCP call; same owner, --override, stale, absent and merge lock all move.\n"
-    }
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/804", "claimedChatId": "01a2b270-ef7e-7b60-8937-fd205f22b342"}
   
     
     
