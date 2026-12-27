@@ -119,7 +119,7 @@ class Ctx:
         """
         import designer_ask
         want = _family(*designer_ask.role_model(self.role_id))
-        stored = self.cache_dir.glob(f'{self.way_id}-{key}-*.json')
+        stored = self.cache_dir.glob(f'{self.way_id}-{key}-{"?" * 20}.json')     # not fascia-frames.json
         for path in sorted(stored, key=lambda p: p.stat().st_mtime, reverse=True):
             call = json.loads(path.read_text())
             model, effort = call.get('model'), call.get('effort')

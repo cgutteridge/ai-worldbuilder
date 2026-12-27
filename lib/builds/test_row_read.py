@@ -132,6 +132,7 @@ class ReadBuilding(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             runner = Runner(pitched_text())
             read(ROLE, runner, Path(tmp))
+            (Path(tmp) / '1-roof-frames.json').write_text('[]\n')     # a listing beside the answers
             again = read('opus-low', runner, Path(tmp))
             self.assertEqual((runner.calls, again['asks'][0]['cached']), (1, True))
             for other in ('opus-high', 'sonnet-low'):
