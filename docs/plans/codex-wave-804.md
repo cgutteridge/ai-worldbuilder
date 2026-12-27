@@ -26,5 +26,14 @@ tests passed. Merged as `a54adbe3a6ef30282e4fec6ee2d9b11249c8cf03`, closed at
 Unbuildable indoor footbridges do not block a cell's ground (#787), claimed at
 `5e4d9dd3`, uses branch `task/787-indoor-footbridge` and worktree
 `/Users/cjg/Projects/ai-worldbuilder/.worktrees/787`. Non-builder eligibility
+passed with Codex default. Worker `/root/task787` and reviewer `/root/review787`
+completed the ticket. Review approved `a6467c364ca12d6a3f3027d907085e8544806a32`
+after one correction round. Full tip and post-merge suites passed. Merged as
+`038e5dfd24e16eb4bfdb1c5ca911de5efd3bbbbb`, closed at `222f6472`, and removed
+the branch and worktree. No main sync was needed.
+
+Margin clearing leaves neighbouring trees and decor (#788), claimed at
+`89e78e36`, uses branch `task/788-margin-clear-ownership` and worktree
+`/Users/cjg/Projects/ai-worldbuilder/.worktrees/788`. Non-builder eligibility
 passed with Codex default. Worktree creation and worker dispatch follow this
 checkpoint.
