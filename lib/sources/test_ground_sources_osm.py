@@ -706,6 +706,72 @@ class SupplementRoadsFileTest(unittest.TestCase):
             self._load((49, -42))
 
 
+class SidewalkClaimsTest(unittest.TestCase):
+    def _ground(self, points, **tags):
+        return GS.OSMGround((0, 0), feats=[({'highway': 'primary', **tags}, 'line', points)])
+
+    def test_diagonal_uses_the_mapped_direction(self):
+        points = [(20, 20), (90, 90)]
+        left, right = (51, 48), (48, 51)
+        for way, absent, present in ((points, left, right), (points[::-1], right, left)):
+            with self.subTest(way=way):
+                ground = self._ground(way, **{'sidewalk:left': 'no'})
+                self.assertTrue({absent, present} <= ground.road)
+                self.assertIn(absent, ground.no_kerb)
+                self.assertNotIn(present, ground.no_kerb)
+
+    def test_acute_bend_assigns_the_outer_corner_to_one_side(self):
+        points = [(20, 40), (55, 40), (55, 40), (30, 65)]
+        outer = {(57, 40), (57, 39)}
+        inner = {(45, 42), (43, 48)}
+        for way, sidewalk in ((points, 'right'), (points[::-1], 'left')):
+            with self.subTest(sidewalk=sidewalk):
+                ground = self._ground(way, sidewalk=sidewalk)
+                self.assertTrue(outer | inner <= ground.road)
+                self.assertTrue(outer <= ground.no_kerb)
+                self.assertFalse(inner & ground.no_kerb)
+
+    def test_side_claims_stop_at_the_cell_margin(self):
+        x0, _, x1, _ = cellmath.bounds((0, 0), GS.MARGIN)
+        with mock.patch.object(GS, '_left_of', wraps=GS._left_of) as side:
+            ground = self._ground([(x0 - 50, 20), (x1 + 50, 20)], sidewalk='right')
+        self.assertEqual({x for x, _ in ground.no_kerb}, set(range(x0, x1 + 1)))
+        self.assertTrue({(x0 - 1, 19), (x1 + 1, 19)} <= ground.road)
+        self.assertEqual(side.call_count, 6 * (x1 - x0 + 1))
+
+    def test_same_way_extracts_supply_sidewalk_tags_in_either_order(self):
+        road = {'type': 'Feature', 'properties': {'osm_id': '83', 'highway': 'primary', 'name': 'Mapped'},
+                'geometry': {'type': 'LineString', 'coordinates': [[10, 20], [70, 20]]}}
+        tagged = {**road, 'properties': {**road['properties'], 'name': 'Tagged',
+                                         'other_tags': '"sidewalk:left"=>"no"'}}
+        other_road = {**road, 'properties': {**road['properties'], 'name': 'Different way', 'osm_id': '84'}}
+        route = {**road, 'properties': {**road['properties'], 'name': 'Route relation', 'type': 'route'},
+                 'geometry': {'type': 'MultiLineString', 'coordinates': [road['geometry']['coordinates']]}}
+        with tempfile.TemporaryDirectory() as td:
+            cache = Path(td)
+            paths = [cache / 'untagged.geojson', cache / 'tagged.geojson']
+            _write_cache(cache, 'untagged.geojson', [road, other_road, route])
+            for start in (10, 30):
+                clipped = {**tagged, 'geometry': {'type': 'LineString', 'coordinates': [[start, 20], [70, 20]]}}
+                _write_cache(cache, 'tagged.geojson', [clipped])
+                for extracts, names in ((paths, ['Mapped', 'Tagged']), (paths[::-1], ['Tagged', 'Mapped'])):
+                    with self.subTest(start=start, first=names[0]), \
+                            mock.patch.object(OF, 'cached_geojson_paths', return_value=extracts), \
+                            mock.patch('world_frame.osgb_to_mc', side_effect=lambda e, n: (e, n)), \
+                            mock.patch.object(GS, '_supplement_road_lines', return_value=[]):
+                        feats = GS.load_osm((0, 0))
+                        unrelated = {'Different way', 'Route relation'}
+                        self.assertEqual({t['name'] for t, _, _ in feats if 'sidewalk:left' not in t}, unrelated)
+                        copies = [(t, g, p) for t, g, p in feats if t['name'] not in unrelated]
+                        expected_names = names[:1] if start == 10 else names
+                        self.assertEqual([t['name'] for t, _, _ in copies], expected_names)
+                        self.assertEqual({p[0][0] for _, _, p in copies}, {10, start})
+                        self.assertTrue(all(t['sidewalk:left'] == 'no' for t, _, _ in copies))
+                        ground = GS.OSMGround((0, 0), feats=copies)
+                        self.assertTrue({(20, 17), (40, 17)} <= ground.no_kerb)
+                        self.assertNotIn((40, 22), ground.no_kerb)
+
+
 class ManyCellsAndBoxedPolygonsTest(unittest.TestCase):
     """One read for many cells, and rasters bounded by a box, give the same columns (#738)."""
 
