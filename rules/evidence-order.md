@@ -26,6 +26,10 @@ below the first row `hint` or `estimate`.
 Provider ids for this place live in `reference/SOURCES.txt`, place-sources catalogues, and the generated `site/cells/<cell>-SOURCES.txt` checklist — not in build rules.
 
 ## Cautions
+- **Sources captured at different times** (owner decision 2026-12-27): building sites are best effort. When
+  sources disagree because something was built, knocked down or cleared between captures, pick one version,
+  build it and note which; this overrides the table above, and the mismatch is not a fault to report.
+  With the owner there (not `burn` or unattended), asking which version is fine.
 - Roof colour is read from sampled aerial data, not by eye: record the median rgb, sample count, ranked candidates
   and caveats with the choice (`rules/feature-roofs.md`, roof colour evidence). No sample means `colour unsampled`.
   The printed hue check (R-G) is read beside the distance rank: a clay roof that reads neutral, or a slate that reads red, is looked at again.
