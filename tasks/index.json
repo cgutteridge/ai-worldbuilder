@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 804,
+  "nextTaskId": 805,
   "tasks": [
     
     
@@ -98,6 +98,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-up to task 794 (negative result), filed at the owner's request 2026-12-27. World snag S-219: a mapped major road with no width tag is built at about half its real paved width. Read docs/plans/794-carriageway-width-signal-2026-12-26.md first for the controls, numbers and method.\n\nOWNER DECISION 2026-12-27: do not use Ordnance Survey (OS) data. The OS \"next proposal\" in that document is dropped. Use OpenStreetMap (OSM) and aerial data.\n\nDELIVERABLE\n(1) Base signal: kerb-to-kerb spans on mapped OSM crossings, carried along the same road (same ref or name, class, lanes and direction) from sites clear of junctions. The kerb nodes are in the county .pbf but not in the cached cell clips, so getting them to the ground layer is part of the work.\n(2) Owner direction: for major roads, aerial data can confirm or augment the width. Add a deterministic numerical aerial check that confirms the kerb-derived width or adjusts it where the two disagree, including stretches with no crossing nearby. Define \"major\" from road class (motorway, trunk, primary; decide on secondary from evidence).\nAerial alone did not work in 794: the median for one stretch ran from 6.8 to 16.6 blocks by method and threshold, ordinary two-lane controls gave false positives, and shoulders, parking and shadow were not separated. State the agreement rule between sources before measuring, and test it on controls.\nKnown limit: the S-219 stretch has no crossing near it; the nearest observations on the same road are 356 and 570 blocks away, both within 20 m of a junction. The rule may not reach it.\n(3) If the rule passes, implement it generically in the tool, with provenance and the selected width printed, and tests. Download through the shared plan-and-log rule. Otherwise close with the measured findings.\n\nACCEPTANCE. Held-out test: predicting each primary two-lane kerb site from other sites on the same road gives a median absolute difference within 1.5 m, and each of the four ordinary two-lane controls named in the findings stays within 1.5 m of its own span. With aerial adjustment the same bounds hold, and explicit width tags are unchanged. A later, separately authorised ground redo checks S-219.\n\nbuilderTask false while the aerial measurement is numerical; reassess if a model is to read imagery.\n"
+    },
+    {
+      "id": 804,
+      "title": "Player moves are refused while a rebuild holds the world",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "OWNER DECISION 2026-12-27: moving the player is refused while a rebuild holds the world (\"Refuse during builds\"). This settles the question task 741 left open.\n\nProblem (seen once, 2026-12-27): while another owner held the site lock and was applying a feature build, `python3 scripts/mc_player.py move` teleported the player away. The build said in chat that it was moving the player back, and its result file showed 0 mismatches. rules/process.md section 5 already says the lock does not cover player moves and to wait for a held lock; nothing enforces it.\n\nDeliverable:\n- `mc_player.py move` (with a position or a gamemode) exits nonzero, naming the lock owner and task, when a fresh lock's owner differs from env SITE_OWNER. It makes no MCP call.\n- `--override` moves anyway; for use only when the owner asks.\n- Unchanged: `tell`, and the `move_player` / `restore_player` functions, so builds keep hopping and restoring.\n- Ignore `merge-<pid>` locks (a code merge does not write the world).\n- Own moves during a held lock run under `site_lock.py run <owner>` or with SITE_OWNER=<owner>. Sessions that share an owner name are not told apart.\n- Update rules/process.md section 5 and the snag skill survey step (section B): on refusal, wait.\n\nOut of scope: site_views.py, evidence_sheet.py and raw MCP teleport can still move the player without a lock check.\n\nFiles: lib/blocks/mc_player.py, lib/blocks/test_mc_player.py, rules/process.md, .agents/skills/snag/SKILL.md. Use read/fresh in lib/site/site_lock.py, unchanged.\n\nCheck: `python3 scripts/run_tests.py --only test_mc_player`, synthetic locks: another owner is refused with no MCP call; same owner, --override, stale, absent and merge lock all move.\n"
     }
   
     
