@@ -44,5 +44,19 @@ the branch and worktree. No main sync was needed.
 Sidewalk side scan and bend cases (#801), claimed at `b41d8eec`, uses branch
 `task/801-sidewalk-side-claims` and worktree
 `/Users/cjg/Projects/ai-worldbuilder/.worktrees/801`. Non-builder eligibility
-passed with Codex default. Worktree creation and worker dispatch follow this
-checkpoint.
+passed with Codex default. Worker `/root/task801` and reviewer `/root/review801`
+completed the implementation and review. Review approved
+`68ed66efea9cb104f43955b2615b59105a892fcb` after one fix. No main sync was needed.
+The allowance crossed to 9% during the full post-merge suite. The existing
+merge gate finished successfully and removed the branch and worktree. Merge
+`35dd435c536a9f2c1b238fbccb2d7c524a619577` is on local main. The next tracker
+step is to close #801 at that SHA before claiming a new ticket.
+
+The closing usage snapshot measured 105 coordinator, 55 implementer, and 16
+reviewer estimated standard-speed credit equivalents. Coordinator cost was
+about 26 per tested merge across four merges versus about 36 across three in
+the prior snapshot. The coordinator share still rose from about 55% to 60%
+because other roles fell more. The scope and measurement boundaries differ,
+and these estimates are separate from the five-hour allowance. Nine full test
+suites completed successfully. Three tickets needed no branch sync and #804
+synced only because unrelated code landed on main.
