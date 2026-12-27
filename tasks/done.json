@@ -8225,5 +8225,16 @@
       "builderTask": false,
       "notes": "GOAL. A mapped tree (vector-map natural=tree point or tree_row sample) takes its position from the map and its crown size from evidence.\nSEEN. 2026-12-27, world issue I-134 (S-232, S-233; owner: \"park is notably missing the big trees\"), cells 52,-42 and 53,-42. trees_layer plants every mapped point at r3 (r2 with no lidar peak) and drops the aerial crowns it covers; the detector reads r5-r7 at those points.\nCHANGE. Size each mapped crown from the hand-read aerial crown it covers, else the detector crown it covers and the lidar canopy extent; never below the mapped default, never above MAX_CROWN_R. Unit tests.\nTHEN. Owner approved (2026-12-27) a trees redo in 52,-42 and 53,-42 and log the fix on I-134.\n\n\nClosed at c0493b08bb7973fda15f18442003887cfd448d92: Mapped trees are sized from hand-read aerial, detector and lidar evidence; merged and reviewed. Trees redo of 52,-42 and 53,-42 follows as world work (I-134).\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "claude", "workingIn": ".claude/worktrees/mapped-tree-size"}
+  ,
+    {
+      "id": 806,
+      "title": "Species shape never shrinks an evidenced crown (I-134)",
+      "status": "done",
+      "priority": "medium",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "GOAL. A placeholder class-mix species never shrinks a crown whose size is evidence.\nSEEN. 2026-12-27, I-134 after task 805: the park trees at 6754,-5283 and 6764,-5280 were sized r6/r5 but drawn as birch, whose silhouette ignores r, so a trees redo placed identical blocks.\nCHANGE. For mapped, hand-read and extra crowns, a silhouette species much narrower than the crown radius falls back to oak, which follows the radius. Detector crowns unchanged. Unit test.\n\n\nClosed at a54adbe3a6ef30282e4fec6ee2d9b11249c8cf03: Placeholder silhouette species no longer shrink evidenced crowns; merged and reviewed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "claude", "workingIn": ".claude/worktrees/species-size"}
   ]
 }
