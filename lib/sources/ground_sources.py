@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import math
+from bisect import bisect_left
 from collections import Counter
 
 import numpy as np
@@ -57,6 +58,7 @@ SERVICE_WIDTH = {'driveway': 3.0, 'parking_aisle': 5.0, 'alley': 3.5}
 PATH_WIDTH = {'footway': 2.0, 'cycleway': 2.5, 'path': 1.6, 'pedestrian': 3.0, 'bridleway': 2.0, 'track': 3.0}
 MAX_CONTINUATION_LENGTH = 80.0        # blocks: only a short stretch takes its neighbour's width (#634)
 MARGIN = 4                            # columns of evidence kept outside the cell, for filters
+SIDEWALK_TAGS = ('sidewalk', 'sidewalk:left', 'sidewalk:right', 'sidewalk:both')
 
 
 def tags_of(props: dict) -> dict:
@@ -218,9 +220,9 @@ def load_osm_cells(cells, margin: int = MARGIN + 8) -> dict:
 
     Reads the OSGB cache via ``osm_footprints.cached_geojson_paths`` (reprojects
     clips not yet cached). poly geometry is [[outer, hole, ...], ...]; line is
-    [(x, z), ...]; point is (x, z). Duplicates across extracts (same map id and
-    tags) are dropped. Lines for a cell from ``reference/supplement-roads.json``
-    are appended when that file is present.
+    [(x, z), ...]; point is (x, z). Duplicate features keep their first extract's
+    data, with sidewalk tags filled from a tagged copy of an untagged road.
+    Lines from ``reference/supplement-roads.json`` are appended when present.
 
     @param cells: ``(tx, tz)`` cells
     @returns: ``{(tx, tz): [(tags, geometry kind, geometry), ...]}``
@@ -229,8 +231,7 @@ def load_osm_cells(cells, margin: int = MARGIN + 8) -> dict:
     from world_frame import osgb_to_mc
     mc = lambda c: osgb_to_mc(c[0], c[1])
     boxes = {tuple(cell): cellmath.bounds(tuple(cell), margin) for cell in cells}
-    seen = {cell: set() for cell in boxes}
-    out: dict = {cell: [] for cell in boxes}
+    features = {cell: {} for cell in boxes}
     for path in cached_geojson_paths():
         for f in json.loads(path.read_text())['features']:
             g = f.get('geometry')
@@ -258,12 +259,22 @@ def load_osm_cells(cells, margin: int = MARGIN + 8) -> dict:
                     rows.append((t, 'line', [mc(c[:2]) for c in ln]))
             elif g['type'] == 'Point':
                 rows.append((t, 'point', mc(g['coordinates'][:2])))
+            sidewalk = {}
+            if key[0] and rows and rows[0][1] == 'line' and road_class(t.get('highway')) in ROAD_CLASSES:
+                sidewalk = {k: t[k] for k in SIDEWALK_TAGS if t.get(k)}
             for cell in touched:
-                if key not in seen[cell]:
-                    seen[cell].add(key)
-                    out[cell].extend(rows)
-    for cell, rows in out.items():
+                first = features[cell].setdefault(key, rows)
+                if first is rows or not sidewalk or not first:
+                    continue
+                tags, geom, _ = first[0]
+                if (geom == 'line' and road_class(tags.get('highway')) in ROAD_CLASSES
+                        and not any(tags.get(k) for k in SIDEWALK_TAGS)):
+                    features[cell][key] = [({**tags, **sidewalk}, kind, pts) for _, kind, pts in first]
+    out = {}
+    for cell, by_key in features.items():
+        rows = [row for feature in by_key.values() for row in feature]
         rows.extend(_supplement_road_lines(cell))
+        out[cell] = rows
     return out
 
 
@@ -427,17 +438,30 @@ def _way_line(t: dict, pts, half: float) -> dict:
             'half': float(half), 'lit': t.get('lit'), 'footway': t.get('footway')}
 
 
-def _left_of(pts, q) -> bool:
+def _left_of(pts, offsets, q, along) -> bool:
     """Whether column ``q`` lies left of a way, seen along its mapped direction."""
-    p = (q[0] + .5, q[1] + .5)
-    a, b = min(zip(pts, pts[1:]), key=lambda s: (cellmath.segment_distance(p, *s, along=True)[0], s[0] == s[1]))
-    return (p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0]) > 0
+    if len(pts) < 2:
+        return False
+    # The raster's projected distance may round slightly differently from a vertex offset.
+    tolerance = 4 * math.ulp(along)
+    i = min(bisect_left(offsets, along - tolerance, lo=1), len(pts) - 1)
+    a, b = pts[i - 1], pts[i]
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    if i < len(pts) - 1 and abs(along - offsets[i]) <= tolerance:
+        # If the nearest point is an interior vertex, the column is on the outside
+        # of the turn. Either individual segment's extension can put it on the wrong side.
+        c = pts[i + 1]
+        turn = dx * (c[1] - b[1]) - dz * (c[0] - b[0])
+        if turn:
+            return turn > 0
+    return (q[0] + .5 - a[0]) * dz - (q[1] + .5 - a[1]) * dx > 0
 
 
-def _kerb_claims(t: dict, pts, cells: dict) -> dict:
+def _kerb_claims(t: dict, pts, cells: dict, box) -> dict:
     """What one public road says about a kerb on each of its columns.
 
     @param cells: the way's ``line_cells`` map
+    @param box: inclusive cell bounds including the evidence margin
     @returns: ``{(x, z): (beside, kerbed)}``: ``beside`` is False past the way's ends, ``kerbed`` is
         False on a side the way is tagged as having no sidewalk. The larger claim on a column wins,
         so a road running beside it outranks one that only overruns it, then a kerb outranks none.
@@ -445,10 +469,20 @@ def _kerb_claims(t: dict, pts, cells: dict) -> dict:
     from pavement_members import no_sidewalk
 
     left, right = no_sidewalk(t, True), no_sidewalk(t, False)
-    length = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
-    return {q: (1e-6 < along < length - 1e-6,
-                not (left if left == right else left if _left_of(pts, q) else right))
-            for q, (_, along) in cells.items()}
+    # Reuse the raster's nearest point. Each nonzero segment spans an interval of offsets.
+    pts = [p for i, p in enumerate(pts) if i == 0 or p != pts[i - 1]]
+    offsets = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        offsets.append(offsets[-1] + math.dist(a, b))
+    length = offsets[-1]
+    x0, z0, x1, z1 = box
+    claims = {}
+    for q, (_, along) in cells.items():
+        x, z = q
+        if x0 <= x <= x1 and z0 <= z <= z1:
+            absent = left if left == right or _left_of(pts, offsets, q, along) else right
+            claims[q] = (1e-6 < along < length - 1e-6, not absent)
+    return claims
 
 
 def is_open_area(tags: dict) -> bool:
@@ -634,7 +668,7 @@ class OSMGround:
             self._put(cells, kind, pri)
             if hw in ROAD_CLASSES and kind == 'tarmac':
                 self.road |= set(cells)
-                for q, claim in _kerb_claims(t, pts, cells).items():
+                for q, claim in _kerb_claims(t, pts, cells, cellmath.bounds(self.cell, MARGIN)).items():
                     self._kerb[q] = max(claim, self._kerb.get(q, claim))
                 if half >= 3 and t.get('oneway') != 'yes':
                     self.marks |= centre_mark_cells(cells)
