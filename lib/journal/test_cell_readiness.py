@@ -51,6 +51,67 @@ class ReadinessTest(unittest.TestCase):
         self.world.__enter__()
         self.evidence = Evidence()
 
+    def test_indoor_corridor_footbridges_are_advisory_for_ground_and_later_layers(self):
+        """#787: new map candidates and old recorded plans use the same source classification."""
+        import json
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from cell_readiness import ReadinessPolicy, format_readiness
+        from cell_registry import record_feature_candidates
+        from readiness_evidence import LocalEvidence
+        from registry_next import next_task
+        from structure_feature import proposals_from_evidence
+
+        cell = (0, 0)
+        reg = self.world.reg
+        self.world.seed(cell, ghost_ground=True)
+        candidates = proposals_from_evidence([
+            {'osm_id': '1', 'points': [(8, 8), (18, 8)],
+             'tags': {'bridge': 'yes', 'highway': 'corridor', 'indoor': 'yes'}},
+            {'osm_id': '2', 'points': [(8, 28), (18, 28)],
+             'tags': {'bridge': 'yes', 'highway': 'corridor', 'indoor': 'yes'}},
+            {'osm_id': '3', 'points': [(8, 48), (18, 48)],
+             'tags': {'bridge': 'yes', 'highway': 'footway'}},
+        ])
+        saved, specless, outdoor = [item['id'] for item in candidates]
+        evidence = LocalEvidence(self.world.root)
+        evidence._index = SimpleNamespace(areas=[])
+        policy = ReadinessPolicy(reg, evidence)
+
+        with mock.patch.object(evidence, 'facts', side_effect=self.evidence.facts), \
+                mock.patch.object(evidence, 'roof_hints', return_value={}), \
+                mock.patch.object(evidence, 'roofs', return_value=[]), \
+                mock.patch.object(evidence, 'waterways', return_value=[]), \
+                mock.patch('cell_features.footprint_progress', return_value={'unbuilt': []}), \
+                mock.patch('cell_registry.typed_feature_candidates', return_value=candidates), \
+                mock.patch('structure_feature.proposal', return_value=candidates):
+            report = policy.check(cell, 'ground', require_validation=False)
+            self.assertEqual([item['id'] for item in report['candidates']], [outdoor])
+            self.assertIn(f'{saved}: not built yet', format_readiness(report))
+            self.assertEqual([row['id'] for row in record_feature_candidates(reg, '0,0', candidates)], [outdoor])
+
+            reg.change(Note(cell, 'plan_feature', 'Indoor bridge\nrefs: w1', saved))
+            reg.change(Note(cell, 'plan_feature', 'Indoor bridge\nrefs: w2', specless))
+            builds = self.world.root / 'site' / 'builds'
+            builds.mkdir(parents=True)
+            (builds / f'{saved}.json').write_text(json.dumps(candidates[0]))
+            policy.validate(cell)
+            self.assertEqual(next_task(reg, cell=cell, policy=policy)['feature'], outdoor)
+            report = policy.check(cell, 'ground')
+            self.assertEqual(set(report['not_built_yet']), {saved, specless})
+            self.assertIn(f'planned features must land before ground: {outdoor}', report['blockers'])
+
+            self.world.seed(cell, features=(outdoor,))
+            self.assertEqual(next_task(reg, cell=cell, policy=policy)['layer'], 'ground')
+            reg.build_policy = policy.enforce
+            self.world.seed(cell, ground=True)
+            self.assertEqual(next_task(reg, cell=cell, policy=policy)['layer'], 'trees')
+            self.world.seed(cell, trees=True, decor=True, labels=True)
+            self.assertTrue(policy.check(cell)['complete'])
+            self.assertEqual(next_task(reg, cell=cell, policy=policy)['kind'], 'complete')
+            self.assertEqual(reg.plan_dismissed_ids(cell), set())
+
     def test_a_partial_spec_with_no_cell_plan_asks_for_the_whole_row(self):
         """#748: prepare never creates a plan under a partial name."""
         from readiness_evidence import require_feature_ready

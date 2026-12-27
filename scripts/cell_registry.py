@@ -441,8 +441,14 @@ def _format_status(reg: CellRegistry, cid: str | None, *, policy=None) -> str:
         lines.append(f'  not complete: {stream_text(step)}')
         if step['status'] == 'pending':
             lines.append(f'    clear: {stream_command(v.cell)}')
-    lines.append(f'  left: {", ".join(v.left) if v.left else "(nothing)"}')
+    not_built_yet = readiness.get('not_built_yet', {})
+    skipped = {f'feature {fid}=planned' for fid in not_built_yet}
+    left = [reason for reason in v.left if reason not in skipped]
+    lines.append(f'  left: {", ".join(left) if left else "(nothing)"}')
     for f in v.features:
+        if f.id in not_built_yet:
+            lines.append(f'  feature {f.id}: not built yet ({not_built_yet[f.id]})')
+            continue
         covering = f' (covered by built plan {f.covered_by})' if f.covered_by else ''
         lines.append(f'  feature {f.id}: {f.status}{covering}')
         if f.retirement:
@@ -835,13 +841,25 @@ def candidate_groups(reg: CellRegistry, cell: tuple[int, int],
     @param reg: registry
     @param cell: (tx, tz)
     @param items: candidates from :func:`propose_feature_candidates` or readiness evidence
-    @returns: eligible and deferred groups still to account for in this cell
+    @returns: eligible and deferred groups, plus any unsupported groups for display
     """
     from plan_refs import uncovered_candidates
     from combined_features import proposal_claims, landed_members
+    unsupported, supported = [], []
+    for item in items:
+        if item.get('kind') == 'structure' and item.get('members'):
+            from structure_feature import INDOOR_FOOTBRIDGE_REASON, indoor_footbridge_refs
+            refs = indoor_footbridge_refs(item)
+            if refs and refs == set(item['refs']):
+                if (not refs <= covers_candidate(reg, cell, item)
+                        and not candidate_recorded(reg, cell, item, item['id'])):
+                    unsupported.append({'id': item['id'], 'refs': item['refs'],
+                                        'reason': INDOOR_FOOTBRIDGE_REASON})
+                continue
+        supported.append(item)
     refused = [{**item, 'state': 'deferred', 'reason': item['refusal']}
-               for item in items if item.get('refusal')]
-    items = [item for item in items if not item.get('refusal')]
+               for item in supported if item.get('refusal')]
+    items = [item for item in supported if not item.get('refusal')]
     items, claimed = proposal_claims(items, root=reg.root)
     regroup = []
     available = []
@@ -874,6 +892,8 @@ def candidate_groups(reg: CellRegistry, cell: tuple[int, int],
     groups = partition_legacy_candidates(reg, cell, out, nonhouse_collisions=nonhouse_collisions)
     groups['deferred'].extend(regroup)
     groups['deferred'].extend(refused)
+    if unsupported:
+        groups['not_built_yet'] = unsupported
     if claimed:
         groups['claimed'] = claimed
     return groups
@@ -1368,6 +1388,8 @@ def _dispatch(args):
                 print(claim['reason'])
             for line in deferred_group_lines(groups['deferred']):
                 print(line)
+            for item in groups.get('not_built_yet', []):
+                print(f"{item['id']}: not built yet ({item['reason']})")
             for item in items:
                 print(json.dumps(item, sort_keys=True, default=_json_default))
             if args.record:

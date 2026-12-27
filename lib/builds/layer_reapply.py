@@ -254,7 +254,8 @@ class LayerReapply:
             for where in [cell, *sorted(required - {cell})]:
                 report = policy.check(where, layer, redoing=redoing)
                 pending = sorted(f.id for f in self.registry.cell(where).features
-                                 if f.status not in ('built', 'retired-candidate') and f.id != self.feature)
+                                 if f.status not in ('built', 'retired-candidate') and f.id != self.feature
+                                 and f.id not in report.get('not_built_yet', {}))
                 # The rebuild removes its own pending-feature blocker; other pending features stay.
                 blockers = [b for b in report['blockers']
                             if not b.startswith('planned features must land before ')]

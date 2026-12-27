@@ -98,6 +98,7 @@ from site_kit import Plan
 
 KIND = 'structure'
 BUILDER = 'structure_build'
+INDOOR_FOOTBRIDGE_REASON = 'structure builder does not support indoor footbridges (highway=corridor)'
 _CARRIERS = ('road', 'path', 'rail', 'water')
 _STATUS = ('measured', 'inferred', 'unknown')
 # Full blocks a landed line forms its corridor from; a tunnel may stand on them.
@@ -263,6 +264,49 @@ def _candidate(rows, home, n, cells, mapped, frames) -> dict:
             'members': rows,
             'evidence': {'osm': {r: mapped[r] for r in sorted(evidence_ids) if r in mapped},
                          'frames': sorted(set(frames))}}
+
+
+def indoor_footbridge_refs(item) -> set[str]:
+    """Mapped indoor corridor bridges in a proposal or saved structure spec.
+
+    The complete source tags are stored in evidence.osm. A member's own tags
+    retain only the traits used by the recipe.
+    """
+    tags_by_way = (item.get('evidence') or {}).get('osm') or {}
+    refs = set()
+    for row in item['members']:
+        structure = row['structure']
+        way = structure['osm_id']
+        tags = {**structure.get('tags', {}), **tags_by_way.get(way, {})}
+        if (structure['form'] == 'footbridge' and tags.get('highway') == 'corridor'
+                and tags.get('indoor') not in (None, '', 'no')):
+            refs.add('w' + way)
+    return refs
+
+
+def planned_indoor_footbridges(reg, cell, ids) -> dict[str, str]:
+    """Reasons for old plans whose entire saved or recorded membership is unsupported."""
+    from plan_refs import plan_ref_sources
+
+    blocked, without_spec = {}, []
+    for fid in ids:
+        path = Path(reg.root) / 'site' / 'builds' / f'{fid}.json'
+        try:
+            spec = load_spec(path)
+        except FileNotFoundError:
+            without_spec.append(fid)
+        except (OSError, ValueError):
+            continue  # unreadable spec cannot establish the eligibility of its members
+        else:
+            if len(indoor_footbridge_refs(spec)) == len(spec['members']):
+                blocked[fid] = INDOOR_FOOTBRIDGE_REASON
+    if without_spec:
+        recorded = plan_ref_sources(reg.root, without_spec, registry=reg, cells=[cell])
+        if any(refs for refs, _source in recorded.values()):
+            indoor = set().union(*(indoor_footbridge_refs(item) for item in proposal(cell, reg)))
+            blocked.update({fid: INDOOR_FOOTBRIDGE_REASON for fid, (refs, _source) in recorded.items()
+                            if refs and refs <= indoor})
+    return blocked
 
 
 def ungroup(item) -> list:
