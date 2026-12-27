@@ -221,7 +221,8 @@ def load_osm_cells(cells, margin: int = MARGIN + 8) -> dict:
     Reads the OSGB cache via ``osm_footprints.cached_geojson_paths`` (reprojects
     clips not yet cached). poly geometry is [[outer, hole, ...], ...]; line is
     [(x, z), ...]; point is (x, z). Duplicate features keep their first extract's
-    data, with sidewalk tags filled from a tagged copy of an untagged road.
+    data. Road clips keep their separate geometries and inherit missing sidewalk
+    tags from a tagged extract of the same OSM way.
     Lines from ``reference/supplement-roads.json`` are appended when present.
 
     @param cells: ``(tx, tz)`` cells
@@ -232,11 +233,22 @@ def load_osm_cells(cells, margin: int = MARGIN + 8) -> dict:
     mc = lambda c: osgb_to_mc(c[0], c[1])
     boxes = {tuple(cell): cellmath.bounds(tuple(cell), margin) for cell in cells}
     features = {cell: {} for cell in boxes}
+    sidewalks_by_way = {}
     for path in cached_geojson_paths():
         for f in json.loads(path.read_text())['features']:
             g = f.get('geometry')
             if not g:
                 continue
+            t = tags_of(f['properties'])
+            osm_id = t.get('osm_id') or t.get('osm_way_id')
+            is_line = g['type'] in ('LineString', 'MultiLineString')
+            way_id = None
+            if (is_line and osm_id and road_class(t.get('highway')) in ROAD_CLASSES
+                    and t.get('type') not in ('route', 'multilinestring')):
+                way_id = str(osm_id)
+                sidewalk = {k: t[k] for k in SIDEWALK_TAGS if t.get(k)}
+                if sidewalk:
+                    sidewalks_by_way.setdefault(way_id, sidewalk)
             pts = [mc(c) for c in _coords(g['coordinates'])]
             if not pts:
                 continue
@@ -247,32 +259,30 @@ def load_osm_cells(cells, margin: int = MARGIN + 8) -> dict:
                        and any(x0 <= x <= x1 and z0 <= z <= z1 for x, z in pts)]
             if not touched:
                 continue
-            t = tags_of(f['properties'])
-            key = (t.get('osm_id') or t.get('osm_way_id'), json.dumps(g['coordinates'])[:80])
+            coords = json.dumps(g['coordinates'])
+            key = (way_id, g['type'], coords) if way_id else (osm_id, coords[:80])
             rows = []
             if g['type'] in ('Polygon', 'MultiPolygon'):
                 polys = [g['coordinates']] if g['type'] == 'Polygon' else g['coordinates']
                 rows.append((t, 'poly', [[[mc(c[:2]) for c in r] for r in poly] for poly in polys]))
-            elif g['type'] in ('LineString', 'MultiLineString'):
+            elif is_line:
                 lines = [g['coordinates']] if g['type'] == 'LineString' else g['coordinates']
                 for ln in lines:
                     rows.append((t, 'line', [mc(c[:2]) for c in ln]))
             elif g['type'] == 'Point':
                 rows.append((t, 'point', mc(g['coordinates'][:2])))
-            sidewalk = {}
-            if key[0] and rows and rows[0][1] == 'line' and road_class(t.get('highway')) in ROAD_CLASSES:
-                sidewalk = {k: t[k] for k in SIDEWALK_TAGS if t.get(k)}
             for cell in touched:
-                first = features[cell].setdefault(key, rows)
-                if first is rows or not sidewalk or not first:
-                    continue
-                tags, geom, _ = first[0]
-                if (geom == 'line' and road_class(tags.get('highway')) in ROAD_CLASSES
-                        and not any(tags.get(k) for k in SIDEWALK_TAGS)):
-                    features[cell][key] = [({**tags, **sidewalk}, kind, pts) for _, kind, pts in first]
+                features[cell].setdefault(key, (way_id, rows))
     out = {}
     for cell, by_key in features.items():
-        rows = [row for feature in by_key.values() for row in feature]
+        rows = []
+        for way_id, feature in by_key.values():
+            sidewalk = sidewalks_by_way.get(way_id)
+            for tags, geom, points in feature:
+                if sidewalk and not any(tags.get(k) for k in SIDEWALK_TAGS):
+                    # Clipping retains the source OSM way's direction on each part.
+                    tags = {**tags, **sidewalk}
+                rows.append((tags, geom, points))
         rows.extend(_supplement_road_lines(cell))
         out[cell] = rows
     return out

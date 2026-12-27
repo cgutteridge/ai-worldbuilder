@@ -739,26 +739,37 @@ class SidewalkClaimsTest(unittest.TestCase):
         self.assertTrue({(x0 - 1, 19), (x1 + 1, 19)} <= ground.road)
         self.assertEqual(side.call_count, 6 * (x1 - x0 + 1))
 
-    def test_duplicate_extract_supplies_missing_sidewalk_tag_in_either_order(self):
+    def test_same_way_extracts_supply_sidewalk_tags_in_either_order(self):
         road = {'type': 'Feature', 'properties': {'osm_id': '83', 'highway': 'primary', 'name': 'Mapped'},
                 'geometry': {'type': 'LineString', 'coordinates': [[10, 20], [70, 20]]}}
         tagged = {**road, 'properties': {**road['properties'], 'name': 'Tagged',
                                          'other_tags': '"sidewalk:left"=>"no"'}}
+        other_road = {**road, 'properties': {**road['properties'], 'name': 'Different way', 'osm_id': '84'}}
+        route = {**road, 'properties': {**road['properties'], 'name': 'Route relation', 'type': 'route'},
+                 'geometry': {'type': 'MultiLineString', 'coordinates': [road['geometry']['coordinates']]}}
         with tempfile.TemporaryDirectory() as td:
             cache = Path(td)
-            _write_cache(cache, 'untagged.geojson', [road])
-            _write_cache(cache, 'tagged.geojson', [tagged])
             paths = [cache / 'untagged.geojson', cache / 'tagged.geojson']
-            for extracts, name in ((paths, 'Mapped'), (paths[::-1], 'Tagged')):
-                with self.subTest(first=name), \
-                        mock.patch.object(OF, 'cached_geojson_paths', return_value=extracts), \
-                        mock.patch('world_frame.osgb_to_mc', side_effect=lambda e, n: (e, n)), \
-                        mock.patch.object(GS, '_supplement_road_lines', return_value=[]):
-                    feats = GS.load_osm((0, 0))
-                    self.assertEqual([(tags['name'], tags['sidewalk:left']) for tags, _, _ in feats], [(name, 'no')])
-                    ground = GS.OSMGround((0, 0), feats=feats)
-                    self.assertIn((40, 17), ground.no_kerb)
-                    self.assertNotIn((40, 22), ground.no_kerb)
+            _write_cache(cache, 'untagged.geojson', [road, other_road, route])
+            for start in (10, 30):
+                clipped = {**tagged, 'geometry': {'type': 'LineString', 'coordinates': [[start, 20], [70, 20]]}}
+                _write_cache(cache, 'tagged.geojson', [clipped])
+                for extracts, names in ((paths, ['Mapped', 'Tagged']), (paths[::-1], ['Tagged', 'Mapped'])):
+                    with self.subTest(start=start, first=names[0]), \
+                            mock.patch.object(OF, 'cached_geojson_paths', return_value=extracts), \
+                            mock.patch('world_frame.osgb_to_mc', side_effect=lambda e, n: (e, n)), \
+                            mock.patch.object(GS, '_supplement_road_lines', return_value=[]):
+                        feats = GS.load_osm((0, 0))
+                        unrelated = {'Different way', 'Route relation'}
+                        self.assertEqual({t['name'] for t, _, _ in feats if 'sidewalk:left' not in t}, unrelated)
+                        copies = [(t, g, p) for t, g, p in feats if t['name'] not in unrelated]
+                        expected_names = names[:1] if start == 10 else names
+                        self.assertEqual([t['name'] for t, _, _ in copies], expected_names)
+                        self.assertEqual({p[0][0] for _, _, p in copies}, {10, start})
+                        self.assertTrue(all(t['sidewalk:left'] == 'no' for t, _, _ in copies))
+                        ground = GS.OSMGround((0, 0), feats=copies)
+                        self.assertTrue({(20, 17), (40, 17)} <= ground.no_kerb)
+                        self.assertNotIn((40, 22), ground.no_kerb)
 
 
 class ManyCellsAndBoxedPolygonsTest(unittest.TestCase):
