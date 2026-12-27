@@ -876,6 +876,28 @@ class TestMappedTreeCrowns(unittest.TestCase):
         self.assertTrue(all(c[1] == 40 for c in crowns))
         self.assertTrue(all(s['status'] == 'moved' for s in snaps))
 
+    def test_mapped_crown_takes_the_size_of_the_read_crown_it_covers(self):
+        young = [(10, 10, tl.MAPPED_YOUNG_TREE_R)]
+        self.assertEqual(tl.size_mapped_crowns(young, [], [(11, 10, 6.)], None), [(10, 10, 6.)])
+        # a hand-read crown beats the detector
+        self.assertEqual(tl.size_mapped_crowns(young, [(10, 11, 3.5)], [(10, 10, 7.)], None),
+                         [(10, 10, 3.5)])
+        # too far to be the same tree, and never smaller than the mapped default
+        self.assertEqual(tl.size_mapped_crowns(young, [], [(20, 10, 6.)], None), young)
+        self.assertEqual(tl.size_mapped_crowns(young, [(10, 10, 1.)], [], None), young)
+
+    def test_a_read_crown_sizes_only_the_nearest_mapped_tree(self):
+        mapped = [(10, 10, 3.), (14, 10, 3.)]
+        self.assertEqual(tl.size_mapped_crowns(mapped, [], [(11, 10, 6.)], None),
+                         [(10, 10, 6.), (14, 10, 3.)])
+
+    def test_lidar_canopy_extent_sizes_a_mapped_crown(self):
+        ii, jj = np.indices((128, 128))
+        canopy = (ii - 40) ** 2 + (jj - 40) ** 2 <= 36
+        [(_i, _j, r)] = tl.size_mapped_crowns([(40, 40, 3.)], [], [], canopy)
+        self.assertGreaterEqual(r, 6.)
+        self.assertLessEqual(r, tl.MAX_CROWN_R)
+
     def test_planning_inputs_merges_mapped_crowns(self):
         """Mapped points from OSMGround become crowns in planning_inputs."""
         x0, z0 = self.X0, self.Z0

@@ -341,6 +341,18 @@ def _mosaic_grid(cell, detector, window, mask=None):
         return grid
 
 
+def _grow_radius(grid: np.ndarray, i: int, j: int) -> float:
+    """Crown radius at (i, j): grow while the disc stays mostly canopy (1.0 to MAX_CROWN_R)."""
+    ii, jj = np.indices(grid.shape)
+    r = 1.0
+    while r < MAX_CROWN_R:
+        disc = (ii - i) ** 2 + (jj - j) ** 2 <= (r + 0.5) ** 2
+        if grid[disc].mean() < 0.6:
+            break
+        r += 0.5
+    return min(MAX_CROWN_R, r)
+
+
 def find_crowns(grid: np.ndarray) -> list[tuple[int, int, float]]:
     """Greedy crown packing: (dx, dz, radius) in cell-local columns, densest first."""
     smooth = _box(grid, 5)
@@ -352,13 +364,7 @@ def find_crowns(grid: np.ndarray) -> list[tuple[int, int, float]]:
     for _v, i, j in order:
         if used[i, j]:
             continue
-        r = 1.0
-        while r < MAX_CROWN_R:
-            disc = (ii - i) ** 2 + (jj - j) ** 2 <= (r + 0.5) ** 2
-            if grid[disc].mean() < 0.6:
-                break
-            r += 0.5
-        r = min(MAX_CROWN_R, r)
+        r = _grow_radius(grid, i, j)
         if r < 1.5:
             continue
         crowns.append((i, j, r))
@@ -397,8 +403,10 @@ CROWN_SNAP_RADIUS = 6
 CROWN_SNAP_MIN_NDSM_M = 3.0
 # Mapped vector-map trees (#157): default crown radius; young trees (no lidar peak) stay
 # as small crowns — same keep/unconfirmed choice as #129 snap, not a hard reject.
+# The default is a floor: the map says where a tree stands, the evidence says how big it is (#805).
 MAPPED_TREE_R = 3.0
 MAPPED_YOUNG_TREE_R = 2.0
+MAPPED_SIZE_MATCH = 3         # blocks: a read crown centred this close to a mapped tree is that tree
 TREE_ROW_SPACING = 4          # blocks between crowns sampled along natural=tree_row
 
 
@@ -610,6 +618,47 @@ def resolve_mapped_tree_crowns(
             crowns.append((i, j, MAPPED_TREE_R))
         enriched.append(snap)
     return crowns, rejections, enriched
+
+
+def size_mapped_crowns(
+    mapped: list[tuple[int, int, float]],
+    hand_read: list[tuple[int, int, float]],
+    detected: list[tuple[int, int, float]],
+    canopy: np.ndarray | None,
+) -> list[tuple[int, int, float]]:
+    """Give each mapped crown the radius the evidence shows, keeping its mapped position.
+
+    A read crown within ``MAPPED_SIZE_MATCH`` blocks is the same tree and counts for the nearest
+    mapped point only. A hand-read radius is used if there is one; otherwise the larger of the
+    detector crown and the lidar canopy extent. A radius never falls below the mapped default
+    and never exceeds ``MAX_CROWN_R``.
+
+    @param mapped: cell-local ``(dx, dz, r)`` from :func:`resolve_mapped_tree_crowns`
+    @param hand_read: aerial-sheet and extra crowns, cell-local
+    @param detected: aerial detector crowns, cell-local
+    @param canopy: lidar canopy columns outside buildings, shape ``(128, 128)``, or None
+    @returns: the mapped crowns in the same order with their sized radius
+    """
+    def claims(crowns):
+        claimed: dict[int, list[float]] = {}
+        for ci, cj, cr in crowns:
+            near = [((ci - i) ** 2 + (cj - j) ** 2, k) for k, (i, j, _r) in enumerate(mapped)]
+            dist2, k = min(near, default=(None, None))
+            if k is not None and dist2 <= MAPPED_SIZE_MATCH ** 2:
+                claimed.setdefault(k, []).append(cr)
+        return claimed
+
+    read, seen = claims(hand_read), claims(detected)
+    grid = None if canopy is None else canopy.astype(float)
+    out = []
+    for k, (i, j, r) in enumerate(mapped):
+        if k in read:
+            size = max(read[k])
+        else:
+            lidar = [] if grid is None else [_grow_radius(grid, i, j)]
+            size = max(seen.get(k, []) + lidar, default=r)
+        out.append((i, j, max(r, min(size, MAX_CROWN_R))))
+    return out
 
 
 def annotate_mask_species(mask: dict, species: dict) -> dict:
@@ -829,6 +878,7 @@ def planning_inputs(cell, osm_ground=None):
     with rgb_cache():
         grid = canopy_grid(cell)
         crowns = find_crowns(grid)
+        detected = list(crowns)
         n_detected = len(crowns)
         cover = cover_grid(cell, classes=land_classes)
         aerial_fill = fill_dense(cover, crowns, seed=tx * 1000 + tz, ndsm=ndsm)
@@ -842,6 +892,7 @@ def planning_inputs(cell, osm_ground=None):
                                                                 for ci, cj, cr in crowns)]
     crown_origins = [(x0 + i, z0 + j) for i, j, _r in crowns]
     aerial_sheet = set()
+    hand_read = extra_crowns(cell)
     crown_snaps = None
     fp = {q for q in idx.cells() if x0 - 2 <= q[0] <= x0 + 129 and z0 - 2 <= q[1] <= z0 + 129}
     fp_local = {(x - x0, z - z0) for x, z in fp
@@ -855,6 +906,10 @@ def planning_inputs(cell, osm_ground=None):
         retained = [(c, origin) for c, origin in zip(crowns, crown_origins)
                     if not any(a <= x0 + c[0] <= cx and b <= z0 + c[1] <= cz for a, b, cx, cz in zones)]
         crowns = gc + [c for c, _origin in retained]
+        hand_read = gc + hand_read
+        # Inside a zone the hand-read sheet replaces the detector, for sizing too.
+        detected = [c for c in detected
+                    if not any(a <= x0 + c[0] <= cx and b <= z0 + c[1] <= cz for a, b, cx, cz in zones)]
         crown_origins = aerial_origins + [origin for _c, origin in retained]
         aerial_sheet = {(x0 + i, z0 + j) for i, j, _r in gc}
     # Mapped natural=tree points + tree_row crown sequences (#157).
@@ -868,6 +923,12 @@ def planning_inputs(cell, osm_ground=None):
         ndsm=ndsm,
         footprints=fp_local,
     )
+    canopy = None
+    if ndsm is not None:
+        canopy = np.nan_to_num(ndsm) >= MIN_NDSM
+        for i, j in fp_local:
+            canopy[i, j] = False
+    mapped_crowns = size_mapped_crowns(mapped_crowns, hand_read, detected, canopy)
     mapped = {(x0 + i, z0 + j) for i, j, _r in mapped_crowns}
     source_counts['mapped'] = len(mapped_crowns)
     # Mapped crowns win overlaps (surveyed position); skip detector crowns too close.
