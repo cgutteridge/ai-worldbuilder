@@ -38,5 +38,7 @@ Independent review approved `40de2f777888ded54ea5091ae57bb4b62977c041` after
 one correction round. Targeted tests and the normal commit hook passed. The
 sync to main `e92af202` preserved the reviewed patch byte-for-byte at clean
 tip `1b1c962034a46696314bad3b709c9d1c82206d8f`. The 5-hour allowance fell to
-9% before merge. Resume by rechecking the budget and main, reacquiring the
-wave lock, then merging and closing #789 before selecting another ticket.
+9% before merge. The owner subsequently requested merging and closing #789
+specifically. The guide remained unchanged after syncing main again. Full
+post-merge tests passed. Merged as `f41ec15f5518d0168598449072fe26ff3f121cca`,
+closed at `3fa556d5`, and removed the merged worktree and branch.
