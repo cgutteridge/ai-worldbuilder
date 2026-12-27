@@ -29,3 +29,8 @@ Both full merge-gate suites passed. Southampton read-only reconcile reported
 a clean journal and 47 accepted grass/dirt swaps. Merged as
 `287521687dc49dbbf49fe66697cb6cb4ff792473`, closed at `db7f9b2e`, and removed
 the merged worktree and branch.
+
+Missing street photo guidance (#789) is claimed at `dbf3c533`.
+Worker `/root/task789` owns branch `task/789-street-photo-gap` in
+`/Users/cjg/Projects/ai-worldbuilder/.worktrees/789`. The non-builder dispatch
+gate passed with 23% remaining. Documentation and independent review are pending.
