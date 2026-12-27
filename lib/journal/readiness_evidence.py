@@ -534,12 +534,22 @@ class LocalEvidence:
         groups = candidate_groups(reg, cell, items)
         self._warnings[tuple(cell)] = ambiguous_legacy_house_plans(
             reg, cell, groups['eligible'] + groups['deferred']) + [
-                claim['reason'] for claim in groups.get('claimed', [])]
+                claim['reason'] for claim in groups.get('claimed', [])] + [
+                f"{row['id']}: not built yet ({row['reason']})" for row in groups.get('not_built_yet', [])]
         self._deferred[tuple(cell)] = groups['deferred']
         items = groups['eligible']
         ids = plan_ids_for_candidates(reg, cell, items)
         return [{**item, 'id': fid} for item, fid in zip(items, ids)
                 if not candidate_recorded(reg, cell, item, fid)]
+
+    def not_built_yet(self, reg, cell, pending):
+        """Nonblocking reasons for existing structure plans with unsupported members."""
+        from feature_kinds import feature_identity
+        ids = [fid for fid in pending if (identity := feature_identity(fid)) and identity[0] == 'structure']
+        if not ids:
+            return {}
+        from structure_feature import planned_indoor_footbridges
+        return planned_indoor_footbridges(reg, cell, ids)
 
     def roofs(self, reg, cell):
         """Unaccounted mapped roof outlines of a cell (#776), the one audit a validated cell repeats.

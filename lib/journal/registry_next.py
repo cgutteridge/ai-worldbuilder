@@ -40,15 +40,16 @@ def _undone_work_in_cell(v: CellView, report: dict[str, Any] | None = None) -> l
     fits around finished features instead of being redone.
 
     @param v: the cell's journal view
-    @param report: the cell's readiness report (``streams``)
+    @param report: the cell's readiness report
     @returns: list of task dicts
     """
     if v.hold:
         return []
     cid = cellmath.cell_id(v.cell)
     out: list[dict[str, Any]] = []
+    unsupported = (report or {}).get('not_built_yet', {})
     for feat in v.features:
-        if feat.status not in ('built', 'retired-candidate'):
+        if feat.status not in ('built', 'retired-candidate') and feat.id not in unsupported:
             out.append({
                 'kind': 'feature',
                 'cell': cid,

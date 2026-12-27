@@ -624,8 +624,16 @@ class ReadinessPolicy:
                  and self.reg.mismatch_open(e.seq, first=cell)]
         blockers += [f'recovery: mismatched apply {e.plan}' for e in stuck]
         blockers += [f'coverage warning {n.ref}: {n.body}' for n in v.notes if n.kind == 'coverage']
+        pending = {f.id for f in v.features if f.status not in ('built', 'retired-candidate')}
+        not_built_yet = {}
+        classify = getattr(self.evidence, 'not_built_yet', None)
+        if classify is not None and pending and not neighbour:
+            try:
+                not_built_yet = classify(self.reg, cell, [f.id for f in v.features if f.status == 'planned'])
+            except (OSError, ValueError, LookupError, RuntimeError, ImportError) as exc:
+                warnings.append(f'indoor footbridge eligibility could not be checked: {exc}')
+        pending = sorted(pending - not_built_yet.keys())
         if operation in ('ground', 'trees', 'decor', 'labels'):
-            pending = sorted(f.id for f in v.features if f.status not in ('built', 'retired-candidate'))
             override = self.reg.ground_order_override(cell) if operation == 'ground' else None
             if override and any(e.kind == 'build' and e.pass_ == 'ground' and not e.undone and e.seq > override[2]
                                 for e in self.reg.entries(cells=[cell])):
@@ -696,7 +704,11 @@ class ReadinessPolicy:
                                              feature=feature)
             if roof_hints and b.startswith('planned features must land'):
                 clear_with[b] += '; ' + '; '.join(roof_hints[i] for i in sorted(roof_hints))
+        journal_complete = v.done or (
+            bool(not_built_yet) and v.ground == 'generated' and v.trees and v.decor and v.labels
+            and not v.marker and all(f.status == 'built' or f.id in not_built_yet for f in v.features))
         return {'world': str(self.reg.root), 'cell': f'{cell[0]},{cell[1]}',
+                **({'not_built_yet': not_built_yet} if not_built_yet else {}),
                 **({'roof_hints': roof_hints} if roof_hints else {}),
                 **facts, **({'feature_evidence': kind} if kind else {}),
                 'revision': revision, 'revision_parts': parts, 'evidence_revision': facts['revision'],
@@ -712,7 +724,7 @@ class ReadinessPolicy:
                 'ground_stale': stale['causes'] if stale else [],
                 'streams': streams,
                 'ready': not blockers,
-                'complete': (validated and v.done and not blockers and not deferred and not streams
+                'complete': (validated and journal_complete and not blockers and not deferred and not streams
                              and done['trees'] and done['decor'] and done['labels'])}
 
     def layer_state(self, cell, layer, revision, parts):
@@ -1300,6 +1312,8 @@ def format_readiness(report):
             lines.append(f"  aerial_coverage: {report['aerial_coverage']:.1%}")
     from cell_registry import deferred_group_lines
     lines += [f'  not complete: {line}' for line in deferred_group_lines(report.get('deferred', []))]
+    lines += [f'  feature {fid}: not built yet ({reason})'
+              for fid, reason in report.get('not_built_yet', {}).items()]
     for key in ('blockers', 'warnings', 'prepare_actions', 'next_actions'):
         lines += [f'  {key}: {item}' for item in report.get(key, [])]
     lines += [f'  clear: {b} -> {cmd}' for b, cmd in report.get('clear_with', {}).items()]
