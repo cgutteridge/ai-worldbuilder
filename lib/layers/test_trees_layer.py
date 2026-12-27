@@ -1559,6 +1559,13 @@ class TestSpeciesMix(unittest.TestCase):
         for name, weight in weights.items():
             self.assertAlmostEqual(counts[name] / len(species), weight / 100, delta=.02)
 
+    def test_a_placeholder_species_never_shrinks_an_evidenced_crown(self):
+        self.assertEqual(tl.species_for_size('birch', 3.0), 'birch')
+        self.assertEqual(tl.species_for_size('birch', 6.0), 'oak')
+        self.assertEqual(tl.species_for_size('dark_oak', 5.0), 'dark_oak')
+        self.assertEqual(tl.species_for_size('dark_oak', 6.0), 'oak')
+        self.assertEqual(tl.species_for_size('oak', 6.0), 'oak')
+
     def test_oak_only_matches_pre_change_voxel_fixtures(self):
         import hashlib
         import json
