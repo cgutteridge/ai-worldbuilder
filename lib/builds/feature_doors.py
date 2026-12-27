@@ -9,9 +9,8 @@ import numpy as np
 
 from cellmath import DIRS, OPP
 from feature_spec import STOREY_H
-from roof_cover import cover_state as cover_block
-from roof_material import family_variants
-from site_kit import ground_scan_range
+from roof_cover import cover_state as cover_block, place_roof_block
+from site_kit import ground_scan_range, is_bottom_half_slab
 from stoop import FACE
 from window_openings import STAIR_TREAD_MAX
 import provenance as provenance_mod
@@ -431,8 +430,7 @@ class DoorPlanning:
         is centered on the leaves, with an odd extra block on the lower x/z side.
         Porch posts stand at the two outer front corners outside the leaf span,
         leaving the door approach walkable.
-        A catalogue material with no slab (terracotta, concrete) places its
-        full block instead and records a warning. It does not raise.
+        Known materials without a slab use their full block and record a warning.
 
         @returns: None
         """
@@ -449,11 +447,10 @@ class DoorPlanning:
             requested = {}
             blocked = 0
             raw = f.roof.get('material') or 'smooth_stone'
-            material = family_variants(raw)
-            cover_state = cover_block(material)
-            if 'slab' not in material:
+            cover_state = cover_block(raw, context=f'{self.name}: door {eid} cover')
+            if not is_bottom_half_slab(cover_state):
                 self._roof_warnings.append(
-                    f"roof material {raw!r} has no slab; using full block {material['full']}"
+                    f'roof material {raw!r} has no slab; using full block {cover_state}'
                 )
             way = cover.get('way')
             if way is not None:
@@ -480,7 +477,7 @@ class DoorPlanning:
                                                      or (x, z) in self.cover_foreign):
                     blocked += 1
                     continue
-                self.set(x, roof_y, z, cover_state)
+                place_roof_block(self, (x, roof_y, z), cover_state)
                 requested[(x, roof_y, z)] = self.p.cells[(x, roof_y, z)]
                 if post:
                     ground_y = self.top_solid(x, z, roof_y)

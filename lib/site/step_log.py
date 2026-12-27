@@ -29,6 +29,7 @@ COVERED_SCRIPTS = (
     'roof_lint.py', 'frontier_ghost.py', 'feature_build.py', 'road_labels.py', 'site_status.py', 'site_recover.py',
 )
 LAYERS = ('ground', 'trees', 'decor', 'label')
+MARKER_CELL_OPTIONS = {'--raise', '--clear', '--stray-clear', '--adopt'}
 # These are world-owned artifacts, never the world root or the Minecraft save.
 DISK_FOLDERS = {
     'feature': ('site/builds', 'verification/site', 'registry'),
@@ -213,7 +214,7 @@ def route_args(script, argv, *, root=None):
                 roof_specs.append(argv[i + 1])
     spec_features = {}
     if script_name == 'cell_marker.py':
-        cell_options.update(('--raise', '--clear', '--stray-clear', '--adopt'))
+        cell_options.update(MARKER_CELL_OPTIONS)
     for i, arg in enumerate(argv):
         option, separator, value = arg.partition('=')
         if option in cell_options:
@@ -287,7 +288,7 @@ def _subcommand(script, argv):
     commands = {
         'site_apply.py': {'run', 'recover', 'chain'},
         'site_patrol.py': {'sweep', 'views'},
-        'cell_marker.py': {'--raise', '--clear', '--stray-clear', '--adopt', '--status'},
+        'cell_marker.py': MARKER_CELL_OPTIONS | {'--status'},
         'cell_registry.py': {'status', 'check', 'prepare', 'next', 'query', 'reconcile',
                              'note', 'approve', 'above-ghost', 'propose-features',
                              'duplicate-plans', 'hold', 'dismiss-coverage',
@@ -300,10 +301,12 @@ def _subcommand(script, argv):
             skip = False
         elif arg in options_with_values:
             skip = True
-        elif arg in commands:
-            return arg
         elif arg == '--':
             break
+        else:
+            option, separator, _value = arg.partition('=')
+            if option in commands and (not separator or option in MARKER_CELL_OPTIONS):
+                return option
     return None
 
 

@@ -7,6 +7,7 @@ air beneath. It has no walls, floor, storeys or group.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 
 from roof_material import block_id_names, family_variants
@@ -18,13 +19,42 @@ POST_GAP = 3             # nearer post sites than this share one post
 KEYS = frozenset({'material', 'height', 'post'})
 
 
-def cover_state(variants: dict) -> str:
-    """Roof block of a cover: the family's bottom slab, else its full block.
+def cover_state(material, *, context: str) -> str:
+    """Resolve a cover to a known bottom slab or full block.
 
-    @param variants: :func:`roof_material.family_variants` result
+    @param material: roof family or block id
+    @param context: cover name for a planning or validation error
     @returns: block state
+    @raises SystemExit: when the material cannot provide a known non-air roof block
     """
-    return f"{variants['slab']}[type=bottom]" if 'slab' in variants else variants['full']
+    from site_kit import AIR_IDS
+
+    if isinstance(material, str):
+        variants = family_variants(material)
+        known = block_id_names()
+        slab = variants.get('slab', '').removeprefix('minecraft:')
+        if slab.endswith('_slab') and slab in known:
+            return f"{variants['slab']}[type=bottom]"
+        block = variants['full'].removeprefix('minecraft:')
+        if block in known and block not in AIR_IDS:
+            return variants['full']
+    raise SystemExit(f'{context} material must be a roof family or block id that provides a known non-air roof block')
+
+
+def covers_only(spec: dict) -> bool:
+    """Whether every mapped way in the spec names a declared cover."""
+    ways, covers = spec.get('ways'), spec.get('covers')
+    return (isinstance(ways, dict) and isinstance(covers, dict)
+            and all(isinstance(label, str) and label in covers for label in ways.values()))
+
+
+def place_roof_block(builder, pos, state: str) -> None:
+    """Place a cover roof block and preserve its bottom-half slab through apply."""
+    from site_kit import is_bottom_half_slab
+
+    builder.set(*pos, state)
+    if is_bottom_half_slab(state):
+        builder.p.keep_slab_cells.add(pos)
 
 
 def _known(block: str) -> bool:
@@ -53,9 +83,7 @@ def validate(path, spec: dict) -> dict:
                              'and facade_plan')
         if not isinstance(row, dict) or set(row) - KEYS:
             raise SystemExit(f'{pref} must be an object with keys {", ".join(sorted(KEYS))}')
-        material = row.get('material')
-        if not isinstance(material, str) or not _known(family_variants(material)['full']):
-            raise SystemExit(f'{pref} material must be a known roof family or block id')
+        cover_state(row.get('material'), context=pref)
         height = row.get('height', DEFAULT_HEIGHT)
         if type(height) is not int or height < MIN_HEIGHT:
             raise SystemExit(f'{pref} height must be an integer >= {MIN_HEIGHT}')
@@ -126,7 +154,19 @@ def post_columns(corners, columns: set, walls: set) -> list:
     return posts
 
 
-def lay(builder, found: dict, *, grids: dict | None = None, wall: str) -> list[str]:
+@dataclass
+class CoverPlacement:
+    """Roof cells written for one declared cover and the counts from planning it."""
+
+    label: str
+    roof_y: int
+    state: str
+    roof_cells: set[tuple[int, int, int]]
+    posts: int
+    earlier_cells: int
+
+
+def lay(builder, found: dict, *, grids: dict | None = None, wall: str) -> list[CoverPlacement]:
     """Add every declared cover to a finished plan.
 
     Planned non-air blocks of the same plan stay, and so do the blocks an earlier feature owns (a
@@ -138,21 +178,22 @@ def lay(builder, found: dict, *, grids: dict | None = None, wall: str) -> list[s
     @param found: :func:`outlines` result
     @param grids: optional ``{label: lidar ground grid}``
     @param wall: post block when a cover names none
-    @returns: report lines
+    @returns: roof placements to check against the finished plan
     """
     from build_ownership import preview_undone
     from cell_features import is_feature_build
     from cell_registry import view_registry
     from floor_reference import floor_reference, outside_ground
+    from site_kit import full
 
-    lines = []
+    placements = []
     for label, outline in found.items():
         row, columns = builder.spec['covers'][label], outline['columns']
         grid = (grids or {}).get(label)
         floor = floor_reference(builder.name, label, columns, builder.spec['floor_min'], grid)
         ground = {c: floor if y is None else y for c, y in outside_ground(columns, grid).items()}
         roof_y = max(floor + row.get('height', DEFAULT_HEIGHT), max(ground.values()) + MIN_HEIGHT)
-        state = cover_state(family_variants(row['material']))
+        state = full(cover_state(row.get('material'), context=f'{builder.name}: cover {label}'))
         cells = {(x, y, z): 'air' for x, z in columns
                  for y in range(ground[x, z] + 1, roof_y + CLEAR_ABOVE + 1)}
         cells.update({(x, roof_y, z): state for x, z in columns})
@@ -167,13 +208,26 @@ def lay(builder, found: dict, *, grids: dict | None = None, wall: str) -> list[s
             if owner not in replaced and is_feature_build(owner):
                 del cells[q]
                 left += 1
+        roof_cells = set()
         for q, new in cells.items():
             planned = builder.p.cells.get(q)
             if planned is None or planned.split('[', 1)[0].removeprefix('minecraft:') == 'air':
-                builder.set(*q, new)
-        roofed = sum((x, roof_y, z) in cells for x, z in columns)
-        lines.append(f'cover {label}: {roofed} roof column(s) at y={roof_y}, {len(posts)} post(s); '
-                     f'{left} position(s) left to earlier features')
+                if q[1] == roof_y:
+                    place_roof_block(builder, q, new)
+                    roof_cells.add(q)
+                else:
+                    builder.set(*q, new)
+        placements.append(CoverPlacement(label, roof_y, state, roof_cells, len(posts), left))
+    return placements
+
+
+def report(plan, placements: list[CoverPlacement]) -> list[str]:
+    """Report surviving roof columns and refuse a cover with no roof in the finished plan."""
+    lines = []
+    for cover in placements:
+        roofed = sum(plan.cells.get(q) == cover.state for q in cover.roof_cells)
         if not roofed:
-            lines.append(f'WARNING: cover {label} places no roof block')
+            raise SystemExit(f'{plan.name}: cover {cover.label} places no roof block at y={cover.roof_y}')
+        lines.append(f'cover {cover.label}: {roofed} roof column(s) at y={cover.roof_y}, '
+                     f'{cover.posts} post(s); {cover.earlier_cells} position(s) left to earlier features')
     return lines

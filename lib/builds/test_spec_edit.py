@@ -53,6 +53,20 @@ class TestShow(SpecCase):
         with self.assertRaises(SystemExit):
             spec_edit.resolve('missing', self.root)
 
+    def test_covers_only_spec_can_be_shown_and_edited(self):
+        path = self.write('canopy', {'name': 'canopy', 'ways': {'33': 'A'},
+                                     'covers': {'A': {'material': 'smooth_stone'}}})
+        lines = site_spec.show_lines(spec_edit, [path], [])
+        self.assertEqual(lines[0], 'canopy.json: feature name=canopy')
+        self.assertIn('A: ways 33; cover smooth_stone', lines[1])
+        self.assertIn('saved: canopy.json (feature spec)', self.edit(path, ['covers.A.height=4']))
+        saved = spec_edit.read(path)
+        self.assertEqual(saved['covers']['A']['height'], 4)
+        self.assertEqual(set(saved), {'name', 'ways', 'covers'})
+        with self.assertRaisesRegex(SystemExit, 'height must be an integer'):
+            self.edit(path, ['covers.A.height=2'])
+        self.assertEqual(spec_edit.read(path), saved)
+
     def test_long_values_are_shortened(self):
         long = {f'k{i}': 'x' * 100 for i in range(20)}
         self.assertIn('20 keys', spec_edit.brief(long, 200))

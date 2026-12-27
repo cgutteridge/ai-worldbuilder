@@ -25,7 +25,7 @@ from feature_build_fixtures import (
 from script_env import TOOL_ROOT
 import feature_build as F
 import feature_details as FD
-import feature_doors as FDoors
+import roof_cover
 import feature_roof_zones as FZ
 import feature_spec as FS
 import roof_geometry as RG
@@ -729,7 +729,7 @@ def _roof_material_migration_plan():
     def build(detail):
         with mock.patch.object(F, 'family_variants', wrapped), \
                 mock.patch.object(FD, 'family_variants', wrapped), \
-                mock.patch.object(FDoors, 'family_variants', wrapped), \
+                mock.patch.object(roof_cover, 'family_variants', wrapped), \
                 mock.patch.object(RG, 'family_variants', wrapped), \
                 mock.patch.object(FZ, 'metres_aod_to_y', side_effect=lambda m: int(m)), \
                 redirect_stdout(io.StringIO()):

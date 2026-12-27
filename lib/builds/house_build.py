@@ -1323,8 +1323,7 @@ class Build:
         self.p.outside_footprint_ok = ('explicit rear-extension polygons and roof-overhang fringe; see part_reports'
                                        if any(r['status'] == 'accepted' for r in self.part_reports)
                                        else 'roof-overhang fringe; evidence: footprint-hits json')
-        for line in roof_cover.lay(self, self.roof_covers, wall=WALL):
-            print(line)
+        covers = roof_cover.lay(self, self.roof_covers, wall=WALL)
         from site_kit import interior_ground_clears
         self.keep.update(interior_ground_clears(
             self.p, {c: h.b for h in self.houses for c in h.inner}))
@@ -1341,6 +1340,8 @@ class Build:
         for pos, state in aligned.items():
             if self.p.cells[pos] != state:
                 self.p.cells[pos] = state
+        for line in roof_cover.report(self.p, covers):
+            print(line)
         for line in stair_effect_lines(self.p.cells, self.live.block):
             print(line)
         if getattr(self, 'compact_windows', False):

@@ -16,7 +16,7 @@ from feature_build_fixtures import (
     start_lidar_fixture as setUpModule,
     stop_lidar_fixture as tearDownModule,
 )
-from site_kit import Plan, door_frame_issues
+from site_kit import Plan, door_frame_issues, rewrite_bottom_half_slabs
 import feature_build as F
 import feature_spec as FS
 
@@ -138,6 +138,7 @@ class FacadePlanEntranceBuildTest(unittest.TestCase):
         plan, out = self.build_plan([
             _entrance_row(awning_like={'kind': 'awning'}),
         ])
+        rewrite_bottom_half_slabs(plan)
         for x in (12, 13, 14):
             self.assertEqual(plan.cells.get((x, 52, 25)),
                              'minecraft:smooth_stone_slab[type=bottom]')
@@ -146,20 +147,24 @@ class FacadePlanEntranceBuildTest(unittest.TestCase):
         self.assertIn('door T-A cover awning depth 1', out)
 
     def test_cover_without_slab_uses_full_block_and_warns(self):
-        """Terracotta has no slab. A covered entrance must not raise (#355)."""
-        spec = self.spec([_entrance_row(awning_like={'kind': 'covered_area', 'depth': 1})])
-        spec['roofs']['A']['material'] = 'terracotta'
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            plan = F.build(spec, footprints={'A': self.cells}, world=_StoneWorld())
-        covers = [
-            state for (x, y, z), state in plan.cells.items()
-            if z == 25 and 'terracotta' in state
-        ]
-        self.assertTrue(covers)
-        self.assertTrue(all(state == 'minecraft:terracotta' for state in covers))
-        self.assertIn("roof material 'terracotta' has no slab", buf.getvalue())
-        self.assertIn('using full block terracotta', buf.getvalue())
+        for material in ('terracotta', 'glass'):
+            with self.subTest(material=material):
+                spec = self.spec([_entrance_row(awning_like={'kind': 'covered_area', 'depth': 1})])
+                spec['roofs']['A']['material'] = material
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    plan = F.build(spec, footprints={'A': self.cells}, world=_StoneWorld())
+                rewrite_bottom_half_slabs(plan)
+                for x in (12, 13, 14):
+                    self.assertEqual(plan.cells[(x, 52, 25)], f'minecraft:{material}')
+                    self.assertNotIn((x, 52, 25), plan.keep_slab_cells)
+                self.assertIn(f"roof material {material!r} has no slab; using full block {material}", buf.getvalue())
+
+    def test_air_cannot_cover_an_entrance(self):
+        spec = self.spec([_entrance_row(awning_like={'kind': 'awning'})])
+        spec['roofs']['A']['material'] = 'air'
+        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, 'door T-A.*non-air roof block'):
+            F.build(spec, footprints={'A': self.cells}, world=_StoneWorld())
 
     def test_covered_area_depth_and_double_leaf_width(self):
         plan, out = self.build_plan([

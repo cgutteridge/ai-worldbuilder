@@ -54,9 +54,7 @@ def load_spec(path) -> dict:
     @raises SystemExit: on missing/invalid keys
     """
     spec = json.loads(Path(path).read_text())
-    covers = spec.get('covers')
-    if (isinstance(covers, dict) and isinstance(spec.get('ways'), dict)
-            and set(spec['ways'].values()) <= set(covers)):
+    if roof_cover.covers_only(spec):
         for k in ('storeys', 'roofs'):                  # only covers: no walled building to describe
             spec.setdefault(k, {})
         spec.setdefault('groups', [])
