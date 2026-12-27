@@ -2,7 +2,7 @@
 import importlib
 import unittest
 
-from block_store import (block_id, format_block_scan_text, restore_mismatches, same_state,
+from block_store import (block_id, check_mismatches, format_block_scan_text, restore_mismatches, same_state,
                          state_prop, state_props)
 from site_kit import AIR_IDS, _block_arg, bid, colour
 
@@ -43,14 +43,20 @@ class StateContracts(unittest.TestCase):
         self.assertTrue(same_state('stone[x=y]', 'minecraft:stone[x=z,x=y]'))
         self.assertFalse(same_state('stone[x=y]', 'stone[x=y]'))
 
-    def test_planned_grass_read_back_as_dirt_is_a_mismatch_unless_decay_is_allowed(self):
-        """#549: only a post-apply readback accepts dirt for grass; writers and undo checks stay strict."""
-        self.assertFalse(same_state('grass_block', 'minecraft:dirt'))
-        self.assertTrue(same_state('grass_block', 'minecraft:dirt', grass_may_decay=True))
-        self.assertTrue(same_state('minecraft:grass_block[snowy=false]', 'minecraft:dirt', grass_may_decay=True))
-        self.assertFalse(same_state('dirt', 'minecraft:grass_block', grass_may_decay=True))
-        self.assertFalse(same_state('grass_block', 'minecraft:stone', grass_may_decay=True))
-        self.assertFalse(same_state('grass_block', None, grass_may_decay=True))
+    def test_checks_accept_both_dirt_grass_swaps_and_writes_distinguish_them(self):
+        planned = {1: 'grass_block', 2: 'dirt', 3: 'grass_block', 4: 'grass_block'}
+        actual = {1: 'minecraft:dirt', 2: 'minecraft:grass_block[snowy=false]', 3: 'minecraft:grass_block'}
+        self.assertFalse(same_state(planned[1], actual[1]))
+        self.assertFalse(same_state(planned[2], actual[2]))
+        self.assertEqual(check_mismatches(planned, actual), ({4: ['grass_block', None]}, 0, {1, 2}))
+
+    def test_checks_distinguish_other_dirt_and_grass_like_blocks(self):
+        for state in ('coarse_dirt', 'podzol', 'dirt_path', 'rooted_dirt', 'mud', 'mod:dirt'):
+            with self.subTest(state=state):
+                for vanilla in ('minecraft:grass_block', 'minecraft:dirt'):
+                    actual = state if ':' in state else f'minecraft:{state}'
+                    self.assertEqual(check_mismatches({1: vanilla, 2: state}, {1: actual, 2: vanilla}),
+                                     ({1: [vanilla, actual], 2: [state, vanilla]}, 0, set()))
 
     def test_restore_readback_accepts_dirt_grass_and_flowing_water_over_air(self):
         """#751: undo and restore readbacks only."""

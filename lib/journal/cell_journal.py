@@ -50,7 +50,7 @@ _DECOMPRESS_ERRORS: tuple[type[Exception], ...] = (EOFError, zlib.error) + (
 
 from site_kit import AIR_IDS as _AIR_SHORT_IDS, full
 import cellmath
-from block_store import BlockStore, Pos, block_id, restore_mismatches, same_state
+from block_store import BlockStore, Pos, block_id, check_mismatches, dirt_grass_swap, same_state
 
 Cell = tuple[int, int]
 
@@ -147,7 +147,7 @@ class Clash(CellJournalError):
 class Mismatch(CellJournalError):
     """Strict/mask readback failed; the entry stays ``begun`` for reconcile.
 
-    ``flowing_water`` and ``dirt_grass`` count the positions an undo readback accepted by tolerance.
+    ``flowing_water`` and ``dirt_grass`` count the positions accepted by tolerance.
     """
 
     def __init__(self, seq: int, mismatches: int, sample: Mapping[str, list], *,
@@ -255,6 +255,7 @@ class Writes:
     @param ghost_filled: undo positions restored to ghost ground instead of the (air) prior
     @param kept: hand-changed positions an undo leaves out of ``cells`` (see :class:`Undo`)
     @param unwound: undo positions restored past the block of a build undone since the prior snapshot
+    @param dirt_grass: undo positions where a dirt/grass swap was accepted during conflict checks
     @param block_nbt: ``(pos, snbt)`` block entity data to merge after the blocks (rollback from a backup)
     """
 
@@ -270,6 +271,7 @@ class Writes:
     kept: frozenset = frozenset()
     unwound: frozenset = frozenset()
     block_nbt: tuple = ()
+    dirt_grass: frozenset[Pos] = frozenset()
 
 
 @dataclass(frozen=True, eq=False)
@@ -284,7 +286,7 @@ class Receipt:
     @param follow_ups: Build intents still needed (strips, ghost ensure), for the caller to apply
     @param followed: receipts of follow-ups applied by ``change(..., cascade=True)``
     @param flowing_water: undo only: positions accepted holding flowing water where air was written
-    @param dirt_grass: undo only: positions accepted holding dirt for grass or grass for dirt
+    @param dirt_grass: positions accepted holding dirt for grass or grass for dirt
     """
 
     seq: int
@@ -414,7 +416,7 @@ class DriftItem:
     @param owner: the entry's own cell (``mismatched`` kinds only: a redo runs there)
     @param flowing_water: ``in-flight`` and ``mismatched-undo`` only: flowing-water positions accepted
         where air was written
-    @param dirt_grass: ``in-flight`` and ``mismatched-undo`` only: dirt/grass swaps accepted
+    @param dirt_grass: dirt/grass swaps accepted in the check for this finding
     @param newer: ``mismatched-undo`` only: plans built again since the undo, which running it again
         would also remove
     @param fluids: ``mismatched`` only: water or lava positions accepted in cleared space
@@ -443,7 +445,7 @@ class Drift:
     @param upgraded: how many mismatched entries were upgraded
     @param cleared: ``(plan, seq)`` of each upgraded entry (they no longer block preflight)
     @param flowing_water: flowing-water positions accepted in the readback of the upgraded undos
-    @param dirt_grass: dirt/grass swaps accepted in the readback of the upgraded undos
+    @param dirt_grass: unique positions accepted as dirt/grass swaps across the reconcile
     @param fluids: water or lava positions accepted in space the upgraded builds cleared
     """
 
@@ -2114,7 +2116,7 @@ class CellRegistry:
                     blob = self._blob(e.blob)
                     last.update((p, (e, blob[p])) for p in wanted & blob.keys())
                 for p, (e, state) in last.items():
-                    if e.undone and same_state(state, restore[p], grass_may_decay=True):
+                    if e.undone and (same_state(state, restore[p]) or dirt_grass_swap(state, restore[p])):
                         moved.setdefault(e.seq, []).append(p)
             for seq, positions in moved.items():
                 prior = self._entries[seq].prior
@@ -2125,7 +2127,7 @@ class CellRegistry:
         return changed
 
     def _drop_changed(self, erase: dict[Pos, str], wrote: Mapping[Pos, str], *,
-                      in_cleared_space: bool = False) -> list[Pos]:
+                      in_cleared_space: bool = False) -> tuple[list[Pos], set[Pos]]:
         """Remove hand-changed positions from an undo's erase plan (#677).
 
         A position is hand-changed when its block is not air and no longer matches what the targeted
@@ -2138,12 +2140,12 @@ class CellRegistry:
         @param in_cleared_space: ``wrote`` holds only cleared positions (#711): a block that already
             reads as the state to restore, or that physics moves in (``_PHYSICS_IDS``), is not a
             hand change, and a position that cannot be read refuses the undo
-        @returns: the removed positions, sorted
+        @returns: sorted removed positions and positions accepted as dirt/grass swaps
         @raises Refused: ``in_cleared_space`` and a checked position cannot be read
         """
         checked = [p for p in erase if p in wrote]
         if not checked:
-            return []
+            return [], set()
         self.blocks.flush()
         actual = self.blocks.read_many(checked)
         if in_cleared_space:
@@ -2151,6 +2153,8 @@ class CellRegistry:
             if unread:
                 raise Refused(f'{len(unread)} cleared position(s) cannot be read, e.g. {unread[0]}; '
                               'load the area and retry', unread[:SAMPLE])
+
+        swapped: set[Pos] = set()
 
         def hand_changed(p: Pos) -> bool:
             now = actual[p]
@@ -2161,13 +2165,17 @@ class CellRegistry:
             bid = block_id(now)
             if bid in AIR_IDS:
                 return False
-            return not (in_cleared_space and (same_state(erase[p], now) or bid in _PHYSICS_IDS
+            expected = erase[p] if in_cleared_space else wrote[p]
+            if dirt_grass_swap(expected, now):
+                swapped.add(p)
+                return False
+            return not (in_cleared_space and (same_state(expected, now) or bid in _PHYSICS_IDS
                                               or bid.endswith('_concrete_powder')))
 
         kept = sorted(p for p in checked if hand_changed(p))
         for p in kept:
             del erase[p]
-        return kept
+        return kept, swapped
 
     def _prepare_undo(self, u: Undo, *, keep_cleared: bool = True) -> _Prepared:
         self._resync()
@@ -2220,11 +2228,12 @@ class CellRegistry:
             if same_state(erase[p], state):
                 del erase[p]
         kept: list[Pos] = []
+        swapped: set[Pos] = set()
         if u.keep_changed:
-            kept = self._drop_changed(erase, wrote)
+            kept, swapped = self._drop_changed(erase, wrote)
         elif keep_cleared and not u.restore_cleared and any(e.pass_ == 'feature' for e in targets):
             # #711: a block put by hand into space a feature cleared survives its undo.
-            kept = self._drop_changed(erase, cleared, in_cleared_space=True)
+            kept, swapped = self._drop_changed(erase, cleared, in_cleared_space=True)
         # A feature built before its cell's ghost left those columns outside the ghost plan, so
         # nothing owns them and the prior is air: undo would dig a pit under the footprint.
         # Fall back to the ghost (lidar height) the cell is meant to have.
@@ -2256,7 +2265,7 @@ class CellRegistry:
             record.setdefault('meta', {})['kept'] = [list(p) for p in kept]
         writes = Writes(record['plan'], first.pass_, erase, 'undo', u,
                         ghost_filled=frozenset(ghost_filled), kept=frozenset(kept),
-                        unwound=frozenset(unwound))
+                        unwound=frozenset(unwound), dirt_grass=frozenset(swapped))
         return _Prepared(record, writes, bool(u.strict))
 
     def _begin(self, prep: _Prepared) -> Ticket:
@@ -2294,15 +2303,11 @@ class CellRegistry:
         e = self._entries[t.seq]
         if e.status != 'begun':
             raise Refused(f'entry {t.seq} is already {e.status}')
-        flowing = swapped = 0
-        if e.kind == 'undo':
-            bad, flowing, swapped = restore_mismatches(t.writes.cells, readback)
-        else:
-            bad = {p: [s, readback.get(p)] for p, s in t.writes.cells.items()
-                   if not same_state(s, readback.get(p), grass_may_decay=True)}
+        bad, flowing, swapped = check_mismatches(t.writes.cells, readback, restoring=e.kind == 'undo')
+        grass_count = len(swapped | t.writes.dirt_grass)
         sample = {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:SAMPLE]}
         if bad and t.strict:
-            raise Mismatch(t.seq, len(bad), sample, flowing_water=flowing, dirt_grass=swapped)
+            raise Mismatch(t.seq, len(bad), sample, flowing_water=flowing, dirt_grass=grass_count)
         status = 'mismatched' if bad else 'landed'
         self._append({'op': 'finish', 'ref': t.seq, 'status': status, 'mismatches': len(bad)})
         if status == 'landed' and e.kind == 'build' and e.pass_ == 'ground':
@@ -2311,7 +2316,7 @@ class CellRegistry:
                 for plan, evidence in retirement_candidates(self, cell).items():
                     self._note(Note(cell, 'plan_feature-dismiss', retirement_reason(evidence), plan))
         return Receipt(t.seq, status, len(t.writes.cells), len(bad), sample, flowing_water=flowing,
-                       dirt_grass=swapped)
+                       dirt_grass=grass_count)
 
     def _abandon(self, t: Ticket, reason: str) -> None:
         self._sync()
@@ -2583,15 +2588,14 @@ class CellRegistry:
         return out
 
     # ---- reconcile -------------------------------------------------------------------------
-    def _classify(self, owners: Mapping[Pos, _Owner]) -> tuple[dict[Pos, tuple[str, str | None]], dict[Pos, tuple[str, str | None]]]:
-        actual = self.blocks.read_many(owners)
+    def _classify(self, owners: Mapping[Pos, _Owner]) -> tuple[dict[Pos, list], dict[Pos, list], set[Pos]]:
+        planned = {p: o.state for p, o in owners.items()}
+        bad, _, swapped = check_mismatches(planned, self.blocks.read_many(planned))
         missing, foreign = {}, {}
-        for pos, o in owners.items():
-            got = actual[pos]
-            if same_state(o.state, got):
-                continue
-            (missing if got is None or got in AIR_IDS or block_id(got) in AIR_IDS else foreign)[pos] = (o.state, got)
-        return missing, foreign
+        for pos, states in bad.items():
+            _, got = states
+            (missing if got is None or got in AIR_IDS or block_id(got) in AIR_IDS else foreign)[pos] = states
+        return missing, foreign, swapped
 
     def _finish_line(self, seq: int, status: str, mismatches: int) -> None:
         self._append({'op': 'finish', 'ref': seq, 'status': status, 'mismatches': mismatches})
@@ -2636,6 +2640,7 @@ class CellRegistry:
         scope = None if cells is None else {tuple(c) for c in cells}
         self.blocks.flush()
         items: list[DriftItem] = []
+        swaps: set[Pos] = set()
         # 1. in-flight entries
         for seq in sorted(self._begun):
             e = self._entries[seq]
@@ -2643,23 +2648,24 @@ class CellRegistry:
             if not hit:
                 continue
             writes = _writes_for(e, self._blob(e.blob), seq=e.seq)
-            bad, flowing, swapped = self._bad_in_flight(e, writes.cells)
+            bad, flowing, swapped = self._readback(writes.cells, restoring=e.kind == 'undo')
             fixed = False
             if fix and e.pass_ != 'labels':
                 if bad or writes.signs or writes.entities:
                     # blocks may already match while signs/entities were skipped mid-apply
                     apply(writes)
                     self._flush_after_write()
-                    bad, flowing, swapped = self._bad_in_flight(e, writes.cells)
+                    bad, flowing, swapped = self._readback(writes.cells, restoring=e.kind == 'undo')
                 # An undo stays begun until it reads back: reconcile re-writes a begun entry only.
                 if not (bad and e.kind == 'undo'):
                     if e.kind == 'undo' and on_undo_land is not None:
                         on_undo_land(self._entry_view(seq))
                     self._finish_line(seq, 'mismatched' if bad else 'landed', len(bad))
                 fixed = not bad
+            swaps.update(swapped)
             items.append(DriftItem(min(hit), 'in-flight', seq, len(bad) if bad else 0,
                                    {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:5]},
-                                   (e.plan,), fixed, flowing_water=flowing, dirt_grass=swapped))
+                                   (e.plan,), fixed, flowing_water=flowing, dirt_grass=len(swapped)))
         # 2. missing / foreign blocks under landed or mismatched entries
         upgraded = 0
         undoing = self._held_by_undos(scope)
@@ -2668,7 +2674,8 @@ class CellRegistry:
                 continue
             owners = {p: o for p, o in self._cell_owners(cell).items()
                       if o.seq not in self._begun and p not in undoing.get(o.seq, ())}
-            missing, foreign = self._classify(owners)
+            missing, foreign, swapped = self._classify(owners)
+            swaps.update(swapped)
             repaired = 0
             for kind, found in (('missing', missing), ('foreign', foreign)):
                 if not found:
@@ -2687,19 +2694,21 @@ class CellRegistry:
                         apply(_writes_for(o, part, kind='repair', seq=None, full_plan=full))
                     repaired += len(found)
                     self._flush_after_write()
-                    fixed = not self._bad({p: owners[p].state for p in found})
+                    bad, _, swapped = self._readback({p: owners[p].state for p in found})
+                    swaps.update(swapped)
+                    fixed = not bad
                 items.append(DriftItem(cell, kind, seq, len(found), sample, tuple(plans), fixed))
             if repaired:
                 self._append({'op': 'repair', 'cell': list(cell), 'count': repaired})
         cleared: list[tuple[str, int]] = []
-        flowing_water = dirt_grass = fluids = 0
+        flowing_water = fluids = 0
         if fix:
-            cleared, fluids = self._upgrade_mismatched(scope)
-            undone, flowing_water, dirt_grass = self._land_read_back_undos(scope, on_undo_land)
+            cleared, fluids = self._upgrade_mismatched(scope, swaps)
+            undone, flowing_water = self._land_read_back_undos(scope, on_undo_land, swaps)
             cleared += undone
             upgraded = len(cleared)
         # 2b. entries still mismatched: each is its own finding (a build blocks preflight until landed)
-        items += self._mismatched_items(scope) + self._mismatched_undo_items(scope)
+        items += self._mismatched_items(scope, swaps) + self._mismatched_undo_items(scope, swaps)
         # 3. ghosts
         if self.ghosts is not None:
             for cell, layer in self._ghost_needs(scope):
@@ -2709,7 +2718,7 @@ class CellRegistry:
             need = {c for c, _l in self._ghost_needs(scope)}
             items = [replace(i, fixed=True) if (i.kind == 'ghost-missing' and i.cell not in need)
                      else i for i in items]
-        return Drift(tuple(items), upgraded, tuple(cleared), flowing_water, dirt_grass, fluids)
+        return Drift(tuple(items), upgraded, tuple(cleared), flowing_water, len(swaps), fluids)
 
     def _held_by_undos(self, scope: set[Cell] | None) -> dict[int, set[Pos]]:
         """``{target seq: positions}`` that a begun or live mismatched undo in scope writes or keeps as
@@ -2723,15 +2732,9 @@ class CellRegistry:
                 held.setdefault(t, set()).update(positions)
         return held
 
-    def _bad(self, planned: Mapping[Pos, str]) -> dict[Pos, list]:
-        actual = self.blocks.read_many(planned)
-        return {p: [s, actual[p]] for p, s in planned.items() if not same_state(s, actual[p])}
-
-    def _bad_in_flight(self, e: _Entry, planned: Mapping[Pos, str]) -> tuple[dict[Pos, list], int, int]:
-        """Readback of a begun entry: an undo's by :func:`restore_mismatches`, a build's by :meth:`_bad`."""
-        if e.kind != 'undo':
-            return self._bad(planned), 0, 0
-        return restore_mismatches(planned, self.blocks.read_many(planned))
+    def _readback(self, planned: Mapping[Pos, str], *, restoring: bool = False
+                  ) -> tuple[dict[Pos, list], int, set[Pos]]:
+        return check_mismatches(planned, self.blocks.read_many(planned), restoring=restoring)
 
     def _flush_after_write(self) -> None:
         mark = getattr(self.blocks, 'mark_written', None)
@@ -2755,18 +2758,18 @@ class CellRegistry:
             return mine
         return {**self._cleared_by([e]), **mine}
 
-    def _mismatch_bad(self, read: Mapping[Pos, str]) -> tuple[dict[Pos, list], int]:
-        """:meth:`_bad` for a mismatched build, accepting any water or lava where it cleared (#780): a
+    def _mismatch_bad(self, read: Mapping[Pos, str]) -> tuple[dict[Pos, list], int, set[Pos]]:
+        """Readback for a mismatched build, accepting any water or lava where it cleared (#780): a
         source can refill, so a redo could mismatch for ever.
 
-        @returns: ``(mismatched {pos: [planned, actual]}, fluid positions accepted)``
+        @returns: mismatches, fluid count and positions accepted as dirt/grass swaps
         """
-        bad = self._bad(read)
+        bad, _, swapped = self._readback(read)
         wet = [p for p, (want, got) in bad.items()
                if got is not None and block_id(want) in AIR_IDS and block_id(got) in _FLUID_IDS]
         for p in wet:
             del bad[p]
-        return bad, len(wet)
+        return bad, len(wet), swapped
 
     def owned_count(self, seq: int) -> int:
         """Positions the entry ``seq`` still owns after later landed entries (0: fully superseded).
@@ -2807,7 +2810,8 @@ class CellRegistry:
         e = self._entries.get(seq)
         return e is not None and self._latest(e.plan) is e and bool(self._cleared_by([e]))
 
-    def _upgrade_mismatched(self, scope: set[Cell] | None) -> tuple[list[tuple[str, int]], int]:
+    def _upgrade_mismatched(self, scope: set[Cell] | None, swaps: set[Pos]
+                            ) -> tuple[list[tuple[str, int]], int]:
         """Land mismatched builds whose :meth:`_mismatch_read` positions read back. A wholly superseded
         one has none and lands: left mismatched it would keep its feature in-progress or its footing
         unknown (undos: see :meth:`_land_read_back_undos`).
@@ -2820,14 +2824,15 @@ class CellRegistry:
                 continue
             if scope is not None and not set(e.cells) & scope:
                 continue
-            bad, wet = self._mismatch_bad(self._mismatch_read(seq, e))
+            bad, wet, swapped = self._mismatch_bad(self._mismatch_read(seq, e))
             if not bad:
+                swaps.update(swapped)
                 self._finish_line(seq, 'landed', 0)
                 cleared.append((e.plan, seq))
                 fluids += wet
         return cleared, fluids
 
-    def _mismatched_items(self, scope: set[Cell] | None) -> list[DriftItem]:
+    def _mismatched_items(self, scope: set[Cell] | None, swaps: set[Pos]) -> list[DriftItem]:
         """One finding per mismatched latest live build of a plan that still owns a position or cleared
         space (a wholly superseded one has neither and blocks nothing, #284)."""
         latest: dict[str, int] = {}
@@ -2843,10 +2848,12 @@ class CellRegistry:
             read = self._mismatch_read(seq, e)
             if not read:
                 continue
-            bad, fluids = self._mismatch_bad(read)
+            bad, fluids, swapped = self._mismatch_bad(read)
+            swaps.update(swapped)
             sample = {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:5]}
             out.append(DriftItem(e.cell or min(e.cells), 'mismatched', seq, len(bad), sample,
-                                 (e.plan,), False, tuple(sorted(e.cells)), e.pass_, e.cell, fluids=fluids))
+                                 (e.plan,), False, tuple(sorted(e.cells)), e.pass_, e.cell,
+                                 dirt_grass=len(swapped), fluids=fluids))
         return out
 
     def _live_targets(self, u: _Entry) -> list[_Entry]:
@@ -2871,39 +2878,41 @@ class CellRegistry:
                 out.append((u, left))
         return out
 
-    def _land_read_back_undos(self, scope: set[Cell] | None, on_undo_land: Callable[[EntryView], None] | None
-                              ) -> tuple[list[tuple[str, int]], int, int]:
+    def _land_read_back_undos(self, scope: set[Cell] | None, on_undo_land: Callable[[EntryView], None] | None,
+                              swaps: set[Pos]) -> tuple[list[tuple[str, int]], int]:
         """Land each live mismatched undo whose uncovered writes now read back by the undo's own rule.
 
-        @returns: ``(cleared (plan, seq), flowing-water accepted, dirt/grass swaps accepted)``
+        @returns: cleared (plan, seq) pairs and flowing-water count
         """
         cleared: list[tuple[str, int]] = []
-        flowing = swapped = 0
+        flowing = 0
         for u, left in self._mismatched_undos(scope):
             if not self._live_targets(u):                      # an earlier one in this loop voided them
                 continue
-            bad, water, grass = restore_mismatches(left, self.blocks.read_many(left))
+            bad, water, swapped = self._readback(left, restoring=True)
             if bad:
                 continue
             if on_undo_land is not None:
                 on_undo_land(self._entry_view(u.seq))
             self._finish_line(u.seq, 'landed', 0)
             cleared.append((u.plan, u.seq))
-            flowing, swapped = flowing + water, swapped + grass
-        return cleared, flowing, swapped
+            flowing += water
+            swaps.update(swapped)
+        return cleared, flowing
 
-    def _mismatched_undo_items(self, scope: set[Cell] | None) -> list[DriftItem]:
+    def _mismatched_undo_items(self, scope: set[Cell] | None, swaps: set[Pos]) -> list[DriftItem]:
         """One finding per live mismatched undo; its ``plans`` are the plans still to be undone."""
         out = []
         for u, left in self._mismatched_undos(scope):
-            bad, flowing, swapped = restore_mismatches(left, self.blocks.read_many(left))
+            bad, flowing, swapped = self._readback(left, restoring=True)
+            swaps.update(swapped)
             sample = {f'{x},{y},{z}': v for (x, y, z), v in list(bad.items())[:5]}
             plans = tuple(sorted({e.plan for e in self._live_targets(u)}))
             newer = tuple(plan for plan in plans
                           if any(seq > u.seq and (b := self._entries[seq]).kind == 'build' and not b.undone
                                  for seq in self._plans.get(plan, ())))
             out.append(DriftItem(u.cell or min(u.cells), 'mismatched-undo', u.seq, len(bad), sample, plans,
-                                 False, tuple(sorted(u.cells)), u.pass_, u.cell, flowing, swapped, newer))
+                                 False, tuple(sorted(u.cells)), u.pass_, u.cell, flowing, len(swapped), newer))
         return out
 
     # ---- housekeeping ----------------------------------------------------------------------

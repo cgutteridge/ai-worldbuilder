@@ -13,6 +13,7 @@ from block_store import MemoryBlocks
 from cell_journal import (AIR, Build, CellRegistry, Clash, InFlight, JournalError, Mismatch, Note,
                           Refused, Undo, Writes)
 
+GRASS = 'minecraft:grass_block'
 STONE, DIRT, GREY, GLASS = 'minecraft:stone', 'minecraft:dirt', 'minecraft:gray_concrete', 'minecraft:glass'
 FEATURE_GREY = 'minecraft:light_gray_concrete'
 
@@ -505,7 +506,6 @@ class TestRules(Base):
         self.assertEqual(len(self.reg.cell((0, 0)).in_flight), 1)
 
     def test_strict_readback_accepts_dirt_where_grass_was_planned(self):
-        """#549: grass that died to dirt under a block lands cleanly; any other change still raises."""
         grass = 'minecraft:grass_block'
 
         def decay(w):
@@ -513,7 +513,7 @@ class TestRules(Base):
 
         receipt = self.reg.change(
             Build('ground_0_0', 'ground', plan(0, 0, grass), strict=True, cell=(0, 0)), decay)
-        self.assertEqual((receipt.status, receipt.mismatches), ('landed', 0))
+        self.assertEqual((receipt.status, receipt.mismatches, receipt.dirt_grass), ('landed', 0, 1))
 
         def wrong(w):
             self.blocks.write_many({**w.cells, P(1, 0, 0): STONE})
@@ -746,11 +746,11 @@ class TestUndo(Base):
             self.reg.change(Undo('house', strict=True), self.drifting({air: 'minecraft:water[level=0]'}))
         self.assertEqual(ctx.exception.mismatches, 1)
 
-    def test_build_readback_accepts_neither_flowing_water_nor_grass_for_dirt(self):
+    def test_build_readback_accepts_grass_for_dirt_and_flags_flowing_water(self):
         receipt = self.reg.change(Build('pit', 'feature', {P(0, 0): AIR, P(0, 0, 1): DIRT}), self.drifting(
             {P(0, 0): 'minecraft:water[level=3]', P(0, 0, 1): 'minecraft:grass_block'}))
         self.assertEqual((receipt.status, receipt.mismatches, receipt.flowing_water, receipt.dirt_grass),
-                         ('mismatched', 2, 0, 0))
+                         ('mismatched', 1, 0, 1))
 
     def test_reconcile_reads_an_in_flight_undo_as_the_undo_does(self):
         from cell_registry import format_drift
@@ -771,13 +771,68 @@ class TestUndo(Base):
         item = self.reg.reconcile([(0, 0)]).by_kind('in-flight')[0]
         self.assertEqual((item.count, item.flowing_water), (1, 0))
 
-    def test_reconcile_reads_an_in_flight_build_strictly(self):
-        ticket = self.reg.begin(Build('pit', 'feature', {P(0, 0): AIR, P(0, 0, 1): DIRT}))
-        self.apply(ticket.writes)
-        self.blocks.write_many({P(0, 0): 'minecraft:water[level=3]', P(0, 0, 1): 'minecraft:grass_block'})
+    def test_reconcile_reads_an_in_flight_build_like_apply(self):
+        a, b = P(0, 0), P(0, 0, 1)
+        ticket = self.reg.begin(Build('garden', 'feature', {a: DIRT, b: GRASS}))
+        self.blocks.write_many({a: GRASS, b: DIRT})
         self.blocks.flush()
         item = self.reg.reconcile([(0, 0)]).by_kind('in-flight')[0]
-        self.assertEqual((item.count, item.flowing_water, item.dirt_grass), (2, 0, 0))
+        self.assertEqual((item.count, item.flowing_water, item.dirt_grass), (0, 0, 2))
+        drift = self.reg.reconcile([(0, 0)], fix=True, apply=lambda _: self.fail('unexpected write'))
+        self.assertTrue(drift.clean)
+        self.assertEqual(drift.dirt_grass, 2)
+        self.assertEqual(self.entry_status(ticket.seq), 'landed')
+
+    def test_reconcile_landed_dirt_grass_swaps_reports_clean_without_writes(self):
+        from cell_registry import format_drift
+
+        a, b = P(0, 0), P(0, 0, 1)
+        self.build('garden', 'feature', {a: DIRT, b: GRASS})
+        self.blocks.write_many({a: GRASS, b: DIRT})
+        self.blocks.flush()
+        for fix in (False, True):
+            with self.subTest(fix=fix):
+                drift = self.reg.reconcile([(0, 0)], fix=fix, apply=lambda _: self.fail('unexpected write'))
+                self.assertEqual((drift.clean, list(drift), drift.dirt_grass), (True, [], 2))
+                report = format_drift(drift, registry=self.reg, fix=fix).splitlines()
+                self.assertIn('reconcile: clean', report[0])
+                self.assertEqual(len(report), 2)
+                self.assertIn('accepted 2 dirt/grass swap(s)', report[1])
+
+    def test_reconcile_reports_coarse_dirt_and_accepts_swaps_after_repair(self):
+        a, b = P(0, 0), P(0, 0, 1)
+        coarse = 'minecraft:coarse_dirt'
+        self.build('garden', 'feature', {a: coarse, b: DIRT})
+        self.blocks.write_many({a: GRASS, b: coarse})
+        self.blocks.flush()
+        drift = self.reg.reconcile([(0, 0)])
+        self.assertEqual((drift.dirt_grass, drift.by_kind('foreign')[0].count), (0, 2))
+        drift = self.reg.reconcile([(0, 0)], fix=True, apply=self.drifting({b: GRASS}))
+        self.assertTrue(drift.clean)
+        self.assertEqual((drift.dirt_grass, self.blocks.read(a)), (1, coarse))
+
+    def test_reconcile_upgrades_mismatched_build_with_dirt_grass_swaps(self):
+        a, b = P(0, 0), P(0, 0, 1)
+        receipt = self.reg.change(Build('garden', 'feature', {a: DIRT, b: GRASS}),
+                                  self.drifting({a: STONE, b: GLASS}))
+        self.assertEqual(receipt.status, 'mismatched')
+        self.blocks.write_many({a: GRASS, b: DIRT})
+        self.blocks.flush()
+        drift = self.reg.reconcile([(0, 0)])
+        self.assertEqual((drift.by_kind('mismatched')[0].count, drift.dirt_grass), (0, 2))
+        drift = self.reg.reconcile([(0, 0)], fix=True, apply=lambda _: self.fail('unexpected write'))
+        self.assertEqual((drift.upgraded, drift.dirt_grass), (1, 2))
+        self.assertEqual(self.entry_status(receipt.seq), 'landed')
+
+    def test_keep_changed_restores_grass_and_dirt_that_swapped(self):
+        a, b, c = P(0, 0), P(0, 0, 1), P(0, 0, 2)
+        self.build('garden', 'feature', {a: DIRT, b: GRASS, c: GRASS})
+        coarse = 'minecraft:coarse_dirt'
+        self.blocks.write_many({a: GRASS, b: DIRT, c: coarse})
+        self.blocks.flush()
+        receipt = self.reg.change(Undo('garden', keep_changed=True), self.apply)
+        self.assertEqual((receipt.status, receipt.mismatches, receipt.dirt_grass), ('landed', 0, 2))
+        self.assertEqual(self.blocks.read_many([a, b, c]), {a: AIR, b: AIR, c: coarse})
 
     def test_report_of_an_exact_in_flight_undo_names_no_tolerance(self):
         from cell_registry import format_drift

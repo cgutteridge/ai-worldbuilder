@@ -21,13 +21,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from block_store import block_id
+from block_store import block_id, tolerance_notes
 from script_env import ROOT
 
 from layer_common import ignored_builds
 from place_config import plan_name
-from pass_mask import mask_path, mask_placements, read_mask, shared_positions, stream_positions, verify_integrity
-from site_kit import Plan, World, apply, same, undo, warm_reads
+from pass_mask import mask_path, mask_placements, plan_undo, read_mask, shared_positions, stream_positions, verify_integrity
+from site_kit import Plan, World, apply, undo, warm_reads
 
 
 def finish_undo(cell: tuple[int, int], pass_name: str, name: str, mask_dir: Path | None = None) -> Path | None:
@@ -146,7 +146,6 @@ def run(cell: tuple[int, int], pass_name: str, live: bool, skip_changed: bool = 
     world = World()
     if not verify_integrity(mask):
         raise SystemExit('mask integrity check failed; file does not match its sha256')
-    to_air, conflicts = [], []
     shared = shared_positions(mask)          # a crown merged with another cell's: that mask still owns it
     from cell_registry import view_registry
     streams = stream_positions(mask, view_registry()) - shared
@@ -156,17 +155,14 @@ def run(cell: tuple[int, int], pass_name: str, live: bool, skip_changed: bool = 
     placements = mask_placements(mask)
     # Known mask positions: one batched warm, not one MCP scan per crown voxel.
     warm_reads(world, (pos for pos in placements if pos not in shared))
-    for pos, expected in sorted(placements.items()):
-        if pos in shared:
-            continue
-        live_block = world.block(*pos)
-        if live_block and same(expected, live_block):
-            to_air.append(pos)
-        else:
-            conflicts.append((pos, expected, block_id(live_block, policy='read')))
+    swapped = set()
+    to_air, conflicts = plan_undo(mask, lambda pos: world.block(*pos), shared, swaps=swapped)
     print(f'{pass_name} {tx},{tz}: mask {mask["count"]} blocks, undo {len(to_air)}, left (shared with another mask) {len(shared)}, conflicts {len(conflicts)}')
     for pos, want, got in conflicts[:10]:
-        print(f'  CONFLICT {pos}: mask says {want}, live is {got}')
+        print(f"  CONFLICT {pos}: mask says {want}, live is {block_id(got, policy='read')}")
+    if not live or (conflicts and not skip_changed):
+        for note in tolerance_notes(0, len(swapped)):
+            print(f'{pass_name} {tx},{tz}: {note}')
     if conflicts and skip_changed:
         print(f'  --skip-changed: {len(conflicts)} position(s) no longer hold their masked block (air or another build) and are left in place')
     elif conflicts:
@@ -182,7 +178,7 @@ def run(cell: tuple[int, int], pass_name: str, live: bool, skip_changed: bool = 
         return 0
     if not os.environ.get('SITE_OWNER'):
         raise SystemExit('SITE_OWNER is not set; claim the lock first (scripts/site_lock.py claim <owner> ...)')
-    rec = undo((cell, pass_name), strict=True, keep_changed=skip_changed,
+    rec = undo((cell, pass_name), strict=True, keep_changed=skip_changed, checked_swaps=swapped,
                meta={'undo_plan': name, 'mask_backup': str(archive_path(path, name))})
     print(f'readback: {rec.planned} planned, {rec.mismatches} mismatches')
     finish_undo(cell, pass_name, name)

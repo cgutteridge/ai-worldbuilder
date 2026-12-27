@@ -1048,8 +1048,9 @@ def format_drift(drift, *, registry, fix: bool = False) -> str:
     @param registry: the journal that produced the drift
     @returns: report text
     """
+    grass_notes = tolerance_notes(0, drift.dirt_grass)
     if not drift.items and not drift.upgraded:
-        return 'reconcile: clean (the journal matches the blocks)'
+        return '\n'.join(['reconcile: clean (the journal matches the blocks)', *grass_notes])
     cleared = [f'{plan} (seq {seq})' for plan, seq in drift.cleared]
     lines = []
     for kind in DRIFT_ORDER:
@@ -1059,11 +1060,11 @@ def format_drift(drift, *, registry, fix: bool = False) -> str:
         lines.append(f'{kind}: {sum(i.count for i in items)} in {len(items)} cell(s), {DRIFT_NOTES[kind]}')
         for i in sorted(items, key=lambda i: (i.cell, i.seq)):
             tag = (' [fixed]' if i.fixed else ' [NOT fixed]') if fix else ''
-            notes = tolerance_notes(i.flowing_water, i.dirt_grass, i.fluids)
+            notes = tolerance_notes(i.flowing_water, 0, i.fluids)
             if i.count or i.kind != 'in-flight':
                 what = f'{i.count} position(s)'
             else:
-                what = 'every planned block is present' + (' or accepted by tolerance' if notes else '')
+                what = 'every planned block is present' + (' or accepted by tolerance' if notes or i.dirt_grass else '')
             lines.append(f'  {cellmath.cell_id(i.cell)}  {what}  plans {", ".join(i.plans) or "-"}'
                          f'{f"  seq {i.seq}" if i.seq else ""}{tag}')
             lines.extend(f'      {note}' for note in notes)
@@ -1077,7 +1078,8 @@ def format_drift(drift, *, registry, fix: bool = False) -> str:
     if drift.upgraded:
         lines.append(f'upgraded {drift.upgraded} mismatched entr{"y" if drift.upgraded == 1 else "ies"} to landed: '
                      + ', '.join(cleared) + ' (preflight no longer blocks on it)')
-        lines.extend(f'  {note}' for note in tolerance_notes(drift.flowing_water, drift.dirt_grass, drift.fluids))
+        lines.extend(f'  {note}' for note in tolerance_notes(drift.flowing_water, 0, drift.fluids))
+    lines.extend(grass_notes)
     if fix:
         lines.append(f'repaired {len(drift.items) - len(left)} of {len(drift.items)} finding(s)'
                      + ('; journalled signs/entities are re-written with the blocks' if drift.items else ''))

@@ -179,6 +179,32 @@ class TestApplyReporting(LiveApplyCase):
         self.assertEqual(counts['verified_positions'], 2)
         self.assertEqual(self.entries('unchanged')[0].status, 'landed')
 
+    def test_grass_and_dirt_have_exact_writes_and_tolerate_readback_swaps(self):
+        import site_kit
+
+        a, b, c = (0, 60, 0), (1, 60, 0), (2, 60, 0)
+        grass, dirt = 'minecraft:grass_block', 'minecraft:dirt'
+        self.blocks.write_many({a: dirt, b: grass, c: dirt})
+        plan = Plan('grass_dirt')
+        for pos, state in {a: grass, b: dirt, c: grass}.items():
+            plan.set(*pos, state)
+        readback = site_kit._apply_readback
+
+        def swap_after_write(plan, blocks):
+            self.assertEqual(blocks.read_many(plan.cells), {a: grass, b: dirt, c: grass})
+            blocks.write_many({a: dirt, b: grass})
+            return readback(plan, blocks)
+
+        out = io.StringIO()
+        with mock.patch.object(site_kit, '_apply_readback', swap_after_write), redirect_stdout(out):
+            report = self.run_apply(plan, strict=True, readback_retries=1)
+        self.assertEqual((report['journal_status'], report['mismatches'], report['dirt_grass']), ('landed', 0, 2))
+        self.assertEqual(report['counts']['positions_requiring_change'], 3)
+        self.assertEqual(report['counts']['verified_positions'], 3)
+        self.assertEqual(report['readback_retries'], [])
+        self.assertEqual(self.blocks.read(c), grass)
+        self.assertEqual(out.getvalue().count('accepted 2 dirt/grass swap(s)'), 1)
+
     def test_missing_journal_write_is_refused_before_transport(self):
         import cell_journal
         plan = Plan('lost_write')

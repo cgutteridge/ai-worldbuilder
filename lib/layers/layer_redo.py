@@ -398,7 +398,7 @@ def main(argv=None) -> int:
                     help='owner explicitly confirms the selected layers with the listed deferred groups')
     ap.add_argument('--skip-changed', action='store_true',
                     help='undo trees/decor mask positions that still hold their masked block and leave the '
-                         'drifted ones (e.g. grass turned to dirt under decor); the report lists them')
+                         'drifted ones; the report lists them')
     ap.add_argument('--allow-empty-trees', action='store_true',
                     help='record an empty trees pass when there is nothing to plant (re-lay after a rebuild)')
     ap.add_argument('--owner', default=f'redo-layer-{os.getpid()}',

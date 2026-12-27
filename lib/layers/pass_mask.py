@@ -252,27 +252,35 @@ def stream_positions(mask: dict, registry) -> set[Pos]:
     return {pos for pos, (plan, _state) in owned.items() if plan in streams}
 
 
-def plan_undo(mask: dict, live_block, shared: set[Pos] = frozenset()) -> tuple[list[Pos], list[tuple[Pos, str, str]]]:
+def plan_undo(mask: dict, live_block, shared: set[Pos] = frozenset(), *,
+              swaps: set[Pos] | None = None) -> tuple[list[Pos], list[tuple[Pos, str, str]]]:
     """Plan an undo without writing anything.
 
     live_block(pos) -> the block id now in the world at pos.
     Returns (positions_to_set_to_air, conflicts). conflicts are
     (pos, expected, live) where the live block differs from the mask.
     The caller must not write anything when conflicts is non-empty.
+    When supplied, ``swaps`` collects the positions accepted as dirt/grass swaps.
     """
     if not verify_integrity(mask):
         raise ValueError('mask integrity check failed; file does not match its sha256')
+    from block_store import dirt_grass_swap, same_state
+    from site_kit import full
+
     conflicts: list[tuple[Pos, str, str]] = []
     to_air: list[Pos] = []
     for pos, expected in sorted(mask_placements(mask).items()):
         if pos in shared:
             continue
         live = live_block(pos)
-        from site_kit import same, full
-        if not same(expected, full(live) if live else None):
-            conflicts.append((pos, expected, live))
-        else:
+        if same_state(expected, full(live) if live else None):
             to_air.append(pos)
+        elif dirt_grass_swap(expected, live):
+            to_air.append(pos)
+            if swaps is not None:
+                swaps.add(pos)
+        else:
+            conflicts.append((pos, expected, live))
     return to_air, conflicts
 
 
