@@ -28,6 +28,8 @@ Snags live only inside issues (live: `registry/issues.json` and `registry/issues
       ```bash
       python3 scripts/mc_player.py --world <w> move --why "Showing <snag in plain words>" --pos x,y,z --facing x,y,z --gamemode spectator
       ```
+
+      If the site lock blocks the move, wait for release and retry before sending the card.
    3. Send the card:
 
       ```

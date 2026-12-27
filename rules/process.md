@@ -261,10 +261,13 @@ Outcome: each finding → a snag on an issue (`scripts/issues.py` / `snag` skill
    `python3 scripts/mc_player.py --world <world> move --why "…" …` from an agent. Why is
    required and is spoken in Minecraft as `[AI-builder] …` before the
    hop. No raw MCP player teleport.
-   The site lock does not cover player moves. Moving the player away from a
-   running apply unloads its chunks, so check `site_lock.py status` first and
-   wait for a held lock. The writer brings a displaced player back and repeats
-   the write (also one that failed on an unloaded chunk); after four attempts at
+   The CLI refuses moves while another owner holds a fresh site lock and ignores
+   `merge-<pid>` locks. On refusal, wait for the rebuild to release the lock.
+   For moves under your own lock, use `site_lock.py run <owner>` or set
+   `SITE_OWNER=<owner>`. Sessions with the same owner name share that identity.
+   Use `--override` only when the owner asks. Moving the player away from a
+   running apply unloads its chunks. The writer brings a displaced player back
+   and repeats the write (also one that failed on an unloaded chunk); after four attempts at
    one write, or six pull-backs in one apply, it stops with the entry left `begun`.
    Within one apply, entity summons are never repeated: a move during them prints
    a warning (`writer_warnings` in the result file), so check those entities.
