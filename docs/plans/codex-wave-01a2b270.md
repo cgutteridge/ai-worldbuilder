@@ -18,3 +18,9 @@ Tip and full post-merge tests passed. Merged as
 `dbff1ec24c01b2ea40215cd065465c1b3794769a`, closed at `f50e256a`, and removed
 the merged worktree and branch. A provider-neutral wording correction at
 `cecb849f` cleared a pre-existing audit failure.
+
+Grass reading as dirt, or dirt as grass, never fails a check (#791) is claimed
+at `a94882ad`. Worker `/root/task791` owns branch `task/791-grass-dirt-checks` in
+`/Users/cjg/Projects/ai-worldbuilder/.worktrees/791`. The non-builder dispatch
+gate passed with 66% remaining. Implementation, independent review, and the
+read-only world acceptance check are pending.
