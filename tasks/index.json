@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 802,
+  "nextTaskId": 803,
   "tasks": [
     
     
@@ -115,6 +115,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Follow-ups from the review of task 793 (sidewalk=no suppresses inferred kerbs). None blocked the merge; checked on synthetic fixtures only.\n(1) _left_of in lib/sources/ground_sources.py scans every segment for every column of the whole way for one-sided tags (229 s measured at 30,000 blocks, 1,500 nodes). Bound claims to cellmath.bounds(cell, MARGIN).\n(2) Wrong side on the outer corner of bends sharper than 90 degrees.\n(3) Where duplicate extracts hold a way with and without the tag, the untagged copy wins.\n(4) No test for a bent or diagonal tagged way.\n"
+    },
+    {
+      "id": 802,
+      "title": "Test OS road width, confirmed by aerial data on major roads",
+      "status": "todo",
+      "priority": "medium",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-up to task 794 (negative result), filed at the owner's request 2026-12-27. World snag S-219: a mapped major road with no width tag is built at about half its real paved width. Read docs/plans/794-carriageway-width-signal-2026-12-26.md first: it holds the controls, numbers and method.\n\nNEEDS FROM THE OWNER before starting: an OS Data Hub key and a licence check (skill evaluate-data-source). Do not start without both.\n\nDELIVERABLE\n(1) Evaluate OS NGD Road Link roadwidth_average, roadwidth_minimum and roadwidth_confidencelevel on the stretch, the primary two-lane kerb sites and the four ordinary two-lane controls named in the findings, comparing each with its own kerb span.\n(2) Owner direction: for major roads, aerial data can confirm or augment the width. Add a deterministic numerical aerial check that confirms the external value or adjusts it where the two disagree. Define \"major\" from road class (motorway, trunk, primary; decide on secondary from evidence).\nAerial alone did not work in 794: the median for one stretch ran from 6.8 to 16.6 blocks by method and threshold, ordinary two-lane controls gave false positives, and shoulders, parking and shadow were not separated. So state the agreement rule between sources before measuring, and test it on the controls. Kerb-to-kerb spans on mapped crossings are a further independent check where they exist.\n(3) If the rule passes, implement it generically (a provider attribute, never an assumption that every place is in Great Britain), with provenance and the selected width printed and tests. Download through the shared plan-and-log rule. Otherwise close with the measured findings.\n\nACCEPTANCE. External value alone: median absolute difference over the primary sites within 1.5 m, each control within 1.5 m of its own kerb span. With aerial adjustment: the same bounds hold for the adjusted widths, and ordinary two-lane roads and explicit width tags are unchanged. A later, separately authorised ground redo checks S-219.\n\nbuilderTask false while the aerial measurement is numerical; reassess if a model is to read imagery.\n"
     }
   
     
