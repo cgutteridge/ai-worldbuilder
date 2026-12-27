@@ -320,6 +320,23 @@ class AtomicClaimTest(unittest.TestCase):
             site_lock.clear_stale()
         self.assertIsNone(site_lock.read())
 
+    def test_corrupt_lock_fails_safe_with_its_path(self):
+        self.lock.write_text('{broken', encoding='utf-8')
+        with self.assertRaisesRegex(SystemExit, r'Corrupt site lock at .*LOCK.json.*refusing'):
+            site_lock.claim('me', 'task')
+        self.assertEqual(self.lock.read_text(encoding='utf-8'), '{broken')
+
+    def test_replace_restores_saved_evidence_only_for_the_current_owner(self):
+        site_lock.claim('crashed-builder', 'apply trees')
+        saved = site_lock.read()
+        with mock.patch.object(site_lock, 'STALE_MIN', 0):
+            site_lock.claim('site-recover', 'recover')
+        site_lock.replace('site-recover', saved)
+        self.assertEqual(site_lock.read(), saved)
+        with self.assertRaisesRegex(SystemExit, 'no longer held by site-recover'):
+            site_lock.replace('site-recover', None)
+        self.assertEqual(site_lock.read(), saved)
+
 
 if __name__ == '__main__':
     unittest.main()

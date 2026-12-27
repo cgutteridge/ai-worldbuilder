@@ -61,7 +61,6 @@ from pathlib import Path
 import script_env  # noqa: E402,F401
 
 import site_lock  # noqa: E402
-from atomic_json import write_json  # noqa: E402
 from block_store import BlockStoreError, tolerance_notes  # noqa: E402
 from cell_journal import JournalError  # noqa: E402
 from cellmath import cell_command, cell_option  # noqa: E402
@@ -364,8 +363,10 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
         return res
     original = site_lock.read()
     verified = []
+    claimed = False
     try:
         site_lock.claim(OWNER, f'recover {cell[0]},{cell[1]} {e.plan}')
+        claimed = True
         import restore_structure_backup
         restorer = restorer or restore_structure_backup.restore_positions
         # the writes come from a file, so nothing else stops them reaching another open world
@@ -388,11 +389,10 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
                 say(f'{note} ({name})')
     except (OSError, SystemExit, ValueError, RuntimeError) as exc:    # corrupt file, MCP error
         res['action'] = 'failed'
-        say(f'rollback failed: {exc}. Entry stays in flight; original lock restored. Report to the user.')
-        if original:
-            write_json(site_lock.LOCK, original)
-        else:
-            site_lock.LOCK.unlink(missing_ok=True)
+        lock_note = 'original lock restored' if claimed else 'lock claim was not acquired; current lock left untouched'
+        say(f'rollback failed: {exc}. Entry stays in flight; {lock_note}. Report to the user.')
+        if claimed:
+            site_lock.replace(OWNER, original)
         return res
     backup = (undo.meta.get('mask_backup') if undo is not None else None)
     if backup and Path(backup).exists():
@@ -406,7 +406,7 @@ def recover(cell, apply: bool = False, flush=None, world_factory=None, restorer=
         # pre-undo world is back: clear the void so ownership/views match the restored blocks (#53)
         reg.revive(undo.targets, undo_seq=undo.seq)
         say(f'revived {len(undo.targets)} plan(s) voided by undo seq {undo.seq}')
-    site_lock.LOCK.unlink(missing_ok=True)
+    site_lock.release(OWNER)
     say('lock released; entry rolled back (abandoned; the work reappears in cell_gaps)')
     res['action'] = 'rolled-back'
     return res

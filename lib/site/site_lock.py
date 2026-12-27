@@ -35,6 +35,7 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -47,6 +48,7 @@ STALE_MIN = 90
 BUDGET_EXIT = 124
 DEFAULT_KILL_FACTOR = 1.5
 _CELL = re.compile(r'-?\d+,-?\d+')
+_FLOCKS = threading.local()
 
 
 def _lock_path():
@@ -76,7 +78,7 @@ def _lock_path():
 
 
 @contextlib.contextmanager
-def _exclusive(path):
+def _exclusive(path, *, create_parent=True):
     """Make one read-then-write of the lock file exclusive between processes (#782).
 
     The flock is taken on the lock file's directory, so no extra file appears in the world. It
@@ -85,13 +87,39 @@ def _exclusive(path):
 
     @param path: lock file
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if create_parent:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    key = path.parent.resolve()
+    held = getattr(_FLOCKS, 'held', set())
+    if key in held:
+        yield
+        return
     fd = os.open(path.parent, os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
+        held.add(key)
+        _FLOCKS.held = held
+        try:
+            yield
+        finally:
+            held.remove(key)
     finally:
         os.close(fd)
+
+
+@contextlib.contextmanager
+def serialized(path):
+    """Hold the directory flock across several lock operations.
+
+    The lock directory must already exist. This is used by code merges to
+    acquire all participating worlds before changing any ``LOCK.json`` and to
+    keep another merge or rebuild queued until the code is stable again.
+
+    @param path: lock file whose existing parent directory is flocked
+    """
+    path = Path(path)
+    with _exclusive(path, create_parent=False):
+        yield
 
 
 def read(path=None):
@@ -102,7 +130,15 @@ def read(path=None):
     @raises SystemExit: ``SITE_LOCK_FILE`` does not match this world's lock file
     """
     path = Path(path if path is not None else _lock_path())
-    return json.loads(path.read_text()) if path.exists() else None
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text())
+    except json.JSONDecodeError as exc:
+        raise SystemExit(
+            f'Corrupt site lock at {path}: {exc.msg} (line {exc.lineno}, column {exc.colno}); '
+            'refusing to change it'
+        ) from exc
 
 
 def fresh(lk):
@@ -134,7 +170,24 @@ def check(owner=None, path=None):
         write_json(path, lk)
 
 
-def hold(owner, task, path=None):
+def _hold_locked(owner, task, path, *, takeover_stale=True):
+    """Implementation of :func:`hold` while the caller holds ``serialized``."""
+    lk = read(path)
+    if lk and lk['owner'] != owner and (fresh(lk) or not takeover_stale):
+        state = 'fresh' if fresh(lk) else 'stale'
+        raise SystemExit(
+            f'Held by {lk["owner"]} since {lk["claimed_at"]} for: {lk["task"]} ({state})'
+        )
+    if fresh(lk) and lk['owner'] == owner:
+        lk['heartbeat'] = time.time()
+        lk['heartbeat_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
+        write_json(path, lk)
+        return 'held'
+    _claim_locked(owner, task, path, takeover_stale=takeover_stale)
+    return 'reclaimed'
+
+
+def hold(owner, task, path=None, *, takeover_stale=True):
     """Make sure ``owner`` holds a fresh lock, re-claiming one that lapsed (#458).
 
     A long sequence (undo then rebuild) calls this between steps. A lock that is still ours has
@@ -147,15 +200,28 @@ def hold(owner, task, path=None):
     @returns: ``'held'`` when the lock was still ours, ``'reclaimed'`` when it had lapsed
     @raises SystemExit: another owner holds a fresh lock
     """
+    path = Path(path if path is not None else _lock_path())
+    with _exclusive(path):
+        return _hold_locked(owner, task, path, takeover_stale=takeover_stale)
+
+
+def _claim_locked(owner, task, path, *, takeover_stale=True):
+    """Write one claim while the caller holds ``serialized``."""
     lk = read(path)
-    if fresh(lk) and lk['owner'] == owner:
-        check(owner, path)
-        return 'held'
-    claim(owner, task, path)
-    return 'reclaimed'
+    if lk and lk['owner'] != owner and (fresh(lk) or not takeover_stale):
+        state = 'fresh' if fresh(lk) else 'stale'
+        raise SystemExit(
+            f'Held by {lk["owner"]} since {lk["claimed_at"]} for: {lk["task"]} ({state})'
+        )
+    now = time.time()
+    write_json(path, {
+        'owner': owner, 'task': task, 'claimed': now, 'heartbeat': now,
+        'claimed_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+        'heartbeat_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+    })
 
 
-def claim(owner, task, path=None):
+def claim(owner, task, path=None, *, takeover_stale=True):
     """Write the lock for ``owner``; refuses while another owner's lock is fresh.
 
     @param owner: lock owner id
@@ -165,29 +231,47 @@ def claim(owner, task, path=None):
     """
     path = Path(path if path is not None else _lock_path())
     with _exclusive(path):
-        lk = read(path)
-        if fresh(lk) and lk['owner'] != owner:
-            raise SystemExit(f'Held by {lk["owner"]} since {lk["claimed_at"]} for: {lk["task"]}')
-        now = time.time()
-        write_json(path, {
-            'owner': owner, 'task': task, 'claimed': now, 'heartbeat': now,
-            'claimed_at': time.strftime('%Y-%m-%d %H:%M:%S'),
-            'heartbeat_at': time.strftime('%Y-%m-%d %H:%M:%S'),
-        })
+        _claim_locked(owner, task, path, takeover_stale=takeover_stale)
+
+
+def _release_locked(owner, path):
+    """Remove one claim while the caller holds ``serialized``."""
+    lk = read(path)
+    if lk and lk['owner'] != owner:
+        raise SystemExit(f'Not yours: {lk}')
+    path.unlink(missing_ok=True)
 
 
 def release(owner, path=None):
-    """Remove the lock; refuses while another owner's lock is fresh.
+    """Remove the lock; refuses to remove another owner's evidence.
 
     @param owner: lock owner id
     @param path: lock file (default: this process's world)
     """
     path = Path(path if path is not None else _lock_path())
     with _exclusive(path):
+        _release_locked(owner, path)
+
+
+def replace(owner, value, path=None):
+    """Atomically replace ``owner``'s claim with saved lock evidence.
+
+    Recovery uses this after a failed rollback. Another owner's lock is never
+    overwritten or removed, even if it is stale.
+
+    @param owner: owner whose current claim may be replaced
+    @param value: saved lock mapping, or None to leave the world unlocked
+    @param path: lock file (default: this process's world)
+    """
+    path = Path(path if path is not None else _lock_path())
+    with _exclusive(path):
         lk = read(path)
-        if lk and lk['owner'] != owner and fresh(lk):
-            raise SystemExit(f'Not yours: {lk}')
-        path.unlink(missing_ok=True)
+        if not lk or lk['owner'] != owner:
+            raise SystemExit(f'World lock is no longer held by {owner}: {lk}')
+        if value is None:
+            path.unlink(missing_ok=True)
+        else:
+            write_json(path, value)
 
 
 def clear_stale():

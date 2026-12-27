@@ -23,11 +23,14 @@ would silently drop it. Main test failures revert the merge
 merge local only.
 Sweep uses the same ``merge_branch`` policy.
 
-A code merge claims the site lock of every world under the main checkout's
-``worlds/`` (owner ``merge-<pid>``), so it is refused, naming the lock owner,
-while a rebuild holds one, and no rebuild can start during it. The claim comes
-before the post-tip merge, or before the first checkout when the branch has no
-worktree. Docs/tracker/skill-only merges claim nothing. A killed merge's claim
+A code merge claims the site lock of every initialized world under the main
+checkout's ``worlds/`` (owner ``merge-<pid>``), so it is refused, naming the lock owner,
+while a rebuild lock (fresh or stale) holds one, and no rebuild can start during it. Concurrent
+merges queue on the directory flocks. The claim comes
+before waiting for the full-suite lock after tip tests, or before the first
+checkout when the branch has no worktree. This consistent site-then-suite order
+prevents concurrent merge paths from deadlocking. Docs/tracker/skill-only merges
+claim nothing. A killed merge's claim
 goes stale like any other, or ``site_lock.py release merge-<pid>`` clears it.
 
 ``sweep`` lists local branches not merged into main and leftover linked
@@ -639,7 +642,7 @@ def world_lock_paths(repo_root: Path) -> list[Path]:
     if not worlds.is_dir():
         return []
     return [world / 'site' / 'LOCK.json' for world in sorted(worlds.iterdir())
-            if world.is_dir() and not world.name.startswith('.')]
+            if world.is_dir() and not world.name.startswith('.') and (world / 'site').is_dir()]
 
 
 @contextlib.contextmanager
@@ -655,21 +658,43 @@ def _site_locks(paths: Sequence[Path], task: str) -> Iterator[tuple[Callable[[],
     """
     owner = f'merge-{os.getpid()}'
     held: list[Path] = []
+    guards = contextlib.ExitStack()
+    guarded = False
 
     def hold() -> None:
-        for path in paths:
-            try:
-                site_lock.hold(owner, task, path=path)
-            except SystemExit as exc:
-                raise SiteBusy(f'{path}: {exc}') from exc
-            if path not in held:
-                held.append(path)
+        nonlocal guards, guarded
+        try:
+            if not guarded:
+                for path in sorted(paths):
+                    guards.enter_context(site_lock.serialized(path))
+                guarded = True
+            # Validate the complete set before writing the first claim. Stale
+            # rebuild evidence belongs to site_recover and must survive.
+            for path in paths:
+                lk = site_lock.read(path)
+                if lk and lk['owner'] != owner:
+                    state = 'fresh' if site_lock.fresh(lk) else 'stale'
+                    raise SystemExit(
+                        f'Held by {lk["owner"]} since {lk["claimed_at"]} '
+                        f'for: {lk["task"]} ({state})'
+                    )
+            for path in paths:
+                site_lock._hold_locked(owner, task, path, takeover_stale=False)
+                if path not in held:
+                    held.append(path)
+        except (OSError, SystemExit) as exc:
+            release()
+            raise SiteBusy(f'{path}: {exc}') from exc
 
     def release() -> None:
+        nonlocal guards, guarded
         while held:
             # A lock another owner has since taken over is theirs to release.
             with contextlib.suppress(SystemExit):
-                site_lock.release(owner, path=held.pop())
+                site_lock._release_locked(owner, held.pop())
+        guards.close()
+        guards = contextlib.ExitStack()
+        guarded = False
 
     def terminate(signum: int, _frame: object) -> None:
         raise SystemExit(128 + signum)
@@ -830,10 +855,11 @@ def _test_and_merge(
 
     removed: Path | None = None
     try:
+        # Every code-merge path takes site locks before the full-suite lock.
+        # The no-worktree path already holds them across its tip checkout;
+        # linked-worktree merges first claim them here after tip tests.
+        hold()
         with run_tests_mod.full_suite_lock(root, wait=True, timeout=lock_timeout, purpose='merge'):
-            # Before any change to main; released below, while this merge
-            # still holds the suite lock, so the next merge finds it free.
-            hold()
             base = git_out(root, 'rev-parse', f'refs/heads/{main_branch}')
             print(
                 f'ship_branch: merging {branch!r} into {main_branch!r} '
