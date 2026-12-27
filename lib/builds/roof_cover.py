@@ -19,13 +19,26 @@ POST_GAP = 3             # nearer post sites than this share one post
 KEYS = frozenset({'material', 'height', 'post'})
 
 
-def cover_state(variants: dict) -> str:
-    """Roof block of a cover: the family's bottom slab, else its full block.
+def cover_state(material, *, context: str) -> str:
+    """Resolve a cover to a known bottom slab or full block.
 
-    @param variants: :func:`roof_material.family_variants` result
+    @param material: roof family or block id
+    @param context: cover name for a planning or validation error
     @returns: block state
+    @raises SystemExit: when the material cannot provide a known non-air roof block
     """
-    return f"{variants['slab']}[type=bottom]" if 'slab' in variants else variants['full']
+    from site_kit import AIR_IDS
+
+    if isinstance(material, str):
+        variants = family_variants(material)
+        known = block_id_names()
+        slab = variants.get('slab', '').removeprefix('minecraft:')
+        if slab.endswith('_slab') and slab in known:
+            return f"{variants['slab']}[type=bottom]"
+        block = variants['full'].removeprefix('minecraft:')
+        if block in known and block not in AIR_IDS:
+            return variants['full']
+    raise SystemExit(f'{context} material must be a roof family or block id that provides a known non-air roof block')
 
 
 def covers_only(spec: dict) -> bool:
@@ -70,9 +83,7 @@ def validate(path, spec: dict) -> dict:
                              'and facade_plan')
         if not isinstance(row, dict) or set(row) - KEYS:
             raise SystemExit(f'{pref} must be an object with keys {", ".join(sorted(KEYS))}')
-        material = row.get('material')
-        if not isinstance(material, str) or not _known(family_variants(material)['full']):
-            raise SystemExit(f'{pref} material must be a known roof family or block id')
+        cover_state(row.get('material'), context=pref)
         height = row.get('height', DEFAULT_HEIGHT)
         if type(height) is not int or height < MIN_HEIGHT:
             raise SystemExit(f'{pref} height must be an integer >= {MIN_HEIGHT}')
@@ -182,7 +193,7 @@ def lay(builder, found: dict, *, grids: dict | None = None, wall: str) -> list[C
         floor = floor_reference(builder.name, label, columns, builder.spec['floor_min'], grid)
         ground = {c: floor if y is None else y for c, y in outside_ground(columns, grid).items()}
         roof_y = max(floor + row.get('height', DEFAULT_HEIGHT), max(ground.values()) + MIN_HEIGHT)
-        state = full(cover_state(family_variants(row['material'])))
+        state = full(cover_state(row.get('material'), context=f'{builder.name}: cover {label}'))
         cells = {(x, y, z): 'air' for x, z in columns
                  for y in range(ground[x, z] + 1, roof_y + CLEAR_ABOVE + 1)}
         cells.update({(x, roof_y, z): state for x, z in columns})

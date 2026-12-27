@@ -114,6 +114,19 @@ class CanopyTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'w200: cover A places no roof block'):
                 _build(_canopy_spec(), index)
 
+    def test_uncatalogued_cover_material_uses_known_full_block(self):
+        plan, out = _build(_canopy_spec(material='minecraft:glass'), self.index)
+        roof = {(x, ROOF_Y, z) for x, z in _columns(30, 20, 36, 24)}
+        rewrite_bottom_half_slabs(plan)
+        self.assertEqual({plan.cells[q] for q in roof}, {'minecraft:glass'})
+        self.assertFalse(roof & plan.keep_slab_cells)
+        self.assertIn('cover A: 24 roof column(s)', out)
+
+    def test_air_materials_are_refused(self):
+        for material in ('air', 'minecraft:cave_air', 'void_air'):
+            with self.subTest(material=material), self.assertRaisesRegex(SystemExit, 'non-air roof block'):
+                _canopy_spec(material=material)
+
     def test_post_block_can_be_named_or_left_out(self):
         fenced, _ = _build(_canopy_spec(post='oak_fence'), self.index)
         self.assertEqual(fenced.cells[30, 51, 20], 'minecraft:oak_fence')
