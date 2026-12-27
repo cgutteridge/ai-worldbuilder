@@ -110,9 +110,9 @@ python3 scripts/feature_designer.py --world WORLD complete \
 
 This copies only completed primary IDs to `evidence_reads.<label>.street_photos`.
 A requested attempt without a completed read writes `[]`, preserving reasons in
-spec notes. The existing evidence renderer supplies the same informational
-no-photo wording below; readiness and geometry do not change. Omit `--frames`
-(or use the existing design route) to retain legacy missing/unrecorded fields.
+spec notes. See [the street-photo gate](#when-a-building-has-no-usable-street-photo)
+for when that absence blocks apply. Omit `--frames` (or use the existing design
+route) to retain legacy missing/unrecorded fields.
 The prepared brief and feature dry run list portal-register entries by footprint,
 including their labels and local photo paths, plus missing local manifest evidence.
 Read these inputs before placing entrances. Availability does not record an evidence read.
@@ -147,12 +147,31 @@ unrecorded; a photo path or available source is no proof of a read. Typology
 generation lists read summaries but defers door/window counts to its named
 builder's dry run, which evaluates the geometry.
 
-## Photo reads on combined runs
+## When a building has no usable street photo
 
-A combined `feature_build` run missing any member's photo read reports a readiness gap in generated
-output and in its dry-run survey; live apply refuses before begin. Available frames alone do not count.
-Read the complete run with `typology_spec --world W --ways ...` and review/regenerate its spec to clear it.
-This does not fetch imagery during readiness checks or apply, and house roof reads remain separate.
+For an existing standalone building plan, use the mapped footprint and checked aerial evidence.
+Set `evidence_reads.<label>.street_photos` to `[]` and record why no frame was usable in the
+spec `notes`. Cite the aerial in `front_aerial` if it verifies the chosen front. Run
+`python3 scripts/feature_build.py --world WORLD site/builds/PLAN.json` and include the
+`street photo absent (none read)` line in the handback. Follow the normal
+[live path](#live-path) after the dry run passes and the owner approves the apply.
+
+A spec with two or more walled buildings requires a completed street read for each. If usable
+frames exist, read the full run with `python3 scripts/typology_spec.py --world WORLD --ways ...`
+and review the regenerated spec. If a member has no usable frame, record the member and reason
+in the handback and leave the combined plan blocked. `--no-street-read` skips acquisition and
+reads while leaving the gap. Live apply refuses before journal begin and reapply refuses before
+undo. A one-building spec under the combined plan ID would leave the other members unbuilt.
+
+If the owner chooses to omit the entire planned feature, dismiss it in its home cell.
+Include the owner's decision and the evidence gap in `REASON`.
+
+```sh
+python3 scripts/cell_registry.py --world WORLD dismiss-feature --feature PLAN --reason 'REASON' -- TX,TZ
+```
+
+Any landed build stays in place. A later preparation can propose released buildings in a new
+combined plan under the [cell readiness rules](../docs/cell-readiness.md#combined-non-house-plans).
 
 ## Viewing and editing specs
 
