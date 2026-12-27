@@ -1038,7 +1038,7 @@ class ZoneGuardFixtureTest(unittest.TestCase):
         with mock.patch.object(FZ, 'metres_aod_to_y', side_effect=lambda m: int(m)), \
                 mock.patch('cell_registry.view_registry') as vr, \
                 redirect_stdout(buf):
-            vr.return_value.owned.return_value = {}
+            vr.return_value.owned_with_pass.return_value = {}
             b = F.Build(
                 self.spec(), footprints={'A': self.cells}, world=_StoneWorld(),
                 zone_data=self.zone_data,

@@ -77,9 +77,9 @@ def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), mod
     fill, #567): a conflict there is dropped without counting toward the limit, so an optional fill
     never blocks a build.
 
-    Water owned by a neighbour outside ``modifiable_columns`` is never cleared to air,
-    even through ``keep`` or ``modifies``. Such margin clears are optional, do not count
-    toward the small-fringe limit, and are reported separately from planned writes.
+    Owned water, trees and decor outside ``modifiable_columns`` survive optional margin
+    clears, even through ``keep`` or ``modifies``. Preserved margin positions stay outside
+    the small-fringe limit and are reported separately from planned writes.
 
     ``doorways`` also protects the clearance of earlier landed doors
     (:func:`doorway_clearance_owners`): a planned block there is dropped like an owned cell and
@@ -89,23 +89,33 @@ def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), mod
     """
     from cell_registry import view_registry
 
-    owned = view_registry().owned(plan.cells, exclude={plan.name, *preview_undone()}, real_only=True)
+    registry = view_registry()
+    excluded = {plan.name, *preview_undone()}
     allowed, kept, optional = set(modifies), set(keep), set(optional_columns)
     columns = None if modifiable_columns is None else set(modifiable_columns)
-    margin_water = {q: owner for q, (owner, state) in owned.items()
-                    if columns is not None and (q[0], q[2]) not in columns
-                    and state.removeprefix('minecraft:').split('[', 1)[0] == 'water'
-                    and plan.cells[q].removeprefix('minecraft:') == 'air'}
+    margin = {}
+    if columns is None:
+        owned = registry.owned(plan.cells, exclude=excluded, real_only=True)
+    else:
+        with_pass = registry.owned_with_pass(plan.cells, exclude=excluded, real_only=True)
+        owned = {q: (owner, state) for q, (owner, state, _) in with_pass.items()}
+        for q, (_, state, pass_) in with_pass.items():
+            if (q[0], q[2]) in columns or plan.cells[q].removeprefix('minecraft:') != 'air':
+                continue
+            if state.removeprefix('minecraft:').split('[', 1)[0] == 'water':
+                margin[q] = 'margin water'
+            elif pass_ in ('trees', 'decor'):
+                margin[q] = f'margin {pass_}'
     conflicts = {q: owner for q, (owner, state) in owned.items()
                  if not (owner in allowed and (columns is None or (q[0], q[2]) in columns))
-                 and q not in kept and q not in margin_water and plan.cells[q] != state}
+                 and q not in kept and q not in margin and plan.cells[q] != state}
     blocked = {}
     if doorways:
         from layer_common import is_air
         # A voxel an earlier build already fills is not open air; ownership above decides it.
         fills = [q for q, state in plan.cells.items()
                  if not is_air(state) and (q not in owned or is_air(owned[q][1]))]
-        blocked = {q: owner for q, owner in doorway_clearance_owners(fills, {plan.name, *preview_undone()}).items()
+        blocked = {q: owner for q, owner in doorway_clearance_owners(fills, excluded).items()
                    if not (owner in allowed and (columns is None or (q[0], q[2]) in columns))}
         entrance = {q: owner for q, owner in blocked.items() if q in kept}
         if entrance:
@@ -130,10 +140,9 @@ def preserve_real_owners(plan, *, keep=(), modifies=(), optional_columns=(), mod
         lines.append(f'For an intentional overlap{scope}, list the owning plan in the spec\'s modifies array.')
         raise SystemExit('\n'.join(lines))
     preserved = getattr(plan, 'preserved_neighbours', {})
-    for q in conflicts.keys() | margin_water.keys():
+    for q in conflicts.keys() | margin.keys():
         owner, state = owned[q]
-        preserved[q] = {'owner': owner, 'state': state,
-                        'reason': 'margin water' if q in margin_water else 'earlier owner'}
+        preserved[q] = {'owner': owner, 'state': state, 'reason': margin.get(q, 'earlier owner')}
         del plan.cells[q]
     for q, owner in blocked.items():
         preserved[q] = {'owner': owner, 'state': 'minecraft:air', 'reason': 'doorway clearance'}

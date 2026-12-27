@@ -118,6 +118,16 @@ class PreserveOwnersTest(unittest.TestCase):
             preserve_real_owners(plan, modifies=['pond'], modifiable_columns=set())
             self.assertEqual(preserved_report(plan)['positions'], 8)
 
+    def test_owned_tree_conflicts_still_count_for_margin_fills_and_footprint_clears(self):
+        for state, columns in (('minecraft:bricks', set()),
+                               ('minecraft:air', {(x, 0) for x in range(8)})):
+            with self.subTest(state=state), JournalWorld() as world:
+                plan = self.plan(state=state)
+                world.seed((0, 0), ground=True, y=59)
+                world.build('planted_birches', 'trees', dict.fromkeys(plan.cells, 'minecraft:birch_log'))
+                with self.assertRaisesRegex(SystemExit, 'planted_birches: 8 cells'):
+                    preserve_real_owners(plan, modifiable_columns=columns)
+
     def test_same_state_same_plan_undone_ghost_and_kept_cells_do_not_count(self):
         for reason in ('same_state', 'same_plan', 'undone', 'ghost', 'keep'):
             with self.subTest(reason=reason), JournalWorld() as world:
@@ -310,6 +320,40 @@ class BuilderOwnershipTest(unittest.TestCase):
             self.assertEqual(report['expected_preserved']['positions'], 8)
             self.assertEqual(report['expected_preserved']['owners'], {'pond': 8})
             self.assertEqual(report['planned'], len(plan.cells))
+
+    def test_feature_clears_unowned_margin_without_erasing_neighbour_trees_or_decor(self):
+        from site_kit import PlannedWorld, readback
+
+        footprint = {(x, z) for x in range(10, 17) for z in range(128, 135)}
+        trees = {(x, 51, 127): 'minecraft:birch_log' for x in range(10, 16)}
+        trees.update({(x, 52, 127): 'minecraft:birch_leaves[persistent=true]' for x in range(10, 16)})
+        decor = {(x, 51, 126): 'minecraft:lantern' for x in range(10, 16)}
+        ordinary_clear = (16, 51, 127)
+        inside = (10, 52, 128)
+        spec = build_spec(floor_y=50)
+        spec['modifies'] = ['planted_birches']
+        with JournalWorld() as world, mock.patch('floor_reference.floor_reference', return_value=50), \
+                redirect_stdout(io.StringIO()):
+            world.seed((0, 0), ground=True)
+            tree_plan = {**trees, inside: 'minecraft:birch_leaves[persistent=true]'}
+            world.build('planted_birches', 'trees', tree_plan, cell=(0, 0))
+            world.build('street_furniture', 'decor', decor, cell=(0, 0))
+            world.blocks.write_many({ordinary_clear: 'minecraft:cobweb'})
+            saved = PlannedWorld(SimpleNamespace(cells={**tree_plan, **decor, ordinary_clear: 'minecraft:cobweb'}),
+                                 _StoneWorld())
+            plan = F.build(spec, footprints={'A': footprint}, world=saved)
+            self.assertTrue(trees.keys().isdisjoint(plan.cells))
+            self.assertTrue(decor.keys().isdisjoint(plan.cells))
+            self.assertEqual({(x, z) for x, _y, z in plan.cells if (x, z) in footprint}, footprint)
+            self.assertEqual(plan.cells[inside], 'minecraft:bricks')
+            self.assertEqual(plan.cells[ordinary_clear], 'minecraft:air')
+            receipt = world.build(plan.name, 'feature', plan.cells, payload=plan, modifies=spec['modifies'])
+            self.assertEqual(receipt.mismatches, 0)
+            self.assertEqual(world.blocks.read_many(trees.keys() | decor.keys()), trees | decor)
+            self.assertEqual(world.blocks.read(ordinary_clear), 'minecraft:air')
+            report = readback(plan, SimpleNamespace(block=lambda x, y, z: world.blocks.read((x, y, z))))
+            self.assertEqual(report['mismatches'], 0)
+            self.assertEqual(report['expected_preserved']['owners'], {'planted_birches': 12, 'street_furniture': 6})
 
     def test_both_planners_allow_beside_intentional_same_plan_and_undone_builds(self):
         for builder in ('house', 'feature'):

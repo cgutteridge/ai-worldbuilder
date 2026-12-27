@@ -447,7 +447,7 @@ class LivePrefetchTest(unittest.TestCase):
         expected = F.build(self.spec, footprints={'A': self.cells}, world=_StoneWorld())
         world, mcp = self._live_world(self._terrain())
         with mock.patch('cell_registry.view_registry') as vr:
-            vr.return_value.owned.return_value = {}
+            vr.return_value.owned_with_pass.return_value = {}
             got = F.build(self.spec, footprints={'A': self.cells}, world=world)
         self.assertEqual(got.cells, expected.cells)
         scans = sum(1 for name, _ in mcp.calls if name == 'block_scan_region')
