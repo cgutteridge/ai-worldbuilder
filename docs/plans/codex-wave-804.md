@@ -49,8 +49,9 @@ completed the implementation and review. Review approved
 `68ed66efea9cb104f43955b2615b59105a892fcb` after one fix. No main sync was needed.
 The allowance crossed to 9% during the full post-merge suite. The existing
 merge gate finished successfully and removed the branch and worktree. Merge
-`35dd435c536a9f2c1b238fbccb2d7c524a619577` is on local main. The next tracker
-step is to close #801 at that SHA before claiming a new ticket.
+`35dd435c536a9f2c1b238fbccb2d7c524a619577` is on local main. The owner asked
+to close it, and the tracker close landed at `40a9c233`. All four wave tickets
+are closed. The wave lock has been released.
 
 The closing usage snapshot measured 105 coordinator, 55 implementer, and 16
 reviewer estimated standard-speed credit equivalents. Coordinator cost was
