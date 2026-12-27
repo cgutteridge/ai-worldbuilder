@@ -35,5 +35,14 @@ the branch and worktree. No main sync was needed.
 Margin clearing leaves neighbouring trees and decor (#788), claimed at
 `89e78e36`, uses branch `task/788-margin-clear-ownership` and worktree
 `/Users/cjg/Projects/ai-worldbuilder/.worktrees/788`. Non-builder eligibility
+passed with Codex default. Worker `/root/task788` and reviewer `/root/review788`
+completed the ticket. Review approved `eefedf453f72fd101ee56f3fbcc73e9ca93759f5`.
+Tip and full post-merge suites passed. Merged as
+`77f03b381e951424b75e59016de0ccb136b7cfd6`, closed at `7c72a075`, and removed
+the branch and worktree. No main sync was needed.
+
+Sidewalk side scan and bend cases (#801), claimed at `b41d8eec`, uses branch
+`task/801-sidewalk-side-claims` and worktree
+`/Users/cjg/Projects/ai-worldbuilder/.worktrees/801`. Non-builder eligibility
 passed with Codex default. Worktree creation and worker dispatch follow this
 checkpoint.
