@@ -77,7 +77,7 @@ Example:
   "outline": [[6200, -5600], [6201, -5600], [6200, -5599], [6201, -5599]],
   "water_level": 42,
   "depth": 2,
-  "bank": {"material": "dirt", "width": 1},
+  "bank": {"material": "coarse_dirt", "width": 1},
   "edge": {"material": "cobblestone"},
   "provenance": {
     "source": "vector_map",

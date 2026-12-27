@@ -7,7 +7,7 @@ jagged footprint-map extrusions or stock lidar carpet roofs. Accuracy still wins
 *where* and *what*; this file is *how*.
 
 MATERIAL RULE (user, 2026-10-15): never PLACE plain minecraft:dirt in a build (it can turn into grass
-over time); use coarse_dirt. Reading dirt as ground when scanning is fine.
+over time); where dirt is meant, use coarse_dirt, mud or another block that cannot become grass. Reading dirt as ground when scanning is fine.
 
 Sources distilled for this project (do not re-fetch every session):
   - Minecraft Wiki: Tutorial:Roof construction guidelines
