@@ -149,19 +149,25 @@ builder's dry run, which evaluates the geometry.
 
 ## When a building has no usable street photo
 
-For an existing standalone building plan, use the mapped footprint and checked aerial evidence.
-Set `evidence_reads.<label>.street_photos` to `[]` and record why no frame was usable in the
-spec `notes`. Cite the aerial in `front_aerial` if it verifies the chosen front. Run
+For an existing standalone non-landmark plan, use the mapped footprint and checked aerial
+evidence. Set `evidence_reads.<label>.street_photos` to `[]` and record why no frame was usable
+in the spec `notes`. Cite the aerial in `front_aerial` if it verifies the chosen front. Run
 `python3 scripts/feature_build.py --world WORLD site/builds/PLAN.json` and include the
 `street photo absent (none read)` line in the handback. Follow the normal
 [live path](#live-path) after the dry run passes and the owner approves the apply.
+Landmark apply has a [separate street-level check](building-review.md#landmark-street-level-check-tier-a)
+with two documented paths, recording owner-supplied street evidence or using the reasoned override.
 
 A spec with two or more walled buildings requires a completed street read for each. If usable
-frames exist, read the full run with `python3 scripts/typology_spec.py --world WORLD --ways ...`
-and review the regenerated spec. If a member has no usable frame, record the member and reason
-in the handback and leave the combined plan blocked. `--no-street-read` skips acquisition and
-reads while leaving the gap. Live apply refuses before journal begin and reapply refuses before
-undo. A one-building spec under the combined plan ID would leave the other members unbuilt.
+frames exist, read the full run with `python3 scripts/typology_spec.py --world WORLD --full --ways ...`.
+The command prints the candidate spec for review. Save the reviewed spec under the planned ID
+before rerunning the feature dry run. Under `UNATTENDED`, the command skips reads by default.
+Use `--read` only under the model limit in the [row-read rule](feature-reads.md#row-read-typology-specs-read-each-building-on-its-own).
+
+If a member has no usable frame, record the member and reason in the handback and leave the
+combined plan blocked. `--no-street-read` skips acquisition and reads while leaving the gap.
+Live apply refuses before journal begin and reapply refuses before undo. A one-building spec
+under the combined plan ID would leave the other members unbuilt.
 
 If the owner chooses to omit the entire planned feature, dismiss it in its home cell.
 Include the owner's decision and the evidence gap in `REASON`.
