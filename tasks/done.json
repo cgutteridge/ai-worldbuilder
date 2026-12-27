@@ -8258,5 +8258,16 @@
       "builderTask": false,
       "notes": "Cut down from building indoor footbridges (owner grill, 2026-12-26).\n\nstructure_build refuses indoor corridor footbridges (ways tagged indoor, highway=corridor) in cell 47,-46, so the ground there cannot go in.\n\nDone: such a bridge is marked \"not built yet\" automatically, with the reason, and no longer blocks the cell's ground or later layers; the owner does not have to dismiss it; synthetic test. Building these bridges is out of scope.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26).\n\nClosed at 038e5dfd24e16eb4bfdb1c5ca911de5efd3bbbbb: Unsupported indoor corridor footbridges are informational with a reason; supported and mixed bridges stay required. Independent review approved a6467c36 after fallback corrections, and full branch-tip and post-merge suites passed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/787", "claimedChatId": "01a2b270-ef7e-7b60-8937-fd205f22b342"}
+  ,
+    {
+      "id": 788,
+      "title": "Margin clearing leaves neighbouring trees and decor",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Rebuilding New Zepler needed 15 edge columns excluded to stop the margin clear removing a neighbouring cell's trees and decor (48,-46 beside 48,-47). Task 620 covered water only.\nDone: the clear keeps another owner's trees and decor without the spec dropping building columns.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). \n\nClosed at 77f03b381e951424b75e59016de0ccb136b7cfd6: Owned tree and decor blocks are preserved by optional margin air clears while normal footprint and overlap rules remain. Independent review approved eefedf45; synthetic scenario and full post-merge checks passed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/788", "claimedChatId": "01a2b270-ef7e-7b60-8937-fd205f22b342"}
   ]
 }
