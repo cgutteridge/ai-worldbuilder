@@ -42,16 +42,7 @@
       "builderTask": false,
       "notes": "Rebuilding New Zepler needed 15 edge columns excluded to stop the margin clear removing a neighbouring cell's trees and decor (48,-46 beside 48,-47). Task 620 covered water only.\nDone: the clear keeps another owner's trees and decor without the spec dropping building columns.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
     },
-    {
-      "id": 789,
-      "title": "Say what to do when a building has no usable street photo",
-      "status": "doing",
-      "priority": "low",
-      "complexity": "s",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Builders hit a street-read refusal where no usable photo exists (a cycle store among them), so the feature stalls.\nDone: a documented path to build from map and aerial evidence with the gap recorded, or a clear dismissal rule.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26). "
-    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/789", "claimedChatId": "01a2b270-ef7e-7b60-8937-fd205f22b342"},
+    
     
     
     
