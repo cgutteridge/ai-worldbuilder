@@ -17,5 +17,14 @@ work too, and the tasks differ in scope.
 Player moves are refused while a rebuild holds the world (#804), claimed at
 `b285aca4`, uses branch `task/804-player-move-lock` and worktree
 `/Users/cjg/Projects/ai-worldbuilder/.worktrees/804`. Non-builder eligibility
+passed with Codex default. Worker `/root/task804` and reviewer `/root/review804`
+completed the ticket. Review approved `78413fa4e4647af14ab4d85a9b9ddeba9521dfaa`
+after syncing an unrelated change from main. Focused, hook, and full post-merge
+tests passed. Merged as `a54adbe3a6ef30282e4fec6ee2d9b11249c8cf03`, closed at
+`6021275b`, and removed the branch and worktree.
+
+Unbuildable indoor footbridges do not block a cell's ground (#787), claimed at
+`5e4d9dd3`, uses branch `task/787-indoor-footbridge` and worktree
+`/Users/cjg/Projects/ai-worldbuilder/.worktrees/787`. Non-builder eligibility
 passed with Codex default. Worktree creation and worker dispatch follow this
 checkpoint.
