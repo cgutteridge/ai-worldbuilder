@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
-from block_store import block_id
+from block_store import block_id, same_state
 from cellmath import DIRS
 from roof_material import family_variants
 from site_kit import AIR_IDS, ground_scan_range
@@ -24,6 +24,7 @@ GROUND = (
 )
 # what a ledge stair's head room may replace; any other block there may be the building's or a player's
 HEADROOM_CLEARABLE = frozenset('minecraft:' + name for name in (*AIR_IDS, *PLANTS, 'snow', 'vine'))
+DOOR_HEADROOM = 2     # open blocks a person needs between the ground and work overhead
 FACE = {'S': 'south', 'N': 'north', 'W': 'west', 'E': 'east'}
 TOWARD = {'S': 'north', 'N': 'south', 'W': 'east', 'E': 'west'}       # facing of a stair that rises toward the house
 
@@ -42,8 +43,51 @@ def stair(mat: str, facing: str, half: str = 'bottom', shape: str | None = None)
     return f'{block}[facing={facing},half={half}{corner}]'
 
 
+def overhead_blocks(live, x: int, z: int, near: int) -> set[int]:
+    """Y values of built work hanging over a column: a roof cover, canopy, eave or deck of any owner.
+
+    A run of blocks counts when the journal says a build other than a ground pass owns every block of it,
+    the live blocks still match, and at least :data:`DOOR_HEADROOM` open blocks lie between it and ``near``.
+    Unowned blocks, terraces standing on the ground and support posts never count.
+
+    @param live: world reader with ``block(x, y, z)``
+    @param x: block x
+    @param z: block z
+    @param near: a height the caller already knows (floor or lidar ground)
+    @returns: heights of the overhead blocks within the ground scan
+    """
+    def clear(y):
+        return block_id(live.block(x, y, z) or 'minecraft:air') in HEADROOM_CLEARABLE
+
+    lowest = near + DOOR_HEADROOM + 1
+    runs, run = [], []
+    for y in ground_scan_range(near):
+        if y < lowest and not run:
+            break
+        if not clear(y):
+            if y < lowest:              # reaches down to walking height: not overhead
+                break
+            run.append(y)
+        elif run:
+            if all(clear(run[-1] - k) for k in range(1, DOOR_HEADROOM + 1)):
+                runs.append(run)
+            run = []
+    if not runs:
+        return set()
+    from cell_registry import view_registry
+    owned = view_registry().owned_with_pass([(x, y, z) for run in runs for y in run], real_only=True)
+
+    def built(y):
+        owner = owned.get((x, y, z))
+        return owner is not None and owner[2] != 'ground' and same_state(owner[1], live.block(x, y, z))
+    return {y for run in runs if all(map(built, run)) for y in run}
+
+
 def top_solid(live, x: int, z: int, near: int) -> int | None:
     """Y of the natural ground in a column (ignores roof fringe slabs and earlier steps of this build).
+
+    Built work overhead (:func:`overhead_blocks`) is not ground: a cover laid in a ground material by
+    this or a neighbouring build is looked under (task 795).
 
     @param live: world reader with ``block(x, y, z)``
     @param x: block x
@@ -51,9 +95,15 @@ def top_solid(live, x: int, z: int, near: int) -> int | None:
     @param near: a height the caller already knows (floor or door floor)
     @returns: ground Y, or ``None`` when the column holds none
     """
+    overhead = None
     for y in ground_scan_range(near):
         n = (live.block(x, y, z) or 'minecraft:air').split('[')[0]
         if n in GROUND and n != 'minecraft:stone_stairs':
+            if y > near + DOOR_HEADROOM:
+                if overhead is None:
+                    overhead = overhead_blocks(live, x, z, near)
+                if y in overhead:
+                    continue
             return y
     return None
 
@@ -74,7 +124,7 @@ def step_out(build, st: tuple[int, int], d: str, b: int, setter: Callable[[int, 
     Ground ABOVE the floor in the way (old import ledge) is lowered to the floor level; at the
     first column BELOW the floor a stair rises toward the house (a 1-block hop is not walkable
     in site_walk). A ledge stair gets two blocks of head room, where only air, plants, snow and vines
-    are cleared.
+    are cleared. Built work overhead, such as a neighbour's roof cover, is never cut.
 
     @param build: planner with ``live``, ``p`` (its plan), ``owner``, ``foreign`` and ``spec`` (``step_max``, ``ledge_stair``)
     @param st: stoop cell ``(x, z)``
@@ -119,8 +169,10 @@ def step_out(build, st: tuple[int, int], d: str, b: int, setter: Callable[[int, 
             setter(n[0], b, n[1], stair('stone', facing))
             for y in range(g + 1, b):
                 setter(n[0], y, n[1], 'stone')
+            overhead = overhead_blocks(build.live, n[0], n[1], b)
             for y in range(b + 1, b + 4):
-                setter(n[0], y, n[1], 'air')
+                if y not in overhead:
+                    setter(n[0], y, n[1], 'air')
             if log:
                 log(f'step at {n} ground {g} floor {b}')
             return

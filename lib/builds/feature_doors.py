@@ -11,7 +11,7 @@ from cellmath import DIRS, OPP
 from feature_spec import STOREY_H
 from roof_cover import cover_state as cover_block, place_roof_block
 from site_kit import ground_scan_range, is_bottom_half_slab
-from stoop import FACE
+from stoop import DOOR_HEADROOM, FACE, overhead_blocks
 from window_openings import STAIR_TREAD_MAX
 import provenance as provenance_mod
 
@@ -193,6 +193,9 @@ class DoorPlanning:
     ) -> int:
         """Door floor from outside lidar ground; refuse stale live approaches (#204).
 
+        Built work over the approach, such as a neighbour's roof cover, is not ground
+        (:func:`stoop.overhead_blocks`, task 795). A raised floor stays low enough to walk under it.
+
         @param f: feature mass
         @param cell: wall ``(x, z)``
         @param face: facing letter
@@ -227,7 +230,12 @@ class DoorPlanning:
                 f'live y={live_y}, lidar y={outside} at {st[0]},{st[1]} '
                 '(maximum difference 3 blocks)'
             )
-        return min(max(outside + int(floor_offset), outside), self._door_floor_cap(f, cell))
+        floor = max(outside + int(floor_offset), outside)
+        if floor > outside:
+            overhead = overhead_blocks(self.live, *st, outside)
+            if overhead:
+                floor = min(floor, min(overhead) - DOOR_HEADROOM - 1)
+        return min(floor, self._door_floor_cap(f, cell))
 
     def _door_floor_cap(self, f: Feature, cell: tuple[int, int]) -> int:
         """Highest door floor y that keeps the opening below the roof/lintel at a wall cell."""
@@ -286,6 +294,9 @@ class DoorPlanning:
         for f in getattr(self, 'features', ()):
             for c, y in (getattr(f, 'zone_roof', None) or {}).items():
                 decks[c] = min(y, decks.get(c, y))
+        overhead = overhead_blocks(self.live, *st, b)        # nor through a neighbour's roof cover
+        if overhead:
+            decks[st] = min(min(overhead), decks.get(st, b + 4))
         for y in range(b + 1, b + 4):
             if y >= decks.get(st, b + 4):
                 continue

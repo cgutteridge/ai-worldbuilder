@@ -47,6 +47,50 @@ class VocabularyTest(unittest.TestCase):
         self.assertIsNone(stoop.top_solid(_Live({}), 0, 0, 28))
 
 
+class OverheadTest(unittest.TestCase):
+    """Task 795: owned work over open headroom is looked under; anything else stays an obstacle."""
+
+    COVER = 'minecraft:light_gray_concrete'
+
+    def world(self, jw, *, ground=50, owned=None, loose=None, pass_='feature'):
+        from site_kit import World
+        jw.blocks.write_many({(0, y, 0): 'minecraft:stone' for y in range(40, ground + 1)})
+        if pass_ == 'decor':        # decor stands on real ground
+            jw.build('ground', 'ground', {(9, 50, 9): 'minecraft:grass_block'}, cell=(0, 0), strict=True)
+        if owned:
+            jw.build('neighbour', pass_, {(0, y, 0): b for y, b in owned.items()}, cell=(0, 0), strict=True)
+        jw.blocks.write_many({(0, y, 0): b for y, b in (loose or {}).items()})
+        return World(store=jw.blocks)
+
+    def test_top_solid_looks_under_owned_covers_only(self):
+        from journal_testkit import JournalWorld
+        cover = self.COVER
+        rows = {
+            'cover': (dict(owned={54: cover}), 50),
+            'thick cover and a deck above it': (dict(owned={54: cover, 55: cover, 60: 'minecraft:stone'}), 50),
+            'decor canopy': (dict(owned={54: cover}, pass_='decor'), 50),
+            'unowned block': (dict(loose={54: cover}), 54),
+            'drifted cover': (dict(owned={54: cover}, loose={54: 'minecraft:stone'}), 54),
+            'cover on a post': (dict(owned={y: cover for y in range(51, 55)}), 54),
+            'no walking room': (dict(owned={52: cover}), 52),
+            'unowned block under the cover': (dict(owned={58: cover}, loose={54: cover}), 54),
+            'floating ground layer': (dict(owned={54: cover}, pass_='ground'), 54),
+        }
+        for name, (blocks, expected) in rows.items():
+            with self.subTest(name), JournalWorld() as jw:
+                self.assertEqual(stoop.top_solid(self.world(jw, **blocks), 0, 0, 50), expected)
+
+    def test_step_out_under_a_cover_builds_the_step_and_leaves_the_cover(self):
+        from journal_testkit import JournalWorld
+        with JournalWorld() as jw:
+            build = _build({}, step_max=1)
+            build.live = self.world(jw, ground=48, owned={53: self.COVER})
+            placed = {}
+            stoop.step_out(build, (0, -1), 'S', 50, lambda x, y, z, st: placed.__setitem__((x, y, z), st))
+        self.assertEqual(placed, {(0, 50, 0): 'stone_stairs[facing=north,half=bottom]', (0, 49, 0): 'stone',
+                                  (0, 51, 0): 'air', (0, 52, 0): 'air'})
+
+
 class StepOutTest(unittest.TestCase):
     def run_step(self, tops, floor=50, **kw):
         placed = {}

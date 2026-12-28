@@ -9,7 +9,7 @@ from unittest import mock
 import cell_features as cf
 import cell_registry
 import cellmath
-from cell_journal import Note
+from cell_journal import Note, Undo
 from cell_readiness import ReadinessPolicy
 from coverage import scan_polygon
 from journal_testkit import JournalWorld
@@ -160,6 +160,31 @@ class RoofCompletionTest(RoofCase):
         self._build('w100', ['100'], _columns(AWNING))
         self.assertEqual(self.refs(), [])
         self.assertEqual(cf.footprint_progress(*CELL, idx=idx, covered=cf.feature_columns())['unbuilt'], [])
+
+    def test_landed_roof_columns_need_the_roofs_own_current_flat_cover(self):
+        idx, box = self.evidence._index, cellmath.cell_bbox(*CELL, *CELL)
+        awning = _columns(AWNING)
+        edge = {c for c in awning if c[1] == min(z for _x, z in awning)}
+
+        def covered(bounds=box):
+            return cf.landed_roof_columns(self.reg, bounds, lambda *p: self.jw.blocks.read(p), idx=idx)
+
+        def roof(columns, y=65):
+            return {(x, y, z): 'minecraft:stone_slab[type=bottom]' for x, z in columns}
+
+        self.jw.build('w1', 'feature', roof(awning), cell=CELL)             # another build over the whole outline
+        self.assertEqual(covered(), set())
+        self.jw.reg.change(Undo('w1'), self.jw.apply)
+        self.jw.build('w100', 'feature', roof(edge), cell=CELL)             # its own build, but only an eave's width
+        self.assertEqual(covered(), set())
+        self.jw.reg.change(Undo('w100'), self.jw.apply)
+        low = next(iter(edge))
+        self.jw.build('w100', 'feature', {**roof(awning - {low}), **roof({low}, 62)}, cell=CELL)
+        self.assertEqual(covered(), awning - {low})
+        x = min(x for x, _z in awning)
+        self.assertEqual(covered((x, box[1], x, box[3])), {c for c in awning - {low} if c[0] == x})
+        self.jw.reg.change(Undo('w100'), self.jw.apply)
+        self.assertEqual(covered(), set())
 
     def test_next_and_the_ground_blocker_say_how_to_build_a_roof(self):
         self.evidence._index = _index(*HALL_AND_AWNING, ('200', 'roof', CANOPY))
