@@ -8280,5 +8280,16 @@
       "builderTask": false,
       "notes": "Follow-ups from the review of task 793 (sidewalk=no suppresses inferred kerbs). None blocked the merge; checked on synthetic fixtures only.\n(1) _left_of in lib/sources/ground_sources.py scans every segment for every column of the whole way for one-sided tags (229 s measured at 30,000 blocks, 1,500 nodes). Bound claims to cellmath.bounds(cell, MARGIN).\n(2) Wrong side on the outer corner of bends sharper than 90 degrees.\n(3) Where duplicate extracts hold a way with and without the tag, the untagged copy wins.\n(4) No test for a bent or diagonal tagged way.\n\n\nClosed at 35dd435c536a9f2c1b238fbccb2d7c524a619577: Sidewalk claims are bounded to the cell margin, acute bends preserve mapped side, and clipped extracts share sidewalk tags by road way ID. Independent review approved 68ed66ef. Both full merge-gate suites passed.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
     , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/801", "claimedChatId": "01a2b270-ef7e-7b60-8937-fd205f22b342"}
+  ,
+    {
+      "id": 799,
+      "title": "Site lock and merge gate gaps left after 782",
+      "status": "done",
+      "priority": "low",
+      "complexity": "s",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Follow-ups from the review of task 782 (atomic site lock, code merges claim every world's lock). None blocked the merge; checked on synthetic fixtures only.\n(1) A code merge takes over and deletes a stale lock left by a crashed rebuild, losing the evidence site_recover reads.\n(2) site_recover.recover's except path rewrites or unlinks the lock without the flock.\n(3) Every non-hidden directory under worlds/ gets a site/ directory created.\n(4) A corrupt LOCK.json raises a raw JSONDecodeError (fails safe).\n(5) Two concurrent code merges can refuse each other instead of queueing.\n(6) No tests for partial acquisition or release on SIGTERM.\n(7) Multi-step skills such as purge run separate site_lock.py steps, so a merge can land between them.\n\n\nClosed at 27d65075488fa3e8fb79419247bf4a08b0109a5f: Site lock and merge gate gaps left after 782 closed; merged by the Codex wave after review of 15e6b5b7, full merge gate green (docs/plans/codex-wave-799.md). Tracker close was deferred on the Codex budget stop.\n\n[tasks CLI] Delivery evidence recorded; subject to human review."
+    , "claimedBy": "codex", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/799", "claimedChatId": "01a2b9b9-2a86-75e0-a3ba-4c68665fbd34"}
   ]
 }
