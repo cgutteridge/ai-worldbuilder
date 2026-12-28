@@ -36,6 +36,7 @@ import argparse
 import math
 import re
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 from script_env import ROOT  # noqa: E402
@@ -666,6 +667,54 @@ def _roof_built(ref, open_columns, covered) -> bool:
     narrow = getattr(covered, 'for_ref', None)
     columns = narrow(ref) if narrow else covered
     return sum(c in columns for c in open_columns) >= COVERED_FRAC * len(open_columns)
+
+
+def landed_roof_columns(reg, bounds, block_at, exclude=(), idx=None) -> set:
+    """Open columns of mapped roof outlines that currently hold their own landed roof cover (task 795).
+
+    Each column needs a current block of a landed feature that names the roof, matching the live world.
+    A cover is one flat layer, so only the most common top height counts, and it must reach
+    COVERED_FRAC of the open columns. Another build's eaves, or a narrow eave of the naming build,
+    therefore do not make an unbuilt or dismissed outline a cover.
+
+    @param reg: cell journal
+    @param bounds: ``(x0, z0, x1, z1)`` inclusive
+    @param block_at: live reader ``(x, y, z) -> state``
+    @param exclude: plan names that do not own anything
+    @param idx: optional shared OSMIndex
+    @returns: set of ``(x, z)`` in ``bounds``
+    """
+    import cellmath
+    from block_store import block_id, same_state
+    from plan_refs import plan_ref_sources
+    from site_kit import AIR_IDS
+
+    roofs = [(osm_ref(p), columns) for _rings, p, columns, _contacts in roof_outlines(idx or OSMIndex(), bounds)
+             if columns]
+    if not roofs:
+        return set()
+    cells = {cellmath.cell_of(x, z) for _ref, columns in roofs for x, z in columns}
+    wanted = set().union(*(columns for _ref, columns in roofs))
+    held = defaultdict(list)
+    for (x, y, z), (plan, state) in reg.owners(cells, exclude=exclude, landed_features_only=True).items():
+        if (x, z) in wanted and block_id(state).removeprefix('minecraft:') not in AIR_IDS:
+            held[(x, z)].append((y, plan, state))
+    names = {plan for blocks in held.values() for _y, plan, _state in blocks}
+    refs = plan_ref_sources(reg.root, names, registry=reg)
+    out = set()
+    for ref, columns in roofs:
+        levels = defaultdict(set)
+        for x, z in columns & held.keys():
+            own = [(y, state) for y, plan, state in held[(x, z)] if ref in refs[plan][0]]
+            if own:
+                y, state = max(own)
+                if same_state(state, block_at(x, y, z)):
+                    levels[y].add((x, z))
+        if levels:
+            cover = max(levels.values(), key=len)
+            if len(cover) >= COVERED_FRAC * len(columns):
+                out |= {c for c in cover if _within(c, bounds)}
+    return out
 
 
 def _touched_building(contacts):

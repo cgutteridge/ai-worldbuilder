@@ -3040,21 +3040,14 @@ class TestBridgeTunnelAndCavity(SyntheticGroundBox, unittest.TestCase):
         self.assertEqual(gl.hollow_ys(block, 0, 0, 36), [])                    # solid all the way down
 
 
-class TestLandedBridgeGround(SyntheticGroundBox, unittest.TestCase):
-    """Task 662: durable deck geometry extends the existing ground eligibility check."""
-
-    STONE = 'minecraft:stone_bricks'
+class GroundEntryPoints(SyntheticGroundBox):
+    """Plans the synthetic cell from a real journal through both the dry run and the apply."""
 
     @staticmethod
     def lidar(x, z):
         return 44
 
-    @staticmethod
-    def metadata(top, clearance=()):
-        return {'kind': 'structure', 'members': [{'kind': 'bridge', 'level': {'top': top, 'underside': top}}],
-                'protected_air': list(clearance)}
-
-    def ground_entry_points(self, journal, vmap, footprint=frozenset()):
+    def ground_entry_points(self, journal, vmap, footprint=frozenset(), *, settled=None, buildings=()):
         from contextlib import redirect_stdout
         from io import StringIO
         from types import SimpleNamespace
@@ -3072,7 +3065,8 @@ class TestLandedBridgeGround(SyntheticGroundBox, unittest.TestCase):
 
         with mock.patch.object(gl.cellmath, 'bounds', side_effect=self.box), \
                 mock.patch('osm_footprints.OSMIndex', return_value=SimpleNamespace(cells=lambda: footprint)), \
-                mock.patch.object(gl, 'settled_footprint', return_value=footprint), \
+                mock.patch('cell_features.OSMIndex', return_value=SimpleNamespace(buildings=list(buildings))), \
+                mock.patch.object(gl, 'settled_footprint', return_value=footprint if settled is None else settled), \
                 mock.patch.object(gl, 'stitch_seams', return_value=0), \
                 mock.patch.object(gl, '_fresh_world', side_effect=lambda **kw: World(store=journal.blocks)), \
                 mock.patch.object(gl, 'plan_cell', side_effect=plan_with_evidence), \
@@ -3096,6 +3090,17 @@ class TestLandedBridgeGround(SyntheticGroundBox, unittest.TestCase):
         journal.blocks.write_many({(x, y, z): 'minecraft:stone'
                                    for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)
                                    for y in range(lc.probe_floor() + 1, 41)})
+
+
+class TestLandedBridgeGround(GroundEntryPoints, unittest.TestCase):
+    """Task 662: durable deck geometry extends the existing ground eligibility check."""
+
+    STONE = 'minecraft:stone_bricks'
+
+    @staticmethod
+    def metadata(top, clearance=()):
+        return {'kind': 'structure', 'members': [{'kind': 'bridge', 'level': {'top': top, 'underside': top}}],
+                'protected_air': list(clearance)}
 
     def test_dry_and_apply_surface_edges_below_bridges_over_building_and_bridge(self):
         from journal_testkit import JournalWorld
@@ -3217,6 +3222,119 @@ class TestLandedBridgeGround(SyntheticGroundBox, unittest.TestCase):
 
         self.assertIn((5, 44, 5), plan)
         self.assertFalse(plan.keys() & writes.keys())
+
+
+class TestRoofCoverGround(GroundEntryPoints, unittest.TestCase):
+    """Task 795: open columns under a landed roof cover get ground; nothing else gains the exception."""
+
+    HALL = {(x, z) for x in range(4, 10) for z in range(0, 2)}
+    ROOF = {(x, z) for x in range(4, 10) for z in range(2, 6)}       # open columns against the hall
+    COVER_Y = 49
+    SLAB = 'minecraft:smooth_stone_slab[type=bottom]'
+
+    def buildings(self):
+        def ring(x0, z0, x1, z1):
+            return [[(float(x), float(z)) for x, z in ((x0, z0), (x1, z0), (x1, z1), (x0, z1), (x0, z0))]]
+        return [(ring(4, 0, 10, 2), {'building': 'retail', 'osm_way_id': '1'}),
+                (ring(4, 0, 10, 6), {'building': 'roof', 'osm_way_id': '100'})]     # the outline overlaps the hall
+
+    def cover(self, columns=None):
+        return {(x, self.COVER_Y, z): self.SLAB for x, z in columns or self.ROOF}
+
+    def seed_ghost(self, journal):
+        """Lidar placeholder ground at terrain height, as before any real ground."""
+        self.seed_terrain(journal)
+        x0, z0, x1, z1 = self.box((0, 0), 1)
+        ghost = {(x, y, z): 'minecraft:stone' for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)
+                 for y in range(41, self.lidar(x, z))}
+        ghost.update({(x, self.lidar(x, z), z): 'minecraft:black_concrete'
+                      for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)})
+        journal.blocks.write_many(ghost)
+
+    def plan(self, journal, vmap=None, settled=None):
+        plan, rows = self.ground_entry_points(journal, vmap or self.Osm(), self.HALL | self.ROOF, settled=settled,
+                                              buildings=self.buildings())
+        owned = {p for p in plan if p in journal.reg.owned([p], exclude={'ghost_0_0_ground'})}
+        self.assertEqual(owned, set())                          # covers, posts, walls and treads all stay
+        return {(x, z): (y, b) for (x, y, z), b in sorted(plan.items()) if b != 'minecraft:air'}, \
+            {(r['x'], r['z']): r['reason'] for r in rows}
+
+    def test_ghost_ground_under_a_landed_cover_is_replaced_and_protected_columns_stay(self):
+        from journal_testkit import JournalWorld
+
+        hall = {(x, y, z): 'minecraft:bricks' for x, z in self.HALL for y in range(40, 52)}
+        hall.update({(9, y, 2): 'minecraft:bricks' for y in range(40, 49)})         # its body passes its outline
+        hall[4, 42, 3] = 'minecraft:stone'                                          # margin fill below the terrain
+        hall[6, 44, 2] = 'minecraft:smooth_stone'                                   # its door sill
+        posts = {(4, y, 5): 'minecraft:stone_bricks' for y in range(45, 49)}
+        with JournalWorld() as journal:
+            self.seed_ghost(journal)
+            journal.build('w1', 'feature', hall, cell=(0, 0), strict=True)
+            journal.build('w100', 'feature', {**self.cover(), **posts}, cell=(0, 0), strict=True)
+            journal.blocks.write_many({(5, 45, 4): 'minecraft:lantern', (7, 46, 4): 'minecraft:light_gray_concrete',
+                                       (8, 49, 4): 'minecraft:bricks'})             # the cover drifted here
+            tops, reasons = self.plan(journal)
+
+        refused = {(9, 2): 'structure build', (6, 2): 'structure build', (8, 4): 'structure build',
+                   (5, 4): 'roof cover ground obstruction', (7, 4): 'roof cover ground obstruction'}
+        self.assertEqual({q: reasons.get(q) for q in refused}, refused)
+        expected = dict.fromkeys(self.ROOF - refused.keys(), (44, 'minecraft:grass_block'))
+        expected[4, 5] = (44, 'minecraft:dirt')                                     # under the post
+        self.assertEqual({q: tops.get(q) for q in expected}, expected)
+        self.assertFalse(tops.keys() & (refused.keys() | self.HALL))
+
+    def test_only_bare_terrain_evidence_frees_a_covered_column(self):
+        from journal_testkit import JournalWorld
+        from types import SimpleNamespace
+        from unittest import mock
+
+        def get(x, z, field='h'):
+            if field == 'terrain' and x >= 7:
+                raise KeyError(field)
+            return 44
+        evidence = self.ground_evidence
+        with JournalWorld() as journal, mock.patch.object(
+                self, 'ground_evidence', side_effect=lambda v: {**evidence(v), 'lidar_maps': SimpleNamespace(get=get)}):
+            self.seed_ghost(journal)
+            journal.build('w100', 'feature', self.cover(), cell=(0, 0), strict=True)
+            tops, reasons = self.plan(journal)
+        self.assertEqual({q for q in self.ROOF if q in tops}, {q for q in self.ROOF if q[0] < 7})
+        self.assertEqual({reasons[q] for q in self.ROOF if q[0] >= 7}, {'structure build'})
+
+    def test_another_builds_eave_over_an_unbuilt_or_dismissed_roof_gains_nothing(self):
+        from journal_testkit import JournalWorld
+
+        eave = {q for q in self.ROOF if q[1] < 5}                # most of the outline, but not its own cover
+        with JournalWorld() as journal:
+            self.seed_ghost(journal)
+            journal.build('w1', 'feature', self.cover(eave), cell=(0, 0), strict=True)
+            unbuilt, held = self.plan(journal, settled=self.HALL)
+            dismissed, reasons = self.plan(journal, settled=self.HALL | self.ROOF)
+        self.assertFalse(unbuilt.keys() & self.ROOF)
+        self.assertEqual({held[q] for q in self.ROOF}, {'building footprint'})
+        self.assertEqual(dismissed.keys() & self.ROOF, self.ROOF - eave)     # unowned columns are ordinary ground
+        self.assertEqual({reasons[q] for q in eave}, {'structure build'})
+
+    def test_mapped_steps_under_a_cover_keep_owned_treads_and_headroom(self):
+        from journal_testkit import JournalWorld
+        from unittest import mock
+
+        steps = {(x, z): 'x' for x in range(4, 10) for z in (3, 4)}
+        treads = {(6, 45, 4): 'minecraft:stone_stairs[facing=east,half=bottom]',     # at the terrain
+                  (5, 45, 4): 'minecraft:smooth_stone'}                              # standing on it
+        with JournalWorld() as journal, \
+                mock.patch.object(self, 'lidar', side_effect=lambda x, z: 44 + (x >= 6) + (x >= 8)):
+            self.seed_ghost(journal)
+            journal.build('w1', 'feature', treads, cell=(0, 0), strict=True)
+            journal.build('w100', 'feature', self.cover(), cell=(0, 0), strict=True)
+            tops, reasons = self.plan(journal, self.Osm(steps))
+        stair = 'minecraft:polished_andesite_stairs[facing=east,half=bottom]'
+        self.assertEqual([tops[x, 3] for x in range(4, 10)],
+                         [(44, 'minecraft:light_gray_concrete')] * 2 + [
+                             (45, stair), (45, 'minecraft:light_gray_concrete'),
+                             (46, stair), (46, 'minecraft:light_gray_concrete')])
+        self.assertEqual(reasons[6, 4], 'steps: structure build')
+        self.assertEqual(tops[5, 4], (44, 'minecraft:light_gray_concrete'))
 
 
 class TestDryArtifacts(unittest.TestCase):

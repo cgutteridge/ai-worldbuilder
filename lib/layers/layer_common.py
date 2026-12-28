@@ -120,7 +120,7 @@ def owned_air_ceilings(neighbour_owned: set, owned_air: set) -> tuple[set, dict]
     A feature's margin clear owns only air beside its walls. Features now land before the cell's
     ground (task 286), so ground must still surface those columns, below the lowest owned air;
     A solid-bearing column is a candidate structure column; ground separately checks for
-    buried features and evidenced terrain beneath a roof-only fringe, bridge or mapped tunnel.
+    buried features and evidenced terrain beneath a roof-only fringe, roof cover, bridge or mapped tunnel.
 
     @param neighbour_owned: owned positions
     @param owned_air: the subset whose owned state is air
@@ -137,7 +137,7 @@ def owned_air_ceilings(neighbour_owned: set, owned_air: set) -> tuple[set, dict]
 def overhead_bounds(states: dict, candidates: set, heights: dict, eaves: set) -> dict:
     """Owned height bounds around evidenced terrain in an eligible overhead column.
 
-    For eaves outside a settled building body, solid margin fill can sit below terrain.
+    For ``eaves`` (a settled building's fringe and landed roof covers), solid margin fill can sit below terrain.
     Owned water, a write at terrain Y or intentional air below terrain blocks the exception.
     Bridge and tunnel candidates require all ownership above terrain.
 
@@ -261,7 +261,7 @@ def column_ring(columns) -> set:
     return {(x + a, z + b) for x, z in columns for a in (-1, 0, 1) for b in (-1, 0, 1)}
 
 
-def lidar_base_map(columns, maps=None) -> dict:
+def lidar_base_map(columns, maps=None, fields=('terrain', 'base')) -> dict:
     """Lidar HOW-HIGH Y for free columns via ``lidar_heightmap.Maps`` (#172 / #167).
 
     Prefers bare-terrain ``terrain`` (DTM) so cars, planters and kiosks on the
@@ -276,6 +276,7 @@ def lidar_base_map(columns, maps=None) -> dict:
     @param columns: iterable of ``(x, z)``
     @param maps: optional ``Maps`` (tests / injected evidence); default is the
         shared lidar reference
+    @param fields: height arrays to try in order; ``('terrain',)`` accepts bare terrain only
     @returns: ``{(x, z): y}`` for columns with a positive lidar height
     """
     from lidar_heightmap import Maps
@@ -283,7 +284,7 @@ def lidar_base_map(columns, maps=None) -> dict:
     out = {}
     for x, z in columns:
         y = None
-        for field in ('terrain', 'base'):
+        for field in fields:
             try:
                 y = int(m.get(x, z, field))
                 break

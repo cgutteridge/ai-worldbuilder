@@ -34,7 +34,9 @@ intact (task 666). A door step column whose tread lies below the mapped ground i
 ground blocks an earlier apply left anywhere over a tread are cleared (task 742). A minor roof-only fringe outside a settled building body
 does not enlarge its ground footprint: evidenced outdoor terrain below the eaves can be surfaced
 above buried margin fill, preserving roof blocks, fill and intentional air (tasks 576 and 655).
-Without terrain evidence that fringe stays excluded,
+The same holds under a landed roof cover: open columns of a mapped roof outline whose own build
+currently holds the cover there are surfaced at bare lidar terrain (task 795). An unbuilt or dismissed
+outline gains nothing from another build's eaves. Without terrain evidence these columns stay excluded,
 water and its bank, and anything outside the cell. A mapped bridge, tunnel or layer leaves its columns
 free: the ground under a bridge is the ground's at lidar terrain height (the deck is a structure's,
 never ground), and the surface above a tunnel is ground as normal (task 298). Where the column has a
@@ -69,7 +71,7 @@ from cell_marker import is_marker_wool  # noqa: E402
 from land_use import WOOD_FLOOR_BLOCKS  # noqa: E402
 from place_config import plan_name  # noqa: E402
 from site_kit import Plan, World, full, same  # noqa: E402
-from stoop import GROUND as MARGIN_GROUND  # noqa: E402
+from stoop import DOOR_HEADROOM, GROUND as MARGIN_GROUND  # noqa: E402
 from surface_probe import is_water, probe_floor, short_id, surface_y  # noqa: E402
 from entrance_approach import door_step_treads, landed_doorway_sills  # noqa: E402
 import layer_common as lc
@@ -101,15 +103,18 @@ def _deck(vmap) -> set:
 
 
 def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, owned_cols: set, details=None,
-                 floors=None, heights=None, overhead=None, owned_positions=None, bridge_edges=frozenset()):
+                 floors=None, heights=None, overhead=None, owned_positions=None, bridge_edges=frozenset(),
+                 roof_covers=frozenset()):
     """Columns this layer may surface, with their live surface (y, block).
 
     An owned structure column stays the structure's unless ``floors`` (:func:`layer_common.owned_floors`) puts
     every owned block below the column's surface: lidar ``heights``, else the live surface (task 297),
-    or ``overhead`` identifies evidenced terrain below a roof-only fringe, built bridge edge or mapped structure.
+    or ``overhead`` identifies evidenced terrain below a roof-only fringe, landed roof cover, built
+    bridge edge or mapped structure.
     In the latter case the surface probe skips only overhead ``owned_positions``. Eaves above
     buried margin fill need a recognized terrain, ghost or finished ground surface between
-    the fill and the evidenced terrain Y.
+    the fill and the evidenced terrain Y. Under ``bridge_edges`` and ``roof_covers`` any unowned block
+    above the terrain, or a top that is not ground, is an obstruction and keeps the column out.
 
     A mapped bridge or tunnel does not take its columns out: the ground under a bridge is the
     ground's, at lidar terrain height, and the surface above a tunnel is ground as normal (#298). The
@@ -167,10 +172,10 @@ def free_columns(cell: tuple[int, int], world: World, vmap: OSMGround, fp: set, 
                 reason = 'empty column'
             elif any(s in top[1] for s in STRUCTURE_TOPS) and not (q in steps and 'stairs' in top[1]):
                 reason = f'structure top {top[1]}'
-            elif q in bridge_edges and q in overhead and (
+            elif (q in bridge_edges or q in roof_covers) and q in overhead and (
                     top[0] > heights[q] or top[1] not in GROUND_SURFACES
                     or (top[0] < heights[q] and not lc.is_air(world.block(x, heights[q], z)))):
-                reason = 'bridge ground obstruction'
+                reason = f"{'bridge' if q in bridge_edges else 'roof cover'} ground obstruction"
             else:
                 live[q] = top
             if reason and q in steps:
@@ -1013,7 +1018,7 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
               evidence=None, *, owned_air: set = frozenset(), settled_fp: set = frozenset(),
               owned_states: dict | None = None, doorway_sills: Collection = frozenset(),
               doorway_leftovers: set = frozenset(), built_bridge: set = frozenset(),
-              step_treads: Mapping = MappingProxyType({})):
+              step_treads: Mapping = MappingProxyType({}), roof_covers: set = frozenset()):
     """Plan the ground for one cell. Returns (stats, conflicts, kinds, skipped).
 
     ``owned_air`` (owned positions whose state is air) frees air-only columns such as a
@@ -1031,6 +1036,8 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     mapped ground: surfacing it would take the headroom over the step (task 742).
     ``built_bridge`` supplies deck columns confirmed by current landed ownership and live blocks.
     The mapped deck remains a candidate, and both sources require terrain below all ownership.
+    ``roof_covers`` (:func:`cell_features.landed_roof_columns`) are columns under a landed roof cover.
+    They need bare lidar terrain with nothing owned at that height (task 795).
     """
     from osm_footprints import OSMIndex
 
@@ -1063,8 +1070,10 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     bridge_edges = built_bridge - mapped_structures - fp
     structure_candidates = mapped_structures | bridge_edges
     eaves = lc.column_ring(fp & set(settled_fp)) - fp - structure_candidates
-    overhead = lc.overhead_bounds(structural_states, (eaves | structure_candidates) & set(floors),
-                                  floor_heights, eaves)
+    covers = (set(roof_covers) & set(floors)) - structure_candidates
+    covers &= lc.lidar_base_map(covers, ev.get('lidar_maps'), fields=('terrain',)).keys()
+    overhead = lc.overhead_bounds(structural_states, (eaves | covers | structure_candidates) & set(floors),
+                                  floor_heights, eaves | covers)
     # Incomplete ownership states must retain the conservative whole-column exclusion.
     for x, y, z in structural:
         if (x, z) in overhead and (x, y, z) not in (owned_states or {}):
@@ -1072,7 +1081,8 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     excluded = []
     live, skipped = free_columns(cell, world, vmap, (fp - set(settled_fp)) | railway, owned_cols, excluded,
                                  floors=floors, heights=floor_heights, overhead=overhead,
-                                 owned_positions=neighbour_owned, bridge_edges=bridge_edges)
+                                 owned_positions=neighbour_owned, bridge_edges=bridge_edges,
+                                 roof_covers=covers)
     buried = {q: floors[q] for q in live if q in owned_cols and q in floors and q not in overhead}
     buried.update({q: support for q, (_, support) in overhead.items() if q in live and support is not None})
     if 'private_frontage' in ev or 'frontage_route' in ev:
@@ -1150,6 +1160,10 @@ def plan_cell(cell: tuple[int, int], masked: dict, neighbour_owned: set, plan: P
     below_overhead = sum(q in overhead for q in live)
     if below_overhead:
         stats['below_overhead_feature'] = below_overhead
+    covered = [q for q in live if q in covers and q in overhead]
+    if covered:
+        stats['roof_cover_ground'] = len(covered)
+        stats['roof_cover_low'] = sum(overhead[q][0] - ys[q] <= DOOR_HEADROOM for q in covered)
     stats.update({f'how: {k}': v for k, v in how.items()})
     stats['frontage_blocked'] = gs.blocked_connections(frontages)
     stats['excluded_columns'] = excluded
@@ -1340,6 +1354,7 @@ def leftover_doorway_blocks(registry, name: str, sills: dict, block,
 def _plan_ground(cell, plan, world):
     """Load ownership and landed geometry for either ground entry point."""
     from cell_registry import view_registry
+    from cell_features import landed_roof_columns
     from structure_feature import landed_bridge_columns
 
     masked = lc.load_masked_positions()
@@ -1352,9 +1367,11 @@ def _plan_ground(cell, plan, world):
     leftovers = leftover_doorway_blocks(registry, plan_name(cell, 'ground'), sills, world.block,
                                         treads) - masked.keys()
     bridge = landed_bridge_columns(registry, cellmath.bounds(cell, 1), world.block, ignored)
+    covers = landed_roof_columns(registry, cellmath.bounds(cell, 1), world.block, ignored)
     result = plan_cell(cell, masked, set(states), plan, world, owned_air=air, settled_fp=settled_footprint(cell),
                        owned_states=states, doorway_sills=sills,
-                       doorway_leftovers=leftovers, built_bridge=bridge, step_treads=treads)
+                       doorway_leftovers=leftovers, built_bridge=bridge, step_treads=treads,
+                       roof_covers=covers)
     return masked, ignored, result
 
 
@@ -1383,6 +1400,8 @@ def run(cell: tuple[int, int], skip_preview: bool = False) -> int:
     print(f'  planned cells {len(plan.cells)}  would change {len(changes)}')
     print(f'  bridges: {stats["bridge_ground"]} column(s) surfaced under a built or mapped deck; '
           f'tunnels: {stats["tunnel_ground"]} surfaced above')
+    print(f'  roof covers: {stats["roof_cover_ground"]} column(s) surfaced under a landed cover, '
+          f'{stats["roof_cover_low"]} of them with under {DOOR_HEADROOM} blocks of headroom')
     print(f'  doorways: {stats["doorway_cleared"]} leftover ground block(s) cleared from landed openings')
     print(f'  cavities: {stats["cavity_filled"]} air block(s) filled under a crust in {stats["cavity_columns"]} column(s)')
     print(f'  inferred shrubs: {stats["shrubs"]}, flowers: {stats["flowers"]}, cover: {stats["cover"]} '

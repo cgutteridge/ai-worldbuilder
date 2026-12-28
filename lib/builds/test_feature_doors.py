@@ -83,6 +83,33 @@ class FacadePlanEntranceBuildTest(unittest.TestCase):
                 else:
                     self.assertEqual([p[1] for p in lower], [expected_y])
 
+    def test_door_under_another_builds_cover_uses_the_ground_and_keeps_the_cover(self):
+        """Task 795: a neighbour's roof cover in a ground material is overhead work, not the ground outside."""
+        from journal_testkit import JournalWorld
+        from site_kit import World
+
+        grids = {'A': {'x0': 9, 'z0': 19, 'ground_y': np.full((7, 9), 51)}}
+        block = 'minecraft:light_gray_concrete'
+        for rise, offset, owned, floor in ((3, 0, True, 51), (4, 0, True, 51), (7, 0, True, 51),
+                                           (4, 3, True, 52), (7, 0, False, None)):
+            with self.subTest(rise=rise, offset=offset, owned=owned), JournalWorld() as jw:
+                jw.blocks.write_many({(x, y, z): 'minecraft:stone' for x in range(5, 22) for z in range(15, 32)
+                                      for y in range(40, 52)})
+                cover = {(x, 51 + rise, z): block for x in range(8, 19) for z in range(25, 29)}
+                if owned:
+                    jw.build('neighbour', 'feature', cover, cell=(0, 0), strict=True)
+                else:
+                    jw.blocks.write_many(cover)
+                plan, out = self.build_plan([_entrance_row(floor_offset=offset)],
+                                            world=World(store=jw.blocks), zone_data=grids)
+                lower = {p[1] for p, state in plan.cells.items() if 'iron_door' in state and 'half=lower' in state}
+                if floor is None:
+                    self.assertEqual(lower, set())
+                    self.assertIn('live y=58, lidar y=51', out)
+                    continue
+                self.assertEqual(lower, {floor + 1})
+                self.assertFalse(plan.keep & cover.keys())
+
     def test_the_final_stair_pass_reads_the_world_and_reports_stairs_it_will_change(self):
         from unittest import mock
         class StairWorld:
