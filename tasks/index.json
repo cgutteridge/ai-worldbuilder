@@ -15,13 +15,13 @@
     {
       "id": 786,
       "title": "Tunnels, culverts and built work coexist in either order",
-      "status": "todo",
+      "status": "doing",
       "priority": "medium",
       "complexity": "l",
       "blockedBy": [],
       "builderTask": false,
       "notes": "Tunnels, culverts and built work coexist whichever is built first; merges former 783 and 786 (owner grill, 2026-12-26).\n\n(1) Tunnel after build. Footway tunnels are refused where the cell's ground or a building already owns the blocks (cells 48,-47 and 50,-45), which gates trees, decor and labels.\n(2) Culverts should not be built underground - just skip them. A builder reported that w146986209's footing (cell 47,-46) replaced 357 underground culvert blocks, 78 of them water (not independently checked).\n\nDone: a tunnel or building passage can be applied after ground and buildings without an owner-blind overwrite; footing fill leaves another owner's underground water and bores, or refuses and says so; synthetic tests for both orders.\nSource: southampton-build run record site/burn/2026-12-24T1004Z.md (campus cells, 2026-12-26)."
-    },
+    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/786", "claimedChatId": "c1d31383-11f1-4059-96c7-21ddb0eb0eb8"},
     
     
     
@@ -44,16 +44,7 @@
       "notes": "Follow-ups from the review of task 792 (later house builds keep clear the headroom over a landed door's sill and treads). Checked on synthetic fixtures only; the site_patrol acceptance needs an authorised rebuild and was not run.\n(1) feature_build does not protect landed doorways.\n(2) With floors 1-2 apart, reapplying the first house needs the second undone first.\n(3) Dropping 4 or fewer cells can leave a hole in the later house's wall.\n"
     },
     
-    {
-      "id": 802,
-      "title": "Widen major roads from OSM kerb crossings, confirmed by aerial data",
-      "status": "doing",
-      "priority": "medium",
-      "complexity": "m",
-      "blockedBy": [],
-      "builderTask": false,
-      "notes": "Follow-up to task 794 (negative result), filed at the owner's request 2026-12-27. World snag S-219: a mapped major road with no width tag is built at about half its real paved width. Read docs/plans/794-carriageway-width-signal-2026-12-26.md first for the controls, numbers and method.\n\nOWNER DECISION 2026-12-27: do not use Ordnance Survey (OS) data. The OS \"next proposal\" in that document is dropped. Use OpenStreetMap (OSM) and aerial data.\n\nDELIVERABLE\n(1) Base signal: kerb-to-kerb spans on mapped OSM crossings, carried along the same road (same ref or name, class, lanes and direction) from sites clear of junctions. The kerb nodes are in the county .pbf but not in the cached cell clips, so getting them to the ground layer is part of the work.\n(2) Owner direction: for major roads, aerial data can confirm or augment the width. Add a deterministic numerical aerial check that confirms the kerb-derived width or adjusts it where the two disagree, including stretches with no crossing nearby. Define \"major\" from road class (motorway, trunk, primary; decide on secondary from evidence).\nAerial alone did not work in 794: the median for one stretch ran from 6.8 to 16.6 blocks by method and threshold, ordinary two-lane controls gave false positives, and shoulders, parking and shadow were not separated. State the agreement rule between sources before measuring, and test it on controls.\nKnown limit: the S-219 stretch has no crossing near it; the nearest observations on the same road are 356 and 570 blocks away, both within 20 m of a junction. The rule may not reach it.\n(3) If the rule passes, implement it generically in the tool, with provenance and the selected width printed, and tests. Download through the shared plan-and-log rule. Otherwise close with the measured findings.\n\nACCEPTANCE. Held-out test: predicting each primary two-lane kerb site from other sites on the same road gives a median absolute difference within 1.5 m, and each of the four ordinary two-lane controls named in the findings stays within 1.5 m of its own span. With aerial adjustment the same bounds hold, and explicit width tags are unchanged. A later, separately authorised ground redo checks S-219.\n\nbuilderTask false while the aerial measurement is numerical; reassess if a model is to read imagery.\n"
-    , "claimedBy": "claude", "workingIn": "/Users/cjg/Projects/ai-worldbuilder/.worktrees/802", "claimedChatId": "c1d31383-11f1-4059-96c7-21ddb0eb0eb8"},
+    
     {
       "id": 807,
       "title": "Mapped-tree crown sizing: review follow-ups (805)",

@@ -10,6 +10,6 @@ detached `.claude/worktrees/` checkouts are unrelated and preserved.
 | Ticket | Branch | State |
 | --- | --- | --- |
 | #795 real ground under roof covers | `task/795-roof-cover-ground` | merged b59517a8, closed (reviewed bd7f4d6b) |
-| #802 widen major roads | `task/802-major-road-width` | launching |
-| #786 tunnels and culverts | | queued |
+| #802 widen major roads | `task/802-major-road-width` | closed: negative result, findings merged |
+| #786 tunnels and culverts | `task/786-tunnel-culvert-order` | launching |
 | #808 buildings the map lacks | | queued |
