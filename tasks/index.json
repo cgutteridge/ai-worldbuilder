@@ -1,7 +1,7 @@
 {
   "_comment": "AGENT: always read this file via the worldbuilder-tasks skill before reading or writing any task state. System tracker for ai-worldbuilder (ADR 002). Never add tasks for individual worlds here",
   "doneRef": "tasks/done.json",
-  "nextTaskId": 808,
+  "nextTaskId": 809,
   "tasks": [
     
     
@@ -72,6 +72,16 @@
       "blockedBy": [],
       "builderTask": false,
       "notes": "Non-blocking review notes on task 805 (2026-12-27), lib/layers/trees_layer.py. (1) Under dense canopy, size_mapped_crowns can size mapped trees at radius 7, so tree_row samples may be skipped. (2) A larger mapped radius drops nearby detector crowns. (3) The wiring of size_mapped_crowns into planning_inputs has no test. Check each against a real park or woodland cell before changing anything."
+    },
+    {
+      "id": 808,
+      "title": "Let cell discovery and the ground layer see buildings the vector map lacks",
+      "status": "todo",
+      "priority": "low",
+      "complexity": "m",
+      "blockedBy": [],
+      "builderTask": false,
+      "notes": "Cause: map consumers read buildings only from vector-map clips (OSMIndex in lib/sources/osm_footprints.py; load_osm_cells in lib/sources/ground_sources.py). A house spec can already take explicit rings (footprints; typology_spec.py --footprints, task 617), so such a house can be built by hand. But cell discovery never proposes it, the ground layer does not hold its footprint before it is built, and footprint checks treat it as open ground (world issue I-123, S-215/S-230, cell 47,-48; the last two effects are read from code, not run). Station and structure tools read clips directly and are not covered.\n\nDeliverable: an optional reference/supplement-buildings.json in the active world: {\"tx,tz\": [{\"id\": <integer, 9000000000000 or above>, \"rings\": [[[x,z],...]], \"tags\": {\"building\": ...}, \"source\": \"<imagery and date>\"}]}. A row is listed, identically, under every cell its outline touches. Both loaders add each id once, as map ref w<id>, so existing plan and spec `ways` work unchanged. OSMIndex reads the file from the same world as its clips, including read-only readiness use. A row with more than half its columns inside mapped footprints is skipped with a printed reason. A malformed row, a reused id with different content or a missing touched-cell entry fails with a message. A missing file changes nothing. Add the file to OWN_ENTRY_FILES (lib/journal/cell_keyed_evidence.py) and to docs/cell-readiness.md. Synthetic tests cover discovery, the ground hold, a ways spec for a supplement id, a cross-cell row and the overlap skip.\n\nOut of scope: writing, designing or building the Glen Eyre house (place work, possible now with footprints); station and structure readers; finding missing buildings automatically. If the house is built with footprints first, its spec moves to ways when the row is added, so it is not proposed twice.\n\nCheck line S-230: with the row in the world file, `python3 scripts/cell_features.py --world southampton-build --cell 47,-48` lists the house; after its build, is there a house with a red tile roof and solar panels between Glen Eyre Way and the neighbouring house?\n"
     }
   
     
